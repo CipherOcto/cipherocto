@@ -2,7 +2,7 @@
 
 ## Status
 
-**Version:** 2.5.1 (2026-03-20)
+**Version:** 2.6.0 (2026-12-11)
 **Status:** Accepted
 
 > **Note:** This RFC defines canonical serialization formats for all protocol data structures to ensure bit-identical encoding across implementations. It covers both **binary serialization** (for numeric types) and **JSON serialization** (for structured data).
@@ -22,14 +22,14 @@
 
 ### Required RFCs
 
-| RFC | Relationship | Reason |
-|-----|--------------|--------|
-| RFC-0104 (DFP) | Required | Defines DfpEncoding format |
-| RFC-0105 (DQA) | Required | Defines DqaEncoding format, canonicalize rules, TRAP sentinel |
-| RFC-0110 (BIGINT) | Required | Defines BigIntEncoding format |
-| RFC-0111 (DECIMAL) | Required | Defines 24-byte canonical numeric format, authoritative for TRAP sentinel encoding |
-| RFC-0112 (DVEC) | Required | Defines DVEC structure, ordering, and NumericScalar trait |
-| RFC-0113 (DMAT) | Required | Defines DMAT structure, row-major ordering, supersedes RFC-0112 NumericScalar trait |
+| RFC                | Relationship | Reason                                                                              |
+| ------------------ | ------------ | ----------------------------------------------------------------------------------- |
+| RFC-0104 (DFP)     | Required     | Defines DfpEncoding format                                                          |
+| RFC-0105 (DQA)     | Required     | Defines DqaEncoding format, canonicalize rules, TRAP sentinel                       |
+| RFC-0110 (BIGINT)  | Required     | Defines BigIntEncoding format                                                       |
+| RFC-0111 (DECIMAL) | Required     | Defines 24-byte canonical numeric format, authoritative for TRAP sentinel encoding  |
+| RFC-0112 (DVEC)    | Required     | Defines DVEC structure, ordering, and NumericScalar trait                           |
+| RFC-0113 (DMAT)    | Required     | Defines DMAT structure, row-major ordering, supersedes RFC-0112 NumericScalar trait |
 
 ## Design Goals
 
@@ -70,12 +70,12 @@ This RFC defines three complementary serialization systems:
 
 For consensus-critical numeric types:
 
-| Encoding | Authoritative RFC | Type | Size |
-|----------|-------------------|------|------|
-| I128Encoding | RFC-0110 | Integer | 16 bytes |
-| BigIntEncoding | RFC-0110 | Arbitrary Integer | 8-520 bytes |
-| DqaEncoding | RFC-0105 | Decimal | 16 bytes |
-| DfpEncoding | RFC-0104 | Floating-Point | 24 bytes |
+| Encoding       | Authoritative RFC | Type              | Size        |
+| -------------- | ----------------- | ----------------- | ----------- |
+| I128Encoding   | RFC-0110          | Integer           | 16 bytes    |
+| BigIntEncoding | RFC-0110          | Arbitrary Integer | 8-520 bytes |
+| DqaEncoding    | RFC-0105          | Decimal           | 16 bytes    |
+| DfpEncoding    | RFC-0104          | Floating-Point    | 24 bytes    |
 
 ### Part 2: JSON Serialization (Structured Data)
 
@@ -84,6 +84,7 @@ For non-consensus data that requires deterministic representation (e.g., API met
 ### Part 3: Deterministic Canonical Serialization (DCS)
 
 For cross-language, consensus-critical serialization of primitive and composite types. DCS provides:
+
 - Canonical encoding (exactly one valid byte representation)
 - Deterministic ordering (struct fields declared order, arrays by index, matrices row-major)
 - TRAP-before-serialize semantics (invalid inputs cannot be serialized)
@@ -143,20 +144,20 @@ For cross-language, consensus-critical serialization of primitive and composite 
 
 Each type's encoding is structurally distinct, preventing Merkle hash collisions:
 
-| Type A | Type B | Encoding Difference |
-|--------|--------|---------------------|
+| Type A   | Type B    | Encoding Difference                                                                   |
+| -------- | --------- | ------------------------------------------------------------------------------------- |
 | DQA(1.0) | BIGINT(1) | DQA: 16 bytes total (8 value + 1 scale + 7 reserved); BIGINT: variable header + limbs |
-| DFP(1.0) | BIGINT(1) | DFP: 24 bytes with class_sign; BIGINT: variable header + limbs |
-| DQA(1) | I128(1) | DQA: 16 bytes total with scale field; I128: 16 bytes raw |
+| DFP(1.0) | BIGINT(1) | DFP: 24 bytes with class_sign; BIGINT: variable header + limbs                        |
+| DQA(1)   | I128(1)   | DQA: 16 bytes total with scale field; I128: 16 bytes raw                              |
 
 ### Version Byte Handling
 
-| Type | Version | Notes |
-|------|---------|-------|
-| I128 | None (implicit) | Fixed 16-byte format |
+| Type   | Version          | Notes                                 |
+| ------ | ---------------- | ------------------------------------- |
+| I128   | None (implicit)  | Fixed 16-byte format                  |
 | BIGINT | Byte 0 = version | Currently 0x01; unknown versions TRAP |
-| DQA | None (implicit) | Fixed 16-byte format |
-| DFP | None (implicit) | Fixed 24-byte format |
+| DQA    | None (implicit)  | Fixed 16-byte format                  |
+| DFP    | None (implicit)  | Fixed 24-byte format                  |
 
 **BIGINT Exception:** Variable-length limb array requires version byte for future extensibility. Fixed-size types (I128, DQA, DFP) do not need versioning.
 
@@ -165,6 +166,7 @@ Each type's encoding is structurally distinct, preventing Merkle hash collisions
 **Wire Format:** All multi-byte integers use big-endian (network byte order).
 
 **Host Memory:** This is independent of host CPU endianness. Implementations MUST:
+
 - Use `to_be_bytes()` / `from_be_bytes()` for serialization
 - NOT use `memcpy` to copy struct memory directly
 - NOT assume host memory layout matches wire format
@@ -181,20 +183,20 @@ For structured data (non-consensus) that requires deterministic representation (
 
 JSON serialization (Part 2) is allowed in:
 
-| Context | Example | Notes |
-|---------|---------|-------|
-| API request/response | REST, GraphQL | Non-consensus |
-| Configuration files | config.json | Non-consensus |
+| Context              | Example       | Notes                   |
+| -------------------- | ------------- | ----------------------- |
+| API request/response | REST, GraphQL | Non-consensus           |
+| Configuration files  | config.json   | Non-consensus           |
 | Cross-chain messages | Bridge events | Verify per-chain format |
-| Oracle data feeds | Price feeds | Must verify format |
+| Oracle data feeds    | Price feeds   | Must verify format      |
 
 JSON serialization is FORBIDDEN in:
 
-| Context | Reason |
-|---------|--------|
-| Consensus state | Use Part 1 binary encoding |
-| Merkle tree leaves | Use DCS (Part 3) |
-| Cryptographic proofs | Use canonical binary |
+| Context              | Reason                     |
+| -------------------- | -------------------------- |
+| Consensus state      | Use Part 1 binary encoding |
+| Merkle tree leaves   | Use DCS (Part 3)           |
+| Cryptographic proofs | Use canonical binary       |
 
 ### Canonical JSON Rules
 
@@ -274,6 +276,7 @@ JSON serialization is FORBIDDEN in:
 
 #### Canonical Output
 
+<!-- prettier-ignore -->
 ```json
 {"enabled":true,"metadata":{"created_at":1234567890,"name":"test"},"tags":["a","c","b"]}
 ```
@@ -320,15 +323,42 @@ DCS provides a canonical, deterministic serialization format for all protocol da
 
 ### Primitive Type Encodings
 
-| Type | Format | Size |
-|------|--------|------|
-| `u8` | raw byte | 1 byte |
-| `u32` | big-endian u32 | 4 bytes |
-| `i128` | big-endian two's complement | 16 bytes |
-| `bool` | `0x00` = false, `0x01` = true | 1 byte |
-| `TRAP` | `0xFF` sentinel | 1 byte |
+| Type   | Format                        | Size     |
+| ------ | ----------------------------- | -------- |
+| `u8`   | raw byte                      | 1 byte   |
+| `u16`  | big-endian u16                | 2 bytes  |
+| `u32`  | big-endian u32                | 4 bytes  |
+| `u64`  | big-endian u64                | 8 bytes  |
+| `i128` | big-endian two's complement   | 16 bytes |
+| `bool` | `0x00` = false, `0x01` = true | 1 byte   |
+| `TRAP` | `0xFF` sentinel               | 1 byte   |
 
 > **Bool TRAP**: Only `0x00` and `0x01` are valid. Any other byte value TRAPs before serialization.
+
+#### Fixed-Width Unsigned Integers (u16, u32, u64)
+
+DCS provides three fixed-width unsigned integer primitives so that a protocol field can express an integer without widening to the 16-byte `i128` encoding.
+
+```
+ serialize_u16(value: u16) -> Vec<u8> {
+     value.to_be_bytes()  // 2 bytes, big-endian
+ }
+
+ serialize_u32(value: u32) -> Vec<u8> {
+     value.to_be_bytes()  // 4 bytes, big-endian
+ }
+
+ serialize_u64(value: u64) -> Vec<u8> {
+     value.to_be_bytes()  // 8 bytes, big-endian
+ }
+```
+
+- **Fixed width, big-endian, no length prefix.** `u16` is exactly 2 bytes, `u32` exactly 4 bytes, `u64` exactly 8 bytes, most-significant byte first (Core Principle 4). No length prefix is emitted and no variable-length form exists. An implementer MUST NOT encode these primitives little-endian.
+- **Canonical form**: a fixed-width integer has exactly one valid byte representation — its full-width big-endian value. There is no length prefix, no leading-zero stripping, and no padded alternative to normalize, so an encoding with two valid forms does not exist and none can be produced. A decoder MUST read exactly the declared width; if fewer than the declared width bytes remain in the input, the decoder MUST TRAP(SHORT_READ) rather than zero-extending, right-aligning, or returning a partial value.
+- **Zero rule**: zero is a value, not absence. `u16` `0` is `0x0000`, `u32` `0` is `0x00000000`, and `u64` `0` is eight zero bytes. A zero integer is distinct from an absent field: a field that is not present is not serialized at all, and a decoder MUST NOT interpret a zero-encoded integer as "field absent". Protocols in which zero carries meaning (for example RFC-0985 and RFC-0855, where a zero value means unlimited in one field and permanent in another) depend on this distinction.
+- **No signed counterparts**: DCS defines no `i16`, `i32`, or `i64` primitive. Signed values continue to use the 16-byte `i128` encoding (RFC-0110), and the enum integer-payload rule below is unchanged: enum integer payloads MUST still use the 16-byte `i128` big-endian encoding.
+- **Existing encodings unchanged**: this subsection states the `u32` encoding that the length prefixes (Core Principle 3) and struct field identifiers already use. No byte sequence specified elsewhere in this RFC decodes differently as a result of this subsection.
+- Type context comes from the struct schema, as it does for Option: a `u16`, `u32`, or `u64` value is unambiguous only within a typed container whose schema declares the width. Bare concatenation of differently-typed primitives is prohibited for the same reason bare Option concatenation is.
 
 ### Composite Serialization
 
@@ -370,10 +400,12 @@ DCS provides a canonical, deterministic serialization format for all protocol da
 **Type Context Requirement:** Option serialization MUST be within a typed container.
 
 `Option<DQA>::None` and `Option<STRING>::None` both encode as `0x00`. This is safe when:
+
 1. The Option is a field within a struct with explicit type context
 2. OR the Option is the top-level serialized value with type context implied by protocol
 
 **Unsafe scenarios:**
+
 - Concatenating `Option<DQA>::None || Option<STRING>::None` produces ambiguous bytes
 - This is prohibited unless additional type tags are added
 
@@ -414,6 +446,7 @@ Structs serialize fields in **declared order** (Core Principle 2). Field identif
 - **Deserialization is schema-driven.** The receiver MUST know the expected field sequence from the struct schema. A field_id not present in the schema MUST cause a TRAP(UNKNOWN_FIELD). Trailing bytes after the last expected field MUST cause a TRAP(TRAILING_DATA).
 
 **Example struct:**
+
 ```rust
 struct Person {
     id: u32,      // field_id = 1
@@ -441,6 +474,7 @@ struct Person {
 - Per RFC-0112: DVEC ordering is by index
 
 **Length Prefix Contexts:**
+
 - Production wire format: `u32_be(elements.len())` — supports up to 2³²-1 elements
 - Production limit: N ≤ 64 (per RFC-0112 §Production Limitations)
 - Note: RFC-0112's verification probe uses a compact 1-byte length encoding internally, but this is probe-specific and not a DCS serialization rule.
@@ -450,6 +484,7 @@ struct Person {
 **DMAT Ordering Invariant (per RFC-0113):**
 
 The data array MUST be in row-major order. Serialization assumes:
+
 - element(i, j) = data[i * cols + j]
 - Row 0: elements 0 to cols-1
 - Row 1: elements cols to 2*cols-1
@@ -479,11 +514,11 @@ The data array MUST be in row-major order. Serialization assumes:
 
 RFC-0105 defines two distinct contexts:
 
-| Context | Canonicalization | Reference |
-|---------|-----------------|-----------|
-| Consensus/state hashing | MUST canonicalize | RFC-0126 §serialize_dqa |
-| SQL column storage | Retain column scale | RFC-0105 §SQL Column Scale Semantics |
-| VM intermediate registers | MAY defer | RFC-0105 §Lazy Canonicalization |
+| Context                   | Canonicalization    | Reference                            |
+| ------------------------- | ------------------- | ------------------------------------ |
+| Consensus/state hashing   | MUST canonicalize   | RFC-0126 §serialize_dqa              |
+| SQL column storage        | Retain column scale | RFC-0105 §SQL Column Scale Semantics |
+| VM intermediate registers | MAY defer           | RFC-0105 §Lazy Canonicalization      |
 
 **SQL Storage Rule:** Values stored in SQL columns retain the column's declared scale, NOT the canonical form. A value like `1.200000` with column scale 6 is stored as `{value: 1200000, scale: 6}`, not canonicalized to `{value: 12, scale: 1}`.
 
@@ -524,6 +559,7 @@ Implementations MUST NOT canonicalize SQL column values before storage.
 ```
 
 **TRAP Conditions:**
+
 - `scale > 18`: TRAP(INVALID_SCALE)
 - Trailing zeros in non-zero value: MUST canonicalize before serialization
 - Value does not fit in i64 after canonicalization: TRAP(OVERFLOW)
@@ -533,10 +569,10 @@ Implementations MUST NOT canonicalize SQL column values before storage.
 
 **TRAP Sentinel Definitions (Cross-RFC Reference)**
 
-| Context | Type | TRAP Encoding | Reference |
-|---------|------|---------------|-----------|
-| Numeric operations (DQA, DVEC, DMAT) | Scalar | 24-byte per RFC-0111 §Canonical Byte Format: `[version:1=0x01][reserved:3=0x00][scale:1=0xFF][reserved:3=0x00][mantissa:16=i64::MIN]` | RFC-0111 §Canonical Byte Format |
-| Non-numeric DCS (bool, enum tags) | Primitive | 1-byte: `0xFF` | RFC-0126 |
+| Context                              | Type      | TRAP Encoding                                                                                                                         | Reference                       |
+| ------------------------------------ | --------- | ------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| Numeric operations (DQA, DVEC, DMAT) | Scalar    | 24-byte per RFC-0111 §Canonical Byte Format: `[version:1=0x01][reserved:3=0x00][scale:1=0xFF][reserved:3=0x00][mantissa:16=i64::MIN]` | RFC-0111 §Canonical Byte Format |
+| Non-numeric DCS (bool, enum tags)    | Primitive | 1-byte: `0xFF`                                                                                                                        | RFC-0126                        |
 
 > **Note**: TRAP values should not reach serialization. They TRAP at the point of detection. The TRAP sentinel is used only in probe encodings where an operation's result is an error state.
 
@@ -557,6 +593,7 @@ The authoritative numeric TRAP format is defined in RFC-0111 §Canonical Byte Fo
 ```
 
 **Rust pseudocode:**
+
 ```
  serialize_trap_numeric() -> Vec<u8> {
      // 24-byte format per RFC-0111 §Canonical Byte Format
@@ -573,6 +610,7 @@ The authoritative numeric TRAP format is defined in RFC-0111 §Canonical Byte Fo
 ```
 
 **Byte layout (24 bytes):**
+
 ```
 0x01 0x00 0x00 0x00 0xFF 0x00 0x00 0x00 0xFF 0xFF 0xFF 0xFF 0xFF 0xFF 0xFF 0xFF 0x80 0x00 0x00 0x00 0x00 0x00 0x00 0x00
 ^^^  ^^^^^^^^^^^^^^^^^  ^^^  ^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -582,6 +620,7 @@ ver  reserved          scale reserved          mantissa upper (8 bytes = 0xFF)  
 **BIGINT TRAP Note:** RFC-0110 does not define a serialized BIGINT TRAP sentinel. Operations that overflow or have invalid inputs TRAP at the point of detection — they do not produce a serialized value. The `0xDEAD...` notation in RFC-0110's probe entries indicates "expected result is TRAP", not a serialized encoding.
 
 **Non-Numeric TRAP Encoding (RFC-0126):**
+
 ```
  serialize_trap_primitive() -> Vec<u8> {
      [0xFF]  // 1 byte: TRAP sentinel for bool, enum tags
@@ -593,6 +632,7 @@ ver  reserved          scale reserved          mantissa upper (8 bytes = 0xFF)  
 **Valid values:** Only `0x00` (false) and `0x01` (true) are valid.
 
 **Deserialization behavior for invalid values:**
+
 - Upon receiving `0xFF` or any other byte ≠ `0x00` or `0x01`:
   - MUST TRAP immediately (deterministic failure)
   - No partial deserialization, no error return
@@ -622,24 +662,24 @@ root = MerkleRoot(leaf_0, leaf_1, ..., leaf_15)
 
 #### Probe Entries
 
-| Index | Type | Description | Input | Expected Serialization |
-|-------|------|-------------|-------|----------------------|
-| 0 | DQA | Positive canonicalization | `DQA(1000, 3)` → canonicalize → `DQA(1, 0)` | 8 bytes value + 1 byte scale + 7 bytes reserved |
-| 1 | DQA | Negative canonicalization | `DQA(-5000, 4)` → canonicalize → `DQA(-5, 1)` | 8 bytes value + 1 byte scale + 7 bytes reserved |
-| 2 | DVEC | Length + index ordering | `[1, 2, 3]` | `0x00000003` + 3× DQA elements |
-| 3 | DMAT | Row-major traversal | `[[1, 2], [3, 4]]` (2×2) | rows + cols + 4× DQA elements |
-| 4 | String | UTF-8 encoding | `"hello"` | `0x00000005` + UTF-8 bytes |
-| 5 | Option | None | `None` | `0x00` |
-| 6 | Option | Some(true) | `Some(true)` | `0x01` + `0x01` |
-| 7 | Enum | Tagged variant (i128 payload) | `Variant2(42)` | `0x02` + i128 encoding of 42 (16 bytes) |
-| 8 | Bool | True | `true` | `0x01` |
-| 9 | Bool | False | `false` | `0x00` |
-| 10 | TRAP | Numeric (24-byte) | Numeric TRAP | 24 bytes per RFC-0112 |
-| 11 | TRAP | Bool (1-byte) | Invalid bool `0xFF` | `0xFF` (TRAP sentinel) |
-| 12 | I128 | Positive | `42` | 16 bytes big-endian |
-| 13 | I128 | Negative | `-42` | 16 bytes big-endian |
-| 14 | BIGINT | Positive | `42` | RFC-0110 BigIntEncoding (16 bytes) |
-| 15 | DFP | Positive Normal | `42.0` | RFC-0104 DfpEncoding (24 bytes) |
+| Index | Type   | Description                   | Input                                         | Expected Serialization                          |
+| ----- | ------ | ----------------------------- | --------------------------------------------- | ----------------------------------------------- |
+| 0     | DQA    | Positive canonicalization     | `DQA(1000, 3)` → canonicalize → `DQA(1, 0)`   | 8 bytes value + 1 byte scale + 7 bytes reserved |
+| 1     | DQA    | Negative canonicalization     | `DQA(-5000, 4)` → canonicalize → `DQA(-5, 1)` | 8 bytes value + 1 byte scale + 7 bytes reserved |
+| 2     | DVEC   | Length + index ordering       | `[1, 2, 3]`                                   | `0x00000003` + 3× DQA elements                  |
+| 3     | DMAT   | Row-major traversal           | `[[1, 2], [3, 4]]` (2×2)                      | rows + cols + 4× DQA elements                   |
+| 4     | String | UTF-8 encoding                | `"hello"`                                     | `0x00000005` + UTF-8 bytes                      |
+| 5     | Option | None                          | `None`                                        | `0x00`                                          |
+| 6     | Option | Some(true)                    | `Some(true)`                                  | `0x01` + `0x01`                                 |
+| 7     | Enum   | Tagged variant (i128 payload) | `Variant2(42)`                                | `0x02` + i128 encoding of 42 (16 bytes)         |
+| 8     | Bool   | True                          | `true`                                        | `0x01`                                          |
+| 9     | Bool   | False                         | `false`                                       | `0x00`                                          |
+| 10    | TRAP   | Numeric (24-byte)             | Numeric TRAP                                  | 24 bytes per RFC-0112                           |
+| 11    | TRAP   | Bool (1-byte)                 | Invalid bool `0xFF`                           | `0xFF` (TRAP sentinel)                          |
+| 12    | I128   | Positive                      | `42`                                          | 16 bytes big-endian                             |
+| 13    | I128   | Negative                      | `-42`                                         | 16 bytes big-endian                             |
+| 14    | BIGINT | Positive                      | `42`                                          | RFC-0110 BigIntEncoding (16 bytes)              |
+| 15    | DFP    | Positive Normal               | `42.0`                                        | RFC-0104 DfpEncoding (24 bytes)                 |
 
 **Note:** Entry 4 (DMAT column-major) was removed because serialization output is indistinguishable for valid row-major input. DMAT input validation ensures data is stored row-major per RFC-0113.
 
@@ -683,66 +723,81 @@ fn merkle_root(leaves: Vec<Vec<u8>>) -> [u8; 32] {
 #### Probe Entry Details
 
 **Entry 0: DQA Canonicalization (Positive)**
+
 - Input: `DQA(1000, 3)`
 - Canonicalize: `1000 × 10^-3 = 1.0 → DQA(1, 0)` (strip trailing zeros)
 - Serialize: `value=1 (8 bytes BE per RFC-0105) || scale=0 || reserved=7 bytes zero`
 
 **Entry 1: DQA Canonicalization (Negative)**
+
 - Input: `DQA(-5000, 4)`
 - Canonicalize: `-5000 × 10^-4 = -0.5 → DQA(-5, 1)` (strip trailing zeros: -5000→-500→-50→-5)
 - Serialize: `value=-5 (8 bytes BE per RFC-0105) || scale=1 || reserved=7 bytes zero`
 
 **Entry 2: DVEC Serialization**
+
 - Input: `DVEC [DQA(1,0), DQA(2,0), DQA(3,0)]`
 - Serialize: `length=3 (4 bytes) || DQA(1,0) || DQA(2,0) || DQA(3,0)`
 
 **Entry 3: DMAT Serialization (Row-Major)**
+
 - Input: `DMAT 2×2 [[DQA(1,0), DQA(2,0)], [DQA(3,0), DQA(4,0)]]`
 - Layout: `[1, 2, 3, 4]` (row 0: [1,2], row 1: [3,4])
 - Serialize: `rows=2 (4 bytes) || cols=2 (4 bytes) || DQA(1,0) || DQA(2,0) || DQA(3,0) || DQA(4,0)`
 
 **Entry 4: String Serialization**
+
 - Input: `"hello"`
 - UTF-8: `[0x68, 0x65, 0x6C, 0x6C, 0x6F]`
 - Serialize: `length=5 (4 bytes) || UTF-8 bytes`
 
 **Entry 5: Option::None**
+
 - Serialize: `0x00`
 
 **Entry 6: Option::Some(true)**
+
 - Some: `0x01 || serialize(true)`
 - Serialize: `0x01 || 0x01`
 
 **Entry 7: Enum::Variant2(42)**
+
 - Tag: `2`
 - Payload: `serialize(42)` = i128 big-endian (16 bytes): `0x0000000000000000000000000000002A`
 - Serialize: `0x02 || [16 bytes i128 encoding of 42]`
 
 **Entry 8: Bool True**
+
 - Serialize: `0x01`
 
 **Entry 9: Bool False**
+
 - Serialize: `0x00`
 
 **Entry 10: Numeric TRAP (24-byte per RFC-0111)**
+
 - Format: `[version:1=0x01][reserved:3=0x00][scale:1=0xFF][reserved:3=0x00][mantissa:16]`
 - Mantissa: i64::MIN as signed i128 = -9223372036854775808 = `0xffffffffffffffff8000000000000000` (negative)
 - Serialize: `0x01 0x00 0x00 0x00 0xFF 0x00 0x00 0x00 0x00...0x00 0x80...0x00`
 
 **Entry 11: Bool TRAP (1-byte)**
+
 - Input: `0xFF` (not 0x00 or 0x01)
 - TRAP at validation, serialize TRAP sentinel
 - Serialize: `0xFF`
 
 **Entry 12: I128 Positive (42)**
+
 - Format: 16 bytes big-endian two's complement
 - Serialize: `0x0000000000000000000000000000002A`
 
 **Entry 13: I128 Negative (-42)**
+
 - Format: 16 bytes big-endian two's complement
 - Serialize: `0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFD6`
 
 **Entry 14: BIGINT Serialization (per RFC-0110)**
+
 - Input: `BigInt(42)`
 - Format: `[version:1][sign:1][reserved:2][num_limbs:1][reserved:3][limbs:n×8]`
 - BigInt(42) = limbs=[42], sign=false, num_limbs=1
@@ -751,6 +806,7 @@ fn merkle_root(leaves: Vec<Vec<u8>>) -> [u8; 32] {
 - Total: 16 bytes
 
 **Entry 15: DFP Serialization (per RFC-0104)**
+
 - Input: `DFP(42.0)` = mantissa=42, exponent=0, class=Normal(0), sign=positive(0)
 - Format: `[mantissa:16][exponent:4][class_sign:4]`
 - DfpEncoding: `0x0000000000000000000000000000002A || 0x00000000 || 0x00000000`
@@ -758,6 +814,7 @@ fn merkle_root(leaves: Vec<Vec<u8>>) -> [u8; 32] {
 - **Note:** RFC-0104 §DfpEncoding defines `class=0` as Normal (not 1). Some RFC-0104 probe comments incorrectly label Normal as class=1, but the authoritative `from_dfp()` implementation maps Normal→0. RFC-0126 Entry 15 uses the correct class=0 encoding.
 
 **Entry 16: Struct Serialization (Field Ordering)**
+
 - Input: `struct Person { id: u32=42, name: String="alice", balance: DQA=1.0 }`
 - Declared order: id (field_id=1), name (field_id=2), balance (field_id=3)
 - Serialization:
@@ -794,13 +851,13 @@ To ensure identical serialization across implementations:
 
 ### Relationship to Other RFCs
 
-| RFC | Relationship |
-|-----|--------------|
-| RFC-0104 (DFP) | Decimal floating-point, DfpEncoding, deterministic NaN |
-| RFC-0105 (DQA) | Canonicalization rules, TRAP sentinel |
+| RFC               | Relationship                                           |
+| ----------------- | ------------------------------------------------------ |
+| RFC-0104 (DFP)    | Decimal floating-point, DfpEncoding, deterministic NaN |
+| RFC-0105 (DQA)    | Canonicalization rules, TRAP sentinel                  |
 | RFC-0110 (BIGINT) | Integer structure, little-endian limbs, BigIntEncoding |
-| RFC-0112 (DVEC) | Vector structure, index ordering |
-| RFC-0113 (DMAT) | Matrix structure, row-major ordering |
+| RFC-0112 (DVEC)   | Vector structure, index ordering                       |
+| RFC-0113 (DMAT)   | Matrix structure, row-major ordering                   |
 
 ## Error Handling
 
@@ -808,31 +865,32 @@ To ensure identical serialization across implementations:
 
 All serialization errors are fatal (TRAP). See authoritative RFCs for specific error codes:
 
-| Error Domain | Authoritative RFC |
-|--------------|-------------------|
-| BIGINT errors | RFC-0110 |
-| DQA errors | RFC-0105 |
-| DFP errors | RFC-0104 |
+| Error Domain  | Authoritative RFC |
+| ------------- | ----------------- |
+| BIGINT errors | RFC-0110          |
+| DQA errors    | RFC-0105          |
+| DFP errors    | RFC-0104          |
 
 ### JSON Serialization Errors
 
-| Error | Condition |
-|-------|-----------|
-| JSON_INVALID_UTF8 | Input not valid UTF-8 |
-| JSON_INVALID_NUMBER | Number formatting violation |
-| JSON_KEY_ORDER_VIOLATION | Keys not lexicographically sorted |
-| JSON_WHITESPACE_VIOLATION | Extra whitespace detected |
+| Error                     | Condition                         |
+| ------------------------- | --------------------------------- |
+| JSON_INVALID_UTF8         | Input not valid UTF-8             |
+| JSON_INVALID_NUMBER       | Number formatting violation       |
+| JSON_KEY_ORDER_VIOLATION  | Keys not lexicographically sorted |
+| JSON_WHITESPACE_VIOLATION | Extra whitespace detected         |
 
 ### DCS Serialization Errors
 
-| Error | Condition |
-|-------|-----------|
-| DCS_INVALID_BOOL | Bool value not 0x00 or 0x01 |
-| DCS_INVALID_SCALE | DQA scale > 18 |
-| DCS_NON_CANONICAL | DQA value has trailing zeros (must canonicalize first) |
-| DCS_OVERFLOW | DQA value exceeds i64 range after canonicalization |
-| DCS_INVALID_UTF8 | String not valid UTF-8 |
-| DCS_LENGTH_OVERFLOW | String/Bytes length exceeds 2^32 - 1 |
+| Error               | Condition                                                                            |
+| ------------------- | ------------------------------------------------------------------------------------ |
+| DCS_INVALID_BOOL    | Bool value not 0x00 or 0x01                                                          |
+| DCS_INVALID_SCALE   | DQA scale > 18                                                                       |
+| DCS_NON_CANONICAL   | DQA value has trailing zeros (must canonicalize first)                               |
+| DCS_OVERFLOW        | DQA value exceeds i64 range after canonicalization                                   |
+| DCS_INVALID_UTF8    | String not valid UTF-8                                                               |
+| DCS_LENGTH_OVERFLOW | String/Bytes length exceeds 2^32 - 1                                                 |
+| DCS_SHORT_READ      | Fixed-width primitive (u16/u32/u64) decoded from fewer bytes than its declared width |
 
 ## Test Vectors
 
@@ -840,21 +898,21 @@ All serialization errors are fatal (TRAP). See authoritative RFCs for specific e
 
 Test vectors are defined in each authoritative RFC:
 
-| Encoding | Authoritative RFC |
-|----------|-------------------|
-| I128Encoding | RFC-0110 (§Test Vectors) |
+| Encoding       | Authoritative RFC        |
+| -------------- | ------------------------ |
+| I128Encoding   | RFC-0110 (§Test Vectors) |
 | BigIntEncoding | RFC-0110 (§Test Vectors) |
-| DqaEncoding | RFC-0105 (§Test Vectors) |
-| DfpEncoding | RFC-0104 (§Test Vectors) |
+| DqaEncoding    | RFC-0105 (§Test Vectors) |
+| DfpEncoding    | RFC-0104 (§Test Vectors) |
 
 ### JSON Serialization
 
-| Input | Canonical Output |
-|-------|-----------------|
-| `{"b":2,"a":1}` | `{"a":1,"b":2}` |
-| `{"x":1e2}` | `{"x":100}` |
-| `{"x":+1}` | `{"x":1}` |
-| `{"x":01}` | ERROR |
+| Input             | Canonical Output                          |
+| ----------------- | ----------------------------------------- |
+| `{"b":2,"a":1}`   | `{"a":1,"b":2}`                           |
+| `{"x":1e2}`       | `{"x":100}`                               |
+| `{"x":+1}`        | `{"x":1}`                                 |
+| `{"x":01}`        | ERROR                                     |
 | `{"a":["b","a"]}` | `{"a":["b","a"]}` (array order preserved) |
 
 ## Security Considerations
@@ -877,43 +935,45 @@ Test vectors are defined in each authoritative RFC:
 
 ### Review History
 
-| Version | Date | Changes |
-|---------|------|---------|
-| 1.0 | 2026-03-16 | Initial draft with duplicated definitions |
-| 1.1 | 2026-03-16 | Removed duplicated definitions, now references authoritative RFCs |
-| 1.2 | 2026-03-16 | Added Part 2: JSON Serialization for RFC-0903 compatibility |
-| 2.0 | 2026-03-19 | Added Part 3: Deterministic Canonical Serialization (DCS), 9-entry Merkle probe |
-| 2.1 | 2026-03-19 | Adversarial review fixes: TRAP sentinel unification, DFP bit layout, SQL storage exception, probe expansion to 16 entries |
-| 2.2 | 2026-03-20 | CRIT-1/2/3/4 fix: probe count 16, TRAP 24-byte layout, DQA i64 explicit, enum i128 payload; HIGH-1/2/3/4/5 fix: JSON whitespace, BIGINT TRAP 12-byte, Merkle domain sep, string 1MB limit, DFP exception; MED-1/5 fix: known issues, Chinese char removed |
-| 2.3 | 2026-03-20 | CRIT-1 NEW: RFC-0111 added as required dependency; CRIT-2 NEW: Numeric TRAP corrected to RFC-0111 24-byte format; HIGH-1 NEW: DVEC 1-byte length clarified as probe-specific; HIGH-3 NEW: RFC-0111 cited as TRAP authority; MED-1 NEW: BigInt limb byte order corrected to little-endian; DCS_OVERFLOW error description fixed |
-| 2.4 | 2026-03-20 | CRIT-2/3 FIX: TRAP mantissa corrected to negative i64::MIN; CRIT-6: Core Principle 5 DFP exception clarified; NEW-CRIT-1: Probe scope disclosure added; MED-7/8/9: Known Issues populated; MED-11: Scheduling note added; HIGH-5: Entry 15 RFC-0104 Normal class note added |
-| 2.5 | 2026-03-20 | Added Entry 16 (Struct field ordering); Struct serialization format defined; MED-7: Struct field ordering now tested; MED-6: RFC-0105 Dqa::new() canonicalization clarified; RFC-0111 Optional duplicate removed; RFC-0104 Normal class comment fixed |
-| 2.5.1 | 2026-03-20 | Post-review prose fixes: TRAP box description corrected (upper vs lower 8 bytes); Struct deserialization schema-driven TRAP rules added; Entries 5/9 duplicate leaf hash noted in Known Issues |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                        |
+| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1.0     | 2026-03-16 | Initial draft with duplicated definitions                                                                                                                                                                                                                                                                                      |
+| 1.1     | 2026-03-16 | Removed duplicated definitions, now references authoritative RFCs                                                                                                                                                                                                                                                              |
+| 1.2     | 2026-03-16 | Added Part 2: JSON Serialization for RFC-0903 compatibility                                                                                                                                                                                                                                                                    |
+| 2.0     | 2026-03-19 | Added Part 3: Deterministic Canonical Serialization (DCS), 9-entry Merkle probe                                                                                                                                                                                                                                                |
+| 2.1     | 2026-03-19 | Adversarial review fixes: TRAP sentinel unification, DFP bit layout, SQL storage exception, probe expansion to 16 entries                                                                                                                                                                                                      |
+| 2.2     | 2026-03-20 | CRIT-1/2/3/4 fix: probe count 16, TRAP 24-byte layout, DQA i64 explicit, enum i128 payload; HIGH-1/2/3/4/5 fix: JSON whitespace, BIGINT TRAP 12-byte, Merkle domain sep, string 1MB limit, DFP exception; MED-1/5 fix: known issues, Chinese char removed                                                                      |
+| 2.3     | 2026-03-20 | CRIT-1 NEW: RFC-0111 added as required dependency; CRIT-2 NEW: Numeric TRAP corrected to RFC-0111 24-byte format; HIGH-1 NEW: DVEC 1-byte length clarified as probe-specific; HIGH-3 NEW: RFC-0111 cited as TRAP authority; MED-1 NEW: BigInt limb byte order corrected to little-endian; DCS_OVERFLOW error description fixed |
+| 2.4     | 2026-03-20 | CRIT-2/3 FIX: TRAP mantissa corrected to negative i64::MIN; CRIT-6: Core Principle 5 DFP exception clarified; NEW-CRIT-1: Probe scope disclosure added; MED-7/8/9: Known Issues populated; MED-11: Scheduling note added; HIGH-5: Entry 15 RFC-0104 Normal class note added                                                    |
+| 2.5     | 2026-03-20 | Added Entry 16 (Struct field ordering); Struct serialization format defined; MED-7: Struct field ordering now tested; MED-6: RFC-0105 Dqa::new() canonicalization clarified; RFC-0111 Optional duplicate removed; RFC-0104 Normal class comment fixed                                                                          |
+| 2.5.1   | 2026-03-20 | Post-review prose fixes: TRAP box description corrected (upper vs lower 8 bytes); Struct deserialization schema-driven TRAP rules added; Entries 5/9 duplicate leaf hash noted in Known Issues                                                                                                                                 |
+| 2.6.0   | 2026-12-11 | Added u16/u32/u64 fixed-width unsigned integer primitives to Part 3 (additive; no existing encoding changed) so RFC-0985's governance proposal preimage integer fields have a specified deterministic encoding; DCS_SHORT_READ error code added                                                                                |
 
 ### Known Issues
 
 The following issues are acknowledged limitations and do not block conformance:
 
-| ID | Description |
-|----|-------------|
-| CRIT-4 | DCS probe DQA elements (entries 0-3) use 16-byte native DqaEncoding per RFC-0105. RFC-0112's DVEC probe uses 24-byte promoted format for DQA elements. Implementations conformant to RFC-0112 will produce different leaf hashes for these entries. |
-| MED-8 | DQA(0,0) and already-canonical DQA untested in probe |
-| MED-9 | RFC-0113 Global TRAP Invariant (row-major TRAP ordering) not documented in RFC-0126 |
-| — | Entries 5 (Option::None) and 9 (Bool false) produce identical leaf hashes (`6e340b9c…`) because both encode to single byte `0x00`. Domain-separated leaf hashing prevents Merkle root collision. Implementations that check "all leaf hashes must be unique" will incorrectly flag this — it is safe by design. |
+| ID     | Description                                                                                                                                                                                                                                                                                                     |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CRIT-4 | DCS probe DQA elements (entries 0-3) use 16-byte native DqaEncoding per RFC-0105. RFC-0112's DVEC probe uses 24-byte promoted format for DQA elements. Implementations conformant to RFC-0112 will produce different leaf hashes for these entries.                                                             |
+| MED-8  | DQA(0,0) and already-canonical DQA untested in probe                                                                                                                                                                                                                                                            |
+| MED-9  | RFC-0113 Global TRAP Invariant (row-major TRAP ordering) not documented in RFC-0126                                                                                                                                                                                                                             |
+| —      | Entries 5 (Option::None) and 9 (Bool false) produce identical leaf hashes (`6e340b9c…`) because both encode to single byte `0x00`. Domain-separated leaf hashing prevents Merkle root collision. Implementations that check "all leaf hashes must be unique" will incorrectly flag this — it is safe by design. |
 
 ## Version History
 
-| Version | Date | Author | Changes |
-|---------|------|--------|---------|
-| 1.0 | 2026-03-16 | CipherOcto | Initial draft with duplicated definitions |
-| 1.1 | 2026-03-16 | CipherOcto | Removed duplication - references authoritative RFCs |
-| 1.2 | 2026-03-16 | CipherOcto | Added JSON Serialization (Part 2) for RFC-0903 |
-| 2.0 | 2026-03-19 | CipherOcto | Added Part 3: Deterministic Canonical Serialization (DCS) |
-| 2.1 | 2026-03-19 | CipherOcto | Adversarial review fixes: CRIT-1/2/3/4, HIGH-1/2/3/4/5, MED-1/2/3 |
-| 2.2 | 2026-03-20 | CipherOcto | CRIT-1/2/3/4: probe count 16, TRAP 24-byte, DQA i64, enum i128; HIGH-1/2/3/4/5: JSON whitespace, BIGINT TRAP 12-byte, Merkle domain sep, string 1MB, DFP exception; MED-1/5: known issues, Chinese char removed |
-| 2.3 | 2026-03-20 | CipherOcto | CRIT-1 NEW: RFC-0111 added as required dependency; CRIT-2 NEW: Numeric TRAP corrected to RFC-0111 24-byte format; HIGH-1 NEW: DVEC 1-byte length clarified as probe-specific; HIGH-3 NEW: RFC-0111 cited as TRAP authority; MED-1 NEW: BigInt limb byte order corrected to little-endian; DCS_OVERFLOW error description fixed |
-| 2.4 | 2026-03-20 | CipherOcto | CRIT-2/3: TRAP mantissa negative; CRIT-6: DFP exception clarified; NEW-CRIT-1: probe scope; MED-7/8/9: known issues; MED-11: scheduling; HIGH-5: Entry 15 RFC-0104 note |
-| 2.5.1 | 2026-03-20 | CipherOcto | Post-review prose fixes: TRAP box description corrected (upper vs lower 8 bytes); Struct deserialization schema-driven TRAP rules added; Entries 5/9 duplicate leaf hash noted in Known Issues |
+| Version | Date       | Author     | Changes                                                                                                                                                                                                                                                                                                                                                                                |
+| ------- | ---------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.0     | 2026-03-16 | CipherOcto | Initial draft with duplicated definitions                                                                                                                                                                                                                                                                                                                                              |
+| 1.1     | 2026-03-16 | CipherOcto | Removed duplication - references authoritative RFCs                                                                                                                                                                                                                                                                                                                                    |
+| 1.2     | 2026-03-16 | CipherOcto | Added JSON Serialization (Part 2) for RFC-0903                                                                                                                                                                                                                                                                                                                                         |
+| 2.0     | 2026-03-19 | CipherOcto | Added Part 3: Deterministic Canonical Serialization (DCS)                                                                                                                                                                                                                                                                                                                              |
+| 2.1     | 2026-03-19 | CipherOcto | Adversarial review fixes: CRIT-1/2/3/4, HIGH-1/2/3/4/5, MED-1/2/3                                                                                                                                                                                                                                                                                                                      |
+| 2.2     | 2026-03-20 | CipherOcto | CRIT-1/2/3/4: probe count 16, TRAP 24-byte, DQA i64, enum i128; HIGH-1/2/3/4/5: JSON whitespace, BIGINT TRAP 12-byte, Merkle domain sep, string 1MB, DFP exception; MED-1/5: known issues, Chinese char removed                                                                                                                                                                        |
+| 2.3     | 2026-03-20 | CipherOcto | CRIT-1 NEW: RFC-0111 added as required dependency; CRIT-2 NEW: Numeric TRAP corrected to RFC-0111 24-byte format; HIGH-1 NEW: DVEC 1-byte length clarified as probe-specific; HIGH-3 NEW: RFC-0111 cited as TRAP authority; MED-1 NEW: BigInt limb byte order corrected to little-endian; DCS_OVERFLOW error description fixed                                                         |
+| 2.4     | 2026-03-20 | CipherOcto | CRIT-2/3: TRAP mantissa negative; CRIT-6: DFP exception clarified; NEW-CRIT-1: probe scope; MED-7/8/9: known issues; MED-11: scheduling; HIGH-5: Entry 15 RFC-0104 note                                                                                                                                                                                                                |
+| 2.5.1   | 2026-03-20 | CipherOcto | Post-review prose fixes: TRAP box description corrected (upper vs lower 8 bytes); Struct deserialization schema-driven TRAP rules added; Entries 5/9 duplicate leaf hash noted in Known Issues                                                                                                                                                                                         |
+| 2.6.0   | 2026-12-11 | CipherOcto | Added fixed-width unsigned integer primitives u16/u32/u64 (big-endian, no length prefix, single canonical form, zero-is-a-value, short read TRAPs) so integer fields such as those in RFC-0985's governance proposal preimage have a specified deterministic encoding; the existing u32 encoding is restated, not changed; no signed primitives added; DCS_SHORT_READ error code added |
 
 ## Compatibility
 
@@ -950,11 +1010,11 @@ The following issues are acknowledged limitations and do not block conformance:
 
 ## References
 
-- [RFC-0104: Deterministic Floating-Point](../draft/numeric/0104-deterministic-floating-point.md)
-- [RFC-0105: Deterministic Quant Arithmetic](../accepted/numeric/0105-deterministic-quant-arithmetic.md)
-- [RFC-0110: Deterministic BIGINT](../accepted/numeric/0110-deterministic-bigint.md)
-- [RFC-0111: Deterministic DECIMAL](../draft/numeric/0111-deterministic-decimal.md) (planned)
-- [RFC-0112: Deterministic Vectors](../accepted/numeric/0112-deterministic-vectors.md)
-- [RFC-0113: Deterministic Matrices](../accepted/numeric/0113-deterministic-matrices.md)
-- [RFC-0903: Virtual API Key System](../final/economics/0903-virtual-api-key-system.md)
-- [DCS Probe Script: compute_dcs_probe_root.py](../../scripts/compute_dcs_probe_root.py)
+- [RFC-0104: Deterministic Floating-Point](0104-deterministic-floating-point.md)
+- [RFC-0105: Deterministic Quant Arithmetic](0105-deterministic-quant-arithmetic.md)
+- [RFC-0110: Deterministic BIGINT](0110-deterministic-bigint.md)
+- [RFC-0111: Deterministic DECIMAL](0111-deterministic-decimal.md)
+- [RFC-0112: Deterministic Vectors](0112-deterministic-vectors.md)
+- [RFC-0113: Deterministic Matrices](0113-deterministic-matrices.md)
+- [RFC-0903: Virtual API Key System](../../final/economics/0903-virtual-api-key-system.md)
+- [DCS Probe Script: compute_dcs_probe_root.py](../../../scripts/compute_dcs_probe_root.py)

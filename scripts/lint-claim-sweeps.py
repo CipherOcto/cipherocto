@@ -125,6 +125,15 @@ CLAIMS: list[Claim] = [
         authoritative="rfcs/draft/networking/0985-the-configuration-carrier.md:1199; crates/octo-ident/src/registry.rs:274-282",
         stale=[
             r"`ChainId` already key the registry's rows",
+            # The same claim restated in other words. A claim registry matches
+            # phrasing, not meaning, so a restatement escapes a pattern that was
+            # written from the first site. This entry exists because that is how
+            # the second site survived the first sweep.
+            r"chain namespacing is already the row key",
+        ],
+        not_context=[
+            r"trait guarantee",
+            r"implementation property",
         ],
     ),
     Claim(
@@ -171,6 +180,45 @@ CLAIMS: list[Claim] = [
         authoritative="crates/octo-scope/src/lib.rs:71-72; rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md:116",
         stale=[
             r"canonical `0x0001\.\.=0x00FF` allocated by RFC",
+        ],
+    ),
+    Claim(
+        cid="scope-kind-band-is-0001-to-0004",
+        summary=(
+            "ScopeKind's canonical band is 0x0001..=0x0004 with 0x0005..=0x00FF reserved, "
+            "because RFC-0985 §C10 allocated IDENTITY at 0x0004. Asserted at five sites "
+            "across two RFCs, so a change to the band has five places to miss."
+        ),
+        authoritative="crates/octo-scope/src/lib.rs:64,67,71-72,83-84",
+        stale=[
+            r"canonical `0x0001\.\.=0x0003`",
+            r"reserved `0x0004\.\.=0x00FF`",
+            r"`0x0004\.\.=0x00FF` reserved",
+        ],
+        not_context=[
+            # The superseded band is quoted in the correction itself.
+            r"an earlier revision",
+            r"stopped being true",
+        ],
+    ),
+    Claim(
+        cid="decision-type-discriminants-are-one-based",
+        summary=(
+            "DecisionType is #[repr(u16)] with 1-based discriminants Admission=0x0001 "
+            "through ParticipantExpulsion=0x0007. A 0-based pin derives a different "
+            "proposal preimage for the same proposal."
+        ),
+        authoritative="crates/octo-governance-core/src/proposal.rs:77-89",
+        stale=[
+            r"Admission\s*=\s*0\b",
+            r"RoleAssignment\s*=\s*1\b",
+            r"ParticipantExpulsion\s*=\s*6\b",
+        ],
+        not_context=[
+            # A withdrawal or a citation of the source's own wrong doc comment.
+            r"an earlier revision",
+            r"withdrawn",
+            r"doc comment",
         ],
     ),
 ]

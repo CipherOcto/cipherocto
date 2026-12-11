@@ -119,6 +119,39 @@ The round-2 fix pass sweeps each claim across **every** site in **every**
 document in one change, and the guard proves the sweep is complete. The unit of
 work moves from the finding to the claim.
 
+## A limitation found while using it
+
+The guard matches **phrasing, not meaning**. A claim restated in different words
+escapes a pattern written from the first site, and that is not hypothetical — it
+happened during the round-2 fix pass.
+
+R2-0984-07 named two sites asserting that `ChainId` keys the registry's rows.
+The sweep corrected the site whose phrasing the guard matched (`0984:508-509`,
+"`ChainId` already key the registry's rows"). The second site, the §Implicit
+Assumptions Audit row, asserted the same claim in other words — "`octo-ident`'s
+chain namespacing is already the row key, which is what makes a chain a usable
+root" — and the guard reported it clean. It was found by reading the audit table,
+not by the guard.
+
+The fix was two-part, and both halves matter:
+
+1. The site was corrected to carry the trait-default caveat, which is the
+   load-bearing part of the finding.
+2. The phrasing was **registered in the guard**, so the next restatement of that
+   claim in those words is caught.
+
+**What this means for the adaptation.** The guard raises the floor — it makes a
+known claim's known phrasings sweepable and provable, which no review round could
+previously establish. It does not close the class. A claim nobody registered, or
+a registered claim restated in unregistered words, still escapes. The registry is
+a floor, not a proof of completeness, and the review lenses remain the mechanism
+that finds new claims.
+
+The registry grew from 8 claims to 10 during this pass for exactly this reason:
+the `ScopeKind` band (asserted at five sites across two RFCs) and the
+`DecisionType` discriminants were both unregistered claims that a future change
+could have missed.
+
 ## What this does not claim
 
 - It does not claim the guard covers every load-bearing claim. Eight are

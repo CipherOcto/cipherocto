@@ -1,7 +1,7 @@
 ---
 title: "RFC-0985: The Configuration Carrier"
 status: Draft
-version: 0.2.2
+version: 0.2.3
 created: 2026-12-11
 updated: 2026-12-11
 authors:
@@ -19,7 +19,7 @@ related:
 
 ## Status
 
-Draft (2026-12-11), v0.2.2.
+Draft (2026-12-11), v0.2.3.
 
 ## Authors
 
@@ -42,8 +42,8 @@ derives an operational key whose admission depends on a retention record whose
 unit is undefined. Both reach a decision that must be **carried by an artifact**.
 This RFC specifies those artifacts.
 
-The design follows four invariants that six external systems arrived at
-independently, surveyed in
+The design follows four invariants, surveyed across six external systems, four
+of which arrived at the four invariants independently, in
 `docs/research/2026-12-11-genesis-configuration-and-governance-amendment-precedents.md`:
 
 1. A privileged write is refused unless the caller's authority matches a value
@@ -385,6 +385,16 @@ time, so `blocks_per_epoch × block_time` cannot be compared to
 `epoch_length_ms` here. An implementation that added such a check would be
 inventing a block time this RFC does not specify.
 
+**The index this produces is agreed, but it is not monotone.** `ChainEpochSource`
+declares `monotonic: false` — _"A reorg can lower the finalized height, so the
+epoch can go backwards. The registry's fence is what refuses that."_
+(`crates/octo-time/src/epoch.rs:392-394`) — and the constructor's
+`max_reorg_depth` parameter bounds how deep a reorg may roll back before it is
+refused outright (`:288-301`). §C3.1.1 states the boundary rule that follows,
+and §C8.3's validity comparison reads the same index and inherits the same
+fence. An earlier revision of this section quoted the constructor's doc comment
+at length and omitted this caveat.
+
 ### C2 — the amendment write path
 
 ```rust
@@ -477,8 +487,18 @@ amendment_context(chain, proposal_id, params) =
                     dcs(struct { chain_id, proposal_id, params }))
 ```
 
-with the same pinned field ids as §C4.1.3. A proof is now valid for one chain,
-one proposal and one replacement value.
+**The context struct has its own field ids, pinned here.** An earlier revision
+borrowed "the same pinned field ids as §C4.1.3", which has no id for
+`proposal_id` or `params` — so the borrowed table could not encode this struct.
+The context struct's ids and encodings are:
+
+| Field         | Field id | DCS encoding                                                      |
+| ------------- | -------- | ----------------------------------------------------------------- |
+| `chain_id`    | `1`      | STRING — the `ChainId`'s inner literal, UTF-8, `u32_be` length    |
+| `proposal_id` | `2`      | BYTES — the 32-byte derived identity, `u32_be` length prefix      |
+| `params`      | `3`      | the `ChainParams` struct of §C1, encoded per §C4.1.3.2's id table |
+
+A proof is now valid for one chain, one proposal and one replacement value.
 
 **C2.2.1 — the write requires an approved proposal.** `amend_params` MUST refuse
 with `NoApprovedProposal` unless a proposal in `ProposalState::Approved` carries
@@ -492,8 +512,16 @@ introducing no authority of its own.
 **C2.2.2 — the epoch is not in the context, and must not be.** Binding the
 current epoch into the proof would let an approval lapse, which would make a
 decision's validity depend on when its executor ran. The replay protection is
-the proposal's identity and the pending entry it produces (§C3), not a
-timestamp.
+the proposal's own **terminal `ProposalState::Executed`** — `Executed` is a
+terminal state (`crates/octo-governance-core/src/proposal.rs:58`, and
+`is_terminal` at `:95-97`), so a proposal that has executed can never return to
+`Approved` and its payload can never be applied a second time.
+
+An earlier revision named "the pending entry it produces" as the replay
+protection. **That is withdrawn.** A passed `applies_at_epoch` is exactly when
+§C3.2.4 prunes the entry and frees the slot, so the pending entry stops
+existing at the moment the protection would be needed. The pending entry is the
+proposal's _record_; the terminal state is its _protection_.
 
 **C2.3 — the write does not apply.** `amend_params` returns a
 `PendingAmendment` and stores it. The active params do not change until the epoch
@@ -517,6 +545,29 @@ at least `proposed_at_epoch + amendment_delay_epochs`, and
 proposal and application sees one configuration. This is the property that makes
 "configured at genesis, changed by governance" true of an **interval** rather
 than of an instant.
+
+**C3.1.1 — the epoch index is monotone only up to a declared reorg depth, and a
+regression is refused rather than absorbed.** `ChainEpochSource` declares
+`monotonic: false` (`crates/octo-time/src/epoch.rs:392-394`: _"A reorg can lower
+the finalized height, so the epoch can go backwards. The registry's fence is
+what refuses that."_), and the constructor's `max_reorg_depth` bounds how deep a
+reorg may be before it is refused outright (`:288-301`). The epoch is therefore
+**agreed, and monotone only up to the chain's declared reorg depth** — not
+monotone.
+
+The rule this RFC adds at the boundary:
+
+| Situation                                                                          | What an implementation MUST do                                                                      |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| the observed epoch is below the highest epoch already read                         | refuse the read; the epoch registry's fence is the enforcement point, not this RFC's boundary       |
+| the observed epoch is below an entry's `applies_at_epoch` after that entry applied | refuse; an applied entry is never un-applied, and §C3.2.4's prune is not reversed                   |
+| the observed epoch regresses but stays at or above the high-water mark's fence     | nothing — the fence has already refused the regression, so the boundary sees a non-decreasing epoch |
+
+An implementation MUST NOT re-apply an entry whose boundary has already passed
+because the epoch went backwards. `active` is a function of the **highest**
+epoch at which the configuration was resolved, and a reader that resolves a
+lower epoch MUST refuse rather than rewind. §C8.3's validity comparison reads the
+same epoch index and inherits the same fence.
 
 **C3.2 — at most one pending entry per `applies_at_epoch`, and at most two
 entries overall.** An earlier revision said two amendments accepted in the same
@@ -609,15 +660,18 @@ pub struct ProposalIdentityInput<'a> {
     pub voting_opens_at_millis: u64,
     /// The voting window.
     pub voting_closes_at_millis: u64,
+    /// The emergency authority in force. Hashed because it can authorize an
+    /// outcome — see §C4.1.2.
+    pub emergency_authority: EmergencyAuthority,
 }
 
 pub fn proposal_id(input: &ProposalIdentityInput<'_>) -> [u8; 32] {
-    // BLAKE3-256( PROPOSAL_ID_DOMAIN ‖ dcs(struct of the nine fields) )
+    // BLAKE3-256( PROPOSAL_ID_DOMAIN ‖ dcs(struct of the ten fields) )
 }
 ```
 
 `PROPOSAL_ID_DOMAIN` is `cipherocto/governance-proposal-id/v1` — **36 bytes**,
-not 35 as an earlier revision of this section stated. The nine fields are
+not 35 as an earlier revision of this section stated. The ten fields are
 serialized as one DCS struct in declaration order, so field boundaries are
 encoded and no two distinct field tuples share a preimage.
 
@@ -627,38 +681,117 @@ earlier revision hashed `quorum_bps` and `approval_bps` while they live in
 storage-against-derivation test and §C5.1's re-derivation **unsatisfiable**: the
 executor cannot recompute an identity from fields the proposal does not carry.
 `GovernanceProposal` therefore gains `chain_id`, `payload`, `governance_model`,
-`quorum_bps` and `approval_bps`, snapshotted at proposal time. The proposal
-becomes self-contained, which is what a re-derivation check needs.
+`quorum_bps`, `approval_bps` and `emergency_authority`, snapshotted at proposal
+time. The proposal becomes self-contained, which is what a re-derivation check
+needs.
 
-**C4.1.2 — the model is in the identity because it changes the outcome.**
-`is_quorum_met` and `is_approval_met` consume the model, the thresholds and the
-emergency authority. A preimage that omitted the model would let the same payload
-be re-proposed under a different model and receive the same id — §C4.2's
-guarantee, defeated.
+**The snapshot is the source §C5.2 consults.** `quorum_bps`, `approval_bps` and
+`emergency_authority` are snapshotted onto the proposal at proposal time and
+never re-read from the policy in force at execution time. §C5.2 therefore
+evaluates the thresholds against **the proposal's own snapshot**, not against
+`GovernancePolicy` as it stands when `execute` runs. An earlier revision left two
+sources — §C4.1.1's snapshot and §C5.2's "the policy in force" — with no
+precedence; the snapshot wins, because a threshold that changed between proposal
+and execution would make an approved proposal fail its own precondition.
 
-**C4.1.3 — the DCS field ids are pinned.** RFC-0126 §Part 3: Deterministic Canonical Serialization (DCS) encodes a struct as
+**C4.1.2 — the model and the emergency authority are in the identity because they
+can change the outcome.** An earlier revision said "`is_quorum_met` and
+`is_approval_met` consume the model, the thresholds and the emergency authority".
+**That is false of the tree today.** Each reads exactly one field —
+`is_quorum_met` reads `policy.quorum_bps` and `is_approval_met` reads
+`policy.approval_bps` (`crates/octo-network/src/mon/governance.rs:249-257`) —
+and neither reads `policy.model` nor `policy.emergency_authority`.
+
+This RFC specifies the intended state: both functions **will** consume the model
+and the emergency authority, and the preimage covers both so that the identity
+stays outcome-complete when they do. The model and the authority are in the
+preimage now, while only the two basis-point fields decide, because a field that
+sits in `GovernancePolicy` (`crates/octo-governance-core/src/policy.rs:11-23`)
+but is absent from the preimage is a latent replay vector: the moment any
+implementation reads it, one `proposal_id` covers two different outcomes. A
+preimage that omitted the model would let the same payload be re-proposed under
+a different model and receive the same id — §C4.2's guarantee, defeated.
+
+**C4.1.3 — the DCS field ids and the value encodings are pinned.** RFC-0126
+§Part 3: Deterministic Canonical Serialization (DCS) encodes a struct as
 `u32_be(field_id) ‖ value` per field, so the **field ids are part of the
 preimage**. They are therefore fixed here and MUST NOT be chosen by the
-implementation:
+implementation. RFC-0126's §Fixed-Width Unsigned Integers (u16, u32, u64) supplies
+the integer primitives; every field's encoding below names one of them or one of
+the existing composite rules:
 
-| Field                     | Field id |
-| ------------------------- | -------- |
-| `chain_id`                | `1`      |
-| `issuer`                  | `2`      |
-| `decision`                | `3`      |
-| `payload`                 | `4`      |
-| `governance_model`        | `5`      |
-| `quorum_bps`              | `6`      |
-| `approval_bps`            | `7`      |
-| `voting_opens_at_millis`  | `8`      |
-| `voting_closes_at_millis` | `9`      |
+| Field                     | Field id | DCS encoding                                                                     |
+| ------------------------- | -------- | -------------------------------------------------------------------------------- |
+| `chain_id`                | `1`      | STRING — `ChainId`'s inner literal, UTF-8, `u32_be` byte-length prefix           |
+| `issuer`                  | `2`      | STRING — UTF-8, `u32_be` byte-length prefix                                      |
+| `decision`                | `3`      | enum — 1-byte tag, empty payload, per the `DecisionType` mapping below           |
+| `payload`                 | `4`      | the `ProposalPayload` struct, encoded per §C4.1.3.1                              |
+| `governance_model`        | `5`      | `u16` — `GovernanceModelId`'s inner value, big-endian, 2 bytes, no length prefix |
+| `quorum_bps`              | `6`      | `u32` — big-endian, 4 bytes, no length prefix                                    |
+| `approval_bps`            | `7`      | `u32` — big-endian, 4 bytes, no length prefix                                    |
+| `voting_opens_at_millis`  | `8`      | `u64` — big-endian, 8 bytes, no length prefix                                    |
+| `voting_closes_at_millis` | `9`      | `u64` — big-endian, 8 bytes, no length prefix                                    |
+| `emergency_authority`     | `10`     | enum — 1-byte tag, empty payload, per the `EmergencyAuthority` mapping below     |
 
-`DecisionType` is `#[repr(u16)]` and DCS encodes an enum as a **1-byte tag**, so
-its tag mapping is pinned too: `Admission=0`, `RoleAssignment=1`,
-`TopologyChange=2`, `MissionTermination=3`, `PolicyModification=4`,
-`EmergencyRekey=5`, `ParticipantExpulsion=6`. Two implementations that chose
-field ids or enum tags independently would derive different ids for identical
-proposals and pass §C4.3 locally while failing against each other.
+**C4.1.3.1 — `ProposalPayload`'s own field ids.** `payload` is a nested struct,
+so its ids are part of the preimage too and are pinned separately:
+
+| Field  | Field id | DCS encoding                                             |
+| ------ | -------- | -------------------------------------------------------- |
+| `kind` | `1`      | `u16` — `PayloadKind`'s inner value, big-endian, 2 bytes |
+| `body` | `2`      | BYTES — `u32_be` length prefix, then the raw body        |
+
+**C4.1.3.2 — `ChainParams`' own field ids.** `ChainParams` is hashed into the
+§C2.2 amendment context, so its ids are pinned too. `MissionBounds` is nested
+inside it and has its own table.
+
+| Field                    | Field id | DCS encoding                                                      |
+| ------------------------ | -------- | ----------------------------------------------------------------- |
+| `retention_regime`       | `1`      | enum — 1-byte tag, empty payload, per the `BindingRegime` mapping |
+| `retention_policy`       | `2`      | `u16` — `EpochRetentionPolicyId`'s inner value, big-endian        |
+| `governance_model`       | `3`      | `u16` — `GovernanceModelId`'s inner value, big-endian             |
+| `blocks_per_epoch`       | `4`      | `u64` — big-endian, 8 bytes                                       |
+| `epoch_length_ms`        | `5`      | `u64` — big-endian, 8 bytes                                       |
+| `amendment_delay_epochs` | `6`      | `u64` — big-endian, 8 bytes                                       |
+| `mission_bounds`         | `7`      | the `MissionBounds` struct, encoded per §C4.1.3.3                 |
+
+**C4.1.3.3 — `MissionBounds`' own field ids.**
+
+| Field                         | Field id | DCS encoding                                               |
+| ----------------------------- | -------- | ---------------------------------------------------------- |
+| `min_retention_policy`        | `1`      | `u16` — `EpochRetentionPolicyId`'s inner value, big-endian |
+| `max_participants`            | `2`      | `u32` — big-endian, 4 bytes                                |
+| `max_ttl_epochs`              | `3`      | `u64` — big-endian, 8 bytes                                |
+| `permitted_governance_models` | `4`      | DVEC — `u32_be` element count, then one `u16` per element  |
+
+**The enum tag mappings.** DCS encodes a fieldless enum as a **1-byte tag with an
+empty payload** (`RFC-0126` §Enum), so a tag mapping is part of the preimage and
+is pinned here. An earlier revision pinned `DecisionType` 0-based
+(`Admission=0 … ParticipantExpulsion=6`), transcribed from the source's own doc
+comment — **which is wrong**. The landed discriminants at
+`crates/octo-governance-core/src/proposal.rs:77-89` are **1-based**:
+
+| `DecisionType`         | Tag | Landed discriminant |
+| ---------------------- | --- | ------------------- |
+| `Admission`            | `1` | `0x0001`            |
+| `RoleAssignment`       | `2` | `0x0002`            |
+| `TopologyChange`       | `3` | `0x0003`            |
+| `MissionTermination`   | `4` | `0x0004`            |
+| `PolicyModification`   | `5` | `0x0005`            |
+| `EmergencyRekey`       | `6` | `0x0006`            |
+| `ParticipantExpulsion` | `7` | `0x0007`            |
+
+`EmergencyAuthority` is `#[repr(u16)]` and 1-based as well
+(`crates/octo-governance-core/src/policy.rs:82-89`): `Coordinator=1`, `Quorum=2`,
+`None=3`.
+
+`BindingRegime` has no landed discriminants — RFC-0984 allocates the closed set
+and declares no `#[repr]`. Its tags are therefore **this RFC's allocation**:
+`ChainFixed=1`, `DocumentNamed=2`, `ScopeMapped=3`.
+
+Two implementations that chose field ids, value encodings or enum tags
+independently would derive different ids for identical proposals and pass §C4.3
+locally while failing against each other.
 
 **C4.2 — `proposal_id` stops being a counter.** It is derived, not assigned. Two
 proposals with identical content are the same proposal; the same content cannot
@@ -701,6 +834,9 @@ pub enum MissionConfigError {
     WidensLifetime,
     /// The mission's governance model is not one the chain permits.
     GovernanceModelNotPermitted,
+    /// Under `ChainFixed`, the mission's `retention_policy` is not the chain's
+    /// own. A mismatch, not a widening: there is no choice to make (§C6.4).
+    ChainFixedPolicyMismatch { chain: ChainId, mission: MissionId },
 }
 
 pub trait PayloadApplier: Send + Sync {
@@ -733,9 +869,24 @@ MUST refuse with `PayloadNotCovered` on a mismatch. An executor handed an
 approved id and a different payload is the substitution this rule prevents.
 
 **C5.2 — the preconditions are the ones the tree already has.** `execute` MUST
-require `ProposalState::Approved`, a closed voting window, and
-`is_quorum_met` and `is_approval_met` over the tallies and the policy in force.
-It adds no new condition and no new tally.
+require `ProposalState::Approved`, a closed voting window, and `is_quorum_met`
+and `is_approval_met` over the tallies. It adds no new condition and no new
+tally.
+
+**Which policy the two checks read.** They read **the proposal's own snapshot**
+(§C4.1.1) — `quorum_bps`, `approval_bps` and `emergency_authority` as they
+stood at proposal time — and MUST NOT read `GovernancePolicy` as it stands when
+`execute` runs. An earlier revision said "the policy in force", which named a
+second source for the same two fields with no precedence rule; a threshold that
+changed between proposal and execution would make an approved proposal fail its
+own precondition, and the proposal would carry an identity covering thresholds
+it was not judged against.
+
+`is_quorum_met` and `is_approval_met` read one field each today
+(`crates/octo-network/src/mon/governance.rs:249-257`); §C4.1.2 states the
+intended state in which they also read the model and the emergency authority.
+Until they do, `execute` still consults the snapshot, so the identity and the
+precondition agree on one set of values.
 
 **C5.3 — the executor introduces no authority.** It calls the applier, and the
 applier for `PayloadKind::CHAIN_PARAMS` calls `amend_params` — which performs
@@ -764,7 +915,22 @@ pub struct MissionParams {
 
 impl MissionParams {
     /// Refuse any value that widens a chain-fixed bound.
-    pub fn validate_against(&self, bounds: &MissionBounds) -> Result<(), MissionConfigError>;
+    ///
+    /// The chain's regime and the chain's own `retention_policy` are **explicit
+    /// parameters**, not ambient registry state. §C6.4's `ChainFixed` rule
+    /// cannot be expressed from `MissionParams` and `MissionBounds` alone —
+    /// `MissionBounds` carries the floor and neither the regime nor the chain's
+    /// policy — so an earlier revision's two-parameter signature left the rule
+    /// with no input to read. A caller that cannot supply the regime cannot call
+    /// this function, which is the property §C6.4 needs.
+    pub fn validate_against(
+        &self,
+        bounds: &MissionBounds,
+        regime: BindingRegime,
+        chain_retention_policy: EpochRetentionPolicyId,
+        chain: ChainId,
+        mission: MissionId,
+    ) -> Result<(), MissionConfigError>;
 }
 ```
 
@@ -809,12 +975,43 @@ is shorter than an amendment delay unimplementable. The exception is a
 **narrowing**, so it cannot be used to escape a governance decision: a mission
 can be stricter than the chain, never more permissive.
 
-**C6.3 — the carrier already exists.** RFC-0855 §2.2's `MissionDescriptor`
-carries `governance_model`, `cryptographic_suite`, `max_participants`,
-`min_participants`, `ttl_epochs` and `flags`, with a fixed canonical
-serialization order. `MissionParams` names the subset this RFC bounds and MUST
-NOT introduce a parallel descriptor. A mission's settings live in the descriptor
-RFC-0855 already specifies.
+**C6.3 — the carrier already exists, and the one field it lacks has a named
+amendment.** RFC-0855 §2.2's `MissionDescriptor` carries `governance_model`,
+`cryptographic_suite`, `max_participants`, `min_participants`, `ttl_epochs` and
+`flags`, with a fixed canonical serialization order:
+`mission_id, descriptor_version, mission_type, creation_epoch, governance_model,
+cryptographic_suite, mission_root, max_participants, min_participants, ttl_epochs,
+flags`. `MissionParams` names the subset this RFC bounds and MUST NOT introduce a
+parallel descriptor. A mission's settings live in the descriptor RFC-0855
+already specifies.
+
+**Three of `MissionParams`' four fields are descriptor fields; `retention_policy`
+is not.** RFC-0855 §2.2's canonical serialization order has no retention field, so
+the mandatory `retention_policy` of §C6.4 currently has **no specified carrier** —
+and `MissionParams` would be a parallel carrier for exactly the field §C6.4 makes
+mandatory, which is the thing this section forbids. An earlier revision asserted
+the prohibition without noticing the field that breaks it.
+
+**The specified solution, named.** RFC-0855 §2.2 is amended to add a
+`retention_policy: u16` field to `MissionDescriptor`, appended after `flags` in
+the canonical serialization order, and RFC-0855 §2.1's `mission_hash` derivation
+is widened to cover it. The mission that lands it is
+`missions/open/0855-mission-descriptor-carries-a-retention-policy.md` —
+**not yet filed**; filing it is the maintainer's step, as with the 2-cycle
+promotion mission.
+
+**Why this RFC names the amendment rather than performing it.** Widening
+`mission_hash` changes a hash that every mission-holding component computes. That
+is a wire-shape change to an Accepted RFC and belongs in its own change with its
+own review, not inside a Draft's fix pass. The tree already anticipates widening
+`mission_hash`: §Future Work proposes exactly that widening for the other
+descriptor fields, so this amendment is the same change with one more field.
+
+**Until the amendment lands, `MissionParams` is not a second carrier.** It is a
+transient validation view over the descriptor: `retention_policy` is read from
+the amended descriptor field, and an implementation that cannot produce that
+field MUST refuse mission creation rather than accept a `MissionParams` whose
+`retention_policy` has no serialized home.
 
 **C6.4 — under `ChainFixed` a mission restates the chain's policy, and does not
 choose one.** An earlier revision said "a mission does not select a retention
@@ -862,33 +1059,41 @@ pub struct SignedEpochRecord {
     pub signature: Vec<u8>,
 }
 
-/// Proof that a prefix of an identity's records was not rewritten.
+/// A Merkle **inclusion** proof: the record at `epoch` is a leaf of the tree
+/// whose root is `root`.
 ///
-/// A Merkle inclusion proof needs four things: the **root** being proved against,
-/// the **leaf** being proved, the **position** of that leaf, and the **sibling
-/// path**. An earlier revision carried only the path and two epoch numbers, which
-/// no verifier can check — there is nothing to recompute a root from and no way
+/// An earlier revision's doc claimed this "proves a prefix of an identity's
+/// records was not rewritten". **It does not, and this revision withdraws the
+/// claim.** A prefix-consistency proof needs a second root and a tree size; the
+/// fields below carry neither, and §C7.1.2 verifies single-leaf inclusion only.
+/// Truncation and whole-chain rewrite remain declared gaps (§C7.1.1, §C7.5).
+///
+/// An earlier revision carried only the path and two epoch numbers, which no
+/// verifier can check — there is nothing to recompute a root from and no way
 /// to know which side each sibling sits on.
 pub struct ConsistencyProof {
-    /// The earlier record's epoch.
-    pub first: u64,
-    /// The later record's epoch.
-    pub second: u64,
-    /// The root the prefix is proved against. A verifier recomputes it.
+    /// The epoch of the record this proof includes.
+    pub epoch: u64,
+    /// The root the leaf is proved against. A verifier recomputes it.
     pub root: [u8; 32],
-    /// The leaf at `first`. A verifier MUST recompute this from the record and
+    /// The leaf at `epoch`. A verifier MUST recompute this from the record and
     /// refuse a proof whose leaf does not match the record it was handed.
     pub leaf: [u8; 32],
-    /// The sibling path from `leaf` to `root`. Empty when `first == second`.
+    /// The sibling path from `leaf` to `root`, bottom level first.
     pub path: Vec<[u8; 32]>,
-    /// One bit per path step: `false` means the sibling is on the right. Its
-    /// length MUST equal `path.len()`. Without it the path has two readings at
-    /// every level and a verifier accepts a proof for the wrong leaf.
+    /// One bit per path step, bottom level first: `false` means the sibling is
+    /// on the **right** (the running hash is the left child), `true` means the
+    /// sibling is on the **left**. Its length MUST equal `path.len()`. Without
+    /// it the path has two readings at every level and a verifier accepts a
+    /// proof for the wrong leaf. **The leaf's index is `position_bits` read
+    /// least-significant bit first**, because step 0 is the bottom level.
     pub position_bits: Vec<bool>,
-    /// The hash used at each level. An implementation MUST use the same
-    /// domain-separated node hash the tree uses; it is carried here so a proof
-    /// cannot be verified under a different node construction.
-    pub node_domain: [u8; 32],
+    /// The node-hash domain, carried so a proof cannot be verified under a
+    /// different node construction. A verifier MUST refuse any proof whose
+    /// value is not byte-equal to `RETENTION_NODE_DOMAIN` (§C7.1.2) — the field
+    /// exists to detect a mismatched construction, never to let a caller choose
+    /// one.
+    pub node_domain: Vec<u8>,
 }
 ```
 
@@ -906,37 +1111,133 @@ new earliest record against the same constant produces a chain that verifies.
 The constant distinguishes an **absent predecessor** from a **present one**; it
 cannot distinguish an honest start from a truncation.
 
-**C7.1.1 — truncation is a declared gap, not a solved problem.** Detecting it
-requires an anchor the ledger writer does not control: a published head, a
-consensus-committed root, or a witness that signed the prefix. This RFC
-specifies none of those, so an implementation MUST NOT claim that chaining
-detects truncation. It detects **rewrite of an earlier record** — because the
-later record's `previous` then names a hash that no longer exists — and it does
-not detect **removal of a suffix**, which is `RetentionGap::RecordLoss` at the
-head and `WholeChainRewrite` (§C7.5) at the root.
+**C7.1.1 — truncation is a declared gap, and the surface that closes it is
+specified.** Detecting truncation requires an anchor the ledger writer does not
+control: a published head, a consensus-committed root, or a witness that signed
+the prefix. This RFC specifies the anchor **surface** and names the mission that
+will land it; it does not specify the anchor's storage or its publication
+cadence, and an implementation MUST NOT claim that chaining detects truncation
+today.
 
-**C7.1.2 — `ConsistencyProof` is verifiable, or it is not a proof.** A verifier
-MUST recompute `leaf` from the record at `first`, fold `path` upward using
-`position_bits` and `node_domain`, and refuse unless the result equals `root`. A
-proof whose `position_bits.len() != path.len()` MUST be refused rather than
-truncated. An implementation MUST NOT accept a proof it cannot recompute, and
-MUST NOT treat a `ConsistencyProof` that omits any of the six fields above as a
+What chaining does detect is **rewrite of an earlier record** — because the later
+record's `previous` then names a hash that no longer exists. It does not detect
+**removal of a suffix**, which is `RetentionGap::RecordLoss` at the head and
+`WholeChainRewrite` (§C7.5) at the root.
+
+**The anchor surface this RFC specifies.**
+
+```rust
+/// A commitment to an identity's ledger head, made by a party the ledger
+/// writer does not control. The value that closes §C7.1.1's truncation gap and
+/// §C7.5's whole-chain-rewrite gap.
+pub struct RetentionAnchor {
+    /// The identity whose ledger this anchors, canonical wire form.
+    pub identity: String,
+    /// The highest epoch the anchor commits to.
+    pub head_epoch: u64,
+    /// The `EpochRetentionRecord` hash at `head_epoch` — the chain's own
+    /// `previous` link, so the anchor commits to the whole prefix by induction.
+    pub head_record_hash: [u8; 32],
+    /// The number of records the prefix holds. A truncation changes this count
+    /// without changing `head_record_hash`, which is what makes the gap
+    /// detectable at all.
+    pub record_count: u64,
+    /// The Merkle root over the prefix, in the §C7.1.2 construction.
+    pub root: [u8; 32],
+    /// The witness's signature over the four fields above. The witness is the
+    /// chain's governance authority or a consensus-committed publisher — never
+    /// the ledger holder, or the anchor is not an anchor.
+    pub witness_signature: Vec<u8>,
+}
+```
+
+A verifier holding an anchor and a presented ledger MUST refuse a ledger whose
+`record_count` or `head_epoch` is below the anchor's, and MUST refuse a ledger
+whose recomputed root differs from the anchor's. That is the whole rule, and it
+is the rule a truncation detector needs.
+
+**The mission that lands it**, named per Design Goal 5:
+`missions/open/0985-the-retention-anchor.md` — **not yet filed**; filing it is
+the maintainer's step. It carries the anchor's publication cadence, its witness
+set and its storage location, which this RFC deliberately does not choose.
+
+**C7.1.2 — `ConsistencyProof` is verifiable, or it is not a proof.** An earlier
+revision added `root`, `leaf`, `path`, `position_bits` and `node_domain` while
+specifying neither the leaf construction nor the node-combination rule, and
+while leaving `node_domain`'s role — prefix, key or suffix — unstated. Two
+implementations therefore produce two roots for the same record set. The
+construction is pinned here.
+
+**The domains.**
+
+| Constant                | Value                          | Length   |
+| ----------------------- | ------------------------------ | -------- |
+| `RETENTION_LEAF_DOMAIN` | `cipherocto/retention-leaf/v1` | 28 bytes |
+| `RETENTION_NODE_DOMAIN` | `cipherocto/retention-node/v1` | 28 bytes |
+
+**The record's own field ids**, so `dcs(EpochRetentionRecord)` is determined:
+
+| Field      | Field id | DCS encoding                                      |
+| ---------- | -------- | ------------------------------------------------- |
+| `identity` | `1`      | STRING — UTF-8, `u32_be` byte-length prefix       |
+| `epoch`    | `2`      | `u64` — big-endian, 8 bytes                       |
+| `previous` | `3`      | BYTES — `u32_be` length prefix, then the 32 bytes |
+| `body`     | `4`      | BYTES — `u32_be` length prefix, then the raw body |
+
+**The leaf.**
+
+```text
+leaf_i = BLAKE3-256( RETENTION_LEAF_DOMAIN ‖ dcs(EpochRetentionRecord_i) )
+```
+
+`RETENTION_LEAF_DOMAIN` is a **prefix**; `dcs(EpochRetentionRecord_i)` is the
+whole record encoding, never a hash of it. A record's encoding is never empty,
+so the **empty leaf** `BLAKE3-256(RETENTION_LEAF_DOMAIN)` — the domain with no
+record appended — is a preimage no record can produce.
+
+**The tree.** The identity's records are the leaves, **ascending by `epoch`**,
+at indices `0..n-1`. The leaf array is padded to the next power of two with the
+empty leaf above, so the tree is complete and every path has exactly
+`log2(padded_count)` steps.
+
+**The node.**
+
+```text
+node = BLAKE3-256( node_domain ‖ left ‖ right )
+```
+
+`node_domain` is a **prefix**, `left` and `right` are the two 32-byte child
+hashes in **index order** — the child with the lower index is always `left` —
+and there is no suffix, no length field and no separator. `node_domain` MUST be
+`RETENTION_NODE_DOMAIN`; a proof carrying any other value MUST be refused.
+
+**The fold.** Start with `h = leaf`, then for step `k` from `0` (bottom) upward:
+
+```text
+position_bits[k] == false  →  h = BLAKE3-256( node_domain ‖ h ‖ path[k] )
+position_bits[k] == true   →  h = BLAKE3-256( node_domain ‖ path[k] ‖ h )
+```
+
+The result MUST equal `root`.
+
+**The verification rules.** A verifier MUST recompute `leaf` from the record at
+`epoch`, fold `path` upward using `position_bits` and `RETENTION_NODE_DOMAIN`, and
+refuse unless the result equals `root`. A proof whose
+`position_bits.len() != path.len()` MUST be refused rather than truncated. A
+proof whose `node_domain` is not byte-equal to `RETENTION_NODE_DOMAIN` MUST be
+refused. An implementation MUST NOT accept a proof it cannot recompute, and MUST
+NOT treat a `ConsistencyProof` that omits any of the six fields above as a
 proof.
-
-**C7.1 — the first record's predecessor is a defined constant.** The genesis
-record's `previous` is `BLAKE3-256(RETENTION_CHAIN_DOMAIN ‖ identity)` rather
-than zero, so a chain that starts mid-history is distinguishable from a chain
-whose first record was dropped.
 
 **C7.2 — verification order is fixed.** A verifier MUST check the signature
 first and the linkage second. A record whose linkage is valid and whose signature
 is not is a record anyone could have written.
 
-**C7.3 — the trivial consistency case is an empty path, not an error.** When
-`first == second`, `path` and `position_bits` are empty, `leaf` is the record's
-own hash and `root` equals it. An empty path is what a correct proof looks like
-for a prefix of length equal to the whole. An implementation MUST NOT treat the
-empty path as a missing proof.
+**C7.3 — the trivial case is an empty path, not an error.** When the tree holds
+exactly one record, `path` and `position_bits` are empty, `leaf` is that
+record's own hash and `root` equals it. An empty path is what a correct proof
+looks like for a one-leaf tree. An implementation MUST NOT treat the empty path
+as a missing proof.
 
 **C7.4 — the ledger's writer is not a second authority.** `APPEND_ONLY_LEDGER`'s
 records are written through RFC-0983's authorized write, authorized by the
@@ -960,6 +1261,15 @@ pub enum RetentionGap {
     WholeChainRewrite,
 }
 ```
+
+**The specified solution is §C7.1.1's `RetentionAnchor`, and it is the same one.**
+A whole-chain rewrite changes `root` and `record_count`, and a witness the ledger
+holder does not control signed the original values. Declaring the gap without
+naming what closes it would be an observation rather than a finding, so this RFC
+names it: `WholeChainRewrite` is closed by a `RetentionAnchor` whose witness is
+not the ledger holder, landed by the same mission
+`missions/open/0985-the-retention-anchor.md` that §C7.1.1 names. **No
+implementation may claim either gap is closed until that mission lands.**
 
 **C7.6 — a regime transition does not erase what precedes it.** A transition is
 a governance act, and it is recorded as an entry in the same chain. A chain that
@@ -1149,23 +1459,45 @@ The error is real and the boundary is the write.
 ## Determinism Requirements
 
 1. `amend_params` MUST be a pure function of its **full** input: the stored
-   authority, the stored **active** params, the stored **pending** list, the
-   stored proposal, the supplied replacement value, the proof, and the current
-   epoch. No wall clock, no randomness. An earlier revision listed only the
-   authority, the value, the proof and the epoch — but §C2.2.1 reads the stored
-   proposal, §C3.1 reads `amendment_delay_epochs` from the **active** params, and
-   §C3.2 reads the **pending** list to decide `AmendmentConflict`. A purity claim
-   that omits three of the inputs it reads is not a purity claim.
+   authority, the authority's **DID document** (which §C2.1's `resolve_actor`
+   reads to resolve the root key), the stored **active** params, the stored
+   **pending** list, the stored proposal, the supplied replacement value, the
+   proof, the current epoch, and **the retention-policy registry snapshot**
+   `validate` reads (§C1.2's `UnallocatedId` and `MissionBoundBelowFloor` both
+   resolve an id and a strength through RFC-0984's open registry, which a third
+   party registers into). No wall clock, no randomness. An earlier revision
+   listed only the authority, the value, the proof and the epoch — but §C2.2.1
+   reads the stored proposal, §C3.1 reads `amendment_delay_epochs` from the
+   **active** params, and §C3.2 reads the **pending** list to decide
+   `AmendmentConflict`. A purity claim that omits three of the inputs it reads is
+   not a purity claim.
+
+   **The registry is named as a snapshot, not as ambient state.** RFC-0984 §R1
+   makes the registry open, so "the registry" is not a value — a snapshot of it
+   is. An implementation MUST take the snapshot at the call and pass it, and
+   MUST NOT read the registry's interior after the call begins. Two readers
+   holding the same eight inputs MUST reach the same outcome.
+
 2. The epoch boundary MUST come from `ChainEpochSource`'s epoch index. Two
-   readers at the same epoch MUST see the same active params.
-3. `proposal_id` MUST be a pure function of the nine `ProposalIdentityInput`
+   readers at the same epoch MUST see the same active params. The epoch index is
+   **not** monotone — `ChainEpochSource` declares `monotonic: false` — so the
+   epoch registry's fence is the enforcement point for a regression (§C3.1.1),
+   and an implementation MUST NOT treat a regressed epoch as a new, lower
+   boundary.
+3. `proposal_id` MUST be a pure function of the ten `ProposalIdentityInput`
    fields §C4.1 names, and MUST NOT depend on when it was computed. The pending
    list's order is §C3.2.2's — ascending by `applies_at_epoch`, which is total
    because at most one entry exists per epoch. **There is no fold**, and an
    implementation MUST NOT introduce an acceptance-order sort: no field records
    arrival.
-4. `validate_against` MUST be a pure function of `MissionParams` and
-   `MissionBounds`. A mission's settings MUST NOT be resolved by arrival order.
+4. `validate_against` MUST be a pure function of `MissionParams`,
+   `MissionBounds`, the chain's `BindingRegime`, the chain's
+   `retention_policy`, the `ChainId` and the `MissionId` — the six parameters
+   its widened signature (§C6) takes. A mission's settings MUST NOT be resolved
+   by arrival order, and the function MUST NOT read the retention-policy
+   registry or any ambient chain state: both the regime and the chain's policy
+   are supplied by the caller, which is what makes §C6.4's `ChainFixed` rule
+   checkable at all.
 5. A record's `previous` MUST be the hash of the record at the immediately
    preceding epoch for that identity, or the genesis constant when there is none.
 6. **Reading is a function of the epoch, not of arrival.** A reader at epoch `e`
@@ -1194,14 +1526,14 @@ choice made on a reader's behalf by whoever wrote the fallback.
 
 ## Implicit Assumptions Audit
 
-| Assumption                                                   | Where relied upon | Blast radius if false                                                   | Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| ------------------------------------------------------------ | ----------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A chain's genesis is agreed by every node in it              | §C1, §C3          | two readers hold different params; RFC-0978 classes it HIGH             | **Not enforced, and not enforceable by this RFC.** An earlier revision graded this "Enforced by construction: params are keyed by `ChainId`", which overstates the substrate twice. `ChainId` keys the registry's **document rows**; no params store exists, so nothing is keyed by it yet. And the trait's **default** `register_in_chain` ignores its `_chain_id` argument and forwards to `register`, so chain-keying is an implementation property, not a trait guarantee. Agreement on genesis is a deployment property — every node must be given the same `ChainGenesis` — and a node that cannot resolve it refuses with `UnconfiguredChain` (§C11.1). That is a refusal, not an agreement |
-| The amendment authority's root key is not compromised        | §C2               | params can be rewritten by an attacker                                  | Inherited from RFC-0983; the mitigation is root-key custody, not a protocol rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| An epoch index is agreed and monotone                        | §C3, §C8          | a boundary fires at different times; revocation compares across readers | `ChainEpochSource` is the tree's epoch substrate; a reader that cannot resolve it refuses                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| A proposal's stored fields are those that were voted on      | §C4               | an executor applies a payload nobody approved                           | Enforced by §C4.3's storage-against-derivation check, which is a test, not a convention                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| A ledger holder does not rewrite and re-sign the whole chain | §C7               | the chaining guarantee is weaker than it reads                          | Declared as `RetentionGap::WholeChainRewrite` rather than left implied                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| A mission's descriptor is the one RFC-0855 specifies         | §C6               | two parallel mission carriers                                           | Enforced by §C6.3: `MissionParams` names a subset, it does not replace the descriptor                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Assumption                                                               | Where relied upon | Blast radius if false                                                   | Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------ | ----------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A chain's genesis is agreed by every node in it                          | §C1, §C3          | two readers hold different params; RFC-0978 classes it HIGH             | **Not enforced, and not enforceable by this RFC.** An earlier revision graded this "Enforced by construction: params are keyed by `ChainId`", which overstates the substrate twice. `ChainId` keys the registry's **document rows**; no params store exists, so nothing is keyed by it yet. And the trait's **default** `register_in_chain` ignores its `_chain_id` argument and forwards to `register`, so chain-keying is an implementation property, not a trait guarantee. Agreement on genesis is a deployment property — every node must be given the same `ChainGenesis` — and a node that cannot resolve it refuses with `UnconfiguredChain` (§C11.1). That is a refusal, not an agreement |
+| The amendment authority's root key is not compromised                    | §C2               | params can be rewritten by an attacker                                  | Inherited from RFC-0983; the mitigation is root-key custody, not a protocol rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| An epoch index is agreed, and monotone only up to a declared reorg depth | §C3, §C8          | a boundary fires at different times; revocation compares across readers | **Not monotone, and the residual is named.** `ChainEpochSource::capabilities` declares `monotonic: false` — _"A reorg can lower the finalized height, so the epoch can go backwards. The registry's fence is what refuses that."_ (`crates/octo-time/src/epoch.rs:392-394`) — and the constructor's `max_reorg_depth` bounds how deep a reorg may be (`:288-301`). The fence is the enforcement point; §C3.1.1 adds the boundary rule. An earlier revision graded this row "monotone" and cited the source as the enforcement, which the source contradicts                                                                                                                                        |
+| A proposal's stored fields are those that were voted on                  | §C4               | an executor applies a payload nobody approved                           | **Not enforced, and the residual is named.** §C4.3's storage-against-derivation test asserts only that the stored id equals `proposal_id(stored fields)`; a proposal whose stored fields were never voted on, with a correctly derived id over them, passes. What the check does catch is a stored record that disagrees with its own identity — substitution after storage, not a payload nobody voted on. Closing the assumption needs the voting record to commit to the same fields the proposal stores, which this RFC does not specify                                                                                                                                                       |
+| A ledger holder does not rewrite and re-sign the whole chain             | §C7               | the chaining guarantee is weaker than it reads                          | Declared as `RetentionGap::WholeChainRewrite` rather than left implied; closed by §C7.1.1's `RetentionAnchor` once the named mission lands                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| A mission's descriptor is the one RFC-0855 specifies                     | §C6               | two parallel mission carriers                                           | **Not enforced, and the residual is named.** §C6.3 is a prose MUST with no mechanism, and `retention_policy` has no descriptor field at all today, so `MissionParams` currently carries a value the descriptor cannot. The specified solution is the RFC-0855 §2.2 amendment §C6.3 names, landed by `missions/open/0855-mission-descriptor-carries-a-retention-policy.md` (not yet filed). The charitable reading — "enforced because this RFC introduces no second carrier type" — is true of this RFC's type surface and not of the assumption, which is about the tree's missions, so it is not accepted here                                                                                   |
 
 ## Security Considerations
 
@@ -1232,17 +1564,17 @@ decidable.
 
 ## RFC-0008 Execution Class Mapping
 
-| Path                                      | Class                             | Reason                                                                                             |
-| ----------------------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `ChainParams::validate`                   | A — pure                          | a total function of the params and the stored authority; no I/O, no clock                          |
-| `proposal_id`                             | A — pure                          | BLAKE3 over a DCS struct of nine fields; deterministic                                             |
-| `MissionParams::validate_against`         | A — pure                          | a function of the mission params and the bounds                                                    |
-| `amend_params`'s checks                   | A for the checks, B for the reads | the checks are pure; the authority, the proposal, the active params and the pending list are state |
-| `amend_params`'s persist                  | B — stateful, single-writer       | it appends a pending entry under the params store's lock                                           |
-| the epoch boundary                        | B — reads the epoch source        | `ChainEpochSource` is a consensus-derived source; consulting it reclassifies a path out of class A |
-| `ProposalExecutor::execute`               | B — stateful, single-writer       | it transitions `Approved → Executed` and calls the write path                                      |
-| `SignedEpochRecord` verification          | A — pure                          | signature and linkage checks over values the caller supplies                                       |
-| `ConsistencyProof` verification (§C7.1.2) | A — pure                          | recomputes the leaf and folds the path against the carried root                                    |
+| Path                                      | Class                             | Reason                                                                                                  |
+| ----------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `ChainParams::validate`                   | A — pure                          | a total function of the params and the stored authority; no I/O, no clock                               |
+| `proposal_id`                             | A — pure                          | BLAKE3 over a DCS struct of ten fields; deterministic                                                   |
+| `MissionParams::validate_against`         | A — pure                          | a function of the mission params, the bounds, the regime, the chain's policy, the chain and the mission |
+| `amend_params`'s checks                   | A for the checks, B for the reads | the checks are pure; the authority, the proposal, the active params and the pending list are state      |
+| `amend_params`'s persist                  | B — stateful, single-writer       | it appends a pending entry under the params store's lock                                                |
+| the epoch boundary                        | B — reads the epoch source        | `ChainEpochSource` is a consensus-derived source; consulting it reclassifies a path out of class A      |
+| `ProposalExecutor::execute`               | B — stateful, single-writer       | it transitions `Approved → Executed` and calls the write path                                           |
+| `SignedEpochRecord` verification          | A — pure                          | signature and linkage checks over values the caller supplies                                            |
+| `ConsistencyProof` verification (§C7.1.2) | A — pure                          | recomputes the leaf and folds the path against the carried root                                         |
 
 **The line that matters.** Every refusal this RFC specifies is reachable from
 class A given its inputs, and every state read is named. A path that reads the
@@ -1287,7 +1619,7 @@ is written once per epoch per identity that retains one.
 
 | Metric                          | Target                                                                                                          | Measured                          |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| `proposal_id` derivation        | one DCS struct of nine fields, one BLAKE3-256                                                                   | `null` — no implementation exists |
+| `proposal_id` derivation        | one DCS struct of ten fields, one BLAKE3-256                                                                    | `null` — no implementation exists |
 | `amend_params` cost             | one Ed25519 verification, one BLAKE3 over the params, reads of the authority, the proposal and the pending list | `null` — no implementation exists |
 | Boundary application            | one epoch read, at most two pending entries compared                                                            | `null` — no implementation exists |
 | `ConsistencyProof` verification | one leaf recomputation and a fold over `path`                                                                   | `null` — no implementation exists |
@@ -1298,20 +1630,20 @@ must measure them rather than assert them.
 
 ## Adversarial Review
 
-| Threat                                                             | Impact                                                      | Mitigation                                                                                            |
-| ------------------------------------------------------------------ | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| A compromised node amends params with its operational key          | the chain's configuration is rewritten                      | §C2.1 requires the root key's proof, verified at the write                                            |
-| An old proof is replayed to resurrect a superseded value           | a withdrawn configuration returns                           | §C2.2.1 requires an `Approved` proposal; the pending entry's `applies_at_epoch` has passed            |
-| A proof from one chain amends another                              | cross-chain configuration forgery                           | §C2.2 binds `chain_id` into the context; `ChainMismatch` and `ProofChainMismatch` refuse              |
-| A payload is substituted after approval                            | the executor applies something nobody voted for             | §C4.1's identity covers the payload; §C5.1 re-derives before any applier sees it                      |
-| Two amendments target one epoch                                    | the boundary's outcome depends on an order no field records | §C3.2.1 refuses the second with `AmendmentConflict`                                                   |
-| A majority approves a model that replaces the one constraining it  | a one-time majority permanently escapes its own constraint  | §C1.5.1: `AmendmentAuthority::governance_model` is genesis-fixed and not amendable                    |
-| A mission declares a policy that is not the one running            | a reader audits a descriptor with no effect                 | §C6.4: under `ChainFixed` the mission restates the chain's policy, and a mismatch is refused          |
-| A mission asks for `0` on a bounded chain                          | an unlimited, permanent mission on a bounded chain          | §C6.1's guard is on the chain's side being bounded, and `0` from a mission is then a widening         |
-| A ledger writer truncates a chain and re-signs the earliest record | a shorter history verifies as a complete one                | **not stopped.** §C7.1 and §C7.1.1 state that the genesis constant does not detect it                 |
-| A ledger writer rewrites and re-signs every record                 | the chaining guarantee is weaker than it reads              | not stopped; declared as `RetentionGap::WholeChainRewrite` (§C7.5)                                    |
-| A node is given different genesis material than its peers          | two readers resolve different params                        | **not stopped by this RFC.** §Implicit Assumptions records it as a deployment property                |
-| An extension policy claims a strength it does not deliver          | a floor is raised by an unreviewed claim                    | §C9: an extension id has no canonical strength, and moving to one is a downgrade whatever it declares |
+| Threat                                                             | Impact                                                      | Mitigation                                                                                                                                                                                                                                                    |
+| ------------------------------------------------------------------ | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A compromised node amends params with its operational key          | the chain's configuration is rewritten                      | §C2.1 requires the root key's proof, verified at the write                                                                                                                                                                                                    |
+| An old proof is replayed to resurrect a superseded value           | a withdrawn configuration returns                           | §C2.2.2: the proposal's terminal `ProposalState::Executed` — a terminal state cannot return to `Approved`, so its payload can never be applied twice. The pending entry is not the protection: §C3.2.4 prunes it at exactly the epoch the replay would target |
+| A proof from one chain amends another                              | cross-chain configuration forgery                           | §C2.2 binds `chain_id` into the context; `ChainMismatch` and `ProofChainMismatch` refuse                                                                                                                                                                      |
+| A payload is substituted after approval                            | the executor applies something nobody voted for             | §C4.1's identity covers the payload; §C5.1 re-derives before any applier sees it                                                                                                                                                                              |
+| Two amendments target one epoch                                    | the boundary's outcome depends on an order no field records | §C3.2.1 refuses the second with `AmendmentConflict`                                                                                                                                                                                                           |
+| A majority approves a model that replaces the one constraining it  | a one-time majority permanently escapes its own constraint  | §C1.5.1: `AmendmentAuthority::governance_model` is genesis-fixed and not amendable                                                                                                                                                                            |
+| A mission declares a policy that is not the one running            | a reader audits a descriptor with no effect                 | §C6.4: under `ChainFixed` the mission restates the chain's policy, and a mismatch is refused                                                                                                                                                                  |
+| A mission asks for `0` on a bounded chain                          | an unlimited, permanent mission on a bounded chain          | §C6.1's guard is on the chain's side being bounded, and `0` from a mission is then a widening                                                                                                                                                                 |
+| A ledger writer truncates a chain and re-signs the earliest record | a shorter history verifies as a complete one                | **not stopped today.** §C7.1 and §C7.1.1 state that the genesis constant does not detect it; §C7.1.1 specifies the `RetentionAnchor` surface that does, and names the mission that lands it                                                                   |
+| A ledger writer rewrites and re-signs every record                 | the chaining guarantee is weaker than it reads              | not stopped today; declared as `RetentionGap::WholeChainRewrite` (§C7.5), closed by the same `RetentionAnchor`                                                                                                                                                |
+| A node is given different genesis material than its peers          | two readers resolve different params                        | **not stopped by this RFC.** §Implicit Assumptions records it as a deployment property                                                                                                                                                                        |
+| An extension policy claims a strength it does not deliver          | a floor is raised by an unreviewed claim                    | §C9: an extension id has no canonical strength, and moving to one is a downgrade whatever it declares                                                                                                                                                         |
 
 ## Adversary Analysis
 
@@ -1372,8 +1704,11 @@ closed.**
    cost is one record per epoch per retaining identity, which is why
    `METHOD_SET_ONLY` exists.
 5. _What is the residual?_ Truncation (§C7.1.1) and whole-chain rewrite (§C7.5)
-   are both unstopped, and both are stated rather than papered over. Closing
-   either needs an anchor this RFC does not specify.
+   are both unstopped **today**, and both are stated rather than papered over.
+   The surface that closes both is specified — §C7.1.1's `RetentionAnchor` —
+   and the mission that lands it is named
+   (`missions/open/0985-the-retention-anchor.md`, not yet filed). Until it
+   lands, no implementation may claim either gap is closed.
 
 ## Economic Analysis
 
@@ -1401,29 +1736,45 @@ introduces it.
 
 ## Test Vectors
 
-**TV-0985-1 — proposal identity.** Inputs are fixed test values, not
-production values. `PROPOSAL_ID_DOMAIN` is
-`cipherocto/governance-proposal-id/v1` (35 bytes).
+**TV-0985-1 — proposal identity.** Inputs are fixed test values, chosen for the
+vector and not drawn from any deployment. `PROPOSAL_ID_DOMAIN` is
+`cipherocto/governance-proposal-id/v1` (**36 bytes**, measured — an earlier
+revision of this vector said 35, which §C4.1 already corrected).
+
+**All ten `ProposalIdentityInput` fields are supplied.** An earlier revision
+listed six, called itself "the six-field struct", and then claimed its inputs and
+field order were normative — a normative input set omitting `chain_id`, `issuer`
+and `governance_model` cannot reproduce the preimage. The vector below is a
+**complete** preimage, in §C4.1.3's declaration order and field ids:
 
 ```text
-decision                = PolicyModification (0x0005)
-payload.kind            = 0x0001
-payload.body            = 0x00 (empty, for the vector only)
-voting_opens_at_millis  = 1_700_000_000_000
-voting_closes_at_millis = 1_700_086_400_000
-quorum_bps              = 3333
-approval_bps            = 6667
+id  1  chain_id                = "cipherocto-mainnet"
+id  2  issuer                  = "did:octo:tv0985-1-issuer"
+id  3  decision                = PolicyModification (tag 5 / discriminant 0x0005)
+id  4  payload.kind            = 0x0001
+       payload.body            = empty (DCS BYTES: u32_be(0), four zero bytes)
+id  5  governance_model        = 0x0002   (GovernanceModelId::DAO)
+id  6  quorum_bps              = 3333
+id  7  approval_bps            = 6667
+id  8  voting_opens_at_millis  = 1_700_000_000_000
+id  9  voting_closes_at_millis = 1_700_086_400_000
+id 10  emergency_authority     = None (tag 3 / discriminant 0x0003)
 ```
 
-The expected digest is **outstanding**. The DCS encoding of the six-field struct
+The `decision` tag is **5**, the landed 1-based discriminant of
+`PolicyModification` — not the 4 an earlier 0-based pin would have produced
+(§C4.1.3).
+
+The expected digest is **outstanding**. The DCS encoding of the ten-field struct
 must be pinned against an independent DCS implementation before this vector is
 claimed, for the same reason RFC-0983's document-body vector is outstanding: a
 vector computed only by the implementation that defines the encoding verifies
-nothing. The vector's **inputs and field order are normative now**; its digest
-is not yet.
+nothing. The vector's **inputs, field ids and field order are normative now**;
+its digest is not yet.
 
-**TV-0985-2 — the trivial consistency proof.** `first == second` yields an empty
-`path`. This is a definitional vector and holds by §C7.3.
+**TV-0985-2 — the trivial inclusion proof.** A tree holding exactly one record
+yields an empty `path` and empty `position_bits`, with `root == leaf`. This is a
+definitional vector and holds by §C7.3.
 
 ## Alternatives Considered
 
@@ -1534,7 +1885,10 @@ majority can do, and nothing more.
 
 **Why `revoked_at` is an epoch.** A timestamp cannot bound an interval, and a
 retention decision that read a clock would make two readers disagree for reasons
-no entry explains. The epoch is placeable, agreed, and monotone.
+no entry explains. The epoch is placeable and agreed, and **monotone only up to
+the chain's declared reorg depth** — `ChainEpochSource` declares
+`monotonic: false`, and the epoch registry's fence is what refuses a regression
+(§C3.1.1).
 
 **Why the outstanding vector is recorded as outstanding.** A vector computed only
 by the implementation that defines the encoding verifies nothing. Recording the
@@ -1567,6 +1921,7 @@ choice this RFC does not make.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.2.3   | 2026-12-11 | **Round-2 fix pass: fifteen Substantive findings.** §C4.1.3's `DecisionType` tag mapping is corrected from 0-based to the landed 1-based discriminants `1..=7` (`crates/octo-governance-core/src/proposal.rs:77-89`), which the source's own doc comment gets wrong. `emergency_authority` joins `ProposalIdentityInput` and the proposal's snapshot, §C4.1.2's claim about what `is_quorum_met` and `is_approval_met` consume is corrected to match source (one field each), and §C5.2 now names the snapshot — not the policy in force — as the threshold source. §C4.1.3 pins a per-field DCS encoding table for all ten identity fields against RFC-0126's new `u16`/`u32`/`u64` primitives, plus field-id tables for `ProposalPayload`, `ChainParams`, `MissionBounds` and the §C2.2 amendment-context struct. `ConsistencyProof`'s leaf and node constructions are specified precisely, `node_domain`'s role is pinned as a prefix, `second` is removed, and the struct's prefix-rewriting claim is restated as single-leaf inclusion. `ChainFixedPolicyMismatch { chain, mission }` is declared in `MissionConfigError`, `validate_against` is widened to take the regime, the chain's policy, the chain and the mission, and Determinism 4 names the widened inputs. The duplicated `**C7.1**` subsection is deleted. TV-0985-1 corrects the domain length to 36 bytes and supplies all ten inputs. Determinism 1 names the retention-policy registry snapshot and the authority's DID document. §C7.1.1 and §C7.5 each name the surface that closes them — `RetentionAnchor` — and the mission that lands it. The epoch is restated as monotone only up to a declared reorg depth, with the fence as the enforcement point and §C3.1.1 as the boundary rule. §C6.3 names the RFC-0855 §2.2 amendment and its mission rather than leaving `retention_policy` without a carrier. §C2.2.2 names the terminal `ProposalState::Executed` as the replay protection and withdraws the pruned-pending-entry claim. The Summary's convergence claim is corrected to six surveyed, four independent, and two audit rows are restated as unenforced with their residuals named.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | 0.2.2   | 2026-12-11 | **The claim sweep is completed across the corpus.** §C4's payload-kind band now matches the sources it cites: canonical `0x0001..=0x0004` allocated by RFC, reserved `0x0005..=0x00FF`, extension `0x0100..=0xFFFF`, which is what `octo-scope`'s `is_canonical` and RFC-0984 §R1 both state and what this RFC's own §C10.3 already said four sections later. The rejected-alternatives entry for a default regime now carries the divergence argument instead of the withdrawn precedent overclaim. The three `SCREAMING_SNAKE` regime spellings are normalised to this RFC's own enum variants, `ChainFixed`, `DocumentNamed` and `ScopeMapped`, matching RFC-0984 §Selection.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | 0.2.1   | 2026-12-11 | **The 2-Cycle tag's mission-side blocker is corrected.** The tag said no promotion mission can exist because both RFCs are Draft and BLUEPRINT admitted a mission to `missions/open/` only against an Accepted RFC. BLUEPRINT §What requires an RFC, and what does not removes that blocker: a promotion mission creates no normative surface, so it is RFC-free and declares `normative_surface: none`. The gate's item 2 requires such a mission while both RFCs are still Draft, so the old rule made the gate unsatisfiable by construction. What remains is the outstanding action of filing the mission, not a rule that forbids it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | 0.2.0   | 2026-12-11 | **Round-1 fix pass: nine MEDIUM Substantive findings, four conformance findings and the missing Meta sections.** §C3.2's fold is withdrawn — it named two orderings ("acceptance order" and "the later replacement wins") and no field recorded arrival, and `AmendmentConflict` had three different meanings in three places. A pending entry is now keyed by `applies_at_epoch` with at most one entry per epoch and a two-entry bound, the list order is total and tie-free, and §C3.2.4 states the prune rule. Determinism 1 now lists every input `amend_params` reads — the stored proposal, the active params and the pending list were all missing — and a sixth rule states that reading is a function of the epoch and not of arrival. §C11.3 was a gate that cannot fail: `retention_regime` is non-optional and `BindingRegime` has no unset variant, so a genesis omitting a regime is unrepresentable. The genesis-agreement assumption is no longer graded "enforced by construction" — `ChainId` keys document rows, no params store exists, and the trait's default `register_in_chain` ignores its `_chain_id`. §C7.1 no longer claims the genesis constant distinguishes a mid-history start from a dropped first record: it is a function of the identity alone, so truncation is undetectable and §C7.1.1 declares it. `ConsistencyProof` carries a root, a leaf, position bits and a node domain, and §C7.1.2 requires a verifier to recompute rather than trust. §C1.5 makes `AmendmentAuthority::governance_model` the authoritative model, requires `ChainParams` to restate it, and §C1.5.1 makes it unamendable so a majority cannot replace the model constraining it. §C1.6 corrects `epoch_length_ms`: `ChainEpochSource` divides the finalized height by `blocks_per_epoch` and never reads a clock, so `blocks_per_epoch` is the parameter that produces the index and `epoch_length_ms` is a rendering hint with no consistency check specified because none is computable. §C6.4 reconciles the mandatory `MissionParams.retention_policy` with `ChainFixed` — a mission restates the chain's policy and a mismatch is refused. §C9.1 no longer claims the registry records a strength; the required `strength()` method is the declaration. The Dependencies table is corrected: `IdentityProof` and `ProofPurpose` are RFC-0976's and not RFC-0975's, `request_context` is owned by no Accepted RFC at all, RFC-0853's `ocrypt:identity:v1` is in §Test Vectors and not §3, and RFC-0126, RFC-0009 and RFC-0855p-b are declared. §C11.1's "every surveyed precedent refuses rather than defaults" is withdrawn — the survey records Cosmos shipping `DefaultGenesis`. §C10.3 records that `ScopeKind::IDENTITY` has landed rather than describing it as future work. Added: the Role/Authority Coverage Table, role transitions, §RFC-0008 Execution Class Mapping, §Lifecycle Requirements, §Performance Targets with unmeasured metrics as `null`, §Adversarial Review, three 5-question adversary decisions, a Requires/Optional split and §Promotion Path claiming the RFC-0984 cycle exemption. |

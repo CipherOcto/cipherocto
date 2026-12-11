@@ -27,10 +27,42 @@ What it checks (structure, not correctness)
   2. cases       - the value space: every case the mechanism must handle
   3. symbols     - every symbol in every case's rule resolves to bytes, a
                    value, a source or a decision, with an authority
-  4. sweep       - every site asserting or consuming the claim, classified
+  4. sweep       - every site asserting or consuming the claim, classified,
+                   plus the OBJECTS the edit touches
   5. conflicts   - every other rule constraining the same object, verdicted
   6. divergence  - could two implementations holding identical inputs reach
                    different outcomes? yes/unknown refuses completion
+  7. defect_class + class_sweep - what KIND of defect this was, and where
+                   else that kind lives in the document
+  8. surface_added - every normative surface the edit creates or widens,
+                   each attacked against the POST-edit text
+
+Why 7 and 8 were added, and what they cost
+------------------------------------------
+Three rounds after this protocol was built, every record passed and every
+independent read still found new Substantive defects - 5, then 2, then 2. The
+count was flat, not falling. Two patterns explain it.
+
+The fix reproduces its own defect class. The fix for "a caller supplies
+unbound ids" was "the method cannot check it, so the caller MUST supply the
+right id"; that produced "the method cannot check it, so the boundary MUST
+enforce it"; that produced "the boundary MUST is unsatisfiable". Three
+generations of one move. The fix is authored by the same mental model that
+produced the defect, and a model that believes an enforcement point must exist
+writes one whether or not one exists. Field 7 is the one thing that model does
+not do by default: name the class and go looking for its other instances.
+
+The defect is in the repair's side effects, not the repair. Every Substantive
+HIGH in those rounds sat on a surface the fix ADDED - a widened signature, a
+new MUST, a new error variant - never on the claim being repaired. And the
+counterexample in field 5 is attempted against the mechanism as it stood
+BEFORE the edit, which the edit then deletes, so the new surface was never
+attacked. Field 8 moves the attack after the edit and names the party for
+every MUST, because a MUST whose party holds nothing is not a rule.
+
+These fields raise the cost of writing a record. They are not free, and on an
+eleven-defect sample they are the best-supported additions available - not a
+proof that the rate will fall.
 
 What it does NOT check, stated plainly
 --------------------------------------
@@ -73,6 +105,22 @@ SWEEP_STATUS = {"changed", "unchanged", "not-applicable"}
 VERDICTS = {"compatible", "incompatible"}
 ANSWERS = {"yes", "no", "unknown"}
 KINDS = {"mechanism", "editorial"}
+
+# What a fix can add or widen. Every Substantive HIGH in the three rounds after
+# the protocol was built sat on a surface the fix ADDED - a widened signature
+# (C-1), a new MUST on a party (F1, then the same MUST again one round later),
+# a new error variant - and not on the claim being repaired. The repair was
+# usually right; its side effects were not. So the record must enumerate the
+# surfaces the edit creates and attack each one AFTER the edit.
+SURFACE_KINDS = {
+    "must",
+    "error_variant",
+    "widened_signature",
+    "precondition",
+    "construction",
+    "state",
+    "other",
+}
 
 # A single-case mechanism is suspicious: the whole point is enumerating the
 # value space. One case is allowed only with an explicit justification.
@@ -124,12 +172,98 @@ def check_record(rec: dict, name: str) -> list[str]:
         # property that was never tested.
         _text(rec, "acceptance_test", where, p)
         _check_cases(rec, where, p)
+        _check_surface_added(rec, where, p)
+        _check_defect_class(rec, where, p)
         _check_conflicts(rec, where, p)
 
     _check_sweep(rec, where, p)
     _check_divergence(rec, where, p)
 
     return p
+
+
+def _check_surface_added(rec: dict, where: str, p: list[str]) -> None:
+    """Enumerate every normative surface the edit creates, and attack each one.
+
+    The counterexample in `conflicts_checked` is attempted against the mechanism
+    as it stood BEFORE the edit, and the edit then deletes that mechanism. The
+    new surface is never attacked. That is how the fix for C-1 produced F1, and
+    the fix for F1 produced the second lens's finding 1: each fix's own new
+    surface went unexamined, so the duty-on-a-party-without-state shape was
+    reproduced twice in a row.
+    """
+    surfaces = rec.get("surface_added")
+    if not isinstance(surfaces, list) or not surfaces:
+        p.append(
+            f"{where}: 'surface_added' must be a non-empty list. Every mechanism fix adds or "
+            "widens something an implementer must build, compute, encode, compare or refuse. "
+            "Name each surface and the bypass attempted against the POST-edit text."
+        )
+        return
+
+    for i, s in enumerate(surfaces):
+        sw = f"{where} surface_added[{i}]"
+        if not isinstance(s, dict):
+            p.append(f"{sw}: must be a mapping")
+            continue
+        _text(s, "surface", sw, p)
+        kind = s.get("kind")
+        if kind not in SURFACE_KINDS:
+            p.append(f"{sw}: 'kind' must be one of {sorted(SURFACE_KINDS)}, got {kind!r}")
+        _text(s, "bypass_attempted", sw, p)
+
+        if kind == "must":
+            # A MUST is a duty on a party. If the party holds nothing that makes
+            # the duty satisfiable, the MUST is not a rule - it is a wish, and
+            # it will be found unsatisfiable by the next reader. F1 placed a
+            # MUST on a boundary that held no mapping; the second lens's finding
+            # 1 placed the same MUST on a boundary that held two equal ids.
+            _text(s, "party", sw, p)
+            _text(s, "party_holds", sw, p)
+            if str(s.get("party_holds", "")).strip().lower() in {
+                "nothing",
+                "none",
+                "n/a",
+                "na",
+                "-",
+            }:
+                p.append(
+                    f"{sw}: 'party_holds' says the party holds nothing, so this MUST is "
+                    "unsatisfiable. Withdraw the MUST and declare the gap with its specified "
+                    "solution, or name the mechanism that makes the party able to discharge it."
+                )
+
+
+def _check_defect_class(rec: dict, where: str, p: list[str]) -> None:
+    """Sweep for other instances of the defect CLASS, not only of the claim.
+
+    Every field in this validator asks about the object being changed. None asks
+    what KIND of defect this was, so fixing an unevaluable noun phrase never
+    prompted a look for other unevaluable noun phrases: "the anchor's proven
+    prefix" was replaced and "the pruned end" appeared in the same paragraph one
+    round later, and "governance's mapping" appeared in the round after that.
+    The fix is authored by the same mental model that produced the defect, and
+    naming the class is the one thing that model does not do by default.
+    """
+    _text(rec, "defect_class", where, p)
+
+    class_sweep = rec.get("class_sweep")
+    if not isinstance(class_sweep, list) or not class_sweep:
+        if not str(rec.get("class_sweep_note", "")).strip():
+            p.append(
+                f"{where}: 'class_sweep' must be a non-empty list, or state 'class_sweep_note' "
+                "explaining why no other instance of the defect class can exist in the document"
+            )
+        return
+
+    for i, site in enumerate(class_sweep):
+        cw = f"{where} class_sweep[{i}]"
+        if not isinstance(site, dict):
+            p.append(f"{cw}: must be a mapping")
+            continue
+        _text(site, "site", cw, p)
+        _text(site, "method", cw, p)
+        _text(site, "finding", cw, p)
 
 
 def _check_cases(rec: dict, where: str, p: list[str]) -> None:
@@ -215,6 +349,22 @@ def _check_sweep(rec: dict, where: str, p: list[str]) -> None:
     # claim in other words - which is how B2 escaped, when RFC-0979 §Q5 still
     # said "which no existing field can carry" four hundred lines from R3.
     _text(rec, "sweep_method", where, p)
+
+    # Sweep by OBJECT as well as by claim. A claim is an infinite set of
+    # rephrasings; an object is finite and nameable. "ChainId keys the
+    # registry's rows" is a fact about an object, asserted at four sites, and
+    # two of them survived because they made no claim the claim-shaped sweep was
+    # looking for - one record swept floor-enforcement sites, another swept
+    # chain-binding sites, and the sites asserting both were split across them.
+    objects = rec.get("objects_touched")
+    if not isinstance(objects, list) or not objects:
+        p.append(
+            f"{where}: 'objects_touched' must be a non-empty list of the objects the edit touches. "
+            "Each one must be covered by at least one sweep site's 'object'."
+        )
+        objects = []
+
+    swept_objects: set[str] = set()
     for i, site in enumerate(sweep):
         sw = f"{where} sweep[{i}]"
         if not isinstance(site, dict):
@@ -223,11 +373,22 @@ def _check_sweep(rec: dict, where: str, p: list[str]) -> None:
         _text(site, "site", sw, p)
         _text(site, "asserts", sw, p)
         _text(site, "method", sw, p)
+        _text(site, "object", sw, p)
+        obj = str(site.get("object", "")).strip()
+        if obj:
+            swept_objects.add(obj)
         status = site.get("status")
         if status not in SWEEP_STATUS:
             p.append(f"{sw}: 'status' must be one of {sorted(SWEEP_STATUS)}, got {status!r}")
         elif status != "changed" and not str(site.get("note", "")).strip():
             p.append(f"{sw}: status {status!r} requires a 'note' saying why the site is unchanged")
+
+    for obj in objects:
+        if str(obj).strip() and str(obj).strip() not in swept_objects:
+            p.append(
+                f"{where}: object {obj!r} is listed in 'objects_touched' but no sweep site names it. "
+                "Find every site that mentions the object, whatever claim it makes."
+            )
 
 
 def _check_conflicts(rec: dict, where: str, p: list[str]) -> None:
@@ -463,14 +624,38 @@ def _good_record() -> dict:
             },
         ],
         "sweep_method": "read every section of the target and marked each sentence touching the mechanism",
+        "objects_touched": ["X.y"],
         "sweep": [
             {
                 "site": "rfcs/draft/x.md §A",
+                "object": "X.y",
                 "asserts": "y is H(D || x)",
                 "method": "read §A in full",
                 "status": "changed",
                 "note": "",
             }
+        ],
+        "defect_class": "unevaluable noun phrase - a rule names an object no construction defines",
+        "class_sweep": [
+            {
+                "site": "rfcs/draft/x.md §B",
+                "method": "read §B in full looking for noun phrases a verifier must evaluate",
+                "finding": "no other noun phrase names an undefined object",
+            }
+        ],
+        "surface_added": [
+            {
+                "surface": "a MUST that a verifier recompute y",
+                "kind": "must",
+                "party": "every conforming verifier",
+                "party_holds": "the presented record and the domain constant",
+                "bypass_attempted": "tried presenting a record whose y was computed under a different domain; the prefix differs so the recomputation fails",
+            },
+            {
+                "surface": "a new error variant naming the mismatched field",
+                "kind": "error_variant",
+                "bypass_attempted": "tried returning the variant while continuing to accept the record; the caller reads the Result, so no",
+            },
         ],
         "conflicts_checked": [
             {
@@ -518,6 +703,22 @@ def cmd_self_test() -> int:
         "divergence unknown": lambda r: r["divergence"].__setitem__("answer", "unknown"),
         "divergence no evidence": lambda r: r["divergence"].__setitem__("evidence", ""),
         "bad kind": lambda r: r.__setitem__("kind", "prose"),
+        "missing surface_added": lambda r: r.pop("surface_added"),
+        "empty surface_added": lambda r: r.__setitem__("surface_added", []),
+        "surface with no bypass_attempted": lambda r: r["surface_added"][0].pop("bypass_attempted"),
+        "surface kind not in enum": lambda r: r["surface_added"][0].__setitem__("kind", "vibes"),
+        "must surface with no party": lambda r: r["surface_added"][0].pop("party"),
+        "must surface with no party_holds": lambda r: r["surface_added"][0].pop("party_holds"),
+        "must surface whose party holds nothing": lambda r: r["surface_added"][0].__setitem__(
+            "party_holds", "nothing"
+        ),
+        "missing defect_class": lambda r: r.pop("defect_class"),
+        "empty class_sweep, no note": lambda r: r.__setitem__("class_sweep", []),
+        "class_sweep site with no method": lambda r: r["class_sweep"][0].pop("method"),
+        "class_sweep site with no finding": lambda r: r["class_sweep"][0].pop("finding"),
+        "missing objects_touched": lambda r: r.pop("objects_touched"),
+        "sweep site with no object": lambda r: r["sweep"][0].pop("object"),
+        "object touched but never swept": lambda r: r["objects_touched"].append("X.z"),
     }
 
     undetected = []
@@ -571,7 +772,19 @@ def cmd_new(record_id: str) -> int:
         "acceptance_test": "",
         "documents": [],
         "cases": [],
+        # What KIND of defect this was, and where else that kind lives. Without
+        # this, fixing an unevaluable noun phrase does not prompt a look for
+        # other unevaluable noun phrases.
+        "defect_class": "",
+        "class_sweep": [],
+        # Every normative surface this edit creates or widens, each attacked
+        # against the POST-edit text. Every Substantive HIGH in the rounds after
+        # this protocol was built sat on a surface the fix added.
+        "surface_added": [],
         "sweep_method": "",
+        # The objects this edit touches. Each must be covered by a sweep site,
+        # whatever claim that site makes.
+        "objects_touched": [],
         "sweep": [],
         "conflicts_checked": [],
         "divergence": {"answer": "unknown", "evidence": ""},

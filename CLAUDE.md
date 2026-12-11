@@ -184,16 +184,20 @@ Records live in `docs/05-process/fix-records/` and are committed **in the same c
 
 A record states, for the mechanism being changed:
 
-| Field               | What it forces                                                                                             |
-| ------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `acceptance`        | a property of the mechanism, stated **before** editing — not "the finding's site reads correctly"          |
-| `acceptance_test`   | **how that property was tested**, not restated. A property nobody tested is an assertion                   |
-| `cases`             | the value space: every case the mechanism must handle (first, normal, boundary, absent, refusal)           |
-| `symbols`           | every symbol in every rule resolved to bytes / a value / a source / a decision, with an authority          |
-| `sweep_method`      | how the sweep was **derived**. Grepping for the phrasing just written cannot find the claim in other words |
-| `sweep`             | every site asserting **or consuming** the claim, each with its own `method` and a reason when unchanged    |
-| `conflicts_checked` | every other rule constraining the same object; an `incompatible` verdict fails the record                  |
-| `divergence`        | could two implementations holding identical inputs reach different outcomes? `yes`/`unknown` fails         |
+| Field               | What it forces                                                                                                    |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `acceptance`        | a property of the mechanism, stated **before** editing — not "the finding's site reads correctly"                 |
+| `acceptance_test`   | **how that property was tested**, not restated. A property nobody tested is an assertion                          |
+| `cases`             | the value space: every case the mechanism must handle (first, normal, boundary, absent, refusal)                  |
+| `symbols`           | every symbol in every rule resolved to bytes / a value / a source / a decision, with an authority                 |
+| `defect_class`      | what **kind** of defect this was, named as a class rather than as this instance                                   |
+| `class_sweep`       | where else that **class** lives in the document, each with its own `method` and `finding`                         |
+| `surface_added`     | every normative surface the edit **creates or widens**, each attacked against the post-edit text                  |
+| `sweep_method`      | how the sweep was **derived**. Grepping for the phrasing just written cannot find the claim in other words        |
+| `objects_touched`   | the objects the edit touches; each must be covered by a sweep site, whatever claim that site makes                |
+| `sweep`             | every site asserting **or consuming** the claim, each with its own `object`, `method` and a reason when unchanged |
+| `conflicts_checked` | every other rule constraining the same object; an `incompatible` verdict fails the record                         |
+| `divergence`        | could two implementations holding identical inputs reach different outcomes? `yes`/`unknown` fails                |
 
 Three rules inside those fields, each one a defect that passed the old validator:
 
@@ -201,9 +205,17 @@ Three rules inside those fields, each one a defect that passed the old validator
 - **`conflicts_checked[].counterexample` is required for a `compatible` verdict** — the bypass that was actually attempted and why it failed. A verdict recorded without attempting the bypass is a guess.
 - **`sweep_method` and `sweep[].method` describe derivation, not search.** The author knows where they wrote; the record must state how the sites were found independently of that.
 
+**The three fields added after three rounds of recurrence, and why.** Every record passed the validator and every independent read still found new Substantive defects — 5, then 2, then 2. Two patterns explain it, and both are structural rather than careless:
+
+- **`defect_class` + `class_sweep` exist because the fix reproduces its own defect class.** The fix for "a caller supplies unbound ids" was "the method cannot check it, so the caller MUST supply the right id"; that produced "the method cannot check it, so the boundary MUST enforce it"; that produced "the boundary MUST is unsatisfiable". Three generations of one move. The same happened with unevaluable noun phrases: "the anchor's proven prefix" was replaced and "the pruned end" appeared in the same paragraph one round later. The fix is authored by the same mental model that produced the defect, and naming the class is the one thing that model does not do by default.
+- **`surface_added` exists because the defect is in the repair's side effects, not the repair.** Every Substantive HIGH in those rounds sat on a surface the fix added — a widened signature, a new MUST, a new error variant — never on the claim being repaired. And `conflicts_checked[].counterexample` is attempted against the mechanism as it stood **before** the edit, which the edit then deletes, so the new surface was never attacked. A `kind: must` surface must name its `party` and what that party **holds**; a MUST whose party holds nothing is not a rule, and the validator refuses it.
+- **`objects_touched` exists because defects are object-shaped and sweeps were claim-shaped.** A claim is an infinite set of rephrasings; an object is finite and nameable. Two sites asserting that `ChainId` keys "the registry's rows" survived because they made no claim the claim-shaped sweep was looking for.
+
 **`check` exiting 0 means the enumeration was written — not that the fix is correct.** The validator's only power is checking that a value exists; it is a syntactic check over a semantic artifact, and five records that passed it carried defects. Exit 1 means the fix is committed but **not** complete, and the record names why — report that to the user rather than describing the fix as done. Exit 2 means unverifiable; an unreadable or unparseable record is never a skip.
 
 **Run one independent lens over a fix batch before committing it, not after.** Every defect in a record that had passed came from a reader asking a different question than the author; no single question found them all, and the author's own question found none. The lens is a `verifier` with a brief that states a clean result is valid, that manufacturing a finding corrupts the signal, and that lists what is already known and backlogged so it is not re-derived.
+
+**The brief must separate two lists that look alike and are not.** "Already known and backlogged" stops the lens re-deriving settled findings. "Questions previous lenses already asked" stops it re-running the same question — and a question no lens has asked yet is the only thing that has moved the defect count. A brief whose questions all come from defects the author has already seen points the lens at classes the author already knows. Name at least one question no earlier lens asked.
 
 **`kind: editorial`** needs only `sweep` and `divergence`. A wording or derived-text correction must not pay for mechanism checks; the test is whether the change alters what someone must build or must refuse.
 

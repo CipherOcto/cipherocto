@@ -1,0 +1,97 @@
+# Fix record for the VerificationMethod field order (RFC-0983 v0.2.2).
+id: 2026-12-11-0983-verification-method-field-order
+kind: mechanism
+
+object: >
+  The order of VerificationMethod's six fields as RFC-0983 §Data Structures
+  declares it and as §Algorithms enumerates it, which §document_body turns into
+  DCS field ids at the declaration index.
+
+acceptance: >
+  The field order RFC-0983 declares equals the landed type's declaration order,
+  so an implementation reading this RFC and one reading source assign the same
+  DCS field id to each of the six fields and produce the same document_body
+  bytes.
+
+documents:
+  - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md
+
+cases:
+  - id: derivation present
+    trigger: a method that is a derived operational key
+    rule: >
+      the six fields are emitted in the order id, algorithm_id, public_key,
+      revoked_at, derivation, custody, each at its declaration index
+    symbols:
+      - symbol: declaration index
+        resolves_to: value
+        resolution: >
+          0-based position in the landed type's declaration order; derivation is
+          index 4 and custody is index 5
+        authority: crates/octo-ident/src/rich_document.rs:242-293
+      - symbol: derivation
+        resolves_to: reference
+        resolution: Option of OperationalKeyProvenance, present-or-absent encoding
+        authority: RFC-0983 §Data Structures; RFC-0126 §Option
+
+  - id: derivation absent
+    trigger: a method that is not a derived operational key
+    rule: >
+      derivation is None and still occupies its declaration index; custody keeps
+      index 5 and does not shift down
+    symbols:
+      - symbol: absent encoding
+        resolves_to: bytes
+        resolution: the RFC-0126 present-or-absent encoding for Option
+        authority: RFC-0126 §Option
+
+sweep:
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Data Structures
+    asserts: the six fields and their order
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Algorithms
+    asserts: the per-field encoding in order
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Compatibility
+    asserts: the type already carries derivation and adds no field
+    status: unchanged
+    note: reordering to match the landed type is consistent with it; no field is added
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §document_body
+    asserts: field ids at the declaration index
+    status: unchanged
+    note: states the rule; the order is now correct under it
+  - site: crates/octo-ident/src/rich_document.rs
+    asserts: the landed declaration order
+    status: not-applicable
+    note: source of truth; not edited by an RFC fix
+
+conflicts_checked:
+  - rule: RFC-0126 §Struct field-identifier range
+    verdict: incompatible
+    note: >
+      RFC-0126:442 states field identifiers are u32_be in the range 1-65535,
+      while RFC-0983 §document_body emits ids 0 through 5. Id 0 is outside the
+      declared range. NOT fixed here - out of scope for the field-order finding
+      and newly observed while making this fix.
+  - rule: RFC-0983 §Compatibility "adds no field, so the borsh encoding does not change"
+    verdict: compatible
+    note: reordering the RFC to match the landed type adds no field
+  - rule: RFC-0983 §The gap this RFC found, which names derivation as landed
+    verdict: compatible
+    note: it already states the six fields in the correct order
+
+divergence:
+  answer: 'yes'
+  evidence: >
+    Two implementations can still produce different document_body bytes, for a
+    reason this fix does not address: RFC-0983 assigns field id 0, which
+    RFC-0126:442 places outside its declared 1-65535 range. Whether that is a
+    real divergence depends on whether RFC-0126's range is normative or
+    descriptive, which no document states. Recorded, not resolved.
+
+out_of_scope:
+  - the field-id range conflict above, which needs its own decision
+  - the document-level test vector, outstanding per §Test Vectors
+  - RetentionAnchor, the execute signature, the voting window, the linkage hash

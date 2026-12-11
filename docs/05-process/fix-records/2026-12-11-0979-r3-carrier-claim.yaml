@@ -1,0 +1,46 @@
+# Fix record for the RFC-0979 R3 carrier claim (RFC-0979 v0.19.2).
+#
+# Editorial: the fix corrects a false statement about the tree's current state.
+# It changes no rule, no construction and no refusal, so it pays for sweep and
+# divergence only.
+id: 2026-12-11-0979-r3-carrier-claim
+kind: editorial
+
+object: >
+  RFC-0979 §R3's claim about whether a VerificationMethod can carry key_epoch.
+
+acceptance: >
+  R3's description of the type matches the landed type, and its conclusion about
+  what remains unverifiable is stated in terms of what is actually missing.
+
+documents:
+  - rfcs/draft/networking/0979-operational-key-derivation.md
+
+sweep:
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §R3
+    asserts: a VerificationMethod has no field that can carry key_epoch, listing five fields
+    status: changed
+    note: restated as six fields with derivation carrying key_epoch, and the missing producer named
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §R3 body
+    asserts: the missing piece is a producer (Q5) and an authorization artifact (Q7)
+    status: unchanged
+    note: already correct and now consistent with the restated paragraph
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md Q2
+    asserts: the field has landed and carries an epoch index
+    status: unchanged
+    note: already correct; the restated paragraph no longer contradicts it
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §The gap
+    asserts: the field has landed and the gap is a producer, not a field
+    status: unchanged
+    note: already correct and was the model for this restatement
+  - site: scripts/lint-claim-sweeps.py claim verification-method-carries-derivation
+    asserts: the stale phrasing pattern
+    status: unchanged
+    note: the guard already reports this site; it is the reason it was found
+
+divergence:
+  answer: 'no'
+  evidence: >
+    The restatement changes no rule, construction or refusal. It corrects a
+    description of current state and names the producer as the remaining gap,
+    which is what Q2, the R3 body and RFC-0983 §The gap already said.

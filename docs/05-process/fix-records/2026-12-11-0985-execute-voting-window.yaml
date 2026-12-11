@@ -1,0 +1,81 @@
+# Fix record for the execute voting-window precondition (RFC-0985 v0.2.6).
+id: 2026-12-11-0985-execute-voting-window
+kind: mechanism
+
+object: >
+  The preconditions RFC-0985 §C5.2 requires of ProposalExecutor::execute.
+
+acceptance: >
+  Every precondition execute requires is a function of agreed state, so two
+  executors holding identical state at the same epoch reach the same decision.
+
+documents:
+  - rfcs/draft/networking/0985-the-configuration-carrier.md
+
+cases:
+  - id: approved
+    trigger: the proposal is in ProposalState::Approved
+    rule: >
+      execute proceeds on the proposal's own snapshot, reading quorum_bps,
+      approval_bps and emergency_authority as they stood at proposal time
+    symbols:
+      - symbol: ProposalState::Approved
+        resolves_to: value
+        resolution: a state reachable only by leaving Voting
+        authority: crates/octo-governance-core/src/proposal.rs:28-40
+      - symbol: the proposal's own snapshot
+        resolves_to: source
+        resolution: the fields stored on the proposal at proposal time, never GovernancePolicy as it stands at execution
+        authority: RFC-0985 §C4.1.1 and §C5.2
+
+  - id: not approved
+    trigger: the proposal is in any other state
+    rule: execute refuses; no window comparison is performed
+    symbols:
+      - symbol: refusal
+        resolves_to: decision
+        resolution: execute requires ProposalState::Approved and nothing substitutes for it
+        authority: RFC-0985 §C5.2
+
+sweep:
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C5.2
+    asserts: the preconditions execute requires
+    status: changed
+    note: the closed-voting-window precondition is withdrawn and the withdrawal is recorded in place
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C2.2.2
+    asserts: the amendment context excludes the epoch so an approval cannot lapse on when its executor ran
+    status: unchanged
+    note: the withdrawal removes the one place that imposed a lapse condition on a clock, which strengthens this rule
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C5.1
+    asserts: re-derivation over the proposal's stored fields
+    status: unchanged
+    note: states no window precondition
+  - site: crates/octo-governance-core/src/proposal.rs
+    asserts: the state machine, including Voting to Approved and Approved to Expired
+    status: not-applicable
+    note: source of truth; not edited by an RFC fix
+
+conflicts_checked:
+  - rule: RFC-0985 §C2.2.2 exclusion of the epoch from the amendment context
+    verdict: compatible
+    note: the withdrawn precondition was the stronger version of the property §C2.2.2 refuses to create
+  - rule: source state machine Approved to Expired on execution-window expiry
+    verdict: compatible
+    note: >
+      that is the execution window, not the voting window; the withdrawn
+      precondition named the voting window, which an Approved proposal has
+      already left
+  - rule: RFC-0985 §C4.1.2 thresholds read from the snapshot
+    verdict: compatible
+    note: unchanged by this fix
+
+divergence:
+  answer: 'no'
+  evidence: >
+    With the wall-clock precondition withdrawn, every remaining precondition
+    reads the proposal's stored state. No executor input is ambient, so two
+    executors at the same epoch holding identical state reach the same outcome.
+
+out_of_scope:
+  - the execute signature's payload parameter, which is a separate finding
+  - RetentionAnchor, pruning versus truncation, the linkage hash

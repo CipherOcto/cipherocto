@@ -1,0 +1,95 @@
+# Fix record for the retention-chain predecessor rule (RFC-0985 v0.2.6).
+id: 2026-12-11-0985-predecessor-rule
+kind: mechanism
+
+object: >
+  Which record EpochRetentionRecord.previous names as its predecessor, in
+  RFC-0985 §C7.1 and §Determinism 5.
+
+acceptance: >
+  For every record, the predecessor is identified by one rule that yields the
+  same record whether an implementer reads §C7.1 or §Determinism 5, for
+  contiguous and non-contiguous retained epochs alike.
+
+documents:
+  - rfcs/draft/networking/0985-the-configuration-carrier.md
+
+cases:
+  - id: contiguous
+    trigger: the identity retains a record at epoch e-1
+    rule: >
+      the predecessor is the retained record with the greatest epoch strictly
+      less than this record's epoch, which is the record at e-1
+    symbols:
+      - symbol: predecessor
+        resolves_to: reference
+        resolution: the retained record with the greatest epoch strictly less than this record's epoch
+        authority: RFC-0985 §C7.1 and §Determinism 5, now stated identically
+
+  - id: gap
+    trigger: >
+      the identity retains no record at epoch e-1 but retains one at a lower
+      epoch
+    rule: >
+      the predecessor is that lower record, NOT the genesis constant
+    symbols:
+      - symbol: predecessor
+        resolves_to: reference
+        resolution: the greatest retained epoch strictly below this record's epoch
+        authority: RFC-0985 §C7.1 and §Determinism 5
+
+  - id: first
+    trigger: the identity holds no retained record with a lower epoch
+    rule: the genesis constant is used, and only in this case
+    symbols:
+      - symbol: genesis constant
+        resolves_to: bytes
+        resolution: BLAKE3-256 over RETENTION_CHAIN_DOMAIN concatenated with dcs_string of the identity
+        authority: RFC-0985 §C7.1
+
+sweep:
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C7.1
+    asserts: the predecessor is ledger index i-1
+    status: changed
+    note: i-1 is now defined as the greatest retained epoch strictly below this record's
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Determinism 5
+    asserts: the predecessor is the record at the immediately preceding epoch
+    status: changed
+    note: restated to the same rule, with the withdrawn phrasing recorded
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C7.1.2 field-id table
+    asserts: previous is field id 3
+    status: unchanged
+    note: states an encoding, not a predecessor rule
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md lifecycle table
+    asserts: a record whose previous names a present or absent one
+    status: unchanged
+    note: names the field; states no predecessor rule
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md
+    asserts: defers record shape and chaining to RFC-0985 §C7
+    status: not-applicable
+    note: no competing predecessor rule
+
+conflicts_checked:
+  - rule: RFC-0985 §C7.1.2 ascending-by-epoch leaf ordering
+    verdict: compatible
+    note: the new rule selects the same element the ascending order makes i-1
+  - rule: RFC-0985 §C7.1 genesis constant
+    verdict: compatible
+    note: still used, and now only when no lower retained epoch exists
+  - rule: RFC-0985 lifecycle table Chained and Truncated rows
+    verdict: compatible
+    note: they describe presence, not which record is the predecessor
+
+divergence:
+  answer: 'no'
+  evidence: >
+    §C7.1 and §Determinism 5 now state one rule, and it names a single record
+    for every chain shape including gaps. The two remaining ambiguities on this
+    field - identity canonical wire form and the shared genesis/link domain -
+    are separate mechanisms recorded in their own findings.
+
+out_of_scope:
+  - the identity canonical wire form owner
+  - genesis and link sharing one domain
+  - the verifier recompute obligation
+  - RetentionAnchor, pruning versus truncation, the execute signature

@@ -97,23 +97,22 @@ conflicts_checked:
     verdict: compatible
     note: node_domain pinned as a prefix with no suffix, length field or separator; the link construction follows the same convention
   - rule: Determinism 5 predecessor selection
-    verdict: incompatible
+    verdict: compatible
     note: >
-      "the record at the immediately preceding epoch" and the ledger index i-1
-      name different records when retained epochs are non-contiguous. Recorded as
-      backlog A-2 / C-3; not resolved by this fix.
+      RESOLVED in v0.2.6. Both §C7.1 and Determinism 5 now state one rule: the
+      predecessor is the retained record with the greatest epoch strictly less
+      than this record's epoch, and the genesis constant is used only when the
+      identity holds no retained record with a lower epoch. See the record
+      2026-12-11-0985-predecessor-rule.yaml.
 
 divergence:
   answer: 'yes'
   evidence: >
-    Two implementations can still compute different `previous` values. (1) The
-    predecessor-selection rule is ambiguous for non-contiguous retained epochs -
-    §C7.1 says index i-1, Determinism 5 says the immediately preceding epoch, and
-    one reading yields the genesis constant for a mid-chain record. (2) No RFC
-    owns the identity's canonical wire form, so two implementations may agree on
-    dcs_string and still disagree on the bytes of the identity string itself.
-    Both are backlog under the current policy; this record keeps them visible
-    rather than declaring the fix complete.
+    One ambiguity remains on this field: no RFC owns the identity's canonical
+    wire form, so two implementations may agree on `dcs_string` and still
+    disagree on the bytes of the identity string itself. Backlog item C-2. The
+    predecessor-selection ambiguity recorded here at v0.2.4 is resolved as of
+    v0.2.6.
 
 out_of_scope:
   - RetentionAnchor (head_record_hash description, verification rule, pruning semantics, witness signature)

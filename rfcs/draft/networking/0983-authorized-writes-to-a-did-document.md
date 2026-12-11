@@ -1,7 +1,7 @@
 ---
 title: "RFC-0983: Authorized Writes to a DID Document"
 status: Draft
-version: 0.2.1
+version: 0.2.2
 created: 2026-12-10
 updated: 2026-12-11
 authors:
@@ -309,10 +309,10 @@ pub struct VerificationMethod {
     pub algorithm_id: AlgorithmId,
     pub public_key: Vec<u8>,
     pub revoked_at: Option<u64>,
-    pub custody: CustodyPosture,
     /// The RFC-0979 purpose and epoch this key was derived under, or `None`
     /// for a key that is not a derived operational key.
     pub derivation: Option<OperationalKeyProvenance>,
+    pub custody: CustodyPosture,
 }
 
 /// Why a published key exists, for a derived key.
@@ -362,8 +362,10 @@ document_body(doc) = dcs_serialize_struct([
 
 Each element of `verification_methods` is itself a DCS struct over the method's
 six fields — `id` as its raw 16 bytes, `algorithm_id` as its raw 16 bytes,
-`public_key`, `revoked_at` as a present-or-absent encoding, `custody` as its
-discriminant byte, and `derivation` as a present-or-absent pair.
+`public_key`, `revoked_at` as a present-or-absent encoding, `derivation` as a
+present-or-absent pair, and `custody` as its discriminant byte. The order is the
+landed type's declared order, because §`document_body` assigns each field its id
+at its declaration index.
 
 > **The exact byte layout of `document_body` is not pinned by this revision.**
 > §Test Vectors states what is pinned and what is outstanding, and this RFC
@@ -1035,6 +1037,7 @@ asserting a withdrawal whose ground is gone.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.2.2   | 2026-12-11 | **The method's field order matches the landed type.** §Data Structures declared `custody` before `derivation` and §Algorithms enumerated the six method fields in that order, while the landed type declares `derivation` at index 4 and `custody` at index 5. §`document_body` assigns each field its id at its declaration index, so an implementation reading this RFC and one reading source assigned different ids to `custody` and `derivation` and produced different signed document bodies. Both sites are reordered to the landed declaration order, and §Algorithms now states that the order is the landed type's because the ids are declaration-index based.                                                                    |
 | 0.2.1   | 2026-12-11 | **The claim sweep is completed across the corpus.** §The gap this RFC found while drafting it no longer says `VerificationMethod` has no field that can carry `key_epoch`: the type carries `derivation: Option<OperationalKeyProvenance>` with `key_epoch`, so the gap is restated as a missing producer (RFC-0979's Q5) and a missing authorization artifact (Q7), which this RFC supplies. §W6 no longer says the field is one R3 needs and does not have, and the Compatibility section no longer says `VerificationMethod` gains a field — the shape does not change. The two `revoked_at` sites now state the unit is an epoch index (RFC-0985 §C8) and that a method with `derivation: None` reports `SignatureValidity::Undecidable`. |
 | 0.2.0   | 2026-12-11 | Round-1 fix for the incomplete enforcement point. Names `DidRegistry::register_in_chain` as the second write method (new fact F7), requires the authorization parameter on both, and adds W4.1: one enforcement body reached through both names, with the delegation direction forced by the trait default. E2 and E3 are chain-scoped. G2's metric and three named tests cover the second door                                                                                                                                                                                                                                                                                                                                               |
 | 0.1.0   | 2026-12-10 | Initial draft. Specifies the proof-carrying document write, the storage boundary as enforcement point, method-set validation on the write path, derivation provenance on a verification method, the enforceable epoch rules, the dispatcher's purpose check, and the amendment RFC-0979's R2 and R7 require                                                                                                                                                                                                                                                                                                                                                                                                                                   |

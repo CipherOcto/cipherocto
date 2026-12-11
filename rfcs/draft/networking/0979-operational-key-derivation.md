@@ -1,7 +1,7 @@
 ---
 title: "RFC-0979: Operational Key Derivation From a Root Identity Key"
 status: Draft
-version: 0.17.0
+version: 0.18.0
 created: 2026-12-05
 updated: 2026-12-11
 authors:
@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Draft (2026-12-11), v0.17.0.
+Draft (2026-12-11), v0.18.0.
 
 ## Authors
 
@@ -306,11 +306,15 @@ missing piece: the DID document is the home and `register` persists methods into
 it. Q6 records the bound and corrects an earlier revision's claim that it was
 already saturated.
 
-**The unit of `revoked_at` is not defined by this RFC, and is undefined in the
-tree.** Until an RFC defines it, that field's only supported use is whether a
-key is revoked, not when. This RFC therefore does **not** claim that a verifier
-can decide whether a signature was valid when it was made; that capability
-requires the unit, and Q2 records it as open.
+**The unit of `revoked_at` is defined by RFC-0985 §C8, and is an epoch index.**
+An earlier revision said the unit was undefined in this RFC and in the tree,
+and withdrew the claim that a verifier can decide whether a signature was valid
+when it was made. RFC-0985 supplies the unit: `revoked_at` is an epoch, a
+signature by a since-revoked key is valid **iff** the key's epoch is strictly
+less than `revoked_at`, and revocation is not retroactive. The capability this
+revision withdrew is therefore specified, and the remaining work is
+implementation: `VerificationMethod.revoked_at` does not yet carry an epoch
+index, and moving it is a clean break in a pre-production tree.
 
 **R4 — the purpose tag is allocated, not free-form.** `purpose_tag` MUST be a
 purpose from the allocated set below. A derivation MUST NOT be run with an
@@ -557,6 +561,7 @@ are the consumers that would need an allocated revocation purpose.
 | RFC-0981           | Depends on this RFC: its dependency row is marked required because D4b gates D4, and its promotion condition requires this RFC. See Q10.                                                                        |
 | RFC-0982           | Carries the same promotion condition on this RFC. See Q10.                                                                                                                                                      |
 | RFC-0983           | Specifies the write path this RFC's output needs: a proof-carrying document write authorized by the root key at the storage boundary. Closes Q5 and Q7, and makes Q10's refusal resolvable. See Q5, Q7 and Q10. |
+| RFC-0985           | Defines the unit of `revoked_at` as an epoch index and the rule that makes a verifier's decision decidable, closing Q2. See Q2 and Q4.                                                                          |
 
 ## Open Questions
 
@@ -597,9 +602,33 @@ This still blocks promotion, but not as a conflict between two obligations. It
 blocks as one missing row, and the row is specified work rather than a decision
 between readings.
 
-**Q2 — the unit of `revoked_at`.** R3's record home is defined; its unit is
-not. Until an RFC defines it, a verifier cannot decide whether a signature was
-valid when it was made, and this RFC does not claim that it can.
+**Q2 — the unit of `revoked_at`. Answered by RFC-0985 §C8.** An earlier
+revision recorded that R3's record home was defined and its unit was not, and
+that until an RFC defined it a verifier could not decide whether a signature was
+valid when it was made.
+
+**The unit is an epoch index**, not a wall-clock instant. `RESERVED_EPOCH` is
+refused as a value: it is the tree's reserved zero, not "never revoked", and an
+absent revocation is `None`. A timestamp was rejected because a single stamp
+cannot bound the interval in which a key was valid, and because RFC-0984's
+determinism rule forbids a retention decision from reading a clock.
+
+**The validity rule is decidable from the key alone.** A signature made by a
+method that has since been revoked is valid **iff** the key's epoch is strictly
+less than `revoked_at`. No document version is needed, because this RFC's own
+derivation binds `key_epoch` into the operational key: a signature by the
+operational key of epoch _e_ is identifiable as epoch _e_, so the verifier
+compares two integers.
+
+**Revocation is not retroactive.** A signature valid when it was made stays
+valid. RFC-0985 §C8.4 states this normatively, and it is what makes RFC-0984's
+`METHOD_SET_ONLY` a complete policy rather than a weaker compromise — absence
+from the latest document is the universal revocation mechanism, and the retained
+record exists to answer the earlier question, not to undo it.
+
+What remains is implementation: `VerificationMethod.revoked_at` is a field of
+whatever unit the tree currently carries, and moving it to an epoch index is a
+clean break in a pre-production tree.
 
 **Q3 — sections this Draft does not yet carry.** Adversary Analysis, Roles and
 Authorities, Implicit Assumptions Audit, Lifecycle Requirements, Performance
@@ -615,6 +644,15 @@ is not satisfiable, so the Accepted RFC's factual premise does not hold. An
 earlier revision described this as a process asymmetry — an Accepted RFC citing
 a Draft — and understated it: the defect is that the Accepted RFC's claim is
 untrue, and it stays untrue until R3's satisfiability is decided.
+
+**R3's satisfiability is now specified end to end, and what remains is landing
+it.** Three Drafts close the gap this question named, each specifying a surface
+the tree does not yet carry: RFC-0983 the proof-carrying publication path, RFC-0984
+the retention seam that decides how long a retired epoch is kept, and RFC-0985
+§C8 the unit of `revoked_at` and the rule that makes a verifier's decision
+decidable. None of the three has landed, so the Accepted RFC's premise is still
+untrue **of the tree** — that is current status, not a specification defect, and
+the specification that makes it true is written.
 
 **This RFC amended it.** v0.8.0 added A2.43 to RFC-0957-a2, retracting A2.42's
 retention premise and recording that D8's exposure is worse than A2.42 described
@@ -758,6 +796,7 @@ recorded here so the amendment Q1 names is scoped with what is waiting on it.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.18.0  | 2026-12-11 | **Q2 is answered, and R3's unit is no longer undefined.** RFC-0985 §C8 defines `revoked_at` as an epoch index, refuses `RESERVED_EPOCH` as a value, and states that a signature by a since-revoked key is valid iff the key's epoch is strictly less than `revoked_at`. The rule is decidable from the key alone, because this RFC's own derivation binds `key_epoch` into the operational key. Revocation is not retroactive. R3's paragraph that said the unit is undefined in this RFC and in the tree is corrected, and Q4 records that R3's satisfiability is now specified end to end across RFC-0983, RFC-0984 and RFC-0985, so what remains is landing three Drafts rather than deciding an open question.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | 0.17.0  | 2026-12-11 | **Q1's premise is withdrawn as false.** Q1 said RFC-0858 scopes its obligation to its own labelled derivations while RFC-0853 §10 states it globally, and that choosing between them is a maintainer decision because each option amends an Accepted RFC. RFC-0853 §10's exhaustiveness sentence was itself corrected to scope the obligation to the labelled derivations, and RFC-0858 §4.1's corrected sentence states the same scope, so there is no conflict between the two Accepted texts. What remains is one obligation whose table does not carry this RFC's label: the label appears nowhere in RFC-0858, and RFC-0853 §10 is unambiguous that no derivation may run through the extract-and-expand primitive unless its label is in that table. The path is an amendment adding the row, which is a separate RFC. RFC-0858's own tension between "every derivation in this RFC" and "every derivation that carries a label" is recorded for that amendment to settle. The four derived sites that repeated the stale premise are swept: the §Why this is a new RFC and not an amendment to RFC-0858 lead, its Exhaustiveness scope row, the RFC-0853 dependency row, Q9's reading and Q10's closing sentence.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 0.16.0  | 2026-12-10 | Withdraws the false carrier claim in Q5 and in §Where the derivation is called: mission 0010's scope is the document shape and carries no producer, no proof-carrying request and no authorization check. Corrects R3's checkability sentence, which claimed the no-reuse rule is checkable against retained epochs — a `VerificationMethod` has no field that can carry `key_epoch`, and `VerificationMethodId` is a non-reversible UUIDv5, so the rule is unverifiable for retained epochs too. Withdraws Q7's prescription of an authorization field on the document, with RFC-0983's replay argument. Records that RFC-0983 specifies the artifact R2's withdrawn third use was withdrawn for, so the withdrawal's ground is contested rather than settled, and R2 is not amended here.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 0.15.0  | 2026-12-10 | **Round-10 review response.** The enumeration confirmed that v0.14.0's central claim survives — the bound caps retention depth, not rotation count, and a current-plus-most-recent-retired document is a valid write on every rotation indefinitely. Both Substantive findings were in the retention-budget sentence. Its unconditional clause gave one answer for every shape and contradicted R3's own later paragraph for any shape whose non-retired method count is not 1, and its symbol was undefined while the document's only definition of M read as the total method count, which makes the arithmetic wrong. The budget is now stated per shape in a table, over N defined as the number of methods whose revoked_at is None. Q4 no longer says retention has no carrier, which read as the formulation R3 withdrew.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |

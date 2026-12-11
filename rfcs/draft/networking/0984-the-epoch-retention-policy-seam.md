@@ -1,12 +1,13 @@
 ---
 title: "RFC-0984: The Epoch Retention Policy Seam"
 status: Draft
-version: 0.1.0
+version: 0.2.0
 created: 2026-12-10
-updated: 2026-12-10
+updated: 2026-12-11
 authors:
   - CipherOcto Core Team
 related:
+  - RFC-0985 (Networking): The Configuration Carrier
   - RFC-0983 (Networking): Authorized Writes to a DID Document
   - RFC-0979 (Networking): Operational Key Derivation From a Root Identity Key
   - RFC-0978 (Networking): The Replicated Apply Contract
@@ -17,7 +18,7 @@ related:
 
 ## Status
 
-Draft (2026-12-10), v0.1.0.
+Draft (2026-12-11), v0.2.0.
 
 ## Authors
 
@@ -51,6 +52,8 @@ RFC-0978 classes an unrecoverable divergence as HIGH.
 
 **Requires:**
 
+- RFC-0985 — the configuration carrier. Its `ChainGenesis` is what binds a regime
+  to a chain; without it §Selection is a rule with no input.
 - RFC-0983 — the write path whose epoch rules this seam parametrizes.
 - RFC-0979 — the epoch discipline whose satisfiability depends on retention.
 - RFC-0978 — the replicated apply contract that constrains what a refusing
@@ -319,6 +322,10 @@ pub enum RetentionGap {
     RecordLoss,
     /// A holder that under-declares its own epoch history.
     HolderMisreporting,
+    /// A whole chain rewritten and re-signed from genesis. Added by RFC-0985
+    /// §C7.5: chaining detects a rewrite of any earlier record, and does not
+    /// detect a rewrite of every record.
+    WholeChainRewrite,
 }
 ```
 
@@ -411,6 +418,14 @@ this substrate — `octo-ident`'s `register_in_chain` / `resolve_in_chain` and
 `ChainId` already key the registry's rows. Nothing below the chain can change
 what the chain says, so the regress stops.
 
+**The chain is the agreed namespace; it is not yet a configuration root.** An
+earlier revision left that sentence standing alone, and it read as a readiness
+claim: it is true that `ChainId` keys the registry's rows, and it is false that
+anything binds a regime to a chain today. `RFC_CHAIN_NAMESPACES` holds one
+namespace and carries no configuration. What binds a regime to a chain is
+RFC-0985's `ChainGenesis`, which this RFC depends on and does not itself specify.
+Without it, this section's selection is a rule with no input.
+
 **The regimes are a closed, RFC-allocated set**, because a regime decides how
 agreed state is read and must therefore be known to every reader:
 
@@ -423,10 +438,15 @@ agreed state is read and must therefore be known to every reader:
 A third party ships **policies**, not regimes. A new regime is an RFC amendment,
 which is the same allocation discipline §R4 applies to refusing policies.
 
-**A default is not a pick.** An unconfigured chain binds `CHAIN_FIXED` to
-`DOCUMENT_HIGH_WATER`, so a deployment starts with working behaviour. That is a
-starting point, not a recommendation, and this RFC does not claim it is right for
-any particular deployment — the other regimes exist because it is not.
+**A default is not a pick, and an unconfigured chain has no default.** An
+earlier revision bound an unconfigured chain to `CHAIN_FIXED` +
+`DOCUMENT_HIGH_WATER` so that a deployment started with working behaviour. That
+binding is withdrawn: RFC-0985 §C11 specifies that an unconfigured chain
+**refuses** writes with `UnconfiguredChain`, and that genesis names the regime.
+The built-in policies remain — shipping four of them is a toolbox — but binding
+one to a chain is configuration, and configuration is bound at genesis. A chain
+whose genesis material omits a regime is a configuration error at the point where
+RFC-0985 says configuration belongs, not a working deployment with a default.
 
 ### R5 — the document-named regime does not permit a downgrade
 
@@ -437,8 +457,11 @@ evicted epoch undetectably — the silent failure RFC-0979's R3 names.
 
 Strength is a small ordered enum declared per canonical policy by this RFC. A
 third party's extension policy declares its own, and the registry records the
-claim; §Open Questions, Q3, records that an unreviewed strength claim is a claim
-and not a guarantee.
+claim. RFC-0985 §C9 resolves what that claim is worth: an extension id has **no
+canonical strength**, the floor compares canonical strengths only, and moving to
+an extension id from a canonical refusing policy is refused as a downgrade
+whatever strength the extension declares. An unreviewed claim cannot raise a
+floor.
 
 ### R6 — the interaction with RFC-0983's signed body
 
@@ -633,10 +656,9 @@ nothing.
 
 ## Future Work
 
-- **A regime transition's history consequence.** Q2.
-- **A ledger substrate.** `APPEND_ONLY_LEDGER` needs a persistence surface; this
-  RFC specifies the policy, not the storage.
-- **A strength lattice over extension policies.** Q3.
+- **A ledger substrate.** `APPEND_ONLY_LEDGER`'s record shape, its chaining and
+  its consistency proof are RFC-0985 §C7; what remains is the storage that holds
+  it, which RFC-0985's own Q3 leaves to the deployment.
 - **Behaviour vectors per canonical policy**, once the policies exist.
 
 ## Rationale
@@ -659,47 +681,58 @@ policy through the RFC allocation the tree already uses for discriminators.
 
 ## Open Questions
 
-**Q1 — the default regime.** §Selection binds an unconfigured chain to
-`CHAIN_FIXED` + `DOCUMENT_HIGH_WATER`. This RFC states that a default is not a
-pick, but a default is still a choice a reader may mistake for a recommendation.
-Should the default be the most conservative available, or should an unconfigured
-chain refuse writes until a regime is bound? The second is safer and would make
-an unconfigured deployment non-functional.
+All five questions this RFC opened in v0.1.0 are answered by RFC-0985, which
+specifies the carrier each answer needs. They are recorded below as answered
+rather than deleted, because the reasoning that led to each is the record of why
+the answer is what it is.
 
-**Q2 — what a regime transition does to history.** Switching a chain from
-`APPEND_ONLY_LEDGER` to `METHOD_SET_ONLY` makes prior reuse undetectable. Is the
-ledger still consulted, is the transition forbidden, or is it a governance act
-that accepts the loss? This RFC does not choose.
+**Q1 — the default regime. Answered: an unconfigured chain refuses.** RFC-0985
+§C11 specifies that a chain with no genesis record refuses writes with
+`UnconfiguredChain`, and that genesis names the regime. §Selection's default
+binding is withdrawn in this revision. The reasoning: a default is a choice made
+on a reader's behalf by whoever wrote the fallback, and every precedent
+RFC-0985 surveyed refuses rather than defaults.
 
-**Q3 — may an extension policy declare strength?** §R5 needs a strength
-ordering for `DOCUMENT_NAMED`'s floor. A canonical policy's strength is set by
-this RFC. A third party's extension policy declaring high strength is an
-unreviewed claim, and a downgrade floor built on unreviewed claims is only as
-good as the claims.
+**Q2 — what a regime transition does to history. Answered: the ledger is still
+consulted.** RFC-0985 §C7.6 specifies that a transition is a governance act
+recorded as an entry in the same chain, that every record written before the
+transition is kept, and that what changes is what **new** writes must do. A
+chained record remains verifiable regardless of the policy in force when it was
+written, so a downgrade does not erase what precedes it.
 
-**Q4 — who owns a ledger.** `APPEND_ONLY_LEDGER` needs a persistence surface
-outside the DID document. Whoever writes it decides what it contains, which is a
-second authority beside the root key. This RFC specifies the policy's contract
-and does not say who holds the ledger.
+**Q3 — may an extension policy declare strength? Answered: it may declare, and
+the floor does not honour it.** RFC-0985 §C9 specifies that an extension id has
+no canonical strength, that the floor compares canonical strengths only, and
+that moving from a canonical refusing policy to an extension id is refused as a
+downgrade whatever the extension claims.
 
-**Q5 — whether `SCOPE_MAPPED` needs a new scope kind.** `octo-scope::ScopeKind`
-carries `MISSION`, `DOMAIN` and `SHARD`. A DID identity is none of them, so a
-scope-mapped regime needs either a new canonical kind or an extension-range one.
-An extension-range scope kind is not agreed state, so the same constraint as §R4
-applies.
+**Q4 — who owns a ledger. Answered: the identity's root key writes it, so the
+holder is not an authority.** RFC-0985 §C7.4 routes ledger writes through
+RFC-0983's authorized write, authorized by the identity's root key, and refuses a
+record that does not verify against it at the storage boundary. Whoever holds the
+storage does not decide what it contains. Where the ledger physically lives is
+RFC-0985's own Q3 and is a deployment choice, not a policy question.
+
+**Q5 — whether `SCOPE_MAPPED` needs a new scope kind. Answered: a canonical one
+is allocated.** RFC-0985 §C10 allocates `ScopeKind::IDENTITY = 0x0004`, in the
+canonical band, with the subject being the identity's canonical hash. An
+extension-range scope kind would not be agreed state, which is the constraint §R4
+already applies to policy ids.
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                                  |
-| ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.1.0   | 2026-12-10 | Initial draft. Specifies the retention policy seam: the id namespace, the trait with required capability declarations, the registry with both registration refusals, four canonical policies, the chain-rooted regime set, the document-named regime's strength floor, and the RFC-0983 body interaction |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.2.0   | 2026-12-11 | **RFC-0985 answers all five open questions, and the default binding is withdrawn.** §Selection no longer binds an unconfigured chain to `CHAIN_FIXED` + `DOCUMENT_HIGH_WATER`: RFC-0985 §C11 specifies that an unconfigured chain refuses. The readiness claim in §Selection is corrected — `ChainId` keys the registry's rows and nothing binds a regime to a chain until RFC-0985's `ChainGenesis` exists, so the selection was a rule with no input. `RetentionGap` gains `WholeChainRewrite`, because chaining detects a rewrite of any earlier record and not a rewrite of every record. §R5's extension-strength paragraph now carries RFC-0985 §C9's answer. The four types the trait's signatures name and no code block declared — the admission input, the admission outcome, the retention error and the retention mark — are declared, and the outcome enum no longer carries a `Refused` variant that contradicted the trait's `Result` signature. |
+| 0.1.0   | 2026-12-10 | Initial draft. Specifies the retention policy seam: the id namespace, the trait with required capability declarations, the registry with both registration refusals, four canonical policies, the chain-rooted regime set, the document-named regime's strength floor, and the RFC-0983 body interaction                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 ## Related RFCs
 
-| RFC      | Relationship                                                                                                                   |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| RFC-0983 | The write path whose epoch rules this seam parametrizes; its E4 is what this RFC answers, and its `document_body` grows by §R6 |
-| RFC-0979 | The epoch discipline whose satisfiability depends on retention                                                                 |
-| RFC-0978 | The replicated apply contract whose divergence rule constrains what a refusing policy may be                                   |
-| RFC-0976 | Rule G7's mark-keep-report posture, which `MARK_AND_REPORT` adopts                                                             |
-| RFC-0010 | The `ChainId` namespace this RFC uses as its fixed root                                                                        |
+| RFC      | Relationship                                                                                                                    |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| RFC-0985 | The configuration carrier: binds the regime to a chain at genesis, owns the ledger's authority, and answers this RFC's Q1 to Q5 |
+| RFC-0983 | The write path whose epoch rules this seam parametrizes; its E4 is what this RFC answers, and its `document_body` grows by §R6  |
+| RFC-0979 | The epoch discipline whose satisfiability depends on retention                                                                  |
+| RFC-0978 | The replicated apply contract whose divergence rule constrains what a refusing policy may be                                    |
+| RFC-0976 | Rule G7's mark-keep-report posture, which `MARK_AND_REPORT` adopts                                                              |
+| RFC-0010 | The `ChainId` namespace this RFC uses as its fixed root                                                                         |

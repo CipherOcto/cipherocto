@@ -416,7 +416,10 @@ pub fn identity_proof_body(
         .iter()
         .map(|(id, value)| (*id, value.as_slice()))
         .collect();
-    out.extend_from_slice(&dcs_serialize_struct(&borrowed));
+    out.extend_from_slice(
+        &dcs_serialize_struct(&borrowed)
+            .expect("RFC-0130: the derived-identity body uses field identifiers 0..=3"),
+    );
     out
 }
 

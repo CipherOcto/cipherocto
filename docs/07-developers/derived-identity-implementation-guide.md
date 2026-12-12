@@ -130,21 +130,36 @@ path:
 
 ```rust
 use octo_determin::dcs::{dcs_serialize_bytes, dcs_serialize_string, dcs_serialize_struct};
+use octo_ident::{AlgorithmId, DerivedIdentity, ProofContext, ProofPurpose};
 
 pub fn identity_proof_body(
     purpose: &ProofPurpose,
     context: &ProofContext,
     identity: &DerivedIdentity,
+    algorithm: AlgorithmId,
 ) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(b"cipherocto/identity-proof/v1");
-    out.extend_from_slice(identity.proof_algorithm().as_bytes()); // the algorithm is IN the bytes
-    out.extend_from_slice(&dcs_serialize_struct(&[
-        (0, dcs_serialize_string(purpose.as_str())),
-        (1, dcs_serialize_bytes(context.digest())),
-        (2, dcs_serialize_string(identity.did().as_str())),
-        (3, dcs_serialize_bytes(&identity.public_key())),
-    ]));
+    out.extend_from_slice(algorithm.as_bytes()); // the algorithm is IN the bytes
+    // The values are OWNED here and borrowed afterwards: dcs_serialize_bytes
+    // and dcs_serialize_string return a Result, and a borrowed temporary
+    // would not outlive the statement that borrows it.
+    let fields: Vec<(u32, Vec<u8>)> = vec![
+        (0, dcs_serialize_bytes(purpose.as_bytes()).unwrap_or_default()),
+        (1, dcs_serialize_bytes(context.digest()).unwrap_or_default()),
+        (2, dcs_serialize_string(identity.did().as_str()).unwrap_or_default()),
+        (3, dcs_serialize_bytes(identity.public_key()).unwrap_or_default()),
+    ];
+    let borrowed: Vec<(u32, &[u8])> = fields
+        .iter()
+        .map(|(id, value)| (*id, value.as_slice()))
+        .collect();
+    // RFC-0130 Amendment 2: the serializer refuses an identifier above 65535,
+    // so it returns a Result and the caller has to hold the refusal.
+    out.extend_from_slice(
+        &dcs_serialize_struct(&borrowed)
+            .expect("RFC-0130: the derived-identity body uses field identifiers 0..=3"),
+    );
     out
 }
 ```
@@ -160,8 +175,13 @@ Four things to get right, each of which is a defect if it is missed:
 3. **There is no epoch and no timestamp.** The tree has no authority epoch for an
    identity, and the only `Epoch` it has is the governance-pulse counter of RFC-0105,
    which is clock-derived. A proof's lifetime is its context.
-4. **The DCS field indices are the declaration order**, because that is what DCS's
-   struct encoding uses.
+4. **The DCS field identifiers ascend in declaration order**, so this body's
+   identifiers are `0, 1, 2, 3` in the order the fields are written. The corpus
+   does not settle the general wire order — RFC-0126 §Struct says a struct's
+   fields are serialized in declared order, and RFC-0127 §Change 13 says the
+   wire order is strictly ascending field-identifier order — and the two agree
+   for this body because its identifiers ascend. RFC-0130 §Amendment 3 says so
+   too, and declines to decide the general question.
 
 ### The by-key echo test
 

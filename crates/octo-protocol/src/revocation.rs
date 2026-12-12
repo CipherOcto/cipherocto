@@ -47,6 +47,7 @@
 
 use octo_determin::dcs::{
     dcs_serialize_bytes, dcs_serialize_string, dcs_serialize_struct, dcs_serialize_u64,
+    DCS_MAX_FIELD_ID,
 };
 use octo_ident::{did_forms::canonical_did_from_key, AlgorithmId, WireDid};
 
@@ -148,6 +149,7 @@ impl RevocationRecord {
             (FIELD_REVOKER_PUB, &revoker_pub),
             (FIELD_REVOKED_AT, &revoked_at),
         ])
+        .expect("RFC-0130: the revocation record uses field identifiers 1..=4")
     }
 
     /// The record's content address: the address of its unsigned bytes.
@@ -180,6 +182,7 @@ impl RevocationRecord {
             (FIELD_REVOKED_AT, &revoked_at),
             (FIELD_SIGNATURE, &signature),
         ])
+        .expect("RFC-0130: the revocation record uses field identifiers 1..=5")
     }
 
     /// Parse a record's bytes.
@@ -235,6 +238,12 @@ impl RevocationRecord {
 
         let expect_id = |offset: &mut usize, expected: u32| -> Result<(), ProtocolError> {
             let id = next_id(offset)?;
+            // RFC-0130 Amendment 2: the range test precedes the schema
+            // lookup, so an identifier above the bound is refused as out of
+            // range and not as a mismatch with the schema.
+            if id > DCS_MAX_FIELD_ID {
+                return Err(ProtocolError::FieldIdOutOfRange { id });
+            }
             if id != expected {
                 return Err(ProtocolError::AuthorizationFailed(format!(
                     "the revocation record's field id is {id}, where {expected} was expected"
@@ -550,6 +559,34 @@ mod tests {
         record.revoked_by_did = canonical_did_from_key(&other.verifying_key().to_bytes());
         let err = record.check().expect_err("the mismatch must be refused");
         assert!(err.to_string().contains("derives"), "got: {err}");
+    }
+
+    #[test]
+    fn a_field_identifier_above_the_dcs_bound_is_refused_as_out_of_range() {
+        // RFC-0130 Amendment 2: an identifier above the bound is refused as
+        // out of range and not as a mismatch with the schema, so the two
+        // refusals are distinguishable by their value.
+        let mut bytes = sample_record(3, true).to_bytes();
+        bytes[0..4].copy_from_slice(&(DCS_MAX_FIELD_ID + 1).to_be_bytes());
+        let err = RevocationRecord::from_bytes(&bytes).expect_err("the record must be refused");
+        assert!(
+            matches!(err, ProtocolError::FieldIdOutOfRange { id } if id == DCS_MAX_FIELD_ID + 1),
+            "got: {err}"
+        );
+    }
+
+    #[test]
+    fn a_field_identifier_that_does_not_match_is_refused_as_a_mismatch() {
+        // The other refusal, and it must stay a different value: a mismatch
+        // says the record's field order or shape is wrong, an out-of-range
+        // identifier says the record names a field the corpus forbids.
+        let mut bytes = sample_record(3, true).to_bytes();
+        bytes[0..4].copy_from_slice(&9u32.to_be_bytes());
+        let err = RevocationRecord::from_bytes(&bytes).expect_err("the record must be refused");
+        assert!(
+            matches!(err, ProtocolError::AuthorizationFailed(_)),
+            "got: {err}"
+        );
     }
 
     #[test]

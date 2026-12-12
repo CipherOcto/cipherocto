@@ -4442,7 +4442,10 @@ mod dcs_probe_tests {
             (2u32, name_bytes.as_slice()),
             (3u32, balance_bytes.as_slice()),
         ];
-        leaves.push(dcs_serialize_struct(&struct_fields));
+        leaves.push(
+            dcs_serialize_struct(&struct_fields)
+                .expect("RFC-0130: the probe struct uses field identifiers 1..=3"),
+        );
 
         // Verify we have 17 entries
         assert_eq!(leaves.len(), 17);

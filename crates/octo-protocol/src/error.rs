@@ -186,6 +186,19 @@ pub enum ProtocolError {
     #[error("serialization error: {0}")]
     SerializationError(String),
 
+    /// A field identifier outside the DCS bound `0..=65535`.
+    ///
+    /// Per RFC-0130 Amendment 2, an identifier above the bound is refused as
+    /// out of range and not as a mismatch with the schema, so the two
+    /// refusals are distinguishable by their value and not only by their
+    /// message. This is the protocol layer's spelling of the DCS error code
+    /// `DCS_FIELD_ID_OUT_OF_RANGE`.
+    #[error("field identifier out of range: {id}")]
+    FieldIdOutOfRange {
+        /// The identifier that was refused.
+        id: u32,
+    },
+
     /// Wire version discriminator was not `VERSION_TAG_V1` or `VERSION_TAG_V2`
     /// at `NodeEnvelope::build` time, OR a received envelope's `version_tag`
     /// is not `VERSION_TAG_V2` at `NodeEnvelope::verify_version` time.

@@ -1,0 +1,1172 @@
+# Fix record for the DCS field-identifier range and its enforcement point.
+id: 2026-12-11-dcs-field-identifier-range
+kind: mechanism
+
+object: >
+  The field identifiers a DCS struct body may carry: which values are
+  admissible, and what happens to one that is not.
+
+acceptance: >
+  Every field identifier value has exactly one outcome in the tree. A value in
+  0..=65535 is encoded as a four-byte big-endian integer; a value above 65535
+  is refused with DCS_FIELD_ID_OUT_OF_RANGE, by the encoder and by every
+  decoder of a struct body, and is never emitted and never accepted. The
+  refusal is reported as out of range and not as an unknown field.
+
+acceptance_test: >
+  Six unit tests in determin/src/dcs.rs exercise the range: the maximum
+  identifier is admitted, the first value above it is refused by the encoder, a
+  wire identifier above it is refused by the decoder, a schema identifier
+  above it is refused by the decoder, and an identifier of zero is admitted by
+  the encoder and accepted by the decoder. The wire-path test was falsified
+  against the code: with the decoder's wire range test deleted, that test
+  fails with Err(UnknownField) instead of Err(FieldIdOutOfRange) and the
+  suite goes red. The schema-path test was falsified the same way: with the
+  decoder's whole-schema range check removed, that test fails with
+  Err(TrailingData) instead of Err(FieldIdOutOfRange). The protocol layer's own
+  decoder is tested the same way: two tests in
+  crates/octo-protocol/src/revocation.rs craft a record whose first field
+  identifier is above the bound and one whose identifier is a mismatch, and
+  they assert two different error values, FieldIdOutOfRange and
+  AuthorizationFailed. The out-of-range test was falsified against the code:
+  with the parser's range check deleted, that test fails and the suite goes
+  red. The RFC-0910 pricing-table digest test still hashes to
+  4a065c51147d4730379d600c4a491778b98f66a8e381c5dfdf51f42052c32f60, which
+  shows that no byte changed. The octo-ident and octo-protocol suites pass
+  unchanged, including the byte-pinned identity proof body.
+
+documents:
+  - rfcs/draft/numeric/0130-dcs-field-identifier-range.md
+  - determin/src/dcs.rs
+  - determin/src/probe.rs
+  - crates/octo-ident/src/derived_identity.rs
+  - crates/octo-protocol/src/revocation.rs
+  - crates/octo-protocol/src/error.rs
+  - docs/07-developers/derived-identity-implementation-guide.md
+
+closure:
+  universe: >
+    Every implementation in this tree that writes a DCS struct body, reads one,
+    or checks a field identifier against the bound, together with the value
+    each refusal returns. RFC-0130 Amendment 2's MUST binds every conforming
+    DCS implementation, which is wider than this tree: the corpus specifies
+    two dispatchers, and RFC-0130 states that the tree implements no type
+    dispatch, so RFC-0127's dispatcher requirement and RFC-0201's bind no
+    implementation here. The universe is what this tree holds and what this
+    batch could enforce, the refusal values are where the evidence that they
+    refuse lives, and the documents that state the wider rule are swept
+    separately.
+  derivation: >
+    Three searches over the tree, none of them over the wording this batch
+    wrote. First, every call site of dcs_serialize_struct and
+    dcs_deserialize_struct, which are the two functions that build or read a
+    struct body through the codec. Second, every place that writes a four-byte
+    big-endian value as the head of a body, which is the shape of a
+    hand-written field identifier. That search returned two files that were
+    excluded on reading: crates/cipherocto-encoding/src/lib.rs, where the
+    leading u32 is a count of caps rather than a field identifier, and
+    crates/octo-cap-macaroon/src/attestation.rs, where the leading u32 is a
+    declared length. Neither is a DCS struct body. Third, every file under
+    crates and determin that mentions a field identifier at all.
+  result: >
+    Ten places. Two are the codec's own functions, three build a body through
+    the codec, two write or pin a body by hand, and one reads a body by hand.
+    The last two are the refusal values, one in the codec and one in the
+    protocol layer's error enum. The corpus documents that state
+    a rule about the identifier are swept in the sweep and in the class sweep,
+    not enumerated here, because the MUST they carry binds the same eight
+    implementations.
+  members:
+    - determin/src/dcs.rs dcs_serialize_struct
+    - determin/src/dcs.rs dcs_deserialize_struct
+    - determin/src/dcs.rs DcsError::FieldIdOutOfRange
+    - crates/octo-ident/src/derived_identity.rs identity_proof_body
+    - crates/octo-protocol/src/revocation.rs FIELD_CAP_ROOT_HASH
+    - crates/octo-protocol/src/revocation.rs RevocationRecord::from_bytes
+    - crates/octo-protocol/src/error.rs ProtocolError::FieldIdOutOfRange
+    - crates/quota-router-core/src/pricing.rs compute_pricing_hash
+    - crates/octo-ident/tests/identity_proof_body_tv.rs identity proof body
+    - determin/src/probe.rs Entry 16
+  layers:
+    - layer: the codec's own struct serializer
+      binds: >
+        every body built through the codec passes this one function, so the
+        encoder's refusal is the only check that runs on those bodies
+      shared_mechanism: determin/src/dcs.rs dcs_serialize_struct
+    - layer: the codec's own struct decoder
+      binds: >
+        every body read through the codec passes this one function, so the
+        decoder's refusal is the only check that runs on those bodies
+      shared_mechanism: determin/src/dcs.rs dcs_deserialize_struct
+    - layer: the codec's callers that build a body through it
+      binds: >
+        they hand the codec a field identifier and nothing else, so a bound
+        the codec does not enforce reaches their bodies
+      implementations:
+        - crates/octo-ident/src/derived_identity.rs identity_proof_body
+        - crates/octo-protocol/src/revocation.rs FIELD_CAP_ROOT_HASH
+        - determin/src/probe.rs Entry 16
+    - layer: the hand-written struct-body writers
+      binds: >
+        they write the identifier themselves and never pass through the codec,
+        so the encoder's refusal does not run on them at all
+      implementations:
+        - crates/quota-router-core/src/pricing.rs compute_pricing_hash
+        - crates/octo-ident/tests/identity_proof_body_tv.rs identity proof body
+    - layer: the hand-written struct-body readers
+      binds: >
+        they read the identifier themselves and never pass through the codec,
+        so the decoder's refusal does not run on them at all
+      implementations:
+        - crates/octo-protocol/src/revocation.rs RevocationRecord::from_bytes
+    - layer: the refusal values
+      binds: >
+        each refusal returns a value a caller can match on, and the protocol
+        layer's value carries the refused identifier so a caller can tell an
+        identifier above the bound from a mismatch without reading a message
+      implementations:
+        - determin/src/dcs.rs DcsError::FieldIdOutOfRange
+        - crates/octo-protocol/src/error.rs ProtocolError::FieldIdOutOfRange
+
+falsification:
+  - case: identifier above the upper bound
+    check: >
+      deleted the encoder's range test in determin/src/dcs.rs and ran the
+      determin lib suite
+    witness: >
+      the test hands the encoder the identifier 65536 and asserts that the
+      encoder returns Err(FieldIdOutOfRange) and writes no byte, so the branch
+      the witness reaches is the encoder's refusal and not a later comparison
+    outcome: >
+      with the check deleted the encoder returned
+      Ok([0, 1, 0, 0, 0, 0, 0, 1]) and the test failed, so the check is what
+      makes the refusal hold
+  - case: identifier above the upper bound on the wire
+    check: >
+      deleted the decoder's wire range test in determin/src/dcs.rs and ran the
+      determin lib suite
+    witness: >
+      the test reads the identifier 65536 off the wire against a schema whose
+      identifier is 1, and asserts that the decoder returns
+      Err(FieldIdOutOfRange), so the branch the witness reaches is the wire
+      range test and not the comparison with the schema
+    outcome: >
+      with the check deleted the decoder returned Err(UnknownField) and the
+      test failed, so the check is what makes the refusal hold
+  - case: schema declaring an identifier above the upper bound
+    check: >
+      deleted the decoder's whole-schema range pass in determin/src/dcs.rs and
+      ran the determin lib suite
+    witness: >
+      the test hands the decoder a schema whose identifier is 65536 and a wire
+      that does not carry it, and asserts that the decoder returns
+      Err(FieldIdOutOfRange), so the branch the witness reaches is the schema
+      pass and not the byte count that follows it
+    outcome: >
+      with the pass deleted the decoder returned Err(TrailingData) and the
+      test failed, so the pass is what makes the refusal hold
+  - case: out-of-range identifier in a hand-written decoder
+    check: >
+      deleted the parser's range test in crates/octo-protocol/src/revocation.rs
+      and ran the octo-protocol suite
+    witness: >
+      the test crafts a revocation record whose first field identifier is
+      65536 and asserts that the parser returns
+      ProtocolError::FieldIdOutOfRange, so the branch the witness reaches is
+      the parser's own range test and not the schema comparison below it
+    outcome: >
+      with the check deleted the parser returned the mismatch error
+      AuthorizationFailed and the test failed, so the check is what makes the
+      refusal hold
+
+cases:
+  - id: identifier at the upper bound
+    trigger: a struct schema declares a field whose identifier is 65535
+    rule: >
+      the identifier is admitted, and the body carries it as a four-byte
+      big-endian integer followed by the field's value
+    scope: >
+      the encoder and the decoder, under RFC-0130 Amendment 2, for identifiers
+      at or below the bound
+    symbols:
+      - symbol: the field identifier 65535
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          65535 is the value of DCS_MAX_FIELD_ID; the encoder's test is
+          field_id > DCS_MAX_FIELD_ID, so the bound itself is admitted
+        authority: determin/src/dcs.rs
+        authority_quote: "pub const DCS_MAX_FIELD_ID: u32 = 65535;"
+      - symbol: the bytes the bound identifier occupies on the wire
+        kind: construction
+        resolves_to: bytes
+        resolution: >
+          u32_be(65535) is the four bytes 00 00 ff ff, and the field's value
+          follows them
+        authority: RFC-0130 §Test Vectors
+        authority_quote: "encoded as `00 00 ff ff 00 00 00 01` — the maximum is inclusive"
+
+  - id: identifier above the upper bound
+    trigger: a caller hands the encoder a field identifier of 65536
+    rule: >
+      the encoder refuses with DCS_FIELD_ID_OUT_OF_RANGE and emits no bytes
+    scope: the encoder, under RFC-0130 Amendment 2, for identifiers above the bound
+    symbols:
+      - symbol: the field identifier 65536
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          65536 is greater than DCS_MAX_FIELD_ID, so the encoder returns
+          Err(DcsError::FieldIdOutOfRange) before it writes any byte
+        authority: RFC-0130 §Amendment 2
+        authority_quote: >
+          A **serializer** MUST refuse to emit a field identifier above `65535`.
+      - symbol: the refusal the encoder returns
+        kind: construction
+        resolves_to: value
+        resolution: >
+          DcsError::FieldIdOutOfRange, a fatal error, returned instead of a byte
+          string
+        authority: determin/src/dcs.rs
+        authority_quote: "/// Field identifier above the permitted maximum (RFC-0130)"
+
+  - id: identifier above the upper bound on the wire
+    trigger: a decoder reads a wire field identifier of 65536
+    rule: >
+      the decoder refuses with DCS_FIELD_ID_OUT_OF_RANGE, before the schema
+      lookup, so the identifier is not reported as an unknown field
+    scope: the decoder, under RFC-0130 Amendment 2, for identifiers above the bound
+    symbols:
+      - symbol: the wire field identifier 65536
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          the four bytes read from the wire are greater than DCS_MAX_FIELD_ID,
+          so the decoder returns Err(DcsError::FieldIdOutOfRange) before it
+          compares the identifier with the schema's
+        authority: RFC-0130 §Amendment 2
+        authority_quote: >
+          A **decoder** MUST refuse a wire field identifier above `65535`.
+      - symbol: the order of the refusal and the schema lookup
+        kind: construction
+        resolves_to: decision
+        resolution: >
+          the range test precedes the comparison with the expected field
+          identifier, so an out-of-range identifier is refused as out of range
+          rather than as unknown
+        authority: RFC-0130 §Amendment 2
+        authority_quote: >
+          The refusal precedes any schema lookup, so an identifier that is out of range is
+          refused as out of range rather than as unknown.
+
+  - id: schema declaring an identifier above the upper bound
+    trigger: a decoder is given a schema whose field identifier is 65536
+    rule: the decoder refuses with DCS_FIELD_ID_OUT_OF_RANGE
+    scope: the decoder, under RFC-0130 Amendment 2, for a schema above the bound
+    symbols:
+      - symbol: the schema's field identifier 65536
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          the expected identifier is greater than DCS_MAX_FIELD_ID, so the
+          decoder returns Err(DcsError::FieldIdOutOfRange) before it reads the
+          wire
+        authority: RFC-0130 §Amendment 2
+        authority_quote: >
+          A **schema** that declares an identifier above `65535` is invalid, and a
+          decoder given such a schema MUST refuse it.
+      - symbol: the schema's own range check
+        kind: construction
+        resolves_to: decision
+        resolution: >
+          the decoder tests each expected identifier against DCS_MAX_FIELD_ID
+          before it reads any byte of the wire
+        authority: determin/src/dcs.rs
+        authority_quote: "if field_id > DCS_MAX_FIELD_ID {"
+
+  - id: identifier of zero
+    trigger: a struct schema declares a field whose identifier is 0
+    rule: >
+      the identifier is admitted, and it is a value like any other, not an
+      absence marker
+    scope: >
+      the encoder and the decoder, under RFC-0130 Amendment 3 and RFC-0126's
+      zero rule, for identifiers inside the bound
+    symbols:
+      - symbol: the field identifier 0
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          0 is not greater than DCS_MAX_FIELD_ID, so the encoder admits it and
+          emits four zero bytes before the field's value
+        authority: RFC-0130 §Test Vectors
+        authority_quote: "encoded as `00 00 00 00 00 00 00 2a` — eight bytes, the identifier then the value"
+      - symbol: the distinction between a zero identifier and an absent field
+        kind: construction
+        resolves_to: decision
+        resolution: >
+          an absent field is not serialized at all, so a decoder reading four
+          zero bytes is reading a field and not an absence
+        authority: RFC-0126
+        authority_quote: "Zero rule: zero is a value, not absence."
+
+  - id: field absent from the schema
+    trigger: a schema omits a field
+    rule: >
+      the field contributes no identifier and no value; there is no identifier
+      for an absent field
+    scope: the encoder, under RFC-0126's zero rule
+    symbols:
+      - symbol: an absent field
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          absent from the field list the encoder is given, so it contributes
+          neither an identifier nor a value
+        authority: RFC-0126
+        authority_quote: >
+          A zero integer is distinct from an absent field: a field that is not present is
+          not serialized at all, and a decoder MUST NOT interpret a zero-encoded integer
+          as "field absent".
+
+  - id: out-of-range identifier in a hand-written decoder
+    trigger: a decoder of a struct body reads a wire field identifier of 65536
+    rule: >
+      the decoder refuses the identifier as out of range, and does not report
+      it as a mismatch with the schema
+    scope: >
+      every decoder of a struct body in the tree, under RFC-0130 Amendment 2
+      and Amendment 4
+    symbols:
+      - symbol: the revocation record's wire field identifier
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          the identifier read from the wire in RevocationRecord::from_bytes is
+          compared against DCS_MAX_FIELD_ID before it is compared against the
+          schema's expected identifier
+        authority: crates/octo-protocol/src/revocation.rs
+        authority_quote: "if id > DCS_MAX_FIELD_ID {"
+      - symbol: the error the hand-written decoder reports
+        kind: construction
+        resolves_to: value
+        resolution: >
+          ProtocolError::FieldIdOutOfRange, a distinct value that names the
+          identifier, so the refusal is distinguishable from the
+          AuthorizationFailed a mismatch returns without reading the message
+        authority: crates/octo-protocol/src/revocation.rs
+        authority_quote: "return Err(ProtocolError::FieldIdOutOfRange { id });"
+
+surface_added:
+  - surface: DCS_FIELD_ID_OUT_OF_RANGE, a new variant on DcsError
+    kind: error_variant
+    purpose: >
+      the refusal has a name an implementation returns, so an identifier above
+      the bound is reported rather than truncated, wrapped or silently emitted
+    bypass_attempted: >
+      the variant was tried against the post-edit decoder: an out-of-range
+      wire identifier is refused with FieldIdOutOfRange and not with
+      UnknownField, because the range test precedes the schema comparison. The
+      encoder refuses with the same variant, so a caller cannot read a refusal
+      as a decode failure. The variant carries no data, so a caller cannot
+      learn which identifier was refused; that is deliberate, because the
+      identifier is not part of the reportable state.
+
+  - surface: >
+      ProtocolError::FieldIdOutOfRange, a new variant on the protocol layer's
+      public error enum, carrying the identifier that was refused
+    kind: error_variant
+    purpose: >
+      the hand-written decoder's refusal has a name a caller can match on, and
+      it is a different value from the AuthorizationFailed a mismatch returns,
+      so a caller can tell an identifier above the bound from a corrupt record
+      without reading a message
+    bypass_attempted: >
+      the bypass attempted was to return the existing AuthorizationFailed with
+      a message naming the range, which needs no new variant. It fails on its
+      own terms: the parser would return the same value for a mismatch and for
+      an out-of-range identifier, so a caller could tell the two apart only by
+      parsing a message, and the two tests that assert the two refusals
+      separately could not be written
+
+  - surface: >
+      dcs_serialize_struct returns Result<Vec<u8>, DcsError> instead of
+      Vec<u8>
+    kind: widened_signature
+    purpose: >
+      a serializer that cannot refuse is not conformant, so the refusal lives
+      in the signature rather than in each caller's discipline
+    bypass_attempted: >
+      the bypass attempted was to keep the infallible signature and check the
+      range in each of the four call sites. It fails on its own terms: every
+      call site passes a constant identifier, so the check would be dead code
+      at all four, and a fifth caller would have had no check at all. The
+      four call sites now name the identifier set their body uses in the
+      message they expect on, so a caller that ever passes a computed
+      identifier fails loudly.
+
+  - surface: >
+      RFC-0130 Amendment 2 places a MUST to refuse an out-of-range identifier
+      on a conforming implementation
+    kind: must
+    party: a conforming DCS implementation
+    party_holds: >
+      the field identifiers it emits or reads, and the struct schema it
+      encodes or decodes
+    party_holds_object: the field identifiers a DCS implementation emits or reads
+    purpose: >
+      the rule binds every implementation, not only the reference one, so an
+      implementation that never calls the tree's encoder still has an answer
+    bypass_attempted: >
+      the bypass attempted was to satisfy the MUST with a documentation note
+      rather than with a check, on the grounds that no body in the tree carries
+      an identifier above the bound. It fails because a schema is supplied at
+      runtime and 65536 is representable in the u32 the wire carries, so the
+      note would leave the rule unenforced for exactly the implementations
+      that do not share this tree's code.
+
+  - surface: >
+      RFC-0130 Amendment 4 places a MUST on a conforming dispatcher to test
+      the wire identifier against the bound before it compares it with the
+      schema
+    kind: must
+    party: a conforming DCS dispatcher
+    party_holds: >
+      the wire field identifier it has read and the schema it dispatches
+      against
+    party_holds_object: the wire field identifier a DCS dispatcher reads
+    purpose: >
+      the dispatcher's own error table reports a wire identifier that does not
+      match the schema as a struct error, so without this amendment an
+      out-of-range identifier would be reported as an unknown field, which is
+      the outcome Amendment 2 forbids
+    bypass_attempted: >
+      the bypass attempted was to leave RFC-0127's dispatcher untouched on the
+      grounds that the tree implements no type dispatch at all, so the rule
+      would bind nothing here. It fails for two reasons: the rule binds every
+      implementation and not only this tree's, and the tree's own decoder is a
+      decoder of a struct body and carries the same rule in the form
+      Amendment 2 states.
+
+  - surface: >
+      RFC-0130 Amendment 6 widens RFC-0201's enumeration of the DCS error
+      codes from twelve to thirteen, places a MUST on RFC-0201's dispatcher to
+      test the wire identifier against the bound, and places a MUST on
+      RFC-0201's validate_schema to refuse a schema that declares an
+      identifier above the bound at registration time
+    kind: other
+    purpose: >
+      RFC-0201 closes the DCS error-code set, so an implementation that
+      follows it has no code to return for an out-of-range identifier, and its
+      own dispatcher reports one as a struct mismatch
+    bypass_attempted: >
+      the bypass attempted was to leave RFC-0201 alone on the grounds that
+      the tree implements no RFC-0201 dispatcher, so the rule would bind
+      nothing. It fails because the enumeration is a closed set an
+      implementation is told to implement in full, and because the rule binds
+      every implementation and not only this tree's.
+
+  - surface: >
+      RFC-0130 Amendment 3 states that the identifier set is
+      application-defined
+    kind: other
+    purpose: >
+      the corpus holds a 0-based body and a 1-based body at the same time, so
+      the specification fixes the bound and leaves the base to the schema
+    bypass_attempted: >
+      the bypass attempted was to name one base corpus-wide, which would have
+      required renumbering RFC-0976's body and moving a byte-pinned Accepted
+      RFC's bytes. It fails on cost and on need: the amendment admits both
+      bases, and every body the tree ships already uses one of them.
+
+  - surface: >
+      RFC-0130 Amendment 5 adds DCS_FIELD_ID_OUT_OF_RANGE to the corpus's
+      error-code table
+    kind: other
+    purpose: >
+      a refusal that no published error code names is a refusal an
+      implementation cannot report in the corpus's own vocabulary
+    bypass_attempted: >
+      the bypass attempted was to reuse DCS_INVALID_STRUCT, which RFC-0127's
+      table already defines for a wire identifier that does not match the
+      schema. It fails because that code says the identifier was unknown,
+      while Amendment 2 requires the refusal to say the identifier was out of
+      range, and a reader of the error table must be able to tell the two
+      apart.
+
+defect_class: >
+  A bound an Accepted RFC states on a mechanism the tree implements, and no
+  code enforces, so the corpus's rule and the tree's behaviour diverge
+  silently and the first implementation that reaches the bound writes bytes the
+  corpus forbids.
+
+class_sweep:
+  - site: rfcs/accepted/numeric/0126-deterministic-serialization.md §String and Bytes maximum length
+    method: >
+      read the bound in the RFC and read the encoder's length check in
+      determin/src/dcs.rs
+    finding: >
+      the bound is enforced. dcs_serialize_string and dcs_serialize_bytes
+      return Err(DcsError::LengthOverflow) above DCS_MAX_LENGTH, and a unit
+      test drives the string case one byte past the limit
+    class: not-an-instance, the bound is enforced
+  - site: rfcs/accepted/numeric/0126-deterministic-serialization.md §Bool TRAP
+    method: >
+      read the TRAP rule in the RFC and read the decoder's byte check in
+      determin/src/dcs.rs
+    finding: >
+      the rule is enforced. dcs_deserialize_bool returns
+      Err(DcsError::InvalidBool) for any byte other than 0x00 and 0x01
+    class: not-an-instance, the bound is enforced
+  - site: rfcs/accepted/numeric/0126-deterministic-serialization.md §Enum (Tagged Union)
+    method: >
+      read the tag range in the RFC and read the encoder's parameter type in
+      determin/src/dcs.rs
+    finding: >
+      the range is enforced by construction. dcs_serialize_enum takes a u8, so
+      a tag outside 0-255 cannot be represented
+    class: not-an-instance, the bound is enforced by the type
+  - site: rfcs/accepted/numeric/0126-deterministic-serialization.md §Struct field identifier range
+    method: >
+      read the range in the RFC and read the encoder and the decoder in
+      determin/src/dcs.rs, before and after this change
+    finding: >
+      the range was unenforced. The encoder wrote whatever u32 it was handed,
+      so 65536 was representable and would have been written; the range now
+      has an enforcement point on both sides. The range's lower bound of 1 is
+      a second, separate conflict: RFC-0976's body and RFC-0983's body carry
+      identifier 0, the tree carries those bytes, and RFC-0130 §Amendment 1
+      widens the bound to 0 while remaining a Draft. The upper bound is this
+      record's mechanism; the lower bound is named in out_of_scope
+    class: the defect class itself, an unenforced bound on an implemented mechanism
+  - site: rfcs/accepted/economics/0910-pricing-table-registry.md §Pricing Hash Determinism
+    method: >
+      read the encoding the RFC states for the pricing table's fields and read
+      the implementation in crates/quota-router-core/src/pricing.rs, then
+      compared the two against RFC-0126's primitive table
+    finding: >
+      a different class, and this record's mechanism does not reach it. The
+      pricing table writes its field identifiers by hand rather than through
+      the tree's encoder, so the encoder's refusal never runs on this body,
+      although its identifiers are the literals 1 through 8 and none of them
+      can exceed the bound, so nothing about the identifiers is unenforced.
+      The same body encodes effective_from as eight bytes, and RFC-0910 states
+      the integer rule as i64_be per type, while RFC-0126 states that DCS
+      defines no i64 primitive and that signed values continue to use the
+      16-byte i128 encoding. Two Accepted RFCs therefore state different
+      encodings for one field of one body, the tree follows RFC-0910, and
+      RFC-0910's test vector pins the digest that follows. That rule
+      constrains the same body but not this record's object, which is the field
+      identifiers a body may carry, so it is not a conflict of this mechanism
+      and it appears in no conflicts_checked entry
+    class: >
+      not an instance of this record's class, a corpus-level conflict between
+      two Accepted RFCs about a value encoding
+  - site: rfcs/accepted/storage/0201-binary-blob-type-support.md Phase 2d dispatcher integration
+    method: >
+      read RFC-0201's enumeration of the DCS error codes and its
+      dispatch_struct pseudocode, and compared both with RFC-0127's error
+      table and dispatcher
+    finding: >
+      a different class, and a second place the corpus states the refusal.
+      RFC-0201 enumerates the DCS error codes in full and closes the set at
+      twelve, and its dispatch_struct compares the wire field identifier with
+      the schema's without a range test, reporting a difference as
+      DCS_INVALID_STRUCT. No implementation of that dispatcher exists in the
+      tree, so nothing is unenforced here, and RFC-0130 §Amendment 6 amends
+      the enumeration, the dispatcher and validate_schema when the amendment
+      is promoted. The schema-side duty is placed on validate_schema rather
+      than on the dispatcher because RFC-0201 states that schema validity is
+      enforced at registration time and that the dispatcher assumes a valid
+      schema
+    class: >
+      not an instance of this record's class, a corpus-level conflict between
+      Accepted RFCs about the error-code set and the dispatcher's refusal
+  - site: rfcs/accepted/numeric/0126-deterministic-serialization.md §Struct field order
+    method: >
+      read RFC-0126's field-order sentence and RFC-0127's dispatcher
+      requirement, and compared them with the order the tree's encoder writes
+    finding: >
+      a different class, and RFC-0130 does not decide it. RFC-0126 §Struct says
+      a struct's fields are serialized in declared order, and RFC-0127
+      §Change 13 says the wire order is strictly ascending field-identifier
+      order and that the dispatcher does not use the declaration index. The two
+      agree for every schema whose identifiers ascend in declaration order,
+      which is every schema the tree ships, and they disagree for a schema
+      whose identifiers do not. RFC-0201 resolves the disagreement inside its
+      own layer by rejecting a schema whose field identifiers do not ascend,
+      and the tree's own encoder writes the order it is handed. RFC-0130
+      §Amendment 3 therefore states that it does not decide the order, so the
+      corpus's disagreement remains outside RFC-0201's layer
+    class: >
+      not an instance of this record's class, a corpus-level conflict between
+      two Accepted RFCs about the wire order
+
+sweep_method: >
+  The candidate sites were derived from the object, not from the wording this
+  record writes. The object is a field identifier carried by a DCS struct body,
+  so the sites were enumerated by asking, for each place the tree produces or
+  consumes a struct body, what identifiers it carries: the two bodies the
+  corpus specifies (RFC-0976's identity proof body and RFC-0983's document
+  body), the one body the tree ships with a 1-based identifier set (the
+  revocation record), the pricing table, the DCS probe's struct entry, and the
+  encoder and the decoder themselves. A second pass looked for bodies that
+  write their identifiers without calling the tree's encoder, by searching the
+  source for a literal identifier followed by a big-endian conversion, which
+  is how the pricing table's hand-written encoding was found, and the sites
+  whose numbers turned out to be counts, lengths and type identifiers rather
+  than field identifiers were left out after reading them. A third pass asked
+  what else the corpus says about the object: the error-code tables and
+  enumerations that name the refusal, every dispatcher that reads the
+  identifier, and the other statements RFC-0126 §Struct makes about the same
+  section. That pass found three surfaces beyond the first two RFCs: RFC-0201's
+  own enumeration of the DCS error codes, RFC-0201's own dispatcher, and
+  RFC-0985's pinned preimage field ids.
+
+objects_touched:
+  - the field identifiers a DCS implementation emits or reads
+  - the wire field identifier a DCS dispatcher reads
+  - the error code the corpus publishes for an out-of-range field identifier
+  - the encoder's refusal of an identifier above the bound
+  - the decoder's refusal of an identifier above the bound
+  - the protocol layer's refusal value for an identifier above the bound
+  - the developer guide's copy-pasteable proof body
+
+sweep:
+  - site: rfcs/accepted/numeric/0126-deterministic-serialization.md §Struct
+    asserts: >
+      the field identifier range is 1-65535, a struct's fields are serialized
+      in declared order, the serializer is spelled serialize_struct returning
+      Vec<u8>, and a field_id that is not in the schema traps UNKNOWN_FIELD
+    method: read the section and compared both statements with the tree's behaviour
+    object: the field identifiers a DCS implementation emits or reads
+    rule_subject: RFC-0130 Amendment 2, an identifier above the bound is refused
+    qualifiers_present: "no"
+    status: unchanged
+    note: >
+      the section is an Accepted RFC's normative surface, which a mission does
+      not edit, and its lower bound is the conflict this record cannot close
+      on its own. Its upper bound, 65535, is the bound this record enforces,
+      and the two statements agree on it. The lower bound is superseded by
+      RFC-0130 §Amendment 1 when that amendment is promoted, which is a human
+      decision, and the standing disagreement is filed in class_sweep. The
+      section's second statement, the field order, is a disagreement with
+      RFC-0127 that this amendment does not decide; it is filed in class_sweep
+      and named in out_of_scope.
+  - site: rfcs/accepted/numeric/0126-deterministic-serialization.md §DCS Serialization Errors
+    asserts: the corpus publishes the error codes a DCS implementation returns
+    method: read the table and compared it with the refusal the tree returns
+    object: the error code the corpus publishes for an out-of-range field identifier
+    rule_subject: RFC-0130 Amendment 5, the error-code table gains a row
+    qualifiers_present: "no"
+    status: unchanged
+    note: >
+      the table is an Accepted RFC's normative surface, and RFC-0130
+      §Amendment 5 adds the row DCS_FIELD_ID_OUT_OF_RANGE to it when the
+      amendment is promoted. The table does not name the refusal today, and a
+      reader looking for it there finds nothing until then.
+  - site: rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 13
+    asserts: >
+      the dispatcher locates a field by the wire's field identifier, the wire
+      order is ascending field identifier, and a wire identifier that is not
+      recognised in the schema indicates corruption and is reported as
+      DCS_INVALID_STRUCT
+    method: read the dispatcher requirement and read the decoder's order of operations
+    object: the wire field identifier a DCS dispatcher reads
+    rule_subject: RFC-0130 Amendment 4, the dispatcher tests the bound first
+    qualifiers_present: "no"
+    status: unchanged
+    note: >
+      the dispatcher requirement states no bound on the field identifier, and
+      its error table reports a wire identifier that does not match the schema
+      as a struct error. RFC-0130 §Amendment 4 requires the range test to
+      precede the schema lookup, and adds the row to that table, when the
+      amendment is promoted. The dispatcher's own examples use identifiers 1
+      and 2, which are inside the bound.
+  - site: rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 7
+    asserts: the corpus publishes the error codes a DCS implementation returns
+    method: read the table and compared it with the refusal the tree returns
+    object: the error code the corpus publishes for an out-of-range field identifier
+    rule_subject: RFC-0130 Amendment 5, the error-code table gains a row
+    qualifiers_present: "no"
+    status: unchanged
+    note: >
+      this table supersedes RFC-0126's error table, and it names no code for a
+      field identifier above the bound. RFC-0130 §Amendment 5 adds the row
+      DCS_FIELD_ID_OUT_OF_RANGE to it and narrows the DCS_INVALID_STRUCT row
+      to identifiers inside the bound, when the amendment is promoted.
+  - site: rfcs/accepted/networking/0976-derived-identity-and-the-gate.md §The canonical body
+    asserts: the identity proof body carries field identifiers 0, 1, 2 and 3
+    method: read the body and the tree's implementation of it
+    object: the field identifiers a DCS implementation emits or reads
+    rule_subject: RFC-0130 Amendment 2, an identifier above the bound is refused
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      every identifier the body carries is inside the bound, so the refusal
+      does not reach it. Its bytes do not change and TV-0976-6 still holds.
+      Under RFC-0126 as it stands the body is not conformant, which is the
+      conflict RFC-0130 removes when it is promoted.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §document_body
+    asserts: the document body carries field identifiers 0 through 5 at the declaration index
+    method: read the body and compare its identifiers with the bound
+    object: the field identifiers a DCS implementation emits or reads
+    rule_subject: RFC-0130 Amendment 2, an identifier above the bound is refused
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      every identifier the body carries is inside the bound, and the
+      identifiers ascend in declaration order. The section states no bound of
+      its own, so no edit is needed.
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C4.1.3
+    asserts: >
+      the governance proposal preimage's field ids are 1 through 10, and they
+      are part of the preimage
+    method: read the pinned table and compared its ids with the bound
+    object: the field identifiers a DCS implementation emits or reads
+    rule_subject: RFC-0130 Amendment 2, an identifier above the bound is refused
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the section pins ten field ids and a nested payload's own ids, and every
+      one of them is inside the bound. It states no bound of its own and no
+      implementation of that preimage exists in the tree, so no edit is needed
+      and nothing is unenforced.
+  - site: rfcs/accepted/storage/0201-binary-blob-type-support.md Phase 2d error code enumeration
+    asserts: the DCS error codes are a closed set of twelve
+    method: read the enumeration and compared it with the refusal the tree returns
+    object: the error code the corpus publishes for an out-of-range field identifier
+    rule_subject: RFC-0130 Amendment 5, the error-code set gains a code
+    qualifiers_present: "no"
+    status: unchanged
+    note: >
+      this enumeration names twelve codes and requires an implementation to
+      provide all twelve, so an implementation has no code to return for an
+      out-of-range identifier. RFC-0130 §Amendment 6 adds
+      DCS_FIELD_ID_OUT_OF_RANGE and makes the requirement thirteen codes, when
+      the amendment is promoted.
+  - site: rfcs/accepted/storage/0201-binary-blob-type-support.md Phase 2d dispatch_struct
+    asserts: >
+      the wire field identifier must match the schema's, and a difference is
+      DCS_INVALID_STRUCT
+    method: read the dispatcher's pseudocode and its order of operations
+    object: the wire field identifier a DCS dispatcher reads
+    rule_subject: RFC-0130 Amendment 4, the dispatcher tests the bound first
+    qualifiers_present: "no"
+    status: unchanged
+    note: >
+      the dispatcher compares the identifier with the schema's and reports a
+      difference as a struct error, with no range test. RFC-0130 §Amendment 6
+      amends it the way Amendment 4 amends RFC-0127's dispatcher, so the range
+      test precedes the comparison, when the amendment is promoted. RFC-0201's
+      own words place the schema-side duty elsewhere, and Amendment 6 follows
+      them: RFC-0201 states that schema validity is enforced at registration
+      time through validate_schema and that the dispatcher assumes a valid
+      schema, so the amendment puts the schema's bound check in
+      validate_schema, next to the ascending-identifier rule the corpus
+      already settles there. RFC-0201's serialize_struct writes an identifier
+      without a range test either, and Amendment 2's serializer duty applies
+      to it unchanged.
+  - site: crates/octo-protocol/src/revocation.rs FIELD_CAP_ROOT_HASH
+    asserts: the revocation record's field identifiers are 1 through 5
+    method: read the constants and the two call sites that use them
+    object: the field identifiers a DCS implementation emits or reads
+    rule_subject: RFC-0130 Amendment 2, an identifier above the bound is refused
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the identifiers are constants inside the bound. The call sites now name
+      the bound in the message they expect on, and the identifiers themselves
+      are unchanged.
+  - site: crates/octo-protocol/src/revocation.rs RevocationRecord::from_bytes
+    asserts: >
+      the record's field identifiers are the ones the schema expects, and a
+      field that is not the one expected is refused
+    method: read the parser and its order of operations
+    object: the decoder's refusal of an identifier above the bound
+    rule_subject: RFC-0130 Amendment 2, the refusal precedes the schema lookup
+    qualifiers_present: "no"
+    status: changed
+    note: >
+      the parser reads wire field identifiers by hand. It compared the
+      identifier with the schema's and reported a difference as a mismatch, so
+      an identifier above the bound would have been refused as unknown rather
+      than as out of range, which Amendment 2 forbids. It now tests the
+      identifier against DCS_MAX_FIELD_ID before the comparison, and returns
+      ProtocolError::FieldIdOutOfRange for it, which is a different value
+      from the AuthorizationFailed a mismatch returns. Two tests in that
+      crate assert the two refusals separately.
+  - site: crates/quota-router-core/src/pricing.rs compute_pricing_hash
+    asserts: the pricing table's field identifiers are 1 through 8
+    method: read the body and compared its identifiers with the bound
+    object: the field identifiers a DCS implementation emits or reads
+    rule_subject: RFC-0130 Amendment 2, an identifier above the bound is refused
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      this body writes its identifiers by hand rather than through the tree's
+      encoder, so the encoder's refusal does not run on it. Its identifiers
+      are the literals 1 through 8, all inside the bound, so no identifier it
+      can write exceeds it and the property this record establishes holds for
+      this body without an edit. Its signed-field encoding is a separate
+      disagreement, measured in class_sweep and named in out_of_scope.
+  - site: crates/octo-ident/tests/identity_proof_body_tv.rs identity proof body
+    asserts: the body's field identifiers are 0 through 3 and their bytes are pinned
+    method: read the test and the byte offsets it asserts
+    object: the field identifiers a DCS implementation emits or reads
+    rule_subject: RFC-0130 Amendment 2, an identifier above the bound is refused
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the test reads the four identifiers off the wire at fixed offsets. All
+      four are inside the bound, and the pinned bytes do not change.
+  - site: crates/octo-ident/src/derived_identity.rs identity_proof_body
+    asserts: the derived identity body carries field identifiers 0 through 3
+    method: read the body construction and the call site
+    object: the field identifiers a DCS implementation emits or reads
+    rule_subject: RFC-0130 Amendment 2, an identifier above the bound is refused
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the identifiers are unchanged and the bytes are unchanged. The call site
+      now expects the encoder's Result, because a serializer that cannot
+      refuse is not conformant.
+  - site: determin/src/probe.rs Entry 16
+    asserts: the probe's struct entry carries field identifiers 1, 2 and 3
+    method: read the probe entry and its call site
+    object: the field identifiers a DCS implementation emits or reads
+    rule_subject: RFC-0130 Amendment 2, an identifier above the bound is refused
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the identifiers are unchanged and the probe's expected digest is
+      unchanged. The call site now expects the encoder's Result.
+  - site: determin/src/dcs.rs dcs_serialize_struct
+    asserts: the encoder emits every identifier it is handed
+    method: read the encoder before and after the change
+    object: the encoder's refusal of an identifier above the bound
+    rule_subject: RFC-0130 Amendment 2, the serializer refuses above the bound
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the encoder now returns Err(DcsError::FieldIdOutOfRange) for an
+      identifier above DCS_MAX_FIELD_ID, and it returns before it writes any
+      byte.
+  - site: determin/src/dcs.rs dcs_deserialize_struct
+    asserts: the decoder compares each wire identifier with the expected identifier
+    method: read the decoder before and after the change
+    object: the decoder's refusal of an identifier above the bound
+    rule_subject: RFC-0130 Amendment 2, the decoder refuses above the bound
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the decoder now refuses an out-of-range wire identifier and an
+      out-of-range schema identifier, in both cases before the comparison with
+      the expected identifier. The wire-path test was falsified against the
+      post-edit code: with the wire range test deleted, it fails with
+      Err(UnknownField) instead of Err(FieldIdOutOfRange).
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 2 serializer bullet
+    asserts: a serializer must refuse to emit an identifier above the bound
+    method: read the section against the encoder's behaviour
+    object: the encoder's refusal of an identifier above the bound
+    rule_subject: RFC-0130 Amendment 2, the serializer refuses above the bound
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the bullet states the duty and the encoder performs it, with a unit test
+      on the first value above the bound.
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 2 decoder bullet
+    asserts: a decoder must refuse a wire identifier above the bound
+    method: read the section against the decoder's behaviour
+    object: the decoder's refusal of an identifier above the bound
+    rule_subject: RFC-0130 Amendment 2, the decoder refuses above the bound
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the bullet states the duty and the decoder performs it, with unit tests on
+      the wire path and the schema path.
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 4
+    asserts: >
+      the dispatcher tests a wire field identifier against the bound before it
+      compares it with the schema's
+    method: read the section against both dispatchers the corpus specifies
+    object: the wire field identifier a DCS dispatcher reads
+    rule_subject: RFC-0130 Amendment 4, the dispatcher tests the bound first
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the section amends RFC-0127's dispatcher and names RFC-0201's, and both
+      dispatchers in the corpus compare the identifier with the schema's
+      without a range test today. The tree's own decoder carries the rule, and
+      the tree implements no type dispatch, so the rule binds the corpus's
+      dispatchers by specification.
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 6
+    asserts: >
+      RFC-0201's enumeration of the DCS error codes becomes thirteen, and
+      RFC-0201's dispatcher is amended the way RFC-0127's is
+    method: read the section against RFC-0201's enumeration and dispatcher
+    object: the error code the corpus publishes for an out-of-range field identifier
+    rule_subject: RFC-0130 Amendment 6, the enumeration gains a code
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the section names the enumeration and the dispatcher it amends, and
+      records the twelve-code set it widens.
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 5
+    asserts: the error-code table gains a row for an out-of-range identifier
+    method: read the section against the refusal the tree returns
+    object: the error code the corpus publishes for an out-of-range field identifier
+    rule_subject: RFC-0130 Amendment 5, the error-code table gains a row
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the section names the specification's spelling of the refusal and
+      reconciles it with the tree's variant name, and it states that the
+      refusal precedes the schema lookup so the two refusals stay distinct.
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Test Vectors
+    asserts: every case of the identifier space has a vector
+    method: read the vectors against the cases in this record
+    object: the field identifiers a DCS implementation emits or reads
+    rule_subject: RFC-0130 Amendment 2, an identifier above the bound is refused
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      nine vectors, one per case, including the boundary, the first value
+      above it, the wire path, the schema path and the zero identifier.
+
+  - site: crates/octo-protocol/src/error.rs ProtocolError::FieldIdOutOfRange
+    asserts: >
+      the protocol layer publishes an error value that names an identifier
+      above the bound
+    method: read the error enum and the variant's construction
+    object: the protocol layer's refusal value for an identifier above the bound
+    rule_subject: RFC-0130 Amendment 2, an identifier above the bound is refused
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the variant is new. It carries the refused identifier, so a caller can
+      read which identifier was refused, and it is a different value from the
+      AuthorizationFailed a mismatch returns.
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Summary
+    asserts: >
+      the summary states the corpus's split between a zero-based body and a
+      one-based body, and names the documents that call the identifier an
+      index
+    method: read the summary and checked its counts against the corpus
+    object: the field identifiers a DCS implementation emits or reads
+    rule_subject: RFC-0130 Amendment 3, the identifier set is application-defined
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the summary's count of the documents that call the identifier an index
+      was wrong, and it said that RFC-0126 states the range in a table row
+      when the section states it in prose and in a bullet. Both are
+      corrected: one Accepted RFC and one Draft call the identifier an index,
+      RFC-0127 §Change 13 says the dispatcher does not use declaration index,
+      and the amendment replaces two statements rather than a row.
+  - site: determin/src/dcs.rs DcsError::FieldIdOutOfRange
+    asserts: >
+      the codec's refusal of an identifier above the bound is a value a caller
+      can match on, and it carries no data
+    method: read the error enum and the two sites that return the variant
+    object: the field identifiers a DCS implementation emits or reads
+    rule_subject: RFC-0130 Amendment 2, an identifier above the bound is refused
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the variant is new and it carries no data, so the codec's caller learns
+      that the identifier was out of range and not which identifier it was.
+      The protocol layer's variant is a different value and does carry the
+      identifier, because it is the layer whose refusal a caller has to tell
+      from a mismatch.
+  - site: docs/07-developers/derived-identity-implementation-guide.md §The canonical body
+    asserts: >
+      the guide's copy-pasteable proof body is the tree's body, and it says the
+      body's field identifiers ascend in declaration order
+    method: >
+      read the guide's code sample, compared it with the tree's implementation
+      in crates/octo-ident/src/derived_identity.rs, and compiled the sample
+      against the current crates in a scratch crate outside the tree
+    object: the developer guide's copy-pasteable proof body
+    rule_subject: RFC-0130 Amendment 2, a serializer refuses an identifier above the bound
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the sample called the infallible serializer and did not compile against
+      the widened signature. It now holds the refusal the way the tree's
+      implementation does, owns the serialized values and borrows them
+      afterwards, and takes the algorithm as the fourth parameter the tree's
+      function takes, because the guide's sample had called a method that does
+      not exist. It compiles: a scratch crate outside the tree built the
+      sample as written against the current octo-determin and octo-ident. Its
+      fourth point stated a general wire-order rule, which the corpus does not
+      settle, so it now says that this body's identifiers ascend in declaration
+      order and that the two corpus rules agree for this body.
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Motivation
+    asserts: >
+      the range was a sentence in an RFC and no code in the tree read it
+      before this amendment
+    method: read the section and compared it with the tree before and after the change
+    object: the field identifiers a DCS implementation emits or reads
+    rule_subject: RFC-0130 Amendment 2, a serializer refuses an identifier above the bound
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the section said in the present tense that the range was enforced
+      nowhere and that the serializer wrote whatever u32 it was handed, which
+      the same document's enforcement-point section and the shipped code
+      contradict. Both sentences are now in the past tense and point at the
+      enforcement point.
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Enforcement point
+    asserts: >
+      the reference implementation refuses an identifier above the bound on
+      both sides, and the serializer's signature carries the refusal
+    method: read the section and read both functions in determin/src/dcs.rs
+    object: the encoder's refusal of an identifier above the bound
+    rule_subject: RFC-0130 Amendment 2, a serializer refuses an identifier above the bound
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the section's three claims are the tree's: the serializer returns a
+      Result and the refusal, the decoder returns the refusal for a wire
+      identifier and for a schema identifier, and the bound is the constant
+      the code exports.
+conflicts_checked:
+  - rule: RFC-0126 §Struct field identifier range
+    verdict: incompatible
+    note: >
+      RFC-0126's range fixes the lower bound at 1. RFC-0976's body and
+      RFC-0983's body carry identifier 0, and the tree carries those bytes,
+      so the two rules cannot both hold. RFC-0130 §Amendment 1 widens the
+      lower bound to 0 and §Amendment 2 gives the range an enforcement point,
+      but RFC-0130 is a Draft and an agent cannot accept an RFC (BLUEPRINT
+      §Agent Participation Model). The standing disagreement is the residual
+      this record names, and closing it is a human decision.
+  - rule: RFC-0127 §Change 13 schema-driven dispatcher requirement
+    verdict: incompatible
+    note: >
+      RFC-0127's dispatcher reads a wire field identifier and compares it with
+      the schema's without a range test, and its error table reports a wire
+      identifier that does not match the schema as DCS_INVALID_STRUCT. That
+      is the outcome RFC-0130 §Amendment 2 forbids, which requires the
+      refusal to precede the schema lookup and to say the identifier was out
+      of range. RFC-0130 §Amendment 4 amends the dispatcher and §Amendment 5
+      amends the error table, but RFC-0130 is a Draft, so the disagreement
+      stands until a human promotes it. The same promotion closes this and the
+      conflict above.
+  - rule: RFC-0127 §Change 7 error handling table
+    verdict: incompatible
+    note: >
+      the table names no code for a field identifier above the bound, and its
+      DCS_INVALID_STRUCT row covers the case RFC-0130 separates from it. The
+      amendment adds the row and narrows that one, and the promotion that
+      closes the two conflicts above closes this one.
+  - rule: >
+      RFC-0201 Phase 2d error code enumeration, dispatch_struct and
+      validate_schema
+    verdict: incompatible
+    note: >
+      RFC-0201 closes the DCS error-code set at twelve and requires an
+      implementation to provide all twelve, so an implementation has no code to
+      return for an identifier above the bound. Its dispatch_struct compares
+      the wire identifier with the schema's and reports a difference as
+      DCS_INVALID_STRUCT, which is the outcome RFC-0130 §Amendment 2 forbids.
+      Its validate_schema refuses a schema whose identifiers do not ascend but
+      carries no bound check, and RFC-0201 states that schema validity is
+      enforced there and that the dispatcher assumes a valid schema, so the
+      schema-side duty belongs to validate_schema and not to the dispatcher.
+      RFC-0130 §Amendment 6 amends the enumeration, the dispatcher and
+      validate_schema, but RFC-0130 is a Draft, so the disagreement stands
+      until a human promotes it. The same promotion closes this and the three
+      conflicts above.
+  - rule: RFC-0126 §Zero rule
+    verdict: compatible
+    counterexample: >
+      the bypass attempted was to read identifier 0 as an absence marker and
+      refuse it alongside the identifiers above the bound, on the grounds that
+      a zero value often carries a sentinel meaning. It fails because
+      RFC-0126's own rule says an absent field is not serialized at all, so a
+      field whose identifier is 0 is a field and not an absence, and refusing
+      it would refuse a body RFC-0976 requires.
+  - rule: RFC-0976 §The canonical body field identifiers
+    verdict: compatible
+    counterexample: >
+      the bypass attempted was that the new refusal changes the identity proof
+      body's bytes. It fails because the refusal applies only above the bound
+      and the body carries 0 through 3, so the encoder's output for that body
+      is byte-identical and TV-0976-6 still holds.
+  - rule: RFC-0983 §document_body field identifiers
+    verdict: compatible
+    counterexample: >
+      the bypass attempted was that the new refusal changes the document body's
+      bytes, or that its identifiers violate the wire order. It fails because
+      the body carries 0 through 5, all inside the bound, and they ascend in
+      declaration order.
+
+divergence:
+  answer: "yes"
+  evidence: >
+    Two implementations holding the same input can still reach different
+    outcomes, and the residual is named rather than papered over. The tree
+    admits identifier 0 and refuses identifiers above 65535; RFC-0130 states
+    the same rule; but RFC-0126 is Accepted and still states the range as
+    1-65535, and an agent cannot accept an RFC. An implementation that reads
+    the Accepted corpus alone must refuse identifier 0, and therefore cannot
+    encode RFC-0976's identity proof body, which is the body the tree signs
+    and verifies. RFC-0127's dispatcher and error table disagree with the new
+    rule in the same way, over the identity of the refusal rather than over
+    whether the body is accepted. The conflict is closed by a human promoting
+    RFC-0130, which is written, specifies the rule, and carries its own test
+    vectors. Until then the corpus holds two rules for one object, and this
+    record says so.
+
+out_of_scope:
+  - site: the promotion of RFC-0130 to Accepted
+    reason: >
+      an agent cannot accept an RFC (BLUEPRINT §Agent Participation Model), so
+      the amendment that removes the corpus's disagreement is written and left
+      for a human to promote. One promotion closes every conflict this record
+      names, because RFC-0130 amends RFC-0126's range, both dispatchers, and
+      both error-code surfaces.
+  - site: RFC-0126 §Struct's lower bound of 1
+    reason: >
+      RFC-0126 is Accepted, and an Accepted RFC's normative surface is not
+      edited by a mission. RFC-0130 §Amendment 1 supersedes the bound when it
+      is promoted; until then the tree's zero-based bodies are a standing
+      disagreement, recorded in class_sweep and named in the divergence
+      evidence.
+  - site: the base of the identifier set, 0-based or 1-based
+    reason: >
+      the corpus ships a 0-based body and a 1-based body at once, and RFC-0130
+      §Amendment 3 leaves the base to the schema. Choosing one base
+      corpus-wide would move the bytes of a byte-pinned Accepted RFC's body
+      for no gain.
+  - site: >
+      the wire order of a struct whose identifiers do not ascend in
+      declaration order
+    reason: >
+      RFC-0126 §Struct says declared order and RFC-0127 §Change 13 says
+      ascending field-identifier order. The two agree for every schema the
+      tree ships, and RFC-0130 §Amendment 3 states that it does not decide
+      the disagreement. The measurement is in class_sweep.
+  - site: >
+      the encoding of a signed integer field in a DCS struct, where RFC-0910
+      and RFC-0126 disagree
+    reason: >
+      RFC-0910's pricing table encodes effective_from as eight bytes and
+      pins the digest that follows; RFC-0126 states that signed values use
+      the 16-byte i128 encoding. Resolving it means either moving an Accepted
+      RFC's pinned bytes or widening Layer A's primitive set, and that choice
+      belongs to the corpus's owner. The measurement is in class_sweep.
+  - site: RFC-0976's identity proof body identifiers
+    reason: >
+      they are inside the bound, so no edit is needed, and renumbering them
+      would move the bytes of a byte-pinned Accepted RFC.
+  - site: RFC-0983's document_body identifiers
+    reason: >
+      they are inside the bound and ascend in declaration order, and the
+      section states no bound of its own.
+  - site: the revocation record's identifiers
+    reason: >
+      they are inside the bound, and the corpus keeps both a 0-based body and a
+      1-based body, which RFC-0130 §Amendment 3 permits.

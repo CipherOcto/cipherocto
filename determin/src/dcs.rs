@@ -9,6 +9,17 @@
 /// Maximum string/bytes length (1MB)
 pub const DCS_MAX_LENGTH: usize = 1 << 20; // 2^20 = 1,048,576 bytes
 
+/// The largest field identifier a struct may carry (RFC-0130).
+///
+/// RFC-0126 declared the range `1-65535`; RFC-0130 widens the lower bound to
+/// `0` and keeps the upper bound at `65535`. The identifier is encoded as a
+/// `u32_be`, so a value above `65535` is representable on the wire and MUST be
+/// refused rather than emitted or accepted.
+///
+/// Zero is a valid identifier. It is not a sentinel for "field absent": an
+/// absent field is not serialized at all (RFC-0126 §Zero rule).
+pub const DCS_MAX_FIELD_ID: u32 = 65535;
+
 /// DCS error types
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DcsError {
@@ -28,6 +39,8 @@ pub enum DcsError {
     UnknownField,
     /// Trailing data after last expected field
     TrailingData,
+    /// Field identifier above the permitted maximum (RFC-0130)
+    FieldIdOutOfRange,
 }
 
 // =============================================================================
@@ -199,14 +212,24 @@ pub fn dcs_serialize_enum(tag: u8, payload: &[u8]) -> Vec<u8> {
 /// * `fields` - Slice of (field_id, serialized_value) tuples in declared order
 ///
 /// # Returns
-/// * `Vec<u8>` - Serialized struct: field_id u32 + serialized value for each field
-pub fn dcs_serialize_struct(fields: &[(u32, &[u8])]) -> Vec<u8> {
+/// * `Ok(Vec<u8>)` - Serialized struct: field_id u32 + serialized value for each field
+/// * `Err(DcsError::FieldIdOutOfRange)` - A field_id is above `DCS_MAX_FIELD_ID`
+///
+/// # TRAP Behavior
+/// Per RFC-0130: a field identifier MUST be in `0..=65535`. An identifier
+/// above that bound is representable as a `u32_be` and MUST be refused rather
+/// than emitted. Zero is a valid identifier and is not a sentinel for an
+/// absent field.
+pub fn dcs_serialize_struct(fields: &[(u32, &[u8])]) -> Result<Vec<u8>, DcsError> {
     let mut result = Vec::new();
     for (field_id, value) in fields {
+        if *field_id > DCS_MAX_FIELD_ID {
+            return Err(DcsError::FieldIdOutOfRange);
+        }
         result.extend(dcs_serialize_u32(*field_id));
         result.extend(*value);
     }
-    result
+    Ok(result)
 }
 
 /// Deserialize struct fields in declared order (schema-driven)
@@ -219,16 +242,31 @@ pub fn dcs_serialize_struct(fields: &[(u32, &[u8])]) -> Vec<u8> {
 /// * `Ok(Vec<(u32, Vec<u8>)>)` - Deserialized (field_id, value) pairs in order
 /// * `Err(DcsError::UnknownField)` - Field ID not in expected_fields
 /// * `Err(DcsError::TrailingData)` - Extra bytes after last expected field
+/// * `Err(DcsError::FieldIdOutOfRange)` - A wire or schema field_id is above
+///   `DCS_MAX_FIELD_ID`
 ///
 /// # TRAP Behavior
 /// Per RFC-0126 §Struct: A field_id not present in the schema MUST TRAP(UNKNOWN_FIELD).
 /// Trailing bytes after the last expected field MUST TRAP(TRAILING_DATA).
+/// Per RFC-0130: a field identifier MUST be in `0..=65535`, on the wire and in
+/// the schema alike.
 pub fn dcs_deserialize_struct(
     data: &[u8],
     expected_fields: &[u32],
 ) -> Result<Vec<(u32, Vec<u8>)>, DcsError> {
     let result = Vec::new();
     let mut offset = 0;
+
+    // RFC-0130 Amendment 2: a schema that declares an identifier above the
+    // bound is refused before any byte of the wire is read. The whole schema
+    // is checked, not only the entry the loop reaches first, so a schema whose
+    // last identifier is out of range is refused on the same terms as one
+    // whose first is.
+    for &field_id in expected_fields {
+        if field_id > DCS_MAX_FIELD_ID {
+            return Err(DcsError::FieldIdOutOfRange);
+        }
+    }
 
     for &field_id in expected_fields {
         // Check we have enough bytes for field_id (4 bytes)
@@ -243,6 +281,9 @@ pub fn dcs_deserialize_struct(
             data[offset + 2],
             data[offset + 3],
         ]);
+        if read_field_id > DCS_MAX_FIELD_ID {
+            return Err(DcsError::FieldIdOutOfRange);
+        }
         if read_field_id != field_id {
             return Err(DcsError::UnknownField);
         }
@@ -591,7 +632,7 @@ mod tests {
             (2, name_bytes.as_slice()),
             (3, balance_bytes.as_slice()),
         ];
-        let result = dcs_serialize_struct(&fields);
+        let result = dcs_serialize_struct(&fields).unwrap();
         // Layout: field_id(4) + value ... for each field in declared order
         // Bytes 0-3: field_id 1 = 1
         assert_eq!(&result[0..4], &[0, 0, 0, 1]);
@@ -607,6 +648,89 @@ mod tests {
         assert_eq!(&result[21..25], &[0, 0, 0, 3]);
         // Bytes 25-32: DQA(1,0) value (8 bytes) = 1
         assert_eq!(&result[25..33], &[0, 0, 0, 0, 0, 0, 0, 1]);
+    }
+
+    /// RFC-0130: a field identifier of zero is a valid identifier.
+    ///
+    /// Zero is a value, not absence (RFC-0126 §Zero rule). The identifier is
+    /// emitted as four zero bytes, and the field's value follows it, so a
+    /// zero identifier is distinguishable from an absent field — which is not
+    /// serialized at all.
+    #[test]
+    fn test_field_identifier_zero_is_valid() {
+        let value = dcs_serialize_u32(42);
+        let fields = vec![(0u32, value.as_slice())];
+        let result = dcs_serialize_struct(&fields).unwrap();
+        assert_eq!(&result[0..4], &[0, 0, 0, 0]);
+        assert_eq!(&result[4..8], &[0, 0, 0, 42]);
+        assert_eq!(result.len(), 8);
+    }
+
+    /// RFC-0130: the upper bound of the identifier range is 65535 inclusive.
+    #[test]
+    fn test_field_identifier_maximum_is_valid() {
+        let value = dcs_serialize_u32(1);
+        let fields = vec![(DCS_MAX_FIELD_ID, value.as_slice())];
+        let result = dcs_serialize_struct(&fields).unwrap();
+        assert_eq!(&result[0..4], &[0x00, 0x00, 0xFF, 0xFF]);
+    }
+
+    /// RFC-0130: an identifier above the bound is refused, not emitted.
+    #[test]
+    fn test_field_identifier_above_maximum_is_refused() {
+        let value = dcs_serialize_u32(1);
+        let fields = vec![(DCS_MAX_FIELD_ID + 1, value.as_slice())];
+        assert_eq!(
+            dcs_serialize_struct(&fields),
+            Err(DcsError::FieldIdOutOfRange)
+        );
+    }
+
+    /// RFC-0130: the decoder refuses an out-of-range identifier on the wire.
+    ///
+    /// The schema's identifier is inside the bound, so the range test on the
+    /// wire is what fires: the identifier must be refused as out of range
+    /// rather than as a mismatch with the schema.
+    #[test]
+    fn test_deserialize_refuses_out_of_range_wire_identifier() {
+        let mut wire = dcs_serialize_u32(DCS_MAX_FIELD_ID + 1);
+        wire.extend_from_slice(&dcs_serialize_u32(1));
+        let expected = vec![1u32];
+        assert_eq!(
+            dcs_deserialize_struct(&wire, &expected),
+            Err(DcsError::FieldIdOutOfRange)
+        );
+    }
+
+    /// RFC-0130: the decoder refuses a schema that declares an identifier
+    /// above the bound.
+    ///
+    /// The schema's out-of-range identifier is not the first one, so the
+    /// refusal cannot come from the first comparison. The whole schema is
+    /// checked before any byte of the wire is read.
+    #[test]
+    fn test_deserialize_refuses_out_of_range_schema_identifier() {
+        let expected = vec![1u32, DCS_MAX_FIELD_ID + 1];
+        assert_eq!(
+            dcs_deserialize_struct(&[], &expected),
+            Err(DcsError::FieldIdOutOfRange)
+        );
+        // The wire is not read either: a body whose first identifier does not
+        // match is refused as out of range, not as an unknown field.
+        let mut wire = dcs_serialize_u32(2);
+        wire.extend_from_slice(&dcs_serialize_u32(1));
+        assert_eq!(
+            dcs_deserialize_struct(&wire, &expected),
+            Err(DcsError::FieldIdOutOfRange)
+        );
+    }
+
+    /// RFC-0130: a zero identifier on the wire is accepted.
+    #[test]
+    fn test_deserialize_accepts_zero_identifier() {
+        let wire = dcs_serialize_u32(0);
+        let expected = vec![0u32];
+        assert!(dcs_deserialize_struct(&wire, &expected).is_ok());
     }
 
     #[test]
@@ -638,7 +762,7 @@ mod tests {
             (8, field8.as_slice()),
         ];
 
-        let buf = dcs_serialize_struct(&fields);
+        let buf = dcs_serialize_struct(&fields).unwrap();
         let hash = sha2::Sha256::digest(&buf);
         let hash_hex = hex::encode(hash);
 

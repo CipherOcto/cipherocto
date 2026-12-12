@@ -27,6 +27,7 @@ adversary a4	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1098
 adversary a5	rfcs/accepted/economics/0957-capability-token-format.md:1134
 adversary a5	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1404
 adversary a5; §lifecycle requirements	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1100
+adversary analysis's decision 2	rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md:1185
 adversary analysis; rfc-0855p-b §"adversary analysis" (sister	rfcs/accepted/networking/0850p-a-whatsapp-auth-onboarding.md:931
 agentmanifest +	rfcs/accepted/process/0015-a-wallet-agent-write-path.md:345
 agentmanifest +	rfcs/accepted/process/0015-wallet-agent-operations.md:368
@@ -202,6 +203,9 @@ dynamic registration	rfcs/accepted/economics/0904-real-time-cost-tracking.md:198
 election algorithm) landed	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:164
 encryption keys	rfcs/accepted/economics/0959-a1-market-delivery.md:891
 error envelope (canonical	rfcs/accepted/process/0016-audit-receipt-api.md:176
+error handling's	CLAUDE.md:234
+error handling's	rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md:1185
+error handling's	rfcs/draft/networking/0985-the-configuration-carrier.md:2117
 error handling); cli	rfcs/accepted/process/0011-f-mesh-operations.md:826
 event identity	rfcs/accepted/economics/0910-pricing-table-registry.md:145
 execution class a	rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md:311
@@ -277,6 +281,7 @@ implementation phase 2; rfc-0870 §nodeenvelope adoption	rfcs/accepted/economics
 implementation phases) +	rfcs/accepted/process/0009-identity-evolution-v12.md:216
 implementation phases; §compatibility	rfcs/accepted/process/0011-d-role-provisioning.md:1059
 implementation reference → §implementation phases	rfcs/accepted/process/0009-identity-management.md:719
+implicit assumptions audit's	rfcs/draft/networking/0985-the-configuration-carrier.md:2117
 implicit assumptions audit; rfc-0855p-b §"implicit assumptions audit" (sister	rfcs/accepted/networking/0850p-a-whatsapp-auth-onboarding.md:800
 implicit assumptions ia-6	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:74
 implicit assumptions); §4 cross-references: "rfc-0957 §capability" → "rfc-0957 §capabilitytoken state machine"; "rfc-0964 §0	rfcs/accepted/economics/0967-a1-policy-registry.md:17

@@ -39,11 +39,41 @@ HISTORY_HEADING = re.compile(r"^#{2,6}\s+Version History\s*$", re.I)
 
 # A line that records a withdrawal rather than asserting the claim. A stale
 # pattern inside one of these is the correction, not the defect.
+#
+# This is applied to the SENTENCE CONTAINING THE MATCH, never to the whole scan
+# window. Applying it to the window was a real bug: a stale assertion that
+# immediately follows a withdrawn sentence ("...and that is wrong. A
+# `VerificationMethod` has no field that can carry `key_epoch`") inherited the
+# preceding sentence's exemption and was reported clean. Round 3 measured that
+# failure; this scoping is the fix.
 WITHDRAWAL_CONTEXT = re.compile(
     r"earlier revision|withdrawn|withdraws|no longer|an earlier|this revision "
     r"corrected|was wrong|is wrong|corrected to",
     re.I,
 )
+
+# Sentence terminator: a period, question or exclamation mark, optionally
+# followed by markdown emphasis or closing brackets, then whitespace or
+# end-of-string. Without the emphasis allowance "is wrong.** A ..." does not
+# terminate, and the sentence containing a stale assertion absorbs the preceding
+# withdrawn one — which is exactly the masking round 3 measured.
+_SENTENCE_END = re.compile(r"[.?!][*_`\]\)\"']*(?=\s|$)")
+
+
+def sentence_around(text: str, start: int, end: int) -> str:
+    """Return the sentence containing the span [start, end) of `text`.
+
+    Used to scope an exemption to the assertion itself. A withdrawal marker in a
+    neighbouring sentence says nothing about this one.
+    """
+    left = 0
+    for m in _SENTENCE_END.finditer(text, 0, start):
+        left = m.end()
+    right = len(text)
+    m = _SENTENCE_END.search(text, end)
+    if m:
+        right = m.start() + 1
+    return text[left:right]
 
 
 @dataclass
@@ -59,6 +89,10 @@ class Claim:
     # not a stale site. Over-matching is the defect class this guard exists to
     # prevent elsewhere, so it is not permitted here either.
     not_context: list[str] = field(default_factory=list)
+    # A literal that this claim's patterns MUST match. The reach test plants
+    # one probe per claim and requires scan() to find every claim, so a
+    # partially dead pattern list fails rather than passing on the survivors.
+    probe: str = ""
 
 
 CLAIMS: list[Claim] = [
@@ -74,6 +108,7 @@ CLAIMS: list[Claim] = [
             r"needs and does not have",
             r"`VerificationMethod` gains a field",
         ],
+        probe='no field that can carry `key_epoch`',
     ),
     Claim(
         cid="revoked-at-unit-is-an-epoch-index",
@@ -87,6 +122,7 @@ CLAIMS: list[Claim] = [
             r"Until an RFC defines it",
             r"does not yet carry an epoch index",
         ],
+        probe="`revoked_at`'s unit remains undefined",
     ),
     Claim(
         cid="no-precedent-overclaim",
@@ -98,6 +134,7 @@ CLAIMS: list[Claim] = [
         stale=[
             r"[Ee]very (surveyed )?precedent[^.\n]{0,80}refuses rather than defaults",
         ],
+        probe='every precedent refuses rather than defaults',
     ),
     Claim(
         cid="genesis-omitting-a-regime-is-unrepresentable",
@@ -114,6 +151,7 @@ CLAIMS: list[Claim] = [
         not_context=[
             r"unrepresentable",
         ],
+        probe='a chain whose genesis omits a regime',
     ),
     Claim(
         cid="chainid-row-keying-is-an-implementation-property",
@@ -135,6 +173,7 @@ CLAIMS: list[Claim] = [
             r"trait guarantee",
             r"implementation property",
         ],
+        probe="`ChainId` already key the registry's rows",
     ),
     Claim(
         cid="register-in-chain-is-the-enforcement-body",
@@ -151,6 +190,7 @@ CLAIMS: list[Claim] = [
         not_context=[
             r"register_in_chain",
         ],
+        probe='`DidRegistry::register`, which resolves the policy',
     ),
     Claim(
         cid="binding-regime-spelling-is-one-set",
@@ -170,6 +210,7 @@ CLAIMS: list[Claim] = [
             # second spelling of the set.
             r"RFC-0984",
         ],
+        probe='the CHAIN_FIXED regime',
     ),
     Claim(
         cid="payload-kind-band-matches-its-cited-sources",
@@ -181,6 +222,7 @@ CLAIMS: list[Claim] = [
         stale=[
             r"canonical `0x0001\.\.=0x00FF` allocated by RFC",
         ],
+        probe='canonical `0x0001..=0x00FF` allocated by RFC',
     ),
     Claim(
         cid="scope-kind-band-is-0001-to-0004",
@@ -200,6 +242,7 @@ CLAIMS: list[Claim] = [
             r"an earlier revision",
             r"stopped being true",
         ],
+        probe='canonical `0x0001..=0x0003`',
     ),
     Claim(
         cid="decision-type-discriminants-are-one-based",
@@ -220,6 +263,7 @@ CLAIMS: list[Claim] = [
             r"withdrawn",
             r"doc comment",
         ],
+        probe='Admission=0',
     ),
 ]
 
@@ -259,7 +303,7 @@ def windows(lines: list[tuple[int, str]], span: int = 2):
         yield lineno, " ".join(parts)
 
 
-def scan() -> tuple[list[tuple[str, str, Path, int, str]], list[str]]:
+def scan(root: Path = REPO) -> tuple[list[tuple[str, str, Path, int, str]], list[str]]:
     findings: list[tuple[str, str, Path, int, str]] = []
     errors: list[str] = []
     compiled = {c.cid: [re.compile(p) for p in c.stale] for c in CLAIMS}
@@ -279,7 +323,7 @@ def scan() -> tuple[list[tuple[str, str, Path, int, str]], list[str]]:
     for claim in CLAIMS:
         targets: list[Path] = []
         for pattern in claim.files:
-            targets.extend(sorted(REPO.glob(pattern if "/" in pattern else RFC_GLOB)))
+            targets.extend(sorted(root.glob(pattern if "/" in pattern else RFC_GLOB)))
         seen: set[Path] = set()
         for path in targets:
             if path in seen:
@@ -288,11 +332,15 @@ def scan() -> tuple[list[tuple[str, str, Path, int, str]], list[str]]:
             last_hit: dict[str, int] = {}
             for lineno, line in windows(load(path)):
                 for rx in compiled[claim.cid]:
-                    if not rx.search(line):
+                    m = rx.search(line)
+                    if not m:
                         continue
-                    if claim.allow_withdrawal_context and WITHDRAWAL_CONTEXT.search(line):
+                    # Scope both exemptions to the sentence holding the match. A
+                    # marker in an adjacent sentence says nothing about this one.
+                    sentence = sentence_around(line, m.start(), m.end())
+                    if claim.allow_withdrawal_context and WITHDRAWAL_CONTEXT.search(sentence):
                         continue
-                    if any(ex.search(line) for ex in exempt[claim.cid]):
+                    if any(ex.search(sentence) for ex in exempt[claim.cid]):
                         continue
                     # A span-2 window matches at both start positions of one
                     # wrapped assertion. Report the run once.
@@ -306,40 +354,63 @@ def scan() -> tuple[list[tuple[str, str, Path, int, str]], list[str]]:
 
 
 def reach_test() -> tuple[bool, str]:
-    """Prove the scanner still matches, so a clean run cannot mean a dead scanner.
+    """Prove the scanner still matches, by running the real scanner on a fixture.
 
-    Two probes: a single-line assertion and one wrapped across a line break. A
-    guard that cannot detect the wrapped form would report a clean corpus while
-    a real stale site survives.
+    Round 3 measured that the previous version of this test did NOT test the
+    scanner: it re-implemented matching with its own literals against two live
+    RFCs and never called `scan()`. Replacing every pattern in `scan()` with a
+    never-matching literal still printed "reach test ok" and exited 0. The
+    mechanism intended to prevent vacuity was itself vacuous.
+
+    It was also corpus-coupled: it required stale phrasing to survive in two
+    live RFCs, so a genuinely completed sweep would have made the guard return
+    exit 2 forever.
+
+    This version builds a fixture the guard OWNS, plants one stale assertion per
+    claim, and calls the real `scan()` against it. A dead claim, a dead
+    window, or a dead exemption all fail here, and the corpus under test is
+    not involved.
+
+    The probe is per claim and not per pattern: a claim whose pattern list
+    loses one pattern still matches through the others, so this test proves
+    that every claim is reachable and not that every pattern is alive.
     """
-    target = REPO / "rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md"
-    if not target.is_file():
-        return False, f"reach file missing: {target}"
+    import tempfile
 
-    lines = iter_history_masked(target)
-    single = re.compile(r"no field that can carry `key_epoch`")
-    hits_single = sum(1 for _, line in windows(lines) if single.search(line))
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        target_dir = root / "rfcs" / "draft" / "networking"
+        target_dir.mkdir(parents=True, exist_ok=True)
+        body = ["# Reach fixture — owned by the guard, never the corpus", ""]
+        for claim in CLAIMS:
+            if not claim.probe:
+                return False, f"reach test: claim {claim.cid!r} declares no probe, so it cannot be reach-tested"
+            body.append(f"- {claim.probe}")
+        body.append("")
+        # Both fixture names, because one claim scopes its glob to RFC-0985.
+        for name in ("0983-fixture.md", "0985-fixture.md"):
+            (target_dir / name).write_text("\n".join(body), encoding="utf-8")
 
-    wrapped_target = REPO / "rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md"
-    if not wrapped_target.is_file():
-        return False, f"reach file missing: {wrapped_target}"
-    wrapped = re.compile(r"[Ee]very (surveyed )?precedent[^.\n]{0,80}refuses rather than defaults")
-    hits_wrapped = sum(1 for _, line in windows(iter_history_masked(wrapped_target)) if wrapped.search(line))
-
-    if hits_single == 0:
-        return False, (
-            f"reach test found 0 single-line probe hits in {target.name}; "
-            "the scanner cannot be trusted to report a clean corpus"
+        findings, errors = scan(root=root)
+        if errors:
+            return False, f"reach test could not read its own fixture: {errors[0]}"
+        if not findings:
+            return False, (
+                "reach test planted a probe for every claim and scan() found 0. The scanner is "
+                "dead: a clean corpus report would mean nothing."
+            )
+        covered = {cid for cid, _, _, _, _ in findings}
+        missing = [c.cid for c in CLAIMS if c.cid not in covered]
+        if missing:
+            return False, (
+                f"reach test: scan() found no planted probe for {len(missing)} claim(s) — "
+                f"{', '.join(missing)}. Those patterns are dead, and a clean corpus report "
+                "would not cover them."
+            )
+        return True, (
+            f"reach test ok: scan() found a planted probe for all {len(CLAIMS)}/{len(CLAIMS)} "
+            "claims in a fixture the guard owns"
         )
-    if hits_wrapped == 0:
-        return False, (
-            f"reach test found 0 wrapped probe hits in {wrapped_target.name}; "
-            "the multi-line window is not working, and a wrapped stale site would go unseen"
-        )
-    return True, (
-        f"reach test ok: {hits_single} single-line probe hit(s) in {target.name}, "
-        f"{hits_wrapped} wrapped probe hit(s) in {wrapped_target.name}"
-    )
 
 
 def main() -> int:

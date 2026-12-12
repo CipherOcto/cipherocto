@@ -1,0 +1,715 @@
+id: 2026-12-11-protocol-closure-and-falsification
+kind: mechanism
+object: >
+  the requirement that a mechanism fix record enumerate the population its
+  claim binds, and carry a witness that reaches each refusal it adds
+acceptance: >
+  A mechanism record states the closed set its claim ranges over, the
+  derivation that produced that set's members, what the derivation yielded,
+  and the members themselves, with every member named by a swept site. It
+  also states, for each refusal it adds, the case whose branch a witness
+  reaches, the check that was performed, the observation that shows the
+  witness reaches that branch, and what happened when the check was deleted.
+  The validator refuses a record that states none of these, and accepts one
+  that states all of them.
+acceptance_test: >
+  The two new checks were run against the canonical record the self-test
+  mutates, and against the DCS batch's own record, which carries both fields
+  as written. The fixture table grew by twenty-seven fixtures in sixteen new
+  groups, and every one of them is rejected by the rule it names: a record
+  with no closure, a closure with no universe, no derivation, no result, an
+  empty member list, a member that is not a string, a member no sweep
+  reached, a members value that is not a list, a layer that is not a
+  mapping, an empty layer list, a closure with no layers and no note, a
+  layer with no name, a layer that does not say how it is reached, a layer
+  naming both a shared mechanism and each implementation, a layer naming
+  neither, a layer naming an implementation the universe does not contain, a
+  layer naming an implementation with no name, a record that falsifies
+  nothing, an empty falsification list, a falsification that is not a
+  mapping, a falsification naming a case the record does not declare, a
+  falsification that names no case, and a falsification with no check, no
+  witness or no outcome. Three legal records exercise the new rules from the
+  passing side: a layer that names each implementation instead of a shared
+  mechanism, a record whose rule binds no layer of implementations, and a
+  second falsification naming a second case. Three of the rules were
+  falsified against the validator itself: with the member-coverage check
+  removed, the fixture that plants a member no sweep reached stops being
+  rejected; with the case-declaration check removed, the fixture that names
+  an undeclared case stops being rejected; and with the layer rule's
+  either-or check removed, the two fixtures that plant a layer naming both
+  and a layer naming neither stop being rejected. The self-test reports 108
+  regression fixtures, 65 requirements and 57 reportable rules, and it exits
+  zero.
+
+documents:
+  - scripts/fix-protocol.py
+  - CLAUDE.md
+
+closure:
+  universe: >
+    Every rule in the validator that the new requirement binds, and the
+    documentation that states it. The requirement reaches the records
+    themselves through one function, so the records are not the members:
+    the members are the places the requirement is written down, and each of
+    them must be a place a sweep reached.
+  derivation: >
+    Read the validator's own source and listed the places the two new
+    requirements are expressed, enforced, or emitted for a record: the two
+    checks that enforce them, the function that invokes them, the canonical
+    record the self-test mutates, the propositions that state them, the
+    fixture table that proves they can fail, the shape written down beside
+    that table, the limits that state what the checks do not do, the legal
+    records that prove they do not fail on a legal artifact, the scaffold
+    that emits the two fields for every record created from now on, and the
+    section of CLAUDE.md that states the pattern. The list is not closed by
+    any mechanism: a rule added to the validator later does not appear in
+    this enumeration, because the enumeration is a list written by hand and
+    the coverage gate reads the validator's source, not this record. What
+    keeps the list honest is that every member must be named by a swept
+    site, and a sweep entry is a place a reader checked; that is a check on
+    the entries, not a derivation of them.
+  result: >
+    Eleven places. Two are the checks, three are the places the requirement
+    is invoked, emitted or templated, five are the tables and lists that
+    make the checks fail when they must and pass when they should, and one
+    is the documentation that states the pattern the checks enforce.
+  members:
+    - scripts/fix-protocol.py _check_closure
+    - scripts/fix-protocol.py _check_falsification
+    - scripts/fix-protocol.py check_record
+    - scripts/fix-protocol.py _good_record
+    - scripts/fix-protocol.py cmd_new
+    - scripts/fix-protocol.py RULES
+    - scripts/fix-protocol.py REGRESSION_FIXTURES
+    - scripts/fix-protocol.py EXPECTED_FIXTURE_GROUPS
+    - scripts/fix-protocol.py KNOWN_LIMITS
+    - scripts/fix-protocol.py PASSING_CASES
+    - CLAUDE.md §Fix Protocol
+  layers:
+    - layer: the mechanism records the validator accepts
+      binds: >
+        every mechanism record passes through one function, and that function
+        calls both new checks, so the requirement reaches every such record
+        through a single shared mechanism
+      shared_mechanism: scripts/fix-protocol.py check_record
+
+falsification:
+  - case: a closure whose member no sweep reached
+    check: >
+      removed the member-coverage check from _check_closure and ran the
+      self-test
+    witness: >
+      the fixture plants a member that appears in the name of no swept site,
+      so the branch the witness reaches is the coverage check itself and not
+      another refusal that happens to fire on the same record
+    outcome: >
+      with the check removed the planted member was accepted and the
+      self-test reported the fixture as undetected, so the check is what
+      makes the refusal hold
+  - case: a falsification naming a case the record does not declare
+    check: >
+      removed the case-declaration check from _check_falsification and ran
+      the self-test
+    witness: >
+      the fixture names a case id that no case of the record carries, so the
+      branch the witness reaches is the declaration check and not the
+      presence check that runs beside it
+    outcome: >
+      with the check removed the undeclared case was accepted and the
+      self-test reported the fixture as undetected, so the check is what
+      makes the refusal hold
+  - case: a layer that names neither a shared mechanism nor each implementation
+    check: >
+      removed the either-or check from _check_closure and ran the self-test
+    witness: >
+      the fixture strips the shared mechanism from a layer and adds no
+      implementations, so the branch the witness reaches is the either-or
+      check and not the membership check that runs after it
+    outcome: >
+      with the check removed two fixtures were no longer rejected — the layer
+      that named both and the layer that named neither — so the check is what
+      makes the refusal hold
+
+cases:
+  - id: a mechanism record with no closure
+    trigger: a mechanism record is written without a closure at all
+    rule: the validator refuses the record and names the missing key
+    scope: every mechanism record, under the closure requirement
+    symbols:
+      - symbol: the closure
+        kind: construction
+        resolves_to: value
+        resolution: >
+          the record's closure, which the check asks for by name, so its
+          absence is a missing key and not an empty value
+        authority: scripts/fix-protocol.py
+        authority_quote: 'closure = _req(rec, "closure", where, p)'
+      - symbol: the refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: >
+          the validator returns a problem naming the missing key, and the gate
+          fails the pending record
+        authority: scripts/fix-protocol.py
+        authority_quote: "missing required key '{key}'"
+  - id: a closure whose member no sweep reached
+    trigger: a closure names a member that appears in no swept site
+    rule: the validator refuses the record and names the member
+    scope: every closure of every mechanism record
+    symbols:
+      - symbol: the member
+        kind: predicate
+        resolves_to: decision
+        resolution: >
+          the member's text appears in the name of no swept site, so the
+          claim ranges over something the sweep never reached
+        authority: scripts/fix-protocol.py
+        authority_quote: "is not named by any swept site"
+      - symbol: the swept site's name
+        kind: construction
+        resolves_to: value
+        resolution: >
+          the site string the sweep holds, which the member's text must
+          appear in
+        authority: scripts/fix-protocol.py
+        authority_quote: 'sites = [s.get("site", "") for s in sweep if isinstance(s, dict)]'
+  - id: a layer that names neither a shared mechanism nor each implementation
+    trigger: a layer names neither of the two ways to bind it
+    rule: the validator refuses the record, because the layer is not bound
+    scope: every layer of every closure
+    symbols:
+      - symbol: the layer
+        kind: construction
+        resolves_to: value
+        resolution: >
+          the layer entry, which must carry either the mechanism every
+          implementation of that kind goes through, or the implementations
+          themselves
+        authority: scripts/fix-protocol.py
+        authority_quote: "names neither a shared mechanism nor each implementation"
+      - symbol: the layer is bound
+        kind: predicate
+        resolves_to: decision
+        resolution: >
+          neither of the two bindings is present, so the layer binds nothing
+          and the validator refuses it
+        authority: scripts/fix-protocol.py
+        authority_quote: "A layer that names neither has not been bound."
+  - id: a layer that names both a shared mechanism and each implementation
+    trigger: a layer names both of the two ways to bind it
+    rule: >
+      the validator refuses the record, because one of the two is the claim
+      and naming both hides which
+    scope: every layer of every closure
+    symbols:
+      - symbol: the two bindings
+        kind: predicate
+        resolves_to: decision
+        resolution: >
+          both a shared mechanism and a non-empty implementations list are
+          present, so the validator refuses the layer
+        authority: scripts/fix-protocol.py
+        authority_quote: "names both a shared mechanism and each implementation"
+      - symbol: the claim the layer makes
+        kind: construction
+        resolves_to: decision
+        resolution: >
+          one of the two is the claim, and a layer that names both leaves the
+          reader unable to tell which
+        authority: CLAUDE.md
+        authority_quote: "one of the two is the claim and naming both hides which"
+  - id: a layer naming an implementation outside the closure
+    trigger: a layer names an implementation that is not a member of the closure
+    rule: the validator refuses the record and names the implementation
+    scope: every layer that names each implementation
+    symbols:
+      - symbol: the implementation
+        kind: predicate
+        resolves_to: decision
+        resolution: >
+          the named implementation is absent from the closure's members, so
+          the layer names something the universe does not contain
+        authority: scripts/fix-protocol.py
+        authority_quote: "is not a member of the closure"
+      - symbol: the member list
+        kind: construction
+        resolves_to: value
+        resolution: >
+          the closure's members, which every implementation a layer names must
+          be one of
+        authority: scripts/fix-protocol.py
+        authority_quote: 'members = _req(closure, "members", f"{where}.closure", p)'
+  - id: a falsification naming a case the record does not declare
+    trigger: a falsification names a case id that no case of the record carries
+    rule: >
+      the validator refuses the record, because a witness that reaches no
+      stated branch witnesses nothing
+    scope: every falsification of every mechanism record
+    symbols:
+      - symbol: the named case
+        kind: predicate
+        resolves_to: decision
+        resolution: >
+          the case id is not among the record's case ids, so the witness
+          reaches no branch the record states
+        authority: scripts/fix-protocol.py
+        authority_quote: "which the record does not declare"
+      - symbol: the record's case ids
+        kind: construction
+        resolves_to: value
+        resolution: >
+          the ids the record's cases carry, gathered before the falsifications
+          are read
+        authority: scripts/fix-protocol.py
+        authority_quote: 'if isinstance(case, dict) and isinstance(case.get("id"), str):'
+  - id: a falsification with no witness
+    trigger: a falsification states a check and an outcome but no witness
+    rule: >
+      the validator refuses the record, because a check with no witness does
+      not say that the check is what makes the property hold
+    scope: every falsification of every mechanism record
+    symbols:
+      - symbol: the witness
+        kind: construction
+        resolves_to: value
+        resolution: >
+          the observation that shows the check reaches the branch the named
+          case describes, which the record must state
+        authority: scripts/fix-protocol.py
+        authority_quote: "the observation that shows the witness reaches that branch"
+      - symbol: the check
+        kind: predicate
+        resolves_to: decision
+        resolution: >
+          the check was performed and its result recorded, and without a
+          witness the record cannot show that the check reached the branch
+        authority: scripts/fix-protocol.py
+        authority_quote: "A test that passes says the record's own code holds."
+  - id: an editorial record
+    trigger: an editorial record is written with only a sweep and a divergence
+    rule: >
+      the validator accepts it, because a wording correction does not alter
+      what an implementer must build or refuse
+    scope: every editorial record
+    symbols:
+      - symbol: the relaxation
+        kind: construction
+        resolves_to: decision
+        resolution: >
+          the closure and falsification checks run only in the mechanism
+          branch, so an editorial record is not asked for either
+        authority: scripts/fix-protocol.py
+        authority_quote: 'if kind == "mechanism":'
+      - symbol: the record's kind
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          editorial, which the classifier accepts as a distinct kind
+        authority: scripts/fix-protocol.py
+        authority_quote: 'KINDS = {"mechanism", "editorial"}'
+
+surface_added:
+  - surface: >
+      a required closure on every mechanism record, with a universe, a
+      derivation, a result and a member list
+    purpose: >
+      the record's claim is a claim about a set, and the enumeration is the
+      evidence for it; a record that states no universe cannot be read to
+      see whether the enumeration covers the population the claim binds
+    kind: must
+    party: every author of a mechanism fix record
+    party_holds: >
+      the record, the tree the derivation was run over, and the sites the
+      sweep reached
+    party_holds_object: >
+      the requirement that a mechanism record enumerates the population its
+      claim binds
+    bypass_attempted: >
+      tried to write a record whose closure enumerates a population the claim
+      does not bind, and a record whose member list is shorter than the
+      population. Both pass the validator, and for the same reason: the
+      validator does not read the claim, and the member-coverage rule runs
+      from the members to the sweep and not from the population to the
+      members, so a short enumeration is not caught. What the rule does catch
+      is the other direction, a member the sweep never reached, and that is
+      the direction it was written for. The short enumeration is the limit
+      stated in KNOWN_LIMITS and the lens's question
+  - surface: >
+      a required falsification on every mechanism record, naming the case, the
+      check, the witness and the outcome
+    purpose: >
+      a test that passes does not say the check is what makes the property
+      hold, and a record that states no witness cannot show that the check
+      reached the branch it claims
+    kind: must
+    party: every author of a mechanism fix record
+    party_holds: >
+      the record, the code the check was performed against, and the result of
+      the deletion
+    party_holds_object: >
+      the requirement that a mechanism record carries a witness that reaches
+      each refusal it adds
+    bypass_attempted: >
+      tried to record a falsification whose witness names no branch of the
+      record, and one whose case is not declared; the first is refused
+      because the witness must be stated, and the second because a witness
+      that reaches no stated branch witnesses nothing
+  - surface: >
+      a layer that must name the mechanism its implementations share, or each
+      implementation individually
+    purpose: >
+      a rule that binds a kind of implementation binds each implementation,
+      and the implementations need not share a mechanism, so the record must
+      say which of the two it is relying on
+    kind: must
+    party: every author of a mechanism fix record
+    party_holds: >
+      the record and the implementations the claim binds
+    party_holds_object: >
+      the requirement that a mechanism record enumerates the population its
+      claim binds
+    bypass_attempted: >
+      tried to write a layer that names both a shared mechanism and the
+      implementations, and one that names neither; the first is refused
+      because it hides which of the two is the claim, and the second because
+      the layer binds nothing
+  - surface: >
+      a member of the closure that must be named by a swept site
+    purpose: >
+      a member the sweep never reached cannot be claimed. The rule does not
+      run the other way: an enumeration shorter than the population the
+      claim binds passes the gate, and the completeness of the enumeration is
+      the lens's question
+    kind: must
+    party: every author of a mechanism fix record
+    party_holds: >
+      the record's member list and the sites its sweep reached
+    party_holds_object: >
+      the requirement that a mechanism record enumerates the population its
+      claim binds
+    bypass_attempted: >
+      tried to name a member that no swept site carries, and tried to cover a
+      member with a site that carries it only as a substring; the first is
+      refused, and the second passes, which is the limit stated in
+      KNOWN_LIMITS
+  - surface: >
+      the sixth pattern in CLAUDE.md, a claim is a set and the evidence is an
+      enumeration
+    purpose: >
+      the patterns section is where a reader looks to learn why the protocol
+      looks the way it does, and this pattern is the one the DCS batch's
+      findings share
+    kind: other
+    bypass_attempted: >
+      tried to state the pattern as a rule the validator enforces on the
+      wording of a claim; that is the listed failure mode of a gate that
+      rejects literal words, so the pattern states the lens's question and
+      names the mechanical part, which is the member coverage
+  - surface: >
+      two documented limits, the derivation is not re-run and a member is
+      covered by a substring
+    purpose: >
+      a rule that claims to catch a defect it cannot catch is the failure
+      mode the limits section exists to stop, and the self-test fails if a
+      documented limit stops being a limit
+    kind: other
+    bypass_attempted: >
+      tried to leave the limits unstated, which would have left the record
+      claiming a coverage the validator does not have; they are written down
+      instead, and the self-test proves they still hold
+
+defect_class: >
+  a claim that says every is a claim about a set, and the evidence for it is
+  an enumeration that was never made
+class_sweep:
+  - site: docs/05-process/fix-records/2026-12-11-dcs-field-identifier-range.yaml closure
+    method: >
+      read the closure's derivation and re-ran its three searches over the
+      tree
+    finding: >
+      the three searches return the ten members the closure names, and
+      every member is named by a swept site. The two files the second search
+      returned that were excluded on reading are excluded for the reason the
+      derivation gives, and neither is a DCS struct body. No further member
+      was found
+    class: >
+      the class itself, and the instance is now carried by a closure whose
+      derivation can be run again
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 2
+    method: >
+      read the amendment's MUST and asked what population it binds
+    finding: >
+      a different kind, and not an instance of this class. The amendment
+      states a rule for a conforming implementation and does not enumerate the
+      implementations it binds, which is what a rule does; a rule binds the
+      population it defines, and the tree's implementations of it are
+      enumerated in the DCS batch's closure. What the amendment does not say
+      is that the bound is enforced by a shared mechanism rather than by each
+      implementation separately, and the DCS batch's layers state which
+      layers share one and which do not
+    class: >
+      not an instance of this record's class, a rule that binds an
+      implementation population by definition
+  - site: scripts/fix-protocol.py _rule_messages
+    method: >
+      read the gate that extracts every message the validator can report and
+      asked whether the new rules are inside it
+    finding: >
+      the gate reads the validator's own source for every message it can
+      report, so the fourteen new reportable rules are inside it without a change
+      to the gate. The gate identifies a rule by the static text of its
+      message, so two rules whose messages read alike still share a fixture;
+      that limit is unchanged and is stated in CLAUDE.md
+    class: >
+      not an instance of this record's class, a coverage gate that already
+      reads the new rules
+  - site: docs/05-process/fix-records/2026-12-11-protocol-five-patterns.yaml
+    method: >
+      read the record that persisted the five patterns and asked whether its
+      claim about the protocol was backed by an enumeration
+    finding: >
+      an instance of the class, and a landed record. The record claims that
+      the five patterns are enforced by named mechanisms, and it does not
+      enumerate the mechanisms the patterns touch outside the ones it names.
+      It is landed, so it is validated under the schema in force when it was
+      committed, and the new fields are not demanded of it: re-deriving an
+      enumeration for a fix that has shipped would be fiction. The record is
+      named here so the class is not left unstated
+    class: >
+      an instance of this record's class, in a landed record that the new
+      schema does not reach
+
+sweep_method: >
+  Read the validator's own source end to end, and listed every place the two
+  new requirements are expressed: the checks that enforce them, the
+  propositions that state them, the fixture table that proves they can fail,
+  the shape written down beside that table, the limits that state what they
+  do not do, the legal records that prove they do not fail on a legal
+  artifact, and the section of CLAUDE.md that states the pattern. The list
+  was derived from the source the coverage gate reads, not from the wording
+  this batch wrote, and every member the closure names is one of the places
+  this sweep reached.
+objects_touched:
+  - the requirement that a mechanism record enumerates the population its claim binds
+  - the requirement that a mechanism record carries a witness that reaches each refusal it adds
+  - the validator's requirements and their fixtures
+  - the fix protocol's documentation
+sweep:
+  - site: scripts/fix-protocol.py _check_closure
+    asserts: >
+      a mechanism record states a universe, a derivation, a result and a
+      member list, every member is named by a swept site, and every layer
+      names the mechanism its implementations share or each implementation
+    method: read the check in full and ran it against the canonical record
+    object: the requirement that a mechanism record enumerates the population its claim binds
+    rule_subject: the closure requirement, a record that enumerates no population is refused
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the check is new. It asks the record for the closure by name, reads the
+      four fields, and refuses a member that appears in the name of no swept
+      site.
+  - site: scripts/fix-protocol.py _check_falsification
+    asserts: >
+      a mechanism record states, for each refusal it adds, the case whose
+      branch a witness reaches, the check, the witness and the outcome
+    method: read the check in full and ran it against the canonical record
+    object: the requirement that a mechanism record carries a witness that reaches each refusal it adds
+    rule_subject: the falsification requirement, a record that witnesses no refusal is refused
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the check is new. It gathers the record's case ids, and refuses a
+      falsification that names a case the record does not declare.
+  - site: scripts/fix-protocol.py check_record
+    asserts: >
+      both new checks run for every mechanism record and for no editorial
+      record
+    method: read the dispatch and the branch that selects it
+    object: the validator's requirements and their fixtures
+    rule_subject: the closure requirement, a mechanism record is asked for a closure
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the two calls are new, inside the branch that only mechanism records
+      reach, so an editorial record is not asked for either field.
+  - site: scripts/fix-protocol.py _good_record
+    asserts: >
+      the canonical record the self-test mutates carries a closure and a
+      falsification
+    method: read the canonical record and ran the self-test against it
+    object: the validator's requirements and their fixtures
+    rule_subject: the closure requirement, the canonical record carries the new fields
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the canonical record grew both fields, so the self-test's mutations
+      start from a record that satisfies the current schema.
+  - site: scripts/fix-protocol.py cmd_new
+    asserts: >
+      a record scaffolded from now on carries the two fields, empty
+    method: read the scaffold and the command's output
+    object: the validator's requirements and their fixtures
+    rule_subject: the closure requirement, a new record is asked for a closure
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the scaffold emits both fields with empty values, so a record created by
+      the tool is incomplete by construction and the gate reports what it is
+      missing.
+  - site: scripts/fix-protocol.py RULES
+    asserts: >
+      every requirement the validator enforces carries a proposition that
+      states what it establishes
+    method: read the table and compared it with the enforced key set
+    object: the validator's requirements and their fixtures
+    rule_subject: the coverage gate over rules, a proposition names a requirement and a requirement names a proposition
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      sixteen propositions were added, one for each of the new keys, and the
+      two-direction check between the table and the enforced keys passes in
+      both directions.
+  - site: scripts/fix-protocol.py REGRESSION_FIXTURES
+    asserts: >
+      every requirement the validator enforces has a fixture that names the
+      rule it expects to fire
+    method: read the table and ran the self-test
+    object: the validator's requirements and their fixtures
+    rule_subject: the coverage gate over rules, every rule the validator can report is exercised by a fixture
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      sixteen groups were added, holding twenty-seven fixtures. The self-test
+      reports 108 fixtures and rejects every one of them by the rule each
+      names.
+  - site: scripts/fix-protocol.py EXPECTED_FIXTURE_GROUPS
+    asserts: >
+      the fixture table as it stands is the shape written down beside it, for
+      every group
+    method: ran the comparison and recomputed every digest
+    object: the validator's requirements and their fixtures
+    rule_subject: the comparison over the table as it stands, a group that was emptied, replaced or shadowed is a difference
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      sixteen triples were added and no pre-existing group's digest changed,
+      because every new group was written with its digest and no existing
+      fixture was edited.
+  - site: scripts/fix-protocol.py KNOWN_LIMITS
+    asserts: >
+      every shape the validator deliberately does not reject is named, and the
+      self-test fails if one of them starts being rejected
+    method: read the list and ran the self-test
+    object: the validator's requirements and their fixtures
+    rule_subject: the limits, a limit that stops being a limit has to be rewritten deliberately
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      three limits were added. The derivation is not re-run by the validator, a
+      member is covered when its text appears in the name of a swept site,
+      and the wording of a layer's shared mechanism is not judged. A fourth
+      was added after a lens measured that the member coverage runs from the
+      members to the sweep and not from the population to the members: an
+      enumeration shorter than the population it claims passes the gate.
+  - site: scripts/fix-protocol.py PASSING_CASES
+    asserts: >
+      a rule that can fail is half a gate, and the other half is that it does
+      not fail on a legal artifact
+    method: read the cases and ran the self-test
+    object: the validator's requirements and their fixtures
+    rule_subject: the false-positive guard, a legal record must still be accepted
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      three cases were added: a layer that names each implementation instead
+      of a shared mechanism, a record whose rule binds no layer of
+      implementations, and a second falsification naming a second case.
+  - site: CLAUDE.md §Fix Protocol
+    asserts: >
+      the protocol states the two new fields, the layers rule, the sixth
+      pattern, and the limits the new rules do not check
+    method: read the section and compared it with the validator
+    object: the fix protocol's documentation
+    rule_subject: the protocol's statement of what a record must carry and what the gate cannot judge
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the field table gained three rows, the patterns list gained its sixth
+      pattern, and a section states why each new rule exists and which
+      limits it carries.
+
+conflicts_checked:
+  - rule: >
+      an editorial record owes only a sweep and a divergence
+    verdict: compatible
+    note: >
+      the two new checks run inside the mechanism branch, so an editorial
+      record is not asked for a closure or a falsification
+    counterexample: >
+      tried to make the checks reach an editorial record by moving them out
+      of the branch, and then ran the self-test: the editorial record in
+      PASSING_RECORDS was refused, so the relaxation was left where it is
+  - rule: >
+      a landed record is validated under the schema in force when it was
+      committed
+    verdict: compatible
+    note: >
+      the fourteen landed records in the tree do not carry the new fields,
+      and the classifier reports them rather than failing them
+    counterexample: >
+      tried to hold a landed record to the new fields by changing the
+      classifier's landed branch; the self-test checks the classifier
+      against four states and failed, so the new fields do not reach a
+      landed record
+  - rule: >
+      every requirement the validator enforces carries a fixture, and every
+      rule the validator can report is exercised by one
+    verdict: compatible
+    note: >
+      the new requirements are inside both gates, and the shape written down
+      beside the fixture table was recomputed rather than left to drift
+    counterexample: >
+      added a requirement without a fixture and ran the self-test: it failed
+      and named the uncovered key, so a new rule cannot ship untested
+  - rule: >
+      every object the edit touches is covered by a sweep site
+    verdict: compatible
+    note: >
+      the closure's member coverage is a second relation over the same sites,
+      and it does not replace the object coverage
+    counterexample: >
+      tried to let a closure member escape the sweep by naming it in the
+      closure alone; the check refuses a member that appears in the name of
+      no swept site, so the two relations do not collapse into one
+
+divergence:
+  answer: "no"
+  evidence: >
+    The two checks compare values the record itself holds, and they read the
+    same record the same way every time, so the same record and the same
+    validator produce the same problems. The two judgements the validator
+    does not make, whether a derivation is honest and whether a swept site
+    really covers a member, are stated in KNOWN_LIMITS rather than left to
+    a reader's discretion, and neither can make the validator's own outcome
+    differ.
+
+out_of_scope:
+  - site: scripts/fix-protocol.py _rule_messages
+    reason: >
+      the gate reads the validator's own source, so the new rules are inside
+      it without a change to the gate. Its limit, that two rules whose
+      messages read alike share a fixture, is unchanged and is stated in
+      CLAUDE.md.
+  - site: the fix records already committed
+    reason: >
+      a landed record is validated under the schema in force when it was
+      committed. Bringing one up to the new schema means re-deriving an
+      enumeration for a fix that has already shipped, which is fiction, so
+      the landed records are reported rather than rewritten.
+  - site: the wording of a record's claim
+    reason: >
+      no gate triggers on the words every, all, none or each. A gate that
+      rejects a document for its wording passes a false claim that uses a
+      synonym, so the universal claim is a question for the lens and not a
+      rule in the validator.

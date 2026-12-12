@@ -142,6 +142,22 @@ RULES: dict[str, str] = {
     "sweep": "the record enumerates every site asserting or consuming the claim",
     "conflicts_checked": "the record examines every rule constraining the same object",
     "class_sweep": "the record sweeps the defect class, not only the claim",
+    "closure": "the record states the closed set its claim ranges over, how that set was derived, and what the derivation yielded",
+    "universe": "the closure names the closed set the claim ranges over",
+    "derivation": "the closure names how its members were derived, in a way that can be run again",
+    "result": "the closure states what the derivation yielded",
+    "members": "the closure enumerates the members of the universe",
+    "layers": "each layer the rule binds names either the mechanism every implementation of that kind goes through, or each implementation",
+    "layers_note": "a record whose rule binds no layer says why",
+    "layer": "each layer names the kind of implementation the rule binds",
+    "binds": "each layer says how the rule reaches that kind",
+    "shared_mechanism": "a layer that names a shared mechanism names the one every implementation of that kind goes through",
+    "implementations": "a layer that names each implementation names them individually, and each one is a member of the closure",
+    "falsification": "each refusal the mechanism adds carries a test that was run, a witness that reaches it, and an outcome",
+    "case": "each falsification names the case whose branch its witness reaches",
+    "check": "each falsification names the check that was performed",
+    "witness": "each falsification names the observation that shows the check reaches that branch",
+    "outcome": "each falsification states what happened when the check was performed",
     "objects_touched": "the record enumerates the objects the edit touches",
     "divergence": "the record states whether two implementations could differ",
     "out_of_scope": "the record names what this fix deliberately did not do",
@@ -235,6 +251,8 @@ def check_record(rec: dict, name: str) -> list[str]:
         # property that was never tested.
         _text(rec, "acceptance_test", where, p)
         _check_cases(rec, where, p)
+        _check_closure(rec, where, p)
+        _check_falsification(rec, where, p)
         _check_surface_added(rec, where, p)
         _check_defect_class(rec, where, p)
         _check_conflicts(rec, where, p)
@@ -440,6 +458,160 @@ def _check_cases(rec: dict, where: str, p: list[str]) -> None:
                 f"{cw}: no symbol of kind 'predicate'. If the rule contains a condition a verifier "
                 "must evaluate, declare it. If it genuinely contains none, state 'predicates_note'."
             )
+
+
+def _check_closure(rec: dict, where: str, p: list[str]) -> None:
+    """The closed set a claim ranges over, how it was derived, and who it binds.
+
+    A claim that says every, all, none or each is a claim about a SET, and the
+    evidence for it is an ENUMERATION. When the enumeration is shorter than the
+    set, the claim is false in a way nobody can see from inside the record: the
+    six Substantive findings of the DCS batch came from three populations that
+    were never enumerated - the decoder that reads a struct body, the
+    dispatcher that checks a field identifier, and the layer that carries its
+    own copy of the rule. So a mechanism record now states the universe it
+    ranges over, the derivation that produced the members, what the derivation
+    yielded, and the members themselves.
+
+    Two mechanical consequences, both of them the point:
+
+    - Every member must be named by a swept site. A member no sweep reached
+      cannot be claimed. The rule runs from the members to the sweep and not
+      from the population to the members, so an enumeration shorter than the
+      population it claims is not caught here: that is the lens's question,
+      and it is written down as a limit.
+    - Every layer the rule binds must name either the mechanism every
+      implementation of that kind goes through, or each implementation
+      individually. A layer that names neither has not been bound.
+
+    The derivation is not checked here. The validator can see that a member is
+    named by a sweep; it cannot see whether the derivation, run again, yields
+    the same set. That is the lens's work, and the record says so.
+    """
+    closure = _req(rec, "closure", where, p)
+    if closure is None:
+        return
+    if not isinstance(closure, dict):
+        p.append(f"{where}: 'closure' must be a mapping")
+        return
+
+    _text(closure, "universe", f"{where}.closure", p)
+    _text(closure, "derivation", f"{where}.closure", p)
+    _text(closure, "result", f"{where}.closure", p)
+
+    members = _req(closure, "members", f"{where}.closure", p)
+    if members is not None and not isinstance(members, list):
+        # A members value that is not a list would disable every member rule
+        # at once: the type check, the coverage check, and the layer rule's
+        # membership check. A shape that turns the rule off is refused, not
+        # passed.
+        p.append(
+            f"{where}.closure: 'members' must be a list of the names of the universe's members, "
+            f"not {type(members).__name__}"
+        )
+    elif isinstance(members, list):
+        for member in members:
+            if not isinstance(member, str) or not member.strip():
+                p.append(f"{where}.closure: every member must be a non-empty string")
+
+    layers = closure.get("layers")
+    if layers is None:
+        # A rule that binds no implementation of a kind says so, rather than
+        # leaving the reader to guess whether the layers were forgotten.
+        _text(closure, "layers_note", f"{where}.closure", p)
+    elif not isinstance(layers, list) or not layers:
+        p.append(f"{where}.closure: 'layers' must be a non-empty list when it is present")
+    else:
+        for i, layer in enumerate(layers):
+            lw = f"{where}.closure.layers[{i}]"
+            if not isinstance(layer, dict):
+                p.append(f"{lw}: must be a mapping")
+                continue
+            _text(layer, "layer", lw, p)
+            _text(layer, "binds", lw, p)
+            shared = layer.get("shared_mechanism")
+            each = layer.get("implementations")
+            has_shared = isinstance(shared, str) and bool(shared.strip())
+            has_each = isinstance(each, list) and bool(each)
+            if has_shared and has_each:
+                p.append(
+                    f"{lw}: names both a shared mechanism and each implementation. Name the one "
+                    "that holds, or the other."
+                )
+            elif not has_shared and not has_each:
+                p.append(
+                    f"{lw}: names neither a shared mechanism nor each implementation, so the layer "
+                    "is not bound"
+                )
+            elif has_each:
+                for impl in each:
+                    if not isinstance(impl, str) or not impl.strip():
+                        p.append(f"{lw}: every implementation must be a non-empty string")
+                    elif isinstance(members, list) and impl not in members:
+                        p.append(
+                            f"{lw}: implementation {impl!r} is not a member of the closure, so the "
+                            "layer names something the universe does not contain"
+                        )
+
+    # Every member is named by a swept site.
+    sweep = rec.get("sweep")
+    if isinstance(members, list) and isinstance(sweep, list):
+        sites = [s.get("site", "") for s in sweep if isinstance(s, dict)]
+        for member in members:
+            if not isinstance(member, str) or not member.strip():
+                continue
+            if not any(member in site for site in sites if isinstance(site, str)):
+                p.append(
+                    f"{where}.closure: member {member!r} is not named by any swept site, so the "
+                    "claim ranges over something the sweep never reached"
+                )
+
+
+def _check_falsification(rec: dict, where: str, p: list[str]) -> None:
+    """Each refusal the mechanism adds carries a test that reaches it.
+
+    A test that passes says the record's own code holds. It does not say the
+    check is what makes it hold: the test passes just as well with the check
+    deleted, when the test never reached the branch the check guards. That is
+    the witness defect that produced three of the six Substantive findings of
+    the DCS batch. So each falsification names the CASE whose branch its
+    witness reaches, the check that was performed, the observation that shows
+    the witness reaches that branch, and the outcome - what happened when the
+    check was deleted.
+
+    The outcome is not judged here: the validator can see that a falsification
+    is stated, not that it is true. The lens re-runs the deletion.
+    """
+    entries = _req(rec, "falsification", where, p)
+    if entries is None:
+        return
+    if not isinstance(entries, list) or not entries:
+        p.append(f"{where}: 'falsification' must be a non-empty list")
+        return
+
+    case_ids: set[str] = set()
+    cases = rec.get("cases")
+    if isinstance(cases, list):
+        for case in cases:
+            if isinstance(case, dict) and isinstance(case.get("id"), str):
+                case_ids.add(case["id"])
+
+    for i, entry in enumerate(entries):
+        ew = f"{where}.falsification[{i}]"
+        if not isinstance(entry, dict):
+            p.append(f"{ew}: must be a mapping")
+            continue
+        case = entry.get("case")
+        if not isinstance(case, str) or not case.strip():
+            p.append(f"{ew}: 'case' is empty")
+        elif case not in case_ids:
+            p.append(
+                f"{ew}: names the case {case!r}, which the record does not declare, so the "
+                "witness reaches no branch the record states"
+            )
+        _text(entry, "check", ew, p)
+        _text(entry, "witness", ew, p)
+        _text(entry, "outcome", ew, p)
 
 
 def _check_sweep(rec: dict, where: str, p: list[str]) -> None:
@@ -1164,6 +1336,27 @@ def _good_record() -> dict:
             },
         ],
         "sweep_method": "read every section of the target and marked each sentence touching the mechanism",
+        "closure": {
+            "universe": "every implementation of X.y in the tree",
+            "derivation": "searched the tree for the symbol X.y and read every file the search returned",
+            "result": "one implementation, in rfcs/draft/x.md §A",
+            "members": ["rfcs/draft/x.md §A"],
+            "layers": [
+                {
+                    "layer": "the implementations of X.y",
+                    "binds": "the rule reaches them through the record's own surface",
+                    "shared_mechanism": "rfcs/draft/x.md §A",
+                }
+            ],
+        },
+        "falsification": [
+            {
+                "case": "first",
+                "check": "deleted the recomputation and ran the tree's test for the case",
+                "witness": "the test asserts y and the recomputation is the only thing that produces it",
+                "outcome": "the test failed, so the recomputation is what makes the assertion hold",
+            }
+        ],
         "objects_touched": ["X.y"],
         "sweep": [
             {
@@ -1431,6 +1624,65 @@ REGRESSION_FIXTURES: dict[str, list[tuple[str, object, str]]] = {
     "evidence": [
         ("divergence asserted with no evidence", lambda r: r["divergence"].__setitem__("evidence", ""), "'evidence' is empty"),
     ],
+    "closure": [
+        ("a record that states no universe at all", lambda r: r.pop("closure"), "missing required key 'closure'"),
+        ("a closure that is not a mapping", lambda r: r.__setitem__("closure", "every implementation"), "'closure' must be a mapping"),
+    ],
+    "universe": [
+        ("a closure that names no universe", lambda r: r["closure"].pop("universe"), "missing required key 'universe'"),
+    ],
+    "derivation": [
+        ("a closure that names no derivation", lambda r: r["closure"].pop("derivation"), "missing required key 'derivation'"),
+    ],
+    "result": [
+        ("a closure that states no result", lambda r: r["closure"].pop("result"), "missing required key 'result'"),
+    ],
+    "members": [
+        ("a closure that enumerates nothing", lambda r: r["closure"].__setitem__("members", []), "'members' is empty"),
+        ("a member that is not a name", lambda r: r["closure"]["members"].append(7), "every member must be a non-empty string"),
+        ("a member no sweep reached", lambda r: r["closure"]["members"].append("X.z"), "is not named by any swept site"),
+        ("a members value that is not a list", lambda r: r["closure"].__setitem__("members", "rfcs/draft/x.md §A"), "'members' must be a list of the names of the universe's members"),
+    ],
+    "layers": [
+        ("a layer that is not a mapping", lambda r: r["closure"]["layers"].__setitem__(0, "the serializers"), "must be a mapping"),
+        ("a layers list that is empty", lambda r: r["closure"].__setitem__("layers", []), "'layers' must be a non-empty list when it is present"),
+    ],
+    "layers_note": [
+        ("no layers and no note saying why", lambda r: (r["closure"].pop("layers"), r["closure"].pop("layers_note", None)), "missing required key 'layers_note'"),
+    ],
+    "layer": [
+        ("a layer that names no kind of implementation", lambda r: r["closure"]["layers"][0].pop("layer"), "missing required key 'layer'"),
+    ],
+    "binds": [
+        ("a layer that does not say how the rule reaches that kind", lambda r: r["closure"]["layers"][0].pop("binds"), "missing required key 'binds'"),
+    ],
+    "shared_mechanism": [
+        ("a layer that names both a shared mechanism and each implementation", lambda r: r["closure"]["layers"][0].__setitem__("implementations", ["rfcs/draft/x.md §A"]), "names both a shared mechanism and each implementation"),
+    ],
+    "implementations": [
+        ("a layer that names neither a shared mechanism nor each implementation", lambda r: r["closure"]["layers"][0].pop("shared_mechanism"), "names neither a shared mechanism nor each implementation"),
+        ("a layer naming an implementation the universe does not contain", lambda r: (r["closure"]["layers"][0].pop("shared_mechanism"), r["closure"]["layers"][0].__setitem__("implementations", ["X.z"])), "is not a member of the closure"),
+        ("a layer naming an implementation with no name", lambda r: (r["closure"]["layers"][0].pop("shared_mechanism"), r["closure"]["layers"][0].__setitem__("implementations", ["  "])), "every implementation must be a non-empty string"),
+    ],
+    "falsification": [
+        ("a record that falsifies nothing", lambda r: r.pop("falsification"), "missing required key 'falsification'"),
+        ("a falsification list that is empty", lambda r: r.__setitem__("falsification", []), "'falsification' is empty"),
+        ("a falsification that is not a list", lambda r: r.__setitem__("falsification", "one"), "'falsification' must be a non-empty list"),
+        ("a falsification that is not a mapping", lambda r: r["falsification"].__setitem__(0, "deleted the check"), "must be a mapping"),
+    ],
+    "case": [
+        ("a falsification naming a case the record does not declare", lambda r: r["falsification"][0].__setitem__("case", "a case nobody wrote"), "which the record does not declare"),
+        ("a falsification that names no case", lambda r: r["falsification"][0].pop("case"), "'case' is empty"),
+    ],
+    "check": [
+        ("a falsification that names no check", lambda r: r["falsification"][0].pop("check"), "missing required key 'check'"),
+    ],
+    "witness": [
+        ("a falsification that names no witness", lambda r: r["falsification"][0].pop("witness"), "missing required key 'witness'"),
+    ],
+    "outcome": [
+        ("a falsification that states no outcome", lambda r: r["falsification"][0].pop("outcome"), "missing required key 'outcome'"),
+    ],
 }
 
 # Passing cases. A rule that can fail is half a gate: the other half is that
@@ -1467,6 +1719,49 @@ PASSING_CASES: list[tuple[str, object]] = [
                     "qualifiers_present": "yes",
                 }
             ),
+        ),
+    ),
+    (
+        "a layer that names each implementation instead of a shared mechanism",
+        lambda r: (
+            r["closure"]["members"].append("rfcs/draft/x.md §Y"),
+            r["closure"]["layers"].append(
+                {
+                    "layer": "the implementations of X.z",
+                    "binds": "the rule reaches them one by one",
+                    "implementations": ["rfcs/draft/x.md §Y"],
+                }
+            ),
+            r["sweep"].append(
+                {
+                    "site": "rfcs/draft/x.md §Y",
+                    "object": "X.z",
+                    "asserts": "z is H(D || x)",
+                    "rule_subject": "the rule that z is H(D || x)",
+                    "qualifiers_present": "yes",
+                    "method": "read §Y in full",
+                    "status": "unchanged",
+                    "note": "the sentence still holds",
+                }
+            ),
+        ),
+    ),
+    (
+        "a record whose rule binds no layer of implementations",
+        lambda r: (
+            r["closure"].pop("layers"),
+            r["closure"].__setitem__("layers_note", "the rule binds no implementation of a kind"),
+        ),
+    ),
+    (
+        "a second falsification, naming a second case",
+        lambda r: r["falsification"].append(
+            {
+                "case": "later",
+                "check": "deleted the derivation of prev and ran the tree's test for the case",
+                "witness": "the test asserts the link and the derivation is the only thing that produces it",
+                "outcome": "the test failed, so the derivation is what makes the assertion hold",
+            }
         ),
     ),
 ]
@@ -1540,6 +1835,30 @@ KNOWN_LIMITS: list[tuple[str, object]] = [
         lambda r: (
             r["sweep"][0].__setitem__("qualifiers_present", "no"),
             r["sweep"][0].__setitem__("note", "-"),
+        ),
+    ),
+    (
+        "a member is covered by a swept site when its text appears in that site's name - the check "
+        "does not judge whether the site really covers the member",
+        lambda r: r["closure"]["members"].append("§A"),
+    ),
+    (
+        "the derivation is not re-run - a closure whose derivation names no search is accepted, "
+        "because only the lens can run it and see whether it yields the same set",
+        lambda r: r["closure"].__setitem__("derivation", "-"),
+    ),
+    (
+        "the wording of a layer's shared mechanism is not judged - only that the layer names one, "
+        "so a layer that names a mechanism that does not exist passes the check",
+        lambda r: r["closure"]["layers"][0].__setitem__("shared_mechanism", "-"),
+    ),
+    (
+        "an enumeration shorter than the population is not caught - the member coverage runs from the "
+        "members to the sweep and not from the population to the members, so a record that names one "
+        "member of a population it claims in full passes the gate",
+        lambda r: (
+            r["closure"].__setitem__("universe", "every implementation in the tree"),
+            r["closure"].__setitem__("result", "one implementation"),
         ),
     ),
 ]
@@ -1716,6 +2035,22 @@ EXPECTED_FIXTURE_GROUPS: list[tuple[str, int, str]] = [
     ("asserts", 1, "34559a92f821"),
     ("counterexample", 1, "0bc4ce4ec489"),
     ("evidence", 1, "62a5a306efbd"),
+    ("closure", 2, "2a614c043ba5"),
+    ("universe", 1, "c680a47434aa"),
+    ("derivation", 1, "7d5fb9307224"),
+    ("result", 1, "71439a40ab8d"),
+    ("members", 4, "42c0c7be7003"),
+    ("layers", 2, "60bfabfe3f0b"),
+    ("layers_note", 1, "ff83ec720122"),
+    ("layer", 1, "b6400c391e5c"),
+    ("binds", 1, "5eed37e397d6"),
+    ("shared_mechanism", 1, "1a4b86144a73"),
+    ("implementations", 3, "d5e6f349fafb"),
+    ("falsification", 4, "df186cc2e17a"),
+    ("case", 2, "5a4a72a56029"),
+    ("check", 1, "e89be1099328"),
+    ("witness", 1, "9ecffd274780"),
+    ("outcome", 1, "0020ff9f9082"),
 ]
 
 
@@ -1774,6 +2109,14 @@ _EXTRA_ENFORCED_KEYS = {
     "symbols_note",
     "single_case_justification",
     "class_sweep_note",
+    # The alternatives a layer may take instead of the other: a layer names
+    # either the shared mechanism or each implementation, never both, and the
+    # source scan cannot see a rule that reads a value and compares it without
+    # assigning it first.
+    "layers",
+    "shared_mechanism",
+    "implementations",
+    "case",
 }
 
 
@@ -2219,6 +2562,23 @@ def cmd_new(record_id: str) -> int:
         "acceptance_test": "",
         "documents": [],
         "cases": [],
+        # The closed set the claim ranges over, how it was derived, what the
+        # derivation yielded, and the members themselves. Every member must be
+        # named by a swept site, and every layer the rule binds must name the
+        # mechanism its implementations share, or each implementation.
+        "closure": {
+            "universe": "",
+            "derivation": "",
+            "result": "",
+            "members": [],
+            "layers": [],
+            "layers_note": "",
+        },
+        # Each refusal the mechanism adds carries a test that reaches it: the
+        # case whose branch the witness reaches, the check, the observation
+        # that shows it reaches that branch, and what happened when the check
+        # was deleted.
+        "falsification": [],
         # What KIND of defect this was, and where else that kind lives. Without
         # this, fixing an unevaluable noun phrase does not prompt a look for
         # other unevaluable noun phrases.

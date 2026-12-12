@@ -129,7 +129,7 @@ RULES: dict[str, str] = {
     "id": "each case has an id",
     "kind": "each symbol and the record name which kind they are",
     "method": "each swept site was read, not searched",
-    "note": "an unchanged site says why it is unchanged",
+    "note": "an unchanged site says why it is unchanged, and in a mechanism record a site that answers that a rule is stated without that rule's qualifiers, or that no rule is stated, says what it does now",
     "object": "the record names the object the change is about",
     "party": "each MUST names the party that holds the duty",
     "party_holds": "each MUST names what its party holds",
@@ -485,8 +485,10 @@ def _check_sweep(rec: dict, where: str, p: list[str]) -> None:
         _text(site, "object", sw, p)
         if rec.get("kind") == "mechanism":
             # What rule this site restates, and whether it carries that
-            # rule's qualifiers. "n/a" is for a site that states no rule with
-            # qualifiers, which is a real answer: most sites assert no rule.
+            # rule's qualifiers. "n/a" is for a site that states no rule,
+            # which is a real answer: most sites assert no rule. A site that
+            # states no rule still has to say so, so the rule is stated
+            # against the answer and not against the words of the rule.
             _text(site, "rule_subject", sw, p)
             present = str(site.get("qualifiers_present", "")).strip().lower()
             if present not in {"yes", "no", "n/a"}:
@@ -494,6 +496,29 @@ def _check_sweep(rec: dict, where: str, p: list[str]) -> None:
                     f"{sw}: 'qualifiers_present' must be 'yes', 'no' or 'n/a', got {present!r}. "
                     "Every swept site is asked whether it carries the qualifiers of the rule it states."
                 )
+            elif present == "n/a":
+                # A site that claims to state no rule has to say so, because
+                # `rule_subject` is required on every site: a site that names
+                # a rule and then answers "n/a" is the same bypass as
+                # answering "no" without a note. The rule is stated against
+                # the answer, so it reaches every site that answers "n/a",
+                # and the note may simply say that the site states no rule.
+                if not str(site.get("note", "")).strip():
+                    p.append(
+                        f"{sw}: this site claims to state no rule, so it must say so. A site that "
+                        "names a rule cannot answer 'n/a' without saying what it does now."
+                    )
+            elif present == "no":
+                # A permission is not a landing rule. Narrowing a rule's scope
+                # leaves the sites that state it without the scope asserting
+                # more than the rule now permits, and the record must say what
+                # each such site does now.
+                if not str(site.get("note", "")).strip():
+                    p.append(
+                        f"{sw}: this site states a rule without that rule's qualifiers, so it must "
+                        "say what it does now. A rule's scope being narrowed is not the same as the "
+                        "narrowed case being specified."
+                    )
         obj = str(site.get("object", "")).strip()
         if obj:
             swept_objects.add(obj)
@@ -1349,6 +1374,22 @@ REGRESSION_FIXTURES: dict[str, list[tuple[str, object, str]]] = {
     ],
     "note": [
         ("an unchanged site with no reason", lambda r: r["sweep"][0].update({"status": "unchanged", "note": ""}), "requires a 'note'"),
+        (
+            "a site that states a rule without its qualifiers says nothing about what it does now",
+            lambda r: (
+                r["sweep"][0].__setitem__("qualifiers_present", "no"),
+                r["sweep"][0].__setitem__("note", ""),
+            ),
+            "it must say what it does now",
+        ),
+        (
+            "a site that claims to state no rule says nothing about what it does now",
+            lambda r: (
+                r["sweep"][0].__setitem__("qualifiers_present", "n/a"),
+                r["sweep"][0].__setitem__("note", ""),
+            ),
+            "it must say so",
+        ),
     ],
     "site": [
         ("a class sweep site naming nothing", lambda r: r["class_sweep"][0].pop("site"), "missing required key 'site'"),
@@ -1494,6 +1535,13 @@ KNOWN_LIMITS: list[tuple[str, object]] = [
         "satisfiability is not decided - a party can name an object it holds and still be unable to act on it",
         lambda r: r["surface_added"][0].__setitem__("party", "a party that holds the object and cannot act on it"),
     ),
+    (
+        "a note that is present but says nothing is accepted - the rule checks that the outcome is stated, not that it is true",
+        lambda r: (
+            r["sweep"][0].__setitem__("qualifiers_present", "no"),
+            r["sweep"][0].__setitem__("note", "-"),
+        ),
+    ),
 ]
 
 
@@ -1550,6 +1598,125 @@ def _rule_messages() -> list[tuple[str, tuple[str, ...]]]:
             if chunks:
                 found.append((node.name, chunks))
     return found
+
+
+def _fixtures_digest(fixtures) -> str:
+    """A short digest of what a group's fixtures claim.
+
+    A fixture carries a label - what it is for - and the rule it expects to
+    be rejected by. A digest of those pairs says which fixtures a group
+    holds and what each of them claims, without holding them twice.
+
+    The body is not in the digest. Two fixtures can carry the same label and
+    the same expected rule and still mutate differently, and the comparison
+    does not read bodies: it reads the table the interpreter built, not the
+    source that built it.
+    """
+    import hashlib
+
+    claims = "\n".join(f"{fixture[0]}\t{fixture[2]}" for fixture in fixtures)
+    return hashlib.sha256(claims.encode("utf-8")).hexdigest()[:12]
+
+
+def _fixture_table_differences(table: dict, expected) -> list[str]:
+    """How the fixture table as it stands differs from the shape written down.
+
+    The shape is written down in EXPECTED_FIXTURE_GROUPS: the group, how
+    many fixtures it holds, and a digest of what each of those fixtures
+    claims - its label and the rule it expects to be rejected by. A group
+    the source defines twice is a group whose earlier fixtures never run,
+    and the table as it stands then holds the shadowing definition's
+    fixtures - a difference this comparison sees unless the two definitions
+    carry the same labels AND assert the same rules, because the digest
+    covers the rule each fixture asserts and not only its name. So does a
+    group that was emptied, and a group that was replaced by another one.
+
+    What it does not see is a group the source defines twice where the two
+    definitions carry the same labels AND assert the same rules. The table
+    as it stands then holds exactly the shape written down, and one body
+    never runs without the comparison noticing. A body is not in the
+    digest, because the comparison reads the table the interpreter built
+    and not the source that built it.
+    """
+    differences: list[str] = []
+    named = {name for name, _, _ in expected}
+    for name, count, digest in expected:
+        fixtures = table.get(name)
+        if fixtures is None:
+            differences.append(f"{name}: the group is not in the table")
+            continue
+        if len(fixtures) != count:
+            differences.append(f"{name}: {len(fixtures)} fixture(s) in the table, not {count}")
+            continue
+        if _fixtures_digest(fixtures) != digest:
+            differences.append(f"{name}: the table holds other fixtures than the shape names")
+    for name in table:
+        if name not in named:
+            differences.append(f"{name}: a group the table holds and the shape does not name")
+    return differences
+
+
+# The fixture table's shape, written down: the group, how many fixtures it
+# holds, and a digest of what each fixture claims - its label and the rule
+# it expects to be rejected by. The self-test compares the table as it
+# stands with this list, so a group the source defines twice - whose earlier
+# fixtures then never run - is a difference the self-test sees, unless the
+# two definitions carry the same labels AND assert the same rules.
+#
+# It is a list of triples and not a dict on purpose: a dict would let a
+# second entry of the same name override the first, and the defect this
+# exists to catch would be in the shape as well as in the table.
+EXPECTED_FIXTURE_GROUPS: list[tuple[str, int, str]] = [
+    ("kind", 2, "1fc4a5a62139"),
+    ("id", 2, "7faf0d26c413"),
+    ("resolves_to", 1, "5a6941b6d851"),
+    ("verdict", 1, "7819dd454142"),
+    ("status", 1, "57ad7f6431bc"),
+    ("answer", 1, "f0cac7f88d57"),
+    ("object", 2, "c50271115444"),
+    ("acceptance", 1, "90a10ddc29aa"),
+    ("acceptance_test", 1, "a56b774313d9"),
+    ("documents", 2, "2580e9aebb56"),
+    ("purpose", 1, "24aeb0de5e25"),
+    ("scope", 1, "77ff1e2ab3d4"),
+    ("rule_subject", 1, "5145eccc90c5"),
+    ("qualifiers_present", 2, "feb01c16e699"),
+    ("cases", 5, "7669a7f72709"),
+    ("symbols", 1, "b4f6cd6ed25f"),
+    ("surface_added", 3, "006dcb2f98ce"),
+    ("sweep", 3, "59ba8ef57de0"),
+    ("conflicts_checked", 3, "871647e65ac1"),
+    ("class_sweep", 3, "a94d3f4f4835"),
+    ("objects_touched", 3, "ddbc49247bbe"),
+    ("divergence", 3, "7cd446acc658"),
+    ("out_of_scope", 3, "e2b014651abb"),
+    ("reason", 1, "771643ca372c"),
+    ("predicates_note", 1, "a98cb29a6303"),
+    ("symbols_note", 1, "0c1ec5e220b7"),
+    ("single_case_justification", 1, "d1c3f49a3452"),
+    ("class_sweep_note", 1, "ef7f194e683d"),
+    ("trigger", 1, "07f3dba1203d"),
+    ("rule", 2, "b5f8846cd5fb"),
+    ("symbol", 1, "4c02ac071324"),
+    ("resolution", 2, "f622f98248f9"),
+    ("authority", 1, "9bbc90d15146"),
+    ("authority_quote", 1, "fe7fb0d082bb"),
+    ("defect_class", 1, "e5154d37bdaf"),
+    ("class", 2, "14e5b59ab315"),
+    ("note", 3, "66247dac2eec"),
+    ("site", 2, "5cca047dc4d4"),
+    ("method", 2, "e45f8a8e8a2f"),
+    ("finding", 1, "0d84f5eafd9f"),
+    ("surface", 1, "b1f47739ab0a"),
+    ("bypass_attempted", 1, "4edf409d0d9b"),
+    ("party", 1, "ce0d8f73fd03"),
+    ("party_holds", 2, "604b026f5a49"),
+    ("party_holds_object", 2, "8a6e2c45e588"),
+    ("sweep_method", 1, "ddf668a00132"),
+    ("asserts", 1, "34559a92f821"),
+    ("counterexample", 1, "0bc4ce4ec489"),
+    ("evidence", 1, "62a5a306efbd"),
+]
 
 
 def _enforced_keys() -> set[str]:
@@ -1706,6 +1873,94 @@ CITATION_FIXTURES: list[tuple[str, bool]] = [
 def cmd_self_test() -> int:
     """A gate that cannot fail is not a gate. Prove every rule can reject."""
     import copy
+
+    differences = _fixture_table_differences(REGRESSION_FIXTURES, EXPECTED_FIXTURE_GROUPS)
+    if differences:
+        # The table as it stands is not the table the shape names, so the
+        # coverage this self-test reports is not the coverage it has.
+        print(
+            "FAIL: the fixture table is not the shape written down. A group the source defines "
+            "twice never runs the earlier definition's fixtures, and a group that was emptied "
+            "or replaced is the same lie:"
+        )
+        for difference in differences:
+            print(f"  {difference}")
+        return 2
+
+    # The comparison needs a witness of its own. A check that only ever runs
+    # against the real table cannot be shown to fail, and the shape it has
+    # to see - a table that is not the one written down - is exactly the
+    # shape the real table no longer has, because it was fixed. So the
+    # comparison is run over copies of the table that differ from the shape
+    # in each of the ways it has to notice.
+    witness_cases = {
+        "a group with its fixtures removed": lambda table: {
+            name: (fixtures[:-1] if name == first else fixtures)
+            for name, fixtures in table.items()
+        },
+        "a group with another group's fixtures": lambda table: {
+            name: (other if name == first else fixtures)
+            for name, fixtures in table.items()
+            for other in [table[second]]
+        },
+        "a group the shape does not name": lambda table: {
+            **table,
+            "a group the shape does not name": [("one", lambda r: None, "m")],
+        },
+        "a group the shape names and the table does not hold": lambda table: {
+            name: fixtures for name, fixtures in table.items() if name != first
+        },
+        # A group the source defines twice, where the two definitions carry
+        # the SAME labels and assert DIFFERENT rules. The labels alone do
+        # not tell the two apart, so the digest has to cover the rule each
+        # fixture asserts. This is the shape the shadowed group actually
+        # took when the seven duplicate keys were found.
+        "a group whose fixtures assert other rules under the same labels": lambda table: {
+            name: (
+                [(label, mutate, "a rule nobody asserts") for label, mutate, _ in fixtures]
+                if name == first
+                else fixtures
+            )
+            for name, fixtures in table.items()
+        },
+    }
+    first = EXPECTED_FIXTURE_GROUPS[0][0]
+    second = EXPECTED_FIXTURE_GROUPS[1][0]
+    for label, mutate in witness_cases.items():
+        if not _fixture_table_differences(mutate(REGRESSION_FIXTURES), EXPECTED_FIXTURE_GROUPS):
+            print(
+                f"FAIL: the comparison did not see {label}. A check that cannot fail on the "
+                "shapes it exists for is not a check."
+            )
+            return 2
+    if _fixture_table_differences(REGRESSION_FIXTURES, EXPECTED_FIXTURE_GROUPS):
+        print("FAIL: the comparison reports a difference in the table as it stands")
+        return 2
+
+    # The other half of the witness: a shape the comparison is NOT expected
+    # to see, checked so that the limit stays a limit. A group the source
+    # defines twice where both definitions carry the same labels and assert
+    # the same rules leaves the table looking exactly as written down, and
+    # the body that never runs is not in the digest. The comparison does not
+    # claim to see it, and this check fails if it ever starts to - because a
+    # limit that stops being a limit has to be rewritten deliberately rather
+    # than drift.
+    same_claims = {
+        name: (
+            [(label, (lambda r: None), expect) for label, _, expect in fixtures]
+            if name == first
+            else fixtures
+        )
+        for name, fixtures in REGRESSION_FIXTURES.items()
+    }
+    if _fixture_table_differences(same_claims, EXPECTED_FIXTURE_GROUPS):
+        print(
+            "FAIL: the comparison now sees a table whose fixtures carry the same labels and "
+            "assert the same rules as the shape. The digest covers more than it did, so the "
+            "documented limit has changed - update the record and CLAUDE.md deliberately rather "
+            "than letting the boundary drift."
+        )
+        return 2
 
     base = _good_record()
     if check_record(base, "self-test-good"):

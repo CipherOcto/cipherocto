@@ -1,0 +1,419 @@
+# Fix record for the two protocol rules the recurrence analysis produced, and
+# for moving the protocol's propositions out of prose and into the code.
+#
+# The analysis behind it: every Substantive finding in the last three review
+# rounds was a proposition the mechanism did not establish, and every field
+# added in those rounds was checked by the author of the record. Two of the
+# five patterns are enforced here as rules; the third is a change to the
+# protocol's own text.
+id: 2026-12-11-protocol-five-patterns
+kind: mechanism
+
+object: >
+  The rules by which the fix protocol's own mechanisms are held to the
+  propositions they state, and the place the protocol's propositions live.
+
+acceptance: >
+  The validator's fixture table is compared, as it stands, against a shape
+  written down beside it, and the self-test refuses any difference and names
+  it. The shape carries, for every group, how many fixtures it holds and a
+  digest of what each fixture claims - its label and the rule it expects to
+  be rejected by - so a group the source defines twice is such a difference
+  unless the two definitions carry the same labels AND assert the same
+  rules, which is the case declared in out_of_scope below. So is a group
+  that was emptied, replaced or added to. The shape is a list of triples and
+  not a mapping, so a duplicate entry cannot shadow another there either. In a mechanism record, a swept
+  site that answers that a rule is stated without that rule's qualifiers, or
+  that no rule is stated, says what that site does now. The protocol's
+  propositions live in the code, and the prose that describes them states the
+  relation the code has rather than the relation the code was once claimed to
+  have.
+
+acceptance_test: >
+  Two questions were asked of the two rules this change adds. First, can the
+  rule be evaded. The table rule was falsified by mutating copies of the
+  table in each of the ways it has to notice - a group with its fixtures
+  removed, a group holding another group's fixtures, a group the shape does
+  not name, and a group the shape names and the table does not hold - and
+  running the comparison over each. Each produced a difference, so the
+  comparison can fail. The same question was then asked end to end on copies
+  of the validator: a copy whose table defines one group twice was refused
+  with the group named and the self-test exited non-zero; a copy whose
+  comparison was weakened to report nothing was caught by the witness and
+  the self-test exited non-zero; and a copy whose shape carried a wrong
+  fixture count was refused with the group and both counts named. The
+  digest was then narrowed and the claim tested against it. A digest over
+  the labels alone cannot tell a group the source defines twice from the
+  definition that shadows it when both carry the same labels, and a copy of
+  the validator with the digest weakened back to the labels was measured: it
+  reported no difference for a shadowed group whose fixtures asserted other
+  rules under the same labels, and the self-test refused it by name. The
+  digest now covers the rule each fixture asserts as well as its label, and
+  the witness set carries that case. The residual was measured too: a group
+  whose two definitions carry the same labels AND assert the same rules
+  leaves the table exactly as written down, and the self-test checks that
+  the comparison still does not see it, so the limit cannot drift silently.
+  The exclusion rule was falsified by setting a swept site's qualifiers_present
+  to no and then to n/a and emptying its note; the validator refuses both
+  entries, and each fixture asserts the rule it claims to test rather than
+  that some problem occurred. The rule is stated against the answer a site
+  gives, so it reaches every site that answers no or n/a, and a note may
+  record that the site states no rule. Second, does the change leave a
+  witness that cannot fail: the two new rules each have a fixture, and the
+  comparison on the table is exercised against the mutated copies above
+  rather than only against the real table. Before this change there was no
+  check of the fixture table at all - the duplicate keys were found by
+  reading the source - so a table whose group was shadowed would have passed
+  silently. The counts the protocol's text states about the duplicate keys
+  were measured rather than assumed: the table at 3338b3d8f declared 68
+  fixtures and ran 61 of them, so seven were shadowed, and the text that said
+  half never ran was corrected.
+
+documents:
+  - scripts/fix-protocol.py
+  - CLAUDE.md
+
+cases:
+  - id: TableNotTheShapeWrittenDown
+    trigger: >
+      the validator's fixture table, as it stands, differs from the shape
+      written down beside it - a group the source defines twice whose two
+      definitions do not carry the same labels AND assert the same rules, a
+      group that was emptied, a group that was replaced, or a group the
+      shape does not name
+    rule: >
+      the self-test refuses and names each difference, because the coverage
+      the self-test reports must be the coverage it has
+    scope: >
+      the rule is about the validator's own table and holds whenever the
+      table is compared with the shape, whatever the record under test
+    symbols:
+      - symbol: the refusal
+        kind: construction
+        resolves_to: decision
+        resolution: the self-test exits non-zero and names the difference
+        authority: scripts/fix-protocol.py
+        authority_quote: the fixture table is not the shape written down
+      - symbol: the table differs from the shape
+        kind: predicate
+        resolves_to: decision
+        resolution: >
+          the group is absent, holds a different number of fixtures, holds
+          other fixtures than the shape names, or is a group the shape does
+          not name
+        authority: scripts/fix-protocol.py
+        authority_quote: >
+          A group the source defines twice is a group whose earlier fixtures
+          never run
+      - symbol: the shape the comparison uses
+        kind: construction
+        resolves_to: value
+        resolution: >
+          for every group, how many fixtures it holds and a digest of what
+          each fixture claims - its label and the rule it asserts - written
+          down as a list of triples
+        authority: scripts/fix-protocol.py
+        authority_quote: >
+          the group, how many fixtures it holds, and a digest of what each of
+          those fixtures claims
+
+  - id: ExcludedCaseWithoutAnOutcome
+    trigger: >
+      a mechanism record's swept site answers that a rule is stated without
+      that rule's qualifiers, or that no rule is stated, which is what
+      narrowing a rule's scope leaves behind
+    rule: >
+      the record must say what that site does now, and the validator refuses a
+      site whose note is empty
+    scope: >
+      the rule is stated against the answer a site gives and not against the
+      wording of the rule, so it reaches every site of a mechanism record
+      that answers no or n/a; an editorial record's sweep entries carry no
+      rule and so need no outcome
+    symbols:
+      - symbol: the refusal
+        kind: construction
+        resolves_to: decision
+        resolution: a named problem on the sweep entry, and no record accepted
+        authority: scripts/fix-protocol.py
+        authority_quote: >
+          this site states a rule without that rule's qualifiers, so it must
+      - symbol: the site's note is empty
+        kind: predicate
+        resolves_to: decision
+        resolution: the note a sweep entry carries says nothing
+        authority: scripts/fix-protocol.py
+        authority_quote: 'if not str(site.get("note", "")).strip():'
+
+defect_class: >
+  A proposition the mechanism does not establish. The validator's rules were
+  stated in CLAUDE.md and enforced in code, and the two were written in one
+  act, so the sentence survived while the mechanism was weaker than it: the
+  gate covered keys and claimed rules, the qualifier site set was compared one
+  way and claimed equal, and the Drift refusal was claimed to cover a finding
+  in any field and covered one. The same shape appeared in the RFCs, where a
+  rule's scope was narrowed and the newly excluded case was left to whatever
+  rule happened to be nearby. It appeared inside this change's own mechanism
+  as well: an earlier version of the check modelled Python's semantics and
+  was wrong about some shape in both directions, which is the same defect
+  class one level down.
+
+class_sweep:
+  - site: scripts/fix-protocol.py
+    class: Substantive
+    method: read every enforcement point and every rule the self-test covers
+    finding: >
+      the gate's unit was a key rather than a rule, so two rules under one key
+      shared one fixture, and the duplicate-case-id rule and the
+      documents-must-be-a-list rule were enforced and untested
+  - site: CLAUDE.md
+    class: Substantive
+    method: read every sentence that states what the validator establishes
+    finding: >
+      the sentences restated propositions the code did not fully establish,
+      which is the class of this fix: the propositions now live in RULES and
+      this document points at them
+
+surface_added:
+  - surface: >
+      the self-test's refusal to accept a fixture table that is not the shape
+      written down beside it
+    purpose: >
+      the coverage the self-test reports must be the coverage it has, because a
+      witness that can silently not-run is not a witness
+    kind: construction
+    bypass_attempted: >
+      mutated copies of the table in each of the ways the comparison has to
+      notice - a group with its fixtures removed, a group holding another
+      group's fixtures, a group the shape does not name, a group the shape
+      names and the table does not hold, and a group whose fixtures assert
+      other rules under the same labels - and ran the comparison over each.
+      Each produced a difference. The same question was then asked end
+      to end on copies of the validator: a copy whose table defines one group
+      twice was refused with the group named; a copy whose comparison was
+      weakened to report nothing was caught by the witness; a copy whose
+      shape carried a wrong fixture count was refused with the group and both
+      counts named; and a copy whose digest was weakened back to the labels
+      alone, with its shape regenerated to match, was refused by the witness
+      that names the shadowed group asserting other rules under the same
+      labels
+  - surface: the rule that a swept site stating a rule without its qualifiers must say what it does now
+    purpose: >
+      narrowing a rule's scope leaves such a site asserting more than the rule
+      permits, and the record must state what the excluded case does
+    kind: must
+    party: the record's author
+    party_holds: the swept sites, and what each of them now does
+    party_holds_object: a swept site without an outcome
+    bypass_attempted: >
+      set a swept site's qualifiers_present to no and emptied its note, and
+      then set it to n/a and emptied its note. The validator refuses both
+      entries, because a permission is not a landing rule and the excluded
+      case has to be specified rather than left to the neighbourhood
+
+sweep_method: >
+  Derived by object and by proposition, not by searching for the phrasing this
+  fix writes. The objects are the validator's own rules, the fixture table and
+  the protocol's text, and the question asked of each was the one the review
+  rounds asked: does the mechanism establish the proposition stated, or a
+  weaker one. Every rule the validator enforces was enumerated from its source
+  and checked against the fixtures that exercise it. The sites this record
+  changed were enumerated from the diff itself, and each is named below with
+  the rule it restates.
+
+objects_touched:
+  - the fixture table's group list
+  - the shape the fixture table is compared against
+  - a swept site without an outcome
+  - the protocol's propositions
+
+sweep:
+  - site: scripts/fix-protocol.py, the fixture-table comparison
+    object: the fixture table's group list
+    asserts: that every fixture the coverage report claims is one that runs
+    rule_subject: the rule that a witness that can silently not-run is not a witness
+    qualifiers_present: "yes"
+    status: changed
+    method: read the comparison against the ways the table can differ from the shape, and ran it over mutated copies of the table
+    note: >
+      the comparison runs in the self-test, so it runs before the coverage
+      report is printed, and a difference is named rather than counted. It
+      compares the table as it stands, so it does not have to model how the
+      table was written. Its digest covers what each fixture claims and not
+      only its label, because a shadowed definition can carry the same
+      labels as the definition that shadows it
+  - site: scripts/fix-protocol.py, the shape written down beside the table
+    object: the shape the fixture table is compared against
+    asserts: that the shape can hold a duplicate entry without one shadowing another
+    rule_subject: the rule that a witness that can silently not-run is not a witness
+    qualifiers_present: "yes"
+    status: changed
+    method: read the shape's declared type and the comparison that reads it
+    note: >
+      the shape is a list of triples and not a mapping, so the defect the
+      comparison looks for cannot be present in the shape itself, and the
+      comparison also has a witness of its own over five mutated copies of
+      the table, one of which is a shadowed group whose fixtures assert other
+      rules under the same labels
+  - site: scripts/fix-protocol.py, the note group's fixtures
+    object: a swept site without an outcome
+    asserts: that the rule a fixture asserts is the rule that fires
+    rule_subject: the rule that a permission is not a landing rule
+    qualifiers_present: "yes"
+    status: changed
+    method: read the two new fixtures against the two answers the sweep check refuses
+    note: >
+      one fixture empties the note of a site that answers no and one that
+      answers n/a, and each names the rule it asserts, so neither passes by
+      tripping some other rule
+  - site: scripts/fix-protocol.py, the sweep check
+    object: a swept site without an outcome
+    asserts: that a site stating a rule without its qualifiers says what it does now
+    rule_subject: the rule that a permission is not a landing rule
+    qualifiers_present: "yes"
+    status: changed
+    method: read the sweep check in full against the sixth and seventh rounds' findings
+    note: >
+      the rule is conditional on the answer the site gives, and it reuses the
+      note the sweep entry already carries, so no new field was added
+  - site: scripts/fix-protocol.py, RULES, the note entry
+    object: the protocol's propositions
+    asserts: what the note a sweep entry carries is for
+    rule_subject: the rule that a proposition lives in the mechanism, not in prose about it
+    qualifiers_present: "yes"
+    status: changed
+    method: read the note entry against the two answers the sweep check treats as needing an outcome
+    note: >
+      the proposition now covers both answers the check refuses, so a record
+      that names the rule in the entry is not asked for something the code
+      does not require
+  - site: scripts/fix-protocol.py, KNOWN_LIMITS, the note entry
+    object: the protocol's propositions
+    asserts: that a note which is present but says nothing is accepted
+    rule_subject: the rule that a permission is not a landing rule
+    qualifiers_present: "no"
+    status: changed
+    method: read the sweep check for what it can and cannot judge, and wrote the limit down as a limit
+    note: >
+      the rule asks that the outcome be stated, not that it be true, so a note
+      that says nothing passes. That is now a documented limit with a
+      mutation that must keep passing, so it cannot drift silently
+  - site: CLAUDE.md, the rules added after the sixth round
+    object: the protocol's propositions
+    asserts: what the validator establishes
+    rule_subject: the rule that a proposition lives in the mechanism, not in prose about it
+    qualifiers_present: "yes"
+    status: changed
+    method: read every sentence that states what the validator establishes, against the code
+    note: >
+      the propositions now live in RULES and this section points at them, and
+      the five patterns the reviews produced are written down
+  - site: CLAUDE.md, the five patterns the reviews produced
+    object: the protocol's propositions
+    asserts: that each pattern names the mechanism that enforces it, and says where there is none
+    rule_subject: the rule that a proposition lives in the mechanism, not in prose about it
+    qualifiers_present: "yes"
+    status: changed
+    method: read each pattern against the code it names, and checked the relations each one claims
+    note: >
+      the third pattern now states the three relations as they are - one
+      compared both ways, one removed, one a one-way membership test - and
+      the fourth states the instrument as it now stands, a run-time
+      comparison against a written-down shape
+  - site: CLAUDE.md, the bullet on the seventh lens's fixture-table finding
+    object: the fixture table's group list
+    asserts: how many of the declared fixtures the duplicate keys shadowed
+    rule_subject: the rule that a witness that can silently not-run is not a witness
+    qualifiers_present: "yes"
+    status: changed
+    method: read the table's key list out of the source at 3338b3d8f and at HEAD, and counted the entries
+    note: >
+      the table declared 68 fixtures and ran 61 of them at 3338b3d8f, so
+      seven were shadowed. The bullet said half never ran, which is false,
+      and it now carries the measured figures
+  - site: CLAUDE.md, stop growing the author side
+    object: the protocol's propositions
+    asserts: which instruments the protocol relies on
+    rule_subject: the rule that a proposition lives in the mechanism, not in prose about it
+    qualifiers_present: "no"
+    status: changed
+    method: read the paragraph against the two instruments it names and against the rounds it cites
+    note: >
+      the paragraph argues from what the rounds measured and names the lens
+      brief and the coverage gate as the two instruments that worked. It is
+      guidance for the author of the next record and no rule enforces it, so
+      it states what it does now: it is advice, and the fields it warns
+      against are still permitted
+  - site: CLAUDE.md, what these rules do not check
+    object: the protocol's propositions
+    asserts: what the validator does not establish
+    rule_subject: the rule that a proposition lives in the mechanism, not in prose about it
+    qualifiers_present: "yes"
+    status: changed
+    method: read the paragraph against the rules it describes and against the code
+    note: >
+      the paragraph was moved under its own heading and the sentence about the
+      rule-level gate's blind spot was joined to it. The sentence about the
+      fixture-table check now states what the run-time comparison does and
+      does not see, and no longer describes a check over the source text
+
+conflicts_checked:
+  - rule: the coverage gate is over rules, identified by the message each produces
+    verdict: compatible
+    note: >
+      the fixture-table comparison is not a record requirement, so it has no
+      entry in RULES, and the gate over messages does not see it either,
+      because the check reports to the self-test rather than to a record's
+      problem list
+    counterexample: >
+      tried to make the fixture-table comparison a record requirement, and
+      found it would put the validator's own table into the set of things a
+      record must satisfy. The table is the validator's and not the record's,
+      and the self-test is where it belongs
+  - rule: a fixture asserts the rule it claims to test
+    verdict: compatible
+    note: >
+      the exclusion rule adds a message, and the gate over rules requires a
+      fixture for it, which is the mechanism working as stated
+    counterexample: >
+      tried to cover the new message with the existing note fixture, and found
+      the note fixture tripped a different rule, so a separate fixture was
+      written that sets qualifiers_present to no and empties the note
+
+divergence:
+  answer: "no"
+  evidence: >
+    Two implementations holding the same record reach the same outcome. The
+    exclusion rule reads two values the record carries - the answer a swept
+    site gives and its note - and refuses one, so both implementations read
+    the same values and reach the same verdict. The fixture-table rule reads
+    the table as it stands and the shape written down beside it, and both are
+    values rather than judgements: the comparison reports a difference or it
+    does not, and the difference is a function of the two inputs alone. An
+    implementation that compares the same table with the same shape reports
+    the same differences, because the rule is a comparison and not an
+    estimate.
+
+out_of_scope:
+  - site: scripts/fix-protocol.py, a group the source defines twice whose two definitions carry the same labels and assert the same rules
+    reason: >
+      the digest covers what each fixture claims - its label and the rule it
+      asserts - and not the body that performs the mutation. Two definitions
+      that agree on both leave the table looking exactly as written down, so
+      the comparison reports no difference and the body that never runs is
+      invisible to it. The self-test checks that this is still the case, so
+      the limit cannot drift silently, and it is declared here rather than
+      left to be discovered as a defect
+  - site: scripts/fix-protocol.py, the shape's own authorship
+    reason: >
+      the shape is asserted by the author, not derived from the table. Adding
+      a fixture without updating the shape fails the self-test and names the
+      group, which is the intended direction, but a shape that was wrong in
+      the same way as the table it describes would be agreed with. The cost is
+      that every change to the table is also a change to the shape
+  - site: scripts/fix-protocol.py, the gate that identifies a rule by the static text of its message
+    reason: >
+      two rules whose messages read the same are covered by one fixture, and a
+      rule whose message shares its static text with another's is not told
+      apart. Distinguishing them needs the rule to carry its own identity in
+      the code, which is a larger change than this one

@@ -167,6 +167,60 @@ jobs:
       - name: Lint RFC version-history order
         run: python3 scripts/lint-version-history-order.py
 
+      # A version row states what changed in the document. A row that quotes
+      # ANOTHER row of the same table is a copy of it, and the copy drifts: the
+      # row it names is rewritten when its revision is corrected, and the two
+      # then say opposite things about the same fact.
+      #
+      # The DID wire form batch's own four rounds produced exactly that. Its
+      # version history grew a row per review round, and the newest row quoted
+      # the row it corrected — so the standing copy population never shrank and
+      # every round found another one. The three version lints beside this one
+      # read the version COLUMN, not the row TEXT, so none of them could see it.
+      #
+      # That newest row was one no commit ever carried: it lived in the
+      # working tree of the review rounds. The reading of what it said is in
+      # docs/05-process/2026-12-13-round-23-recurrence-analysis.md and in the
+      # fix record's class_sweep entry for the table, because it cannot be
+      # read back from the tree.
+      #
+      # The class is narrow on purpose. A row that refers to an earlier
+      # revision's TEXT is history and cannot drift, and a row that names
+      # itself is saying what it added; neither is reported.
+      #
+      # It is BASELINED: the corpus carries 50 such rows in 26 documents, and
+      # the default run fails only on NEW breakage.
+      #
+      # Every figure this lint quotes is printed by
+      #   python3 scripts/lint-version-row-copies.py --measure
+      # so the numbers in its docstring can be re-read by running the tool.
+      - name: Lint version rows that quote a sibling row
+        run: python3 scripts/lint-version-row-copies.py
+
+      # A gate that has never been seen to fail is not known to fail.
+      #
+      # This step runs the gate above over two FIXTURE corpora committed in
+      # the tree. The first carries the shape the DID wire form batch
+      # shipped — a newest row quoting the row it corrected — and the gate
+      # MUST fail on it. The second carries the shape the batch corrected
+      # that row to — a newest row stating what changed — and the gate MUST
+      # pass on it.
+      #
+      # The fix record claims both halves of that, so both halves are here
+      # to be re-read. A witness kept in a scratch directory cannot be
+      # re-read by the next reader, and a fixture that is committed but
+      # never run is a claim.
+      #
+      # The first command is inverted: the gate exits 1 on that corpus, and
+      # a step that expects a failure fails when the failure does not come.
+      - name: Witness the version-row copy gate on its fixtures
+        run: |
+          if python3 scripts/lint-version-row-copies.py --root scripts/lint-version-row-copies-fixtures/shipped; then
+            echo "the copy gate passed on the fixture whose newest row quotes a sibling row: the gate cannot fail" >&2
+            exit 1
+          fi
+          python3 scripts/lint-version-row-copies.py --root scripts/lint-version-row-copies-fixtures/corrected
+
       # A table that does not render as a table is a document that has lost
       # content, and the loss is invisible in the source: the row is still
       # there, as a paragraph.

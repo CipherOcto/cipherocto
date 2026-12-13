@@ -91,9 +91,10 @@ The two renderings are the same shape, but they are not the same string, and
 for some keys they are not even the same length. The length of a base58btc
 payload is a function of its value and not of its size: a 32-byte payload
 renders in **43 or 44** characters for most keys, and can be shorter — 42
-when the encoded number is small enough, and as few as 32 for an all-zero
-payload. RFC-0873 §The DID string forms states the range as 42 to 44 and
-corrects RFC-0872's earlier "43–44" on exactly this point, and the tree's
+when the encoded number is small enough (RFC-0873 §The DID string forms, which
+states the range as 42 to 44 and corrects RFC-0872's earlier "43–44" on exactly
+this point), and as few as 32 for an all-zero payload (the tree's own
+`crates/octo-ident/src/lib.rs` renderer, which says so). The tree's
 `CanonicalCodec::parse` accepts 43 to 44 characters. For the key in TV-0137-1
 the raw-key rendering is 42 characters and the canonical rendering is 44, so
 for that key the raw-key reading of RFC-0009 mints a DID that
@@ -402,8 +403,9 @@ carries this amendment, not resolved by it.
 The canonical form and the signature form are **syntactically identical**:
 both are `did:octo:z` followed by a base58btc payload of 32 bytes. The length
 of such a payload is a function of its value and not of its size: 43 or 44
-characters for most values, 42 when the encoded number is small enough, and as
-few as 32 for an all-zero payload. RFC-0874's
+characters for most values, 42 when the encoded number is small enough
+(RFC-0873 §The DID string forms), and as few as 32 for an all-zero payload (the
+tree's own `crates/octo-ident/src/lib.rs` renderer, which says so). RFC-0874's
 shape test tells the legacy hex and base32 spellings apart; it does not tell
 these two apart, and it cannot, because they have the same shape and the same
 length range. RFC-0872's

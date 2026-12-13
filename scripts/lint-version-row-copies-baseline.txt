@@ -1,0 +1,50 @@
+rfcs/accepted/economics/0105-v34-private-asset-namespace.md:3.2	3.0|v3.0 row;3.1|v3.1 row
+rfcs/accepted/economics/0914-stoolap-only-quota-router-persistence.md:8	6|v6 changelog row
+rfcs/accepted/economics/0957-capability-token-format.md:2026-07-20	0.2|rows 0.2-0.5/1.1/1.2.0/1.2.1
+rfcs/accepted/economics/0959-ask-settlement-chain.md:2026-07-20	0.2|rows 0.2-0.5/1.1/1.2.0/1.2.1;1.1|rows 0.2-0.5/1.1/1.2.0/1.2.1
+rfcs/accepted/economics/0959-v27-burn-event-wire-form.md:2.3	2.2|v2.2 single row
+rfcs/accepted/economics/0959-v27-burn-event-wire-form.md:2.4	2.3|v2.3 row;2.3|v2.3 row
+rfcs/accepted/economics/0959-v27-burn-event-wire-form.md:2.5	2.4|v2.4 row;2.4|v2.4 row
+rfcs/accepted/economics/0959-v27-burn-event-wire-form.md:2.6	2.1|v2.1 vh row;2.5|v2.5 vh row;2.5|v2.5 vh row
+rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md:3.3	3.2|v3.2 vh row
+rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md:3.4	3.3|v3.3 vh row
+rfcs/accepted/economics/0967-a1-policy-registry.md:1.8	1.5|v1.5 row;1.7|v1.7 row;1.3|v1.3 row;1.7|v1.7 row
+rfcs/accepted/economics/0967-a1-policy-registry.md:1.9	1.8|v1.8 row
+rfcs/accepted/economics/0967-a1-policy-registry.md:1.9.2	1.5|v1.5 row
+rfcs/accepted/economics/0968-a2-discriminant-stability.md:0.3.0	0.1.0|v0.1.0 row
+rfcs/accepted/economics/0968-a2-discriminant-stability.md:0.4.0	0.2.0|v0.2.0 vh row
+rfcs/accepted/economics/0968-a2-discriminant-stability.md:0.5.0	0.4.0|v0.4.0 row;0.4.0|v0.4.0 row
+rfcs/accepted/economics/0968-a2-discriminant-stability.md:0.6.0	0.4.0|v0.4.0 row
+rfcs/accepted/economics/0968-a2-discriminant-stability.md:0.7.0	0.6.0|v0.6.0 vh row;0.6.0|v0.6.0 vh row;0.5.0|v0.5.0 vh row
+rfcs/accepted/economics/0968-a2-discriminant-stability.md:0.8.0	0.6.0|v0.6.0 vh row;0.6.0|v0.6.0 row;0.6.0|v0.6.0 row;0.6.0|v0.6.0 row;0.7.0|v0.7.0 row;0.6.0|v0.6.0 row;0.7.0|v0.7.0 row;0.5.0|v0.5.0 vh row;0.5.0|v0.5.0 row
+rfcs/accepted/economics/0969-dual-pipeline-authorization.md:2026-08-02	1.2|v1.2 row
+rfcs/accepted/networking/0850-deterministic-overlay-transport.md:1.7.1	1.4.0|1.4.0 row's
+rfcs/accepted/networking/0853-overlay-cryptography.md:1.6.1	1.2.0|1.2.0, 1.4.0 and 1.6.0 rows;1.4.0|1.2.0, 1.4.0 and 1.6.0 rows;1.6.0|1.2.0, 1.4.0 and 1.6.0 rows
+rfcs/accepted/networking/0853-overlay-cryptography.md:—	1.2.0|1.2.0 / 1.2.1 rows
+rfcs/accepted/networking/0858-onion-relay-routing.md:1.109.0	1.101.0|v1.101.0 row
+rfcs/accepted/networking/0861-coordinator-admin-trait-refinements.md:1.4	1.2|1.2 row
+rfcs/accepted/networking/0861-coordinator-admin-trait-refinements.md:1.5	1.4|1.4 row
+rfcs/accepted/networking/0861-coordinator-admin-trait-refinements.md:1.6	1.3|1.3 row;1.2|1.2 row;1.4|1.4 row
+rfcs/accepted/networking/0862-stoolap-data-sync.md:1.8.1	1.8.0|v1.8.0's row
+rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2.0.19	2.0.18|v2.0.18 row
+rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2.0.3	2.0.3.1|v2.0.3.1 row
+rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2.0.3.1	2.0.3|v2.0.3 row
+rfcs/accepted/networking/0977-the-propagation-model.md:0.16	0.15|v0.15's own row
+rfcs/accepted/networking/0977-the-propagation-model.md:0.18	0.14|rows for v0.14, v0.15, v0.16 and v0.17;0.15|rows for v0.14, v0.15, v0.16 and v0.17;0.16|rows for v0.14, v0.15, v0.16 and v0.17;0.17|rows for v0.14, v0.15, v0.16 and v0.17
+rfcs/accepted/networking/0977-the-propagation-model.md:0.19	0.18|v0.18 row
+rfcs/accepted/networking/0978-the-replicated-apply-contract.md:1.3.5	1.3.1|rows for v1.3.1, v1.3.2, v1.3.3 and v1.3.4;1.3.2|rows for v1.3.1, v1.3.2, v1.3.3 and v1.3.4;1.3.3|rows for v1.3.1, v1.3.2, v1.3.3 and v1.3.4;1.3.4|rows for v1.3.1, v1.3.2, v1.3.3 and v1.3.4
+rfcs/accepted/numeric/0127-dcs-blob-amendment.md:5.0	3.0|v3.0 version history row
+rfcs/accepted/numeric/0127-dcs-blob-amendment.md:6.4	6.2|v6.2 version history row
+rfcs/accepted/numeric/0127-dcs-blob-amendment.md:6.7	6.6|v6.6 history row
+rfcs/accepted/process/0009-identity-management.md:2026-07-20	0.2|rows 0.2-0.5/1.1/1.2.0/1.2.1;0.5|rows 0.2-0.5/1.1/1.2.0/1.2.1;1.1|rows 0.2-0.5/1.1/1.2.0/1.2.1
+rfcs/accepted/process/0010-v17-chain-id-registration-authority.md:1.9.2-r11	1.7|row 1.7
+rfcs/accepted/process/0010-v17-chain-id-registration-authority.md:1.9.2-r15	1.9.2-r8|row 1.9.2-r8
+rfcs/accepted/process/0011-d-role-provisioning.md:1.3	1.2|v1.2 row
+rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:0.1	1.0|v1.0 row
+rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1.3	0.1|v0.1 row
+rfcs/accepted/storage/0201-binary-blob-type-support.md:5.17	5.15|v5.15 row
+rfcs/accepted/storage/0201-binary-blob-type-support.md:5.23	5.22|v5.22 row
+rfcs/draft/networking/0856-deterministic-route-selection.md:1.5.1	1.1.0|1.1.0 row's
+rfcs/draft/networking/0979-operational-key-derivation.md:0.10.0	0.9.0|0.9.0 row's
+rfcs/draft/networking/0979-operational-key-derivation.md:0.19.0	0.17.0|v0.17.0 row
+rfcs/final/economics/0909-deterministic-quota-accounting.md:46	45|v45 row

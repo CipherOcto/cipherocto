@@ -125,6 +125,7 @@ acceptance_test: >
 documents:
   - rfcs/draft/networking/0985-the-configuration-carrier.md
   - rfcs/draft/process/0137-canonical-octoid-did-wire-form.md
+  - scripts/lint-version-row-copies.py
 
 closure:
   universe: >
@@ -493,7 +494,9 @@ closure:
     - layer: the version histories that record what the change was
       binds: >
         the row that records this revision states which form the document's
-        changed places name, so a reader of the history reads the claim too
+        changed places name, so a reader of the history reads the claim too, and
+        no row of either table names another row of its own table, which
+        scripts/lint-version-row-copies.py reports and fails on
       implementations:
         - rfcs/draft/networking/0985-the-configuration-carrier.md §Version History
         - rfcs/draft/process/0137-canonical-octoid-did-wire-form.md §Version History
@@ -536,7 +539,7 @@ claims:
     document: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md
     authority: crates/octo-ident/src/lib.rs
     authority_quote: "did:octo:z wire form must be 43-44 chars"
-    document_quote: "the tree's CanonicalCodec::parse accepts 43 to 44 characters"
+    document_quote: "CanonicalCodec::parse accepts 43 to 44 characters"
     measurement: >
       ran parse on the raw-key rendering and on the canonical rendering of
       the vector's key: Err(InvalidLength) and Ok
@@ -652,6 +655,45 @@ claims:
       counted the characters of the vector's raw-key rendering, which is 42,
       so the tree returns Err(InvalidAudienceId) for it
 
+  - claim: >
+      a version row that names another row of its own table is reported by the
+      tree's lint, and the two documents this batch edits carry none
+    document: scripts/lint-version-row-copies.py
+    authority: scripts/lint-version-row-copies.py
+    authority_quote: "reports a row that **names another row of its own table**"
+    document_quote: "reports a row that **names another row of its own table**"
+    measurement: >
+      ran the lint over rfcs/ and read every row of every Version History
+      table: 82 references name a sibling row of their own table, carried by 50
+      rows in 26 documents - twenty-three Accepted, two Draft and one Final; 9
+      references point to an earlier revision's text, in 9 rows of 4 documents,
+      which is history and cannot drift; and 15 references name themselves, in
+      14 rows of 8 documents, which is a row saying what it added. The two documents
+      this batch edits carry none of the first shape after this batch's
+      amendment: no row of either table names another row of that table. The
+      one reference excluded by the redirect rule either document carries is
+      RFC-0985's row 0.2.9, which says "the v0.2.8 table row" - that names
+      the retention-ledger table's row as it stood in revision 0.2.8 and then
+      compares it with the paragraph beneath that table, so it is a reference
+      to an earlier revision's text and not to a row of the version-history
+      table. The lint's
+      failure was witnessed on the committed fixture corpus at
+      scripts/lint-version-row-copies-fixtures/shipped, whose newest row quotes
+      the row it corrected, and its passage on the committed fixture corpus at
+      scripts/lint-version-row-copies-fixtures/corrected, whose newest row
+      states what changed. Both corpora carry an empty baseline, so the first
+      is a NEW finding and the gate fails on it, and the Lint workflow runs
+      both on every push, so the witness is re-read by running the tree rather
+      than taken on trust. The lint's reach has a measured limit,
+      and the measurement is printed by the lint's own --measure mode: the
+      singular rule finds 47 references at no intervening word, 62 at one, 64 at
+      two, 65 at three and 65 at four, so the population stops growing at three
+      words and the rule's width of two leaves one reference unreached. The
+      mode also prints the population the rule excludes rather than reports: one
+      reference in one row of one document is a version naming a row of another
+      table, and that one is RFC-0985's row 0.2.9. Every figure this record
+      quotes is printed by that mode, so it is re-read by running the tool
+      rather than taken on trust
 falsification:
   - case: the raw-key rendering as an audience the tree refuses
     check: >
@@ -1095,6 +1137,43 @@ defect_class: >
   documents state two payloads for one identifier and neither can tell the
   reader which governs
 class_sweep:
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Version History
+    method: >
+      read every row of the table and asked which rows state what another row of
+      the same table states
+    finding: >
+      an instance of this record's class, and superseded by this batch's own
+      amendment. The table carried four rows for this unpublished batch, one for
+      each review round, and the newest row quoted the row it corrected: it said
+      what the 0.3.3 row said about the genesis constant and what the same row
+      said about the anchor, so the two rows stated the constant's polarity
+      differently and the table contradicted itself. The four rows are one row
+      now, and it states what changed in this document and quotes no other row
+    class: >
+      an instance of this record's class, a row that states what another row
+      states, so the two can disagree
+    disposition: superseded
+  - site: the version-history rows of the corpus's other documents
+    method: >
+      read every row of every document's Version History table in rfcs/ and
+      asked which rows name another row of their own table, which rows refer to
+      an earlier revision's text, and which rows name themselves
+    finding: >
+      an instance of this record's class, and out of scope for this batch. The
+      search found 82 references naming a sibling row of their own table,
+      carried by 50 rows in 26 documents - twenty-three Accepted, two Draft and
+      one Final; 9 references to an earlier revision's text, in 9 rows of 4
+      documents, which is history and cannot drift; and 15 references naming
+      themselves, in 14 rows of 8 documents, which is a row saying what it
+      added. The two documents this batch edits carry none of
+      the first shape after this batch's amendment. Every instance of the
+      first shape is in a document this batch does not edit, and each is
+      recorded in the tree's baseline for scripts/lint-version-row-copies.py,
+      which reports a new one and fails
+    class: >
+      an instance of this record's class, a row that states what another row
+      states, so the two can disagree
+    disposition: out_of_scope
   - site: rfcs/accepted/process/0009-identity-management.md §Verification
     method: >
       read the verification step and asked what the 32 bytes it decodes are
@@ -2014,11 +2093,16 @@ sweep_method: >
   §C7.1 is read again for the genesis constant. The two drafts' version-history
   tables are read in full after the edit as well, and the two rows that record
   this batch's revision are swept with the rest: a row states what the document
-  states, so it asserts the claim too.
+  states, so it asserts the claim too. Sixth, every row of every Version History
+  table in rfcs/ was read and asked whether it names a row of its own table,
+  whether it refers to an earlier revision's text, and whether it names itself;
+  the three shapes are distinct and only the first is a copy, and the lint this
+  batch adds reads the row text the other version lints do not.
 objects_touched:
   - the wire form of an OctoID's DID
   - RFC-0985's retention record and anchor identity fields
   - the genesis constant the identity string is hashed into
+  - the version-history rows of the documents this batch edits
 sweep:
   - site: crates/octo-ident/src/derived_identity.rs from_public_key
     asserts: >
@@ -2790,6 +2874,30 @@ sweep:
       one for each review round, and three of them quoted a row they corrected.
       It holds one row now: this draft's own first revision, which states what
       the document states and quotes no other row
+  - site: scripts/lint-version-row-copies.py
+    asserts: >
+      a version row that names another row of its own table is reported by the
+      tree's lint, and the two documents this batch edits carry none
+    method: >
+      ran the lint over rfcs/ and read every row of every Version History
+      table, and ran it against the committed fixture corpus at
+      scripts/lint-version-row-copies-fixtures/shipped, whose newest row
+      quotes the row it corrected, and against the committed fixture corpus
+      at scripts/lint-version-row-copies-fixtures/corrected, whose newest row
+      states what changed
+    object: the version-history rows of the documents this batch edits
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the lint is new in this batch. It reads the row text, which the three
+      version lints beside it do not: they read the version column, so the class
+      this batch's own edits produced was invisible to all of them. Its failure
+      was witnessed on the committed fixture corpus at
+      scripts/lint-version-row-copies-fixtures/shipped, whose newest row quotes
+      the row it corrected, and its passage on the committed fixture corpus at
+      scripts/lint-version-row-copies-fixtures/corrected, whose newest row
+      states what changed; the Lint workflow runs both on every push
 
 conflicts_checked:
   - rule: >
@@ -3033,6 +3141,18 @@ divergence:
     promotes the amendment. Recorded, not resolved.
 
 out_of_scope:
+  - site: >
+      the version-history rows of the corpus's other documents
+    reason: >
+      82 references, carried by 50 rows in 26 documents, name a sibling row of
+      their own table, and every one of them is in a document this batch does
+      not edit. Twenty-three of those twenty-six documents are Accepted, and
+      their version rows are historical records that this batch does not
+      rewrite. The instance is recorded in the tree's baseline for
+      scripts/lint-version-row-copies.py, which reports a new one and fails, so
+      the class is gated rather than merely noted, and the debt itself is
+      carried by the mission
+      missions/open/eighty-two-version-row-references-name-a-sibling-row-of-their-own-table.md
   - site: >
       rfcs/accepted/process/0009-identity-management.md
     reason: >

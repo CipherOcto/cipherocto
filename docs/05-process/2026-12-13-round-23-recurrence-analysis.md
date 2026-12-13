@@ -39,25 +39,41 @@ which leaves the population unchanged; the class that closes it is **remove the 
 
 **3. The growth engine is the version-history table.**
 
-Measured on the two documents this batch edits:
+Measured on the two documents this batch edits, and on RFC-0984 as a control.
+"Version bumps" is the number of rows above the first; "published commits" is
+the number of commits that touched the document and are ancestors of
+`origin/next`; the ratio is rows over published commits. Every state named is
+a commit, except the one row that names the working tree, and every number in
+the table can be read back from the tree.
 
-| Document                     | Version rows | Version bumps | Published commits | Rows per published revision |
-| ---------------------------- | ------------ | ------------- | ----------------- | --------------------------- |
-| RFC-0984 (untouched control) | 13           | 11            | 12                | 1                           |
-| RFC-0985 at HEAD             | 14           | 13            | 13                | 1                           |
-| RFC-0985 with this batch     | 18           | 17            | 13                | 1.3                         |
-| RFC-0137 (never published)   | 13           | 12            | 0                 | 13                          |
+| Document                                             | Version rows | Version bumps | Published commits | Rows per published revision |
+| ---------------------------------------------------- | ------------ | ------------- | ----------------- | --------------------------- |
+| RFC-0984 (untouched control)                         | 13           | 12            | 12                | 1.08                        |
+| RFC-0985 at `ff318cbbb^` (before this batch)         | 14           | 13            | 13                | 1.08                        |
+| RFC-0985 at `ff318cbbb` (the item-14 commit)         | 15           | 14            | 14                | 1.07                        |
+| RFC-0985 in the worktree (this batch's text)         | 15           | 14            | 14                | 1.07                        |
+| RFC-0137 at `ff318cbbb` (the draft this batch added) | 1            | 0             | 1                 | 1                           |
+
+The working tree of rounds thirteen to twenty-two carried a state no commit
+does: RFC-0985 with **18 rows**, seven of them in the `0.3.x` line where the
+committed table has four, and RFC-0137 with **13 rows** for a document that had
+never been published. Those two numbers are what the table above used to say,
+and they are the measurement the diagnosis rests on.
 
 The corpus convention is **one version row per published revision**. The batch was
-adding **one row per review round**. That is how the copy population grew: each
-round's fix wrote a row, and each row restated the document's state as a narrative
-about the previous round.
+adding **one row per review round**: RFC-0985's working tree carried 18 rows
+for 13 published commits, and RFC-0137's working tree carried 13 rows for a
+document that had never been published. That is how the copy population grew:
+each round's fix wrote a row, and each row restated the document's state as a
+narrative about the previous round.
 
-The confirmed defect is the engine's output. RFC-0985's row 0.3.6 quoted row 0.3.3's
-text — that the genesis constant "is not pinned to a literal" and that the anchor is
-"§C7.1.2's" — while row 0.3.3 had itself been corrected in round 21 to say it is
-"pinned to no literal" and to name §C7.1.1. The two rows contradicted each other, and
-the contradiction was created by the round-21 fix.
+The confirmed defect is the engine's output. In the working tree of rounds
+thirteen to twenty-two, RFC-0985's newest row — 0.3.6, which no commit ever
+carried — quoted row 0.3.3's text: that the genesis constant "is not pinned to
+a literal" and that the anchor is "§C7.1.2's". Row 0.3.3 had itself been
+corrected in round 21 to say it is "pinned to no literal" and to name §C7.1.1.
+The two rows contradicted each other, and the contradiction was created by the
+round-21 fix.
 
 **4. The quoted predicate had no referent.**
 
@@ -132,27 +148,44 @@ Applied as edits in this round, before any new review round:
 
 Left open, with the reason:
 
-- **The recurrence class is partly mechanical, and a baseline is what makes it a
-  gate.** None of the tree's three version lints reads row text: they check
-  monotonicity and stranded rows, version-record shapes, and stale revision pins.
-  A cross-row copy detector _is_ mechanically expressible — the longest run of
-  consecutive words two rows of one table share — and the corpus shows why it
-  cannot be a plain gate: **219 row-pairs in 19 documents** share eight or more
-  consecutive words, the largest in one file sharing 71, and those published rows
-  are indistinguishable in form from this batch's defect class. With the same keyed
-  baseline the existing version lints use — keyed on (path, row signature), so a
-  fixed row that breaks again reads as new — a lint that flags a **new** row whose
-  text overlaps a sibling row would have caught this batch's four rows 0.3.3 to
-  0.3.6 by hand, and would fire on future rounds.
+- **The recurrence class is partly mechanical, and the gate is now built.** None of
+  the tree's three version lints reads row text: they check monotonicity and
+  stranded rows, version-record shapes, and stale revision pins.
+  `scripts/lint-version-row-copies.py` reads the row text and reports a row that
+  **names another row of its own table**, keyed on (path, row) with a signature
+  that carries the reference, so a row edited to name a different sibling reads as
+  new and a row edited to name none reads as fixed. Its failure was witnessed on a
+  fixture carrying the shape this batch shipped — a newest row quoting the row it
+  corrected — and its passage on the shape the batch corrected it to.
+- **The class the lint reports is narrow, and the narrowness is the measurement.**
+  Three shapes look alike in a version row and only one is a copy: **82 references
+  name a sibling row of their own table** (the copy class, carried by 50 rows in 26
+  documents — twenty-three Accepted, two Draft, one Final), **9 refer to an earlier
+  revision's text** (history — a published revision's text is fixed, so the reference
+  cannot drift), and **15 name themselves** (a row saying what it added, in 14 rows
+  of 8 documents). The lint reports the first and excludes the other two, and the
+  two documents this batch edits carry none of the first shape after this batch's
+  amendment.
+  Every figure is printed by `python3 scripts/lint-version-row-copies.py --measure`,
+  so it is re-read by running the tool rather than taken on trust.
+- **The broader overlap form stays a lens question.** A text-overlap rule would
+  catch copies that name no row: **4244 row-pairs in 36 documents** share eight or
+  more consecutive words, the largest in one file sharing 71, and those published
+  rows are indistinguishable in form from this batch's defect class. The limit is
+  stated in the lint's own docstring rather than hidden.
 - **The other two rules are not mechanical.** "A fact lives in one place" and "a
   quoted predicate names something that exists in the tree" cannot be caught by a
   lint: a sentence that exists nowhere is indistinguishable from a valid quotation
   without a semantic reading of the document's history. That is the lens's work, and
   it is why the copy class needs both a mechanical stop and a reader.
 - **The "rows grew without a published revision" form is unjustified.** The corpus
-  has no such convention to violate: 178 documents carry 1372 rows, six documents
-  carry duplicate rows, and 43 documents' frontmatter version disagrees with their
-  highest row. A gate there would flag legitimate history.
+  has no such convention to violate: **203 documents carry a version-history table
+  holding 1766 rows**, 43 documents declare a frontmatter version of which 7
+  disagree with their highest version row, and 13 documents carry two version
+  rows with the same key. A gate there would flag legitimate history. Every one
+  of those figures is printed by
+  `python3 scripts/lint-version-row-copies.py --measure`, under the lint's own
+  scope: the tables its heading rule finds, in the documents under `rfcs/`.
 - **The Accepted RFCs keep the other reading.** Nine `incompatible` verdicts and
   `divergence: yes` are by design: RFC-0137 is a Draft amendment, and a human
   promotes it.
@@ -183,10 +216,20 @@ documented limit, with a self-test fixture that shows the record still passes).
 
 ## Corpus debt this round did not take
 
-- **38 published version rows** in 38 documents state a fact about another row
-  rather than about their own document. They are published and outside this batch.
+- **82 version-row references, carried by 50 rows in 26 documents**, name a sibling
+  row of their own table, so the two can contradict each other: the 50 rows the
+  lint's baseline records carry those references, and a row that names two
+  siblings holds two of them. The debt is carried by the mission
+  `missions/open/eighty-two-version-row-references-name-a-sibling-row-of-their-own-table.md`.
+  They are published and outside this batch; each is recorded in the tree's
+  baseline for `scripts/lint-version-row-copies.py`, which reports a new one and
+  fails.
+- **4244 row-pairs in 36 documents** share eight or more consecutive words. That is
+  the copy class the new lint cannot see, because the copies name no row; the
+  limit is stated in the lint's own docstring.
 - **The renderer's length range** is stated in four places: the tree's renderer,
   RFC-0985's body, RFC-0137's body, and the record. They agree today; they are
   copies, and copies drift.
-- **43 documents'** frontmatter version disagrees with their highest version row,
-  and six carry duplicate rows. Pre-existing, and untouched by this batch.
+- **43 documents'** frontmatter declares a version, of which 7 declare a version
+  that disagrees with their highest version row, and 13 carry two version rows
+  with the same key. Pre-existing, and untouched by this batch.

@@ -145,8 +145,10 @@ RULES: dict[str, str] = {
     "closure": "the record states the closed set its claim ranges over, how that set was derived, and what the derivation yielded",
     "universe": "the closure names the closed set the claim ranges over",
     "derivation": "the closure names how its members were derived, in a way that can be run again",
+    "derivation_output": "the closure carries the locations the stated derivation yielded, so the population can be diffed against the members",
     "result": "the closure states what the derivation yielded",
     "members": "the closure enumerates the members of the universe",
+    "count": "the closure states how many members its enumeration holds, and the number it states is the number of members",
     "layers": "each layer the rule binds names either the mechanism every implementation of that kind goes through, or each implementation",
     "layers_note": "a record whose rule binds no layer says why",
     "layer": "each layer names the kind of implementation the rule binds",
@@ -154,6 +156,13 @@ RULES: dict[str, str] = {
     "shared_mechanism": "a layer that names a shared mechanism names the one every implementation of that kind goes through",
     "implementations": "a layer that names each implementation names them individually, and each one is a member of the closure",
     "falsification": "each refusal the mechanism adds carries a test that was run, a witness that reaches it, and an outcome",
+    "claims": "the record enumerates the substantive claims the changed documents make about the tree and the corpus",
+    "claim": "each enumerated claim states what the document asserts",
+    "document": "each enumerated claim names the document the claim is about",
+    "measurement": "each enumerated claim states how the claim was measured",
+    "document_quote": "each enumerated claim quotes the sentence in its own document that makes the claim",
+    "disposition": "each class sweep entry states what the batch did about the finding",
+    "disposition_note": "a class sweep entry that finds no instance says why",
     "case": "each falsification names the case whose branch its witness reaches",
     "check": "each falsification names the check that was performed",
     "witness": "each falsification names the observation that shows the check reaches that branch",
@@ -180,6 +189,13 @@ RULES: dict[str, str] = {
     "verdict": "each conflict states whether the rules are compatible",
 }
 SYMBOL_KINDS = {"construction", "predicate"}
+# What a class sweep finding led to. A sweep that finds an instance and says
+# nothing about it is a finding parked: the sixth lens round of the DID batch
+# found a registry check that accepts the raw-key payload - named in the
+# record's own class sweep - while the document the same batch landed claimed
+# the whole tree conforms. The claim and the sweep disagreed and nobody
+# reconciled them, so every finding now has to say what the batch did.
+DISPOSITIONS = {"superseded", "residual", "out_of_scope", "not_an_instance"}
 SWEEP_STATUS = {"changed", "unchanged", "not-applicable"}
 VERDICTS = {"compatible", "incompatible"}
 ANSWERS = {"yes", "no", "unknown"}
@@ -234,7 +250,7 @@ def check_record(rec: dict, name: str) -> list[str]:
 
     kind = rec.get("kind")
     if kind not in KINDS:
-        p.append(f"{where}: 'kind' must be one of {sorted(KINDS)}, got {kind!r}")
+        p.append(f"{where}: the record's kind must be one of {sorted(KINDS)}, got {kind!r}")
         return p
 
     _text(rec, "object", where, p)
@@ -253,6 +269,7 @@ def check_record(rec: dict, name: str) -> list[str]:
         _check_cases(rec, where, p)
         _check_closure(rec, where, p)
         _check_falsification(rec, where, p)
+        _check_claims(rec, where, p)
         _check_surface_added(rec, where, p)
         _check_defect_class(rec, where, p)
         _check_conflicts(rec, where, p)
@@ -287,7 +304,7 @@ def _check_surface_added(rec: dict, where: str, p: list[str]) -> None:
     for i, s in enumerate(surfaces):
         sw = f"{where} surface_added[{i}]"
         if not isinstance(s, dict):
-            p.append(f"{sw}: must be a mapping")
+            p.append(f"{sw}: the surface must be a mapping")
             continue
         _text(s, "surface", sw, p)
         # What the surface establishes, as a proposition. A record that names
@@ -296,7 +313,7 @@ def _check_surface_added(rec: dict, where: str, p: list[str]) -> None:
         _text(s, "purpose", sw, p)
         kind = s.get("kind")
         if kind not in SURFACE_KINDS:
-            p.append(f"{sw}: 'kind' must be one of {sorted(SURFACE_KINDS)}, got {kind!r}")
+            p.append(f"{sw}: the surface's kind must be one of {sorted(SURFACE_KINDS)}, got {kind!r}")
         _text(s, "bypass_attempted", sw, p)
 
         if kind == "must":
@@ -362,12 +379,45 @@ def _check_defect_class(rec: dict, where: str, p: list[str]) -> None:
     for i, site in enumerate(class_sweep):
         cw = f"{where} class_sweep[{i}]"
         if not isinstance(site, dict):
-            p.append(f"{cw}: must be a mapping")
+            p.append(f"{cw}: the class sweep entry must be a mapping")
             continue
         _text(site, "site", cw, p)
         _text(site, "method", cw, p)
         _text(site, "finding", cw, p)
         _text(site, "class", cw, p)
+        # What the batch did about the finding. A sweep that finds an
+        # instance and says nothing about it is a finding parked: the DID
+        # batch's record named a registry check that accepts the raw-key
+        # payload, and the document the same batch landed claimed the whole
+        # tree conforms. The claim and the sweep disagreed and nothing
+        # reconciled them.
+        disposition = site.get("disposition")
+        if disposition not in DISPOSITIONS:
+            p.append(
+                f"{cw}: 'disposition' must be one of {sorted(DISPOSITIONS)}, got {disposition!r}. A "
+                "class sweep that finds an instance must say what the batch did about it."
+            )
+        elif disposition == "not_an_instance":
+            _text(site, "disposition_note", cw, p)
+        else:
+            site_text = str(site.get("site", "")).strip()
+            if disposition == "superseded":
+                pool = [str(s.get("site", "")) for s in (rec.get("sweep") or []) if isinstance(s, dict)]
+                pool += [str(m) for m in ((rec.get("closure") or {}).get("members") or [])]
+                what = "the batch's own sweep"
+            elif disposition == "residual":
+                pool = [str(c.get("rule", "")) for c in (rec.get("conflicts_checked") or []) if isinstance(c, dict)]
+                pool += [str(o.get("site", "")) for o in (rec.get("out_of_scope") or []) if isinstance(o, dict)]
+                what = "the record's conflicts and out-of-scope notes"
+            else:
+                pool = [str(o.get("site", "")) for o in (rec.get("out_of_scope") or []) if isinstance(o, dict)]
+                what = "the record's out-of-scope notes"
+            if site_text and not _covered_by(site_text, pool):
+                p.append(
+                    f"{cw}: the finding is a {disposition!r} one, but no entry in {what} names "
+                    f"{site_text!r}. A finding the record does not reconcile is a finding the "
+                    "record parked."
+                )
         # Drift is a falsehood in a document this round does not edit. A
         # finding in a document the record names among its own is this
         # record's own defect, and filing it as Drift is a way of parking it.
@@ -381,6 +431,26 @@ def _check_defect_class(rec: dict, where: str, p: list[str]) -> None:
                     "record edits. Drift is a falsehood in a document this round does not edit; "
                     "this one is the record's own defect and cannot be parked."
                 )
+
+
+def _covered_by(site: str, pool: list[str]) -> bool:
+    """True when a site is named by one of the strings in a pool.
+
+    The match runs both ways, because the two sides are written by hand: a
+    class sweep names a site as "path §Section" and an out-of-scope note may
+    name the same document without the section, and the note that covers the
+    whole document covers the section inside it.
+    """
+    s = site.strip()
+    if not s:
+        return False
+    for candidate in pool:
+        c = str(candidate).strip()
+        if not c:
+            continue
+        if c in s or s in c:
+            return True
+    return False
 
 
 def _check_cases(rec: dict, where: str, p: list[str]) -> None:
@@ -399,7 +469,7 @@ def _check_cases(rec: dict, where: str, p: list[str]) -> None:
     for i, case in enumerate(cases):
         cw = f"{where} cases[{i}]"
         if not isinstance(case, dict):
-            p.append(f"{cw}: must be a mapping")
+            p.append(f"{cw}: the case must be a mapping")
             continue
         cid = case.get("id")
         if not str(cid or "").strip():
@@ -428,12 +498,12 @@ def _check_cases(rec: dict, where: str, p: list[str]) -> None:
         for j, sym in enumerate(symbols):
             sw = f"{cw} symbols[{j}]"
             if not isinstance(sym, dict):
-                p.append(f"{sw}: must be a mapping")
+                p.append(f"{sw}: the symbol must be a mapping")
                 continue
             _text(sym, "symbol", sw, p)
             kind = sym.get("kind")
             if kind not in SYMBOL_KINDS:
-                p.append(f"{sw}: 'kind' must be one of {sorted(SYMBOL_KINDS)}, got {kind!r}")
+                p.append(f"{sw}: the symbol's kind must be one of {sorted(SYMBOL_KINDS)}, got {kind!r}")
             else:
                 symbol_kinds.add(kind)
             resolves = sym.get("resolves_to")
@@ -514,6 +584,79 @@ def _check_closure(rec: dict, where: str, p: list[str]) -> None:
             if not isinstance(member, str) or not member.strip():
                 p.append(f"{where}.closure: every member must be a non-empty string")
 
+    # The count the closure states beside its enumeration. The prose version
+    # of this number is the lens's question, because only the lens can re-run
+    # the derivation; but the number beside the list is the list's own size,
+    # and that is checkable. "Eighteen places" above a list of seventeen
+    # members is a count the document itself does not bear out.
+    count = _req(closure, "count", f"{where}.closure", p)
+    if count is not None:
+        if isinstance(count, bool) or not isinstance(count, int):
+            p.append(
+                f"{where}.closure: 'count' must be an integer, not {type(count).__name__}. It is the "
+                "size of the member list, not a phrase about it."
+            )
+        elif isinstance(members, list) and count != len(members):
+            p.append(
+                f"{where}.closure: 'count' is {count} but the member list holds {len(members)} "
+                "members. A count the document does not bear out is the defect this rule exists "
+                "to catch."
+            )
+
+    # The locations the stated derivation yielded. The members are the
+    # subset of those the claim ranges over, and the output is what the
+    # search produced - so the lens can diff the population against the
+    # members without re-running the search itself, and a member the output
+    # does not hold was not derived by the derivation the record states.
+    output = _req(closure, "derivation_output", f"{where}.closure", p)
+    if output is not None and not isinstance(output, list):
+        p.append(
+            f"{where}.closure: 'derivation_output' must be a list of the locations the stated "
+            f"derivation yielded, not {type(output).__name__}"
+        )
+    elif isinstance(output, list):
+        for loc in output:
+            if not isinstance(loc, str) or not loc.strip():
+                p.append(f"{where}.closure: every derived location must be a non-empty string")
+        if isinstance(members, list):
+            for member in members:
+                if not isinstance(member, str) or not member.strip():
+                    continue
+                if not any(member == loc for loc in output if isinstance(loc, str)):
+                    p.append(
+                        f"{where}.closure: member {member!r} is not among the locations the stated "
+                        "derivation yielded, so the enumeration was not derived by it"
+                    )
+
+    # The derivation states the SEARCH, not the result. A derivation that
+    # already writes the members down is not a search a reader can run again:
+    # it is the answer with the question attached. The token of a member is
+    # the text after its location, and the derivation must not contain it.
+    derivation = closure.get("derivation")
+    if isinstance(derivation, str) and isinstance(members, list):
+        for member in members:
+            if not isinstance(member, str) or not member.strip():
+                continue
+            # The needle is the member's name after its location: the whole
+            # name would be missed by a derivation that names the thing in
+            # prose, and the last word alone would be named by any sentence
+            # that uses that word.
+            pieces = member.split(None, 1)
+            token = pieces[1] if len(pieces) > 1 else member
+            for start in _occurrences(derivation, token):
+                # A token that is the prefix of a longer name is not the
+                # member: "§C7.1" is a prefix of "§C7.1.2", and a derivation
+                # that names the second has not written the first down.
+                tail = derivation[start + len(token) : start + len(token) + 1]
+                if tail and (tail.isalnum() or tail in "._-§"):
+                    continue
+                p.append(
+                    f"{where}.closure: the derivation names {token!r}, which is a member of the "
+                    "enumeration. A derivation states the search that produced the members, not the "
+                    "members: a reader cannot re-run a list that is already written down."
+                )
+                break
+
     layers = closure.get("layers")
     if layers is None:
         # A rule that binds no implementation of a kind says so, rather than
@@ -525,7 +668,7 @@ def _check_closure(rec: dict, where: str, p: list[str]) -> None:
         for i, layer in enumerate(layers):
             lw = f"{where}.closure.layers[{i}]"
             if not isinstance(layer, dict):
-                p.append(f"{lw}: must be a mapping")
+                p.append(f"{lw}: the layer must be a mapping")
                 continue
             _text(layer, "layer", lw, p)
             _text(layer, "binds", lw, p)
@@ -567,6 +710,76 @@ def _check_closure(rec: dict, where: str, p: list[str]) -> None:
                 )
 
 
+def _occurrences(haystack: str, needle: str) -> list[int]:
+    """Every index at which the needle appears in the haystack."""
+    if not needle:
+        return []
+    found: list[int] = []
+    start = haystack.find(needle)
+    while start != -1:
+        found.append(start)
+        start = haystack.find(needle, start + 1)
+    return found
+
+
+def _check_claims(rec: dict, where: str, p: list[str]) -> None:
+    """The substantive claims the changed documents make, each with its source.
+
+    A record backs a MECHANISM: it says what the change must establish. The
+    documents the change lands in also make claims - about the tree, about the
+    corpus, about how long a string is - and those claims were unbacked until
+    the second lens of the DID batch found three of them false: a payload's
+    length range, a whole-tree conformance claim, and a statement that no
+    implementation emitted a form the tree emits. The record could not see
+    them, because it was not looking at the documents: it was looking at the
+    mechanism.
+
+    So the record now enumerates the claims the documents make, and each one
+    names the source it rests on and how it was measured. Whether a claim says
+    MORE than its source says is still the lens's question - a restatement
+    inherits its source's scope, and the validator cannot judge scope - but a
+    claim now has somewhere to sit, and a claim that is not enumerated is a
+    claim nobody checked.
+    """
+    claims = _req(rec, "claims", where, p)
+    if claims is None:
+        return
+    if not isinstance(claims, list):
+        p.append(
+            f"{where}: 'claims' must be a list of the claims the changed documents make, not "
+            f"{type(claims).__name__}. The documents this change lands in make claims about the "
+            "tree and the corpus, and a claim that is not enumerated is a claim nobody checked."
+        )
+        return
+
+    documents = rec.get("documents")
+    known = {str(d).strip() for d in documents if isinstance(documents, list)} if isinstance(documents, list) else set()
+    for i, entry in enumerate(claims):
+        ew = f"{where} claims[{i}]"
+        if not isinstance(entry, dict):
+            p.append(f"{ew}: the claim must be a mapping")
+            continue
+        _text(entry, "claim", ew, p)
+        _text(entry, "document", ew, p)
+        _text(entry, "authority", ew, p)
+        _text(entry, "authority_quote", ew, p)
+        _text(entry, "measurement", ew, p)
+        # The sentence in the claim's OWN document that makes the claim. The
+        # source the claim rests on is the external document the authority
+        # names; without the document's own sentence, a claim can be filed
+        # against a document that does not make it - which is how the second
+        # lens of the protocol change found a claim about the tree filed
+        # against the RFC that corrected it.
+        _text(entry, "document_quote", ew, p)
+        document = str(entry.get("document", "")).strip()
+        if document and known and document not in known:
+            p.append(
+                f"{ew}: 'document' is {document!r}, which is not one of the record's own documents "
+                f"({sorted(known)}). A claim about a document this record does not touch belongs to "
+                "that document's own record."
+            )
+
+
 def _check_falsification(rec: dict, where: str, p: list[str]) -> None:
     """Each refusal the mechanism adds carries a test that reaches it.
 
@@ -599,7 +812,7 @@ def _check_falsification(rec: dict, where: str, p: list[str]) -> None:
     for i, entry in enumerate(entries):
         ew = f"{where}.falsification[{i}]"
         if not isinstance(entry, dict):
-            p.append(f"{ew}: must be a mapping")
+            p.append(f"{ew}: the falsification must be a mapping")
             continue
         case = entry.get("case")
         if not isinstance(case, str) or not case.strip():
@@ -649,7 +862,7 @@ def _check_sweep(rec: dict, where: str, p: list[str]) -> None:
     for i, site in enumerate(sweep):
         sw = f"{where} sweep[{i}]"
         if not isinstance(site, dict):
-            p.append(f"{sw}: must be a mapping")
+            p.append(f"{sw}: the swept site must be a mapping")
             continue
         _text(site, "site", sw, p)
         _text(site, "asserts", sw, p)
@@ -728,7 +941,7 @@ def _check_conflicts(rec: dict, where: str, p: list[str]) -> None:
     for i, c in enumerate(conflicts):
         cw = f"{where} conflicts_checked[{i}]"
         if not isinstance(c, dict):
-            p.append(f"{cw}: must be a mapping")
+            p.append(f"{cw}: the conflict must be a mapping")
             continue
         _text(c, "rule", cw, p)
         verdict = c.get("verdict")
@@ -776,7 +989,7 @@ def _check_out_of_scope(rec: dict, where: str, p: list[str]) -> None:
     for i, entry in enumerate(entries):
         ow = f"{where} out_of_scope[{i}]"
         if not isinstance(entry, dict):
-            p.append(f"{ow}: must be a mapping")
+            p.append(f"{ow}: the out-of-scope note must be a mapping")
             continue
         _text(entry, "site", ow, p)
         _text(entry, "reason", ow, p)
@@ -814,6 +1027,41 @@ def _check_divergence(rec: dict, where: str, p: list[str]) -> None:
         )
 
 
+def _duplicate_yaml_keys(raw: str) -> list[str]:
+    """The keys a YAML mapping states twice.
+
+    A duplicate key is invisible to a plain parse: the reader keeps the
+    last value and the earlier one is gone, so a record can carry two
+    counts and the check reads one of them. The record's own text holds
+    the evidence, so the text is read for it.
+    """
+    try:
+        import yaml  # type: ignore
+    except ImportError:
+        return []
+
+    duplicates: list[str] = []
+
+    class _NoDuplicates(yaml.SafeLoader):
+        pass
+
+    def _mapping(loader, node, deep=False):
+        mapping = {}
+        for key_node, value_node in node.value:
+            key = loader.construct_object(key_node, deep=deep)
+            if key in mapping:
+                duplicates.append(f"{key!r} at line {key_node.start_mark.line + 1}")
+            mapping[key] = loader.construct_object(value_node, deep=deep)
+        return mapping
+
+    _NoDuplicates.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _mapping)
+    try:
+        yaml.load(raw, _NoDuplicates)
+    except Exception:
+        return duplicates
+    return duplicates
+
+
 def load(path: Path) -> dict:
     try:
         raw = path.read_text()
@@ -832,6 +1080,12 @@ def load(path: Path) -> dict:
         raise Unverifiable(f"{path}: cannot parse ({exc})") from exc
     if not isinstance(data, dict):
         raise Unverifiable(f"{path}: top level must be a mapping")
+    duplicates = _duplicate_yaml_keys(raw)
+    if duplicates:
+        raise Unverifiable(
+            f"{path}: the record states a key twice ({'; '.join(duplicates)}), so its earlier value "
+            "is invisible to the check and the record cannot be read unambiguously"
+        )
     return data
 
 
@@ -1094,6 +1348,82 @@ def _iter_symbols(rec: dict):
                 yield i, j, sym
 
 
+def _document_quote_verdict(entry: dict, root: Path) -> tuple[str, str]:
+    """The sentence in a claim's own document that makes the claim.
+
+    The authority of a claim names where the claim rests; the document of a
+    claim names the document the claim is about. The sentence that makes the
+    claim inside that document is what the two can be checked against, and
+    without it a claim can be filed against a document that never says it.
+    """
+    document = str(entry.get("document", "")).strip()
+    quote = str(entry.get("document_quote", "")).strip()
+    if not document or not quote:
+        return "skip", "the claim names no document or no document quote"
+    # A quote of one or two words matches almost any document: "the" is in
+    # every file. The authority quote carries the same rule and the same
+    # limits, and a rule that checks one of them and not the other checks
+    # the weaker half of the pair.
+    if len(quote.split()) < MIN_QUOTE_WORDS or len(quote) < MIN_QUOTE_CHARS:
+        return (
+            "unreadable",
+            f"the document quote is {len(quote.split())} word(s) and {len(quote)} character(s); "
+            f"a quote must be at least {MIN_QUOTE_WORDS} words and {MIN_QUOTE_CHARS} characters",
+        )
+    target = root / document
+    if not target.is_file():
+        return "unreadable", f"the document {document} does not exist"
+    text = target.read_text(encoding="utf-8", errors="replace")
+    if _quote_present(quote, text):
+        return "ok", ""
+    return "absent", f"the quote is not in {document}"
+
+
+def _verify_claim_quotes(rec: dict, path_name: str, state: str, root: Path):
+    """Read every claim's source and every claim's own document back.
+
+    The claim's source is the external document the claim rests on. The
+    claim's own document is the document the claim is about, and it has to
+    carry the sentence that makes the claim: a claim filed against a
+    document that does not say it is a claim nobody wrote. Both verdicts are
+    returned so that a pending record's failure is a failure and a landed
+    record's is a drift.
+
+    This is a function and not a block inside the verifier so that the
+    self-test can exercise it: a rule that only ever runs inside the
+    verifier's loop has no witness, and a witness is the only way to know
+    that deleting the loop would be noticed.
+    """
+    verified = 0
+    absent: list[str] = []
+    unreadable: list[str] = []
+    drifted: list[str] = []
+    for i, entry in enumerate(rec.get("claims") or []):
+        if not isinstance(entry, dict):
+            continue
+        where = f"{path_name} claims[{i}]"
+        verdict, detail = _quote_verdict(entry, root)
+        if verdict == "ok":
+            verified += 1
+        elif verdict == "unreadable":
+            (unreadable if state == "pending" else drifted).append(f"{where}: {detail}")
+        elif verdict != "skip":
+            # A claim that names no source is skipped here and not skipped
+            # below: the document quote is a different sentence and is
+            # checked on its own.
+            line = f"{where}: {detail}"
+            (absent if state == "pending" else drifted).append(line)
+        verdict, detail = _document_quote_verdict(entry, root)
+        if verdict == "ok":
+            verified += 1
+        elif verdict == "unreadable":
+            (unreadable if state == "pending" else drifted).append(f"{where}: {detail}")
+        elif verdict != "skip":
+            line = f"{where}: {detail}"
+            (absent if state == "pending" else drifted).append(line)
+    return verified, absent, unreadable, drifted
+
+
 def cmd_verify_quotes(paths: list[str]) -> int:
     """Check every authority_quote appears verbatim in the file its authority names.
 
@@ -1124,6 +1454,12 @@ def cmd_verify_quotes(paths: list[str]) -> int:
         except Unverifiable as exc:
             print(f"unverifiable: {exc}", file=sys.stderr)
             return 2
+
+        ok, absent_lines, unread_lines, drift_lines = _verify_claim_quotes(rec, path.name, state, REPO)
+        verified += ok
+        absent.extend(absent_lines)
+        unreadable.extend(unread_lines)
+        drifted.extend(drift_lines)
 
         for i, j, sym in _iter_symbols(rec):
             where = f"{path.name} cases[{i}] symbols[{j}]"
@@ -1341,6 +1677,8 @@ def _good_record() -> dict:
             "derivation": "searched the tree for the symbol X.y and read every file the search returned",
             "result": "one implementation, in rfcs/draft/x.md §A",
             "members": ["rfcs/draft/x.md §A"],
+            "count": 1,
+            "derivation_output": ["rfcs/draft/x.md §A"],
             "layers": [
                 {
                     "layer": "the implementations of X.y",
@@ -1358,6 +1696,20 @@ def _good_record() -> dict:
             }
         ],
         "objects_touched": ["X.y"],
+        # The claims the changed documents make about the tree and the corpus.
+        # A record backs a mechanism; the documents it lands in also assert
+        # things, and those assertions were unbacked until the DID batch's
+        # second lens found three of them false.
+        "claims": [
+            {
+                "claim": "the canonical DID of a key is the hash form",
+                "document": "rfcs/draft/x.md",
+                "authority": "rfcs/draft/x.md §A",
+                "authority_quote": "the canonical DID is minted as the hash of the key",
+                "document_quote": "the canonical DID is minted as the hash of the key",
+                "measurement": "ran the tree's own mint on a fixed key and read the payload",
+            }
+        ],
         "sweep": [
             {
                 "site": "rfcs/draft/x.md §A",
@@ -1377,6 +1729,8 @@ def _good_record() -> dict:
                 "method": "read §B in full looking for noun phrases a verifier must evaluate",
                 "finding": "no other noun phrase names an undefined object",
                 "class": "Substantive",
+                "disposition": "not_an_instance",
+                "disposition_note": "the section states no noun phrase at all",
             }
         ],
         "surface_added": [
@@ -1432,8 +1786,8 @@ def _good_record() -> dict:
 
 REGRESSION_FIXTURES: dict[str, list[tuple[str, object, str]]] = {
     "kind": [
-        ("an unknown record kind", lambda r: r.__setitem__("kind", "prose"), "'kind' must be one of"),
-        ("a symbol kind outside the enum", lambda r: r["cases"][0]["symbols"][0].__setitem__("kind", "vibes"), "'kind' must be one of"),
+        ("an unknown record kind", lambda r: r.__setitem__("kind", "prose"), "the record's kind must be one of"),
+        ("a symbol kind outside the enum", lambda r: r["cases"][0]["symbols"][0].__setitem__("kind", "vibes"), "the symbol's kind must be one of"),
     ],
     "id": [
         ("a case with no id", lambda r: r["cases"][0].__setitem__("id", ""), "'id' is empty"),
@@ -1482,30 +1836,191 @@ REGRESSION_FIXTURES: dict[str, list[tuple[str, object, str]]] = {
         ("the value space is empty", lambda r: r.__setitem__("cases", []), "'cases' must be a non-empty list"),
         ("the value space collapsed to one case", lambda r: r.__setitem__("cases", r["cases"][:1]), "the value space is normally"),
         ("a rule with no symbol to resolve", lambda r: r["cases"][0].__setitem__("symbols", []), "'symbols' must be a non-empty list"),
-        ("a case is not a mapping", lambda r: r["cases"].__setitem__(0, "first"), "must be a mapping"),
-        ("a symbol is not a mapping", lambda r: r["cases"][0]["symbols"].__setitem__(0, "x"), "must be a mapping"),
+        ("a case is not a mapping", lambda r: r["cases"].__setitem__(0, "first"), "the case must be a mapping"),
+        ("a symbol is not a mapping", lambda r: r["cases"][0]["symbols"].__setitem__(0, "x"), "the symbol must be a mapping"),
     ],
     "symbols": [
         ("a case carries no symbol and does not say why", lambda r: r["cases"][0].__setitem__("symbols", []), "'symbols' must be a non-empty list"),
     ],
     "surface_added": [
         ("no surface named at all", lambda r: r.__setitem__("surface_added", []), "'surface_added' must be a non-empty list"),
-        ("a surface is not a mapping", lambda r: r["surface_added"].__setitem__(0, "a MUST"), "must be a mapping"),
+        (
+            "a surface whose kind is outside the enum",
+            lambda r: r["surface_added"][0].__setitem__("kind", "vibes"),
+            "the surface's kind must be one of",
+        ),
+        ("a surface is not a mapping", lambda r: r["surface_added"].__setitem__(0, "a MUST"), "the surface must be a mapping"),
         ("no surface named", lambda r: r.__setitem__("surface_added", []), "'surface_added' must be a non-empty list"),
     ],
     "sweep": [
         ("no swept site at all", lambda r: r.__setitem__("sweep", []), "'sweep' must be a non-empty list"),
-        ("a swept site is not a mapping", lambda r: r["sweep"].__setitem__(0, "a site"), "must be a mapping"),
+        ("a swept site is not a mapping", lambda r: r["sweep"].__setitem__(0, "a site"), "the swept site must be a mapping"),
         ("no sweep at all", lambda r: r.__setitem__("sweep", []), "'sweep' must be a non-empty list"),
     ],
     "conflicts_checked": [
         ("no conflict examined", lambda r: r.__setitem__("conflicts_checked", []), "'conflicts_checked' must be a non-empty list"),
-        ("a conflict is not a mapping", lambda r: r["conflicts_checked"].__setitem__(0, "a rule"), "must be a mapping"),
+        (
+            "a conflict the record says is incompatible with the new rule",
+            lambda r: r["conflicts_checked"][0].__setitem__("verdict", "incompatible"),
+            "is INCOMPATIBLE with the new rule",
+        ),
+        ("a conflict is not a mapping", lambda r: r["conflicts_checked"].__setitem__(0, "a rule"), "the conflict must be a mapping"),
         ("a conflict left unexamined", lambda r: r.__setitem__("conflicts_checked", []), "'conflicts_checked' must be a non-empty list"),
+    ],
+    "count": [
+        (
+            "a closure that states no count at all",
+            lambda r: r["closure"].pop("count"),
+            "missing required key 'count'",
+        ),
+        (
+            "a closure count that is not a number",
+            lambda r: r["closure"].__setitem__("count", "one implementation"),
+            "'count' must be an integer",
+        ),
+        (
+            "a closure count that does not match the member list",
+            lambda r: r["closure"].__setitem__("count", 9),
+            "but the member list holds 1 members",
+        ),
+    ],
+    "claims": [
+        ("no claims enumerated", lambda r: r.__setitem__("claims", []), "'claims' is empty"),
+        (
+            "claims that are not a list",
+            lambda r: r.__setitem__("claims", "a claim"),
+            "'claims' must be a list of the claims the changed documents make",
+        ),
+        ("a claim that is not a mapping", lambda r: r["claims"].__setitem__(0, "a claim"), "the claim must be a mapping"),
+        (
+            "a claim about a document the record does not touch",
+            lambda r: r["claims"][0].__setitem__("document", "rfcs/draft/other.md"),
+            "which is not one of the record's own documents",
+        ),
+        (
+            "a claim that names no source",
+            lambda r: (
+                r["claims"][0].pop("authority"),
+                r["claims"][0].pop("authority_quote"),
+            ),
+            "missing required key 'authority'",
+        ),
+        (
+            "a claim whose source names no sentence",
+            lambda r: r["claims"][0].pop("authority_quote"),
+            "missing required key 'authority_quote'",
+        ),
+    ],
+    "document": [
+        (
+            "a claim that names no document",
+            lambda r: r["claims"][0].__setitem__("document", " "),
+            "'document' is whitespace only",
+        ),
+    ],
+    "document_quote": [
+        (
+            "a claim that names no sentence in its own document",
+            lambda r: r["claims"][0].pop("document_quote"),
+            "missing required key 'document_quote'",
+        ),
+    ],
+    "derivation_output": [
+        (
+            "a derivation that yielded nothing",
+            lambda r: r["closure"].__setitem__("derivation_output", []),
+            "'derivation_output' is empty",
+        ),
+        (
+            "a derivation output that is not a list",
+            lambda r: r["closure"].__setitem__("derivation_output", "a place"),
+            "'derivation_output' must be a list",
+        ),
+        (
+            "a member the stated derivation did not yield",
+            lambda r: r["closure"].__setitem__("derivation_output", ["rfcs/draft/x.md §B"]),
+            "is not among the locations the stated derivation yielded",
+        ),
+        (
+            "a derivation output that holds an empty location",
+            lambda r: r["closure"]["derivation_output"].append(" "),
+            "every derived location must be a non-empty string",
+        ),
+        (
+            "a derivation that writes the members down instead of the search",
+            lambda r: r["closure"].__setitem__(
+                "derivation", "searched the tree and found rfcs/draft/x.md §A"
+            ),
+            "the derivation names",
+        ),
+    ],
+    "out_of_scope_site": [
+        (
+            "an out of scope note that names no site",
+            lambda r: r["out_of_scope"][0].pop("site"),
+            "missing required key 'site'",
+        ),
+    ],
+    "claim": [
+        (
+            "a claim that states nothing",
+            lambda r: r["claims"][0].__setitem__("claim", " "),
+            "'claim' is whitespace only",
+        ),
+    ],
+    "measurement": [
+        (
+            "a claim with no measurement",
+            lambda r: r["claims"][0].__setitem__("measurement", ""),
+            "'measurement' is empty",
+        ),
+    ],
+    "disposition": [
+        (
+            "a finding with no disposition",
+            lambda r: r["class_sweep"][0].pop("disposition"),
+            "'disposition' must be one of",
+        ),
+        (
+            "a disposition outside the set",
+            lambda r: r["class_sweep"][0].__setitem__("disposition", "parked"),
+            "'disposition' must be one of",
+        ),
+        (
+            "a superseded finding the batch never swept",
+            lambda r: (
+                r["class_sweep"][0].__setitem__("disposition", "superseded"),
+                r["class_sweep"][0].__setitem__("site", "rfcs/draft/y.md §Z"),
+            ),
+            "the finding is a 'superseded' one",
+        ),
+        (
+            "a residual finding the record never reconciled",
+            lambda r: (
+                r["class_sweep"][0].__setitem__("disposition", "residual"),
+                r["class_sweep"][0].__setitem__("site", "rfcs/draft/y.md §Z"),
+            ),
+            "the finding is a 'residual' one",
+        ),
+        (
+            "an out-of-scope finding the record never listed",
+            lambda r: (
+                r["class_sweep"][0].__setitem__("disposition", "out_of_scope"),
+                r["class_sweep"][0].__setitem__("site", "rfcs/draft/y.md §Z"),
+            ),
+            "the finding is a 'out_of_scope' one",
+        ),
+    ],
+    "disposition_note": [
+        (
+            "a not-an-instance finding with no note",
+            lambda r: r["class_sweep"][0].pop("disposition_note"),
+            "missing required key 'disposition_note'",
+        ),
     ],
     "class_sweep": [
         ("no class swept and no reason given", lambda r: r.__setitem__("class_sweep", []), "'class_sweep' must be a non-empty list"),
-        ("a class sweep entry is not a mapping", lambda r: r["class_sweep"].__setitem__(0, "a site"), "must be a mapping"),
+        ("a class sweep entry is not a mapping", lambda r: r["class_sweep"].__setitem__(0, "a site"), "the class sweep entry must be a mapping"),
         ("class sweep never done", lambda r: r.__setitem__("class_sweep", []), "class_sweep"),
     ],
     "objects_touched": [
@@ -1520,7 +2035,7 @@ REGRESSION_FIXTURES: dict[str, list[tuple[str, object, str]]] = {
     ],
     "out_of_scope": [
         ("what the fix did not do is not stated", lambda r: r.pop("out_of_scope"), "'out_of_scope' must be a non-empty list"),
-        ("an out-of-scope note is not a mapping", lambda r: r["out_of_scope"].__setitem__(0, "a place"), "must be a mapping"),
+        ("an out-of-scope note is not a mapping", lambda r: r["out_of_scope"].__setitem__(0, "a place"), "the out-of-scope note must be a mapping"),
         ( "the record declines to edit a place it edited", lambda r: r["out_of_scope"].append({"site": "rfcs/draft/x.md §A", "reason": "not this round"}), "cannot both decline to edit a place and edit it", ),
     ],
     "reason": [
@@ -1606,6 +2121,11 @@ REGRESSION_FIXTURES: dict[str, list[tuple[str, object, str]]] = {
     ],
     "party_holds": [
         ("party holds no mapping - lens 2 finding 1", lambda r: r["surface_added"][0].__setitem__("party_holds", "no mapping to resolve against"), "'party_holds' opens with a negation"),
+        (
+            "a must surface that names no party_holds at all",
+            lambda r: r["surface_added"][0].pop("party_holds"),
+            "missing required key 'party_holds'",
+        ),
         ("party holds nothing at all", lambda r: r["surface_added"][0].__setitem__("party_holds", "nothing at all"), "'party_holds' opens with a negation"),
     ],
     "party_holds_object": [
@@ -1644,7 +2164,7 @@ REGRESSION_FIXTURES: dict[str, list[tuple[str, object, str]]] = {
         ("a members value that is not a list", lambda r: r["closure"].__setitem__("members", "rfcs/draft/x.md §A"), "'members' must be a list of the names of the universe's members"),
     ],
     "layers": [
-        ("a layer that is not a mapping", lambda r: r["closure"]["layers"].__setitem__(0, "the serializers"), "must be a mapping"),
+        ("a layer that is not a mapping", lambda r: r["closure"]["layers"].__setitem__(0, "the serializers"), "the layer must be a mapping"),
         ("a layers list that is empty", lambda r: r["closure"].__setitem__("layers", []), "'layers' must be a non-empty list when it is present"),
     ],
     "layers_note": [
@@ -1668,7 +2188,7 @@ REGRESSION_FIXTURES: dict[str, list[tuple[str, object, str]]] = {
         ("a record that falsifies nothing", lambda r: r.pop("falsification"), "missing required key 'falsification'"),
         ("a falsification list that is empty", lambda r: r.__setitem__("falsification", []), "'falsification' is empty"),
         ("a falsification that is not a list", lambda r: r.__setitem__("falsification", "one"), "'falsification' must be a non-empty list"),
-        ("a falsification that is not a mapping", lambda r: r["falsification"].__setitem__(0, "deleted the check"), "must be a mapping"),
+        ("a falsification that is not a mapping", lambda r: r["falsification"].__setitem__(0, "deleted the check"), "the falsification must be a mapping"),
     ],
     "case": [
         ("a falsification naming a case the record does not declare", lambda r: r["falsification"][0].__setitem__("case", "a case nobody wrote"), "which the record does not declare"),
@@ -1725,6 +2245,9 @@ PASSING_CASES: list[tuple[str, object]] = [
         "a layer that names each implementation instead of a shared mechanism",
         lambda r: (
             r["closure"]["members"].append("rfcs/draft/x.md §Y"),
+            r["closure"].__setitem__("count", 2),
+            # The derivation yields the member it enumerates.
+            r["closure"]["derivation_output"].append("rfcs/draft/x.md §Y"),
             r["closure"]["layers"].append(
                 {
                     "layer": "the implementations of X.z",
@@ -1751,6 +2274,30 @@ PASSING_CASES: list[tuple[str, object]] = [
         lambda r: (
             r["closure"].pop("layers"),
             r["closure"].__setitem__("layers_note", "the rule binds no implementation of a kind"),
+        ),
+    ),
+    (
+        "a second claim, naming a second document",
+        lambda r: (
+            r["documents"].append("rfcs/draft/y.md"),
+            r["claims"].append(
+                {
+                    "claim": "the second document states the same rule",
+                    "document": "rfcs/draft/y.md",
+                    "authority": "rfcs/draft/y.md §A",
+                    "authority_quote": "the second document states the same rule",
+                    "document_quote": "the second document states the same rule",
+                    "measurement": "read the section and compared it with the first",
+                }
+            ),
+        ),
+    ),
+    (
+        "a finding the batch superseded, swept in the batch's own sweep",
+        lambda r: (
+            r["class_sweep"][0].__setitem__("disposition", "superseded"),
+            r["class_sweep"][0].__setitem__("site", "rfcs/draft/x.md §A"),
+            r["class_sweep"][0].pop("disposition_note"),
         ),
     ),
     (
@@ -1840,7 +2387,16 @@ KNOWN_LIMITS: list[tuple[str, object]] = [
     (
         "a member is covered by a swept site when its text appears in that site's name - the check "
         "does not judge whether the site really covers the member",
-        lambda r: r["closure"]["members"].append("§A"),
+        lambda r: (
+            r["closure"]["members"].append("§A"),
+            # The count follows the list it counts: the limit is about the
+            # coverage rule, and a limit that only holds because a second rule
+            # fires first is not a limit of the rule it names.
+            r["closure"].__setitem__("count", 2),
+            # The derivation the members came from yields the member too:
+            # the limit is about the coverage rule, not about the derivation.
+            r["closure"]["derivation_output"].append("§A"),
+        ),
     ),
     (
         "the derivation is not re-run - a closure whose derivation names no search is accepted, "
@@ -1861,7 +2417,72 @@ KNOWN_LIMITS: list[tuple[str, object]] = [
             r["closure"].__setitem__("result", "one implementation"),
         ),
     ),
+    (
+        "a claim's breadth is not judged - the rule checks that a claim names a source and a "
+        "measurement, and not that the claim says no more than its source says, so a restatement "
+        "wider than the document it cites passes the gate",
+        lambda r: r["claims"][0].__setitem__(
+            "claim", "every key in the tree has a DID of exactly 42 characters"
+        ),
+    ),
+    (
+        "the alias rule compares the static text of the rules' messages - two rules whose "
+        "messages differ only in a dynamic part share that text and are refused together, so "
+        "the refusal cannot say which of them was the one no fixture reached",
+        lambda r: r["surface_added"][0].__setitem__("party_holds", "the mapping it resolves"),
+    ),
+    (
+        "the derivation rule sees the name of a member after its location, and requires a "
+        "boundary after it - so a derivation that names a member in other words is not caught",
+        lambda r: r["closure"].__setitem__(
+            "derivation", "searched the tree for the places that hold a DID and read each one"
+        ),
+    ),
+    (
+        "a claim's document quote is verified when the quotes are verified and not when the record "
+        "is checked - the record check reads no file, so a claim whose document does not carry its "
+        "sentence passes the record check and is caught by the quote verifier. The quote must "
+        "be a sentence of at least four words and twenty characters, and it is checked for "
+        "presence and not for making the claim",
+        lambda r: r["claims"][0].__setitem__(
+            "document_quote", "a sentence that is not in the document the claim is about"
+        ),
+    ),
+    (
+        "a disposition's adequacy is not judged - a finding is reconciled by being named in an "
+        "out-of-scope note or a conflict, and the rule does not read what that note says, so a "
+        "reconciliation that says nothing passes the gate",
+        lambda r: (
+            r["class_sweep"][0].__setitem__("disposition", "residual"),
+            r["class_sweep"][0].__setitem__("site", "rfcs/draft/x.md §Z"),
+        ),
+    ),
+    (
+        "a member that no layer binds is not caught - the layer rule runs from the layers to the "
+        "members and not from the members to the layers, so a member outside every layer passes "
+        "the gate",
+        lambda r: _add_unlayered_member(r),
+    ),
 ]
+
+
+def _add_unlayered_member(rec: dict) -> None:
+    """Add a closure member that no layer binds.
+
+    The limit is that the layer rule runs from the layers to the members, so a
+    member outside every layer is not reported. The member is added with
+    everything the other rules need - the count follows the list it counts, the
+    stated derivation yielded it, and a swept site names it - so the record
+    passes for the one reason the limit names and for no other.
+    """
+    member = "rfcs/draft/y.md §B"
+    closure = rec["closure"]
+    closure["members"].append(member)
+    closure["count"] = len(closure["members"])
+    closure["derivation_output"].append(member)
+    site = dict(rec["sweep"][0])
+    site["site"] = member
+    rec["sweep"].append(site)
 
 
 def _static_chunks(expr) -> tuple[str, ...]:
@@ -1917,6 +2538,544 @@ def _rule_messages() -> list[tuple[str, tuple[str, ...]]]:
             if chunks:
                 found.append((node.name, chunks))
     return found
+
+
+def _rule_segments(expr) -> tuple[tuple[str, bool], ...]:
+    """The template of a message: its literal text and its placeholders.
+
+    A rule's identity has to survive the record's own values, so the
+    template keeps the literal parts and marks the parts that carry the
+    record's values as placeholders. The template is what tells one
+    rule's message from another's when the two share their first words.
+    """
+    import ast as _ast
+
+    if isinstance(expr, _ast.JoinedStr):
+        out: list[tuple[str, bool]] = []
+        for value in expr.values:
+            if isinstance(value, _ast.Constant) and isinstance(value.value, str):
+                out.append((value.value, False))
+            else:
+                out.append(("\x00", True))
+        return tuple(out)
+    if isinstance(expr, _ast.Constant) and isinstance(expr.value, str):
+        return ((expr.value, False),)
+    if isinstance(expr, _ast.BinOp) and isinstance(expr.op, _ast.Add):
+        return _rule_segments(expr.left) + _rule_segments(expr.right)
+    return (("\x00", True),)
+
+
+def _rule_specs() -> list[dict]:
+    """Every rule the validator can report, with the template of its message.
+
+    A rule is identified by its own template, not by its first words: two
+    rules that begin alike are two rules, and a fixture asserts one of
+    them by naming the text that is theirs.
+    """
+    import ast as _ast
+
+    tree = _ast.parse(Path(__file__).read_text())
+    specs: list[dict] = []
+    seen: set[tuple[str, str]] = set()
+    for node in _ast.walk(tree):
+        if not isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+            continue
+        if not (node.name.startswith("_check") or node.name in {"_req", "_text", "check_record"}):
+            continue
+        for sub in _ast.walk(node):
+            if not isinstance(sub, _ast.Call):
+                continue
+            if not isinstance(sub.func, _ast.Attribute) or sub.func.attr != "append":
+                continue
+            if not sub.args:
+                continue
+            segments = _rule_segments(sub.args[0])
+            literal = "".join(text for text, dynamic in segments if not dynamic)
+            key = (node.name, literal)
+            if key in seen:
+                continue
+            seen.add(key)
+            specs.append(
+                {
+                    "function": node.name,
+                    "segments": segments,
+                    "literal": literal,
+                    "chunks": _static_chunks(sub.args[0]),
+                }
+            )
+    return specs
+
+
+def _spec_pattern(spec: dict):
+    """The pattern that recognizes a rule's own message."""
+    import re
+
+    parts = []
+    for text, dynamic in spec["segments"]:
+        parts.append(".*?" if dynamic else re.escape(text))
+    return re.compile("".join(parts), re.S)
+
+
+def _compiled_specs(specs=None):
+    """The rules and the patterns that recognize their messages."""
+    specs = _rule_specs() if specs is None else specs
+    return [(index, spec, _spec_pattern(spec)) for index, spec in enumerate(specs)]
+
+
+def _message_owner(message: str, compiled) -> int | None:
+    """Which rule produced this message.
+
+    The most specific template that matches owns the message. When two
+    templates match equally well the message belongs to neither: an
+    ambiguous owner is reported rather than guessed, because a guess
+    here is what lets a rule nobody tests pass for a rule that is.
+    """
+    best = None
+    owners: list[int] = []
+    for index, spec, pattern in compiled:
+        if not pattern.search(message):
+            continue
+        weight = len(spec["literal"])
+        if best is None or weight > best:
+            best = weight
+            owners = [index]
+        elif weight == best:
+            owners.append(index)
+    if len(owners) != 1:
+        return None
+    return owners[0]
+
+
+def _expects_present(problems, expect: str) -> bool:
+    """Whether any of these problems carries the text the fixture names."""
+    return any(expect in message for message in problems)
+
+
+def _fixture_rows(base: dict, fixtures=None, compiled=None):
+    """What each fixture is rejected by, one row each.
+
+    The row carries the fixture's expected text and the problems the
+    validator reports about it. The battery is run once and the
+    switch-offs filter these rows, so every comparison is over the same
+    run.
+    """
+    import copy
+
+    rows = []
+    for field, group in (fixtures if fixtures is not None else REGRESSION_FIXTURES).items():
+        for label, mutate, expect in group:
+            rec = copy.deepcopy(base)
+            try:
+                mutate(rec)
+            except (KeyError, IndexError, TypeError):
+                continue
+            problems = list(check_record(rec, "self-test") or [])
+            rows.append((field, label, expect, tuple(problems)))
+    return tuple(rows)
+
+
+def _rows_without_key(rows, key: str):
+    """The rows with the messages that report one key's presence removed.
+
+    The requirement's own messages are the ones that report the key's
+    presence: the key is missing, empty, or whitespace only. A message that
+    merely names the key - a rule that reads it - is not the requirement's
+    own message and is not removed with it.
+    """
+    out = []
+    for field, label, expect, problems in rows:
+        kept = [message for message in problems if not _message_about_key(message, key)]
+        out.append((field, label, expect, tuple(kept)))
+    return out
+
+
+def _asserted_rules(rows, compiled) -> dict[int, list[int]]:
+    """Which rule each fixture asserts.
+
+    A fixture asserts the rule that owns the message its expected text
+    names. That attribution is what the old gate lacked: a rule that
+    fires beside another rule is not exercised by the fixture that
+    exercises the other one, so it has no assertion and the gate says so.
+    """
+    asserted: dict[int, list[int]] = {}
+    for row_index, (_field, _label, expect, problems) in enumerate(rows):
+        for message in problems:
+            if expect not in message:
+                continue
+            owner = _message_owner(message, compiled)
+            if owner is None:
+                continue
+            asserted.setdefault(owner, []).append(row_index)
+    return asserted
+
+
+def _unasserted_indices(base: dict, fixtures=None, compiled=None) -> list[int]:
+    """The rules no fixture names.
+
+    A rule the validator can report and no fixture asserts is a rule
+    that can be lost without anyone noticing.
+    """
+    specs = _rule_specs()
+    compiled = _compiled_specs(specs) if compiled is None else compiled
+    rows = _fixture_rows(base, fixtures, compiled)
+    asserted = _asserted_rules(rows, compiled)
+    return [index for index in range(len(specs)) if index not in asserted]
+
+
+def _unasserted_rules(base: dict, fixtures=None, compiled=None) -> list[dict]:
+    """The rules no fixture names, each with the text it produces."""
+    specs = _rule_specs()
+    compiled = _compiled_specs(specs) if compiled is None else compiled
+    return [specs[index] for index in _unasserted_indices(base, fixtures, compiled)]
+
+
+def _message_about_key(message: str, key: str) -> bool:
+    """Whether this message is the requirement's own check speaking.
+
+    The requirement's messages are the ones that report the key's presence:
+    the key is missing, empty, or whitespace only. A message that merely
+    names the key - a rule that reads it - is not the requirement's own
+    message and is not removed with it.
+    """
+    if f"'{key}'" not in message:
+        return False
+    return any(
+        form in message
+        for form in (
+            f"missing required key '{key}'",
+            f"'{key}' is empty",
+            f"'{key}' is whitespace only",
+        )
+    )
+
+
+def _disturbed_rows(rows, compiled) -> list[tuple[str, str, str, str]]:
+    """The rows whose expected text names more than one rule.
+
+    Switching one rule off removes that rule's own messages. A fixture
+    that names one rule must then lose its expected text, which is what
+    proves the fixture tests that rule and not another one. A fixture
+    whose expected text is carried by another rule's message as well does
+    not lose it, and the rule it names cannot be told apart from that
+    other rule by that fixture: the switch-off changes nothing about what
+    the fixture is rejected by. That is the shape the gate refuses.
+    """
+    specs = _rule_specs()
+    asserted = _asserted_rules(rows, compiled)
+    # The owner of each message is read once, not once per rule: the
+    # switch-off of a rule removes the messages it owns, and the owner of
+    # a message does not depend on which rule is being switched off.
+    owners = [
+        [_message_owner(message, compiled) for message in problems]
+        for _field, _label, _expect, problems in rows
+    ]
+    disturbed: list[tuple[str, str, str]] = []
+    for index, spec in enumerate(specs):
+        for row_index, (field, label, expect, problems) in enumerate(rows):
+            if not _expects_present(problems, expect):
+                continue
+            if row_index not in asserted.get(index, []):
+                continue
+            kept = [
+                message
+                for message, owner in zip(problems, owners[row_index])
+                if owner != index
+            ]
+            if _expects_present(kept, expect):
+                disturbed.append(
+                    (
+                        spec["function"],
+                        spec["literal"][:60],
+                        label,
+                        "the fixture's expected text is carried by another rule's message as well, "
+                        "so switching this rule off changes nothing about what the fixture is "
+                        "rejected by",
+                    )
+                )
+    return disturbed
+
+
+def _disturbed_key_rows(rows) -> list[tuple[str, str, str]]:
+    """The rows whose expected text survives a requirement's switch-off.
+
+    Switching a requirement's check off removes the messages that report
+    that requirement's presence - the ones that say the key is missing,
+    empty or whitespace only. A fixture that names one of them must then
+    lose its expected text, which is what proves the fixture tests that
+    requirement. A
+    fixture whose expected text is carried by another message as well does
+    not lose it, and the requirement it names cannot be told apart from the
+    other one by that fixture: the switch-off changes nothing about what
+    the fixture is rejected by. That is the shape the gate refuses.
+    """
+    disturbed: list[tuple[str, str, str]] = []
+    for function, key, _lineno, _end, _helper in _rule_call_sites():
+        mutated = _rows_without_key(rows, key)
+        for index, (_field, label, expect, problems) in enumerate(rows):
+            if not _expects_present(problems, expect):
+                continue
+            owned = any(
+                _message_about_key(message, key) and expect in message for message in problems
+            )
+            if not owned:
+                continue
+            if _expects_present(mutated[index][3], expect):
+                disturbed.append(
+                    (
+                        f"{function} {key}",
+                        label,
+                        "the fixture's expected text is carried by another message as well, so "
+                        "switching this requirement's check off changes nothing about what the "
+                        "fixture is rejected by",
+                    )
+                )
+    return disturbed
+
+
+def _ambiguous_key_row(rows):
+    """A row whose expected text two requirements' messages carry at once.
+
+    The witness the requirement-level switch-off needs: over a battery
+    where every fixture names one message, the switch-off has nothing to
+    refuse, and a gate with nothing to refuse is not a gate.
+    """
+    import itertools
+
+    keys = {key for _function, key, _lineno, _end, _helper in _rule_call_sites()}
+    messages: list[tuple[str, str]] = []
+    for _field, _label, _expect, problems in rows:
+        for message in problems:
+            for key in keys:
+                if _message_about_key(message, key):
+                    messages.append((message, key))
+                    break
+    for phrase in ("missing required key", "is empty", "is whitespace only"):
+        carrying = [(message, key) for message, key in messages if phrase in message]
+        for (first, first_key), (second, second_key) in itertools.combinations(carrying, 2):
+            if first_key != second_key:
+                return (
+                    "witness",
+                    "a fixture whose expected text names two requirements",
+                    phrase,
+                    (first, second),
+                )
+    return None
+
+
+def _rows_without_call_site(base: dict, site, fixtures=None):
+    """The rows the fixture battery produces with one call site's check off.
+
+    The check is switched off at run time rather than in the source, so the
+    validator that runs is the one in the tree and the mutation is the only
+    difference between the two runs. The unit is the CALL SITE - the place in
+    the validator's own source where the key is required, named by the
+    function, the key, the lines it is written on and the helper that makes
+    it - and not the key: two calls that enforce the same key in different
+    functions produce the same message text, and two calls in ONE function
+    that enforce the same key are two calls, so only the call site tells
+    them apart.
+
+    The switch-off is MESSAGE-LOCAL and VALUE-PRESERVING. The call still
+    runs and still returns the value it returned before, so the checks that
+    read that value keep running and keep reporting; only the messages the
+    call itself produced are dropped. An earlier version SKIPPED the call,
+    which changed the value the caller saw: the checks that read it stopped
+    running, their messages vanished as well, and a fixture that exercised
+    one of those checks was read as exercising this one. The gate measured
+    a difference that was not the difference it claimed to measure.
+    """
+    import copy
+
+    function, key, lineno, end_lineno, helper = site
+    original_text = globals()["_text"]
+    original_req = globals()["_req"]
+    sink: list[str] = []
+
+    def at_site(frame) -> bool:
+        return (
+            frame.f_code.co_name == function
+            and lineno <= frame.f_lineno <= end_lineno
+        )
+
+    def text(obj, k, where, problems, _original=original_text):
+        if helper == "_text" and at_site(sys._getframe(1)) and k == key:
+            _original(obj, k, where, sink)
+            return
+        return _original(obj, k, where, problems)
+
+    def req(obj, k, where, problems, _original=original_req):
+        if helper == "_req" and at_site(sys._getframe(1)) and k == key:
+            return _original(obj, k, where, sink)
+        return _original(obj, k, where, problems)
+
+    globals()["_text"] = text
+    globals()["_req"] = req
+    try:
+        rows = []
+        for field, group in (fixtures if fixtures is not None else REGRESSION_FIXTURES).items():
+            for label, mutate, expect in group:
+                rec = copy.deepcopy(base)
+                try:
+                    mutate(rec)
+                except (KeyError, IndexError, TypeError):
+                    continue
+                problems = tuple(check_record(rec, "self-test") or [])
+                rows.append((field, label, expect, problems))
+        return tuple(rows)
+    finally:
+        globals()["_text"] = original_text
+        globals()["_req"] = original_req
+
+
+def _scenario_without_call_site_fixtures(base: dict) -> dict:
+    """A fixture table with the fixtures that exercise one call removed.
+
+    The witness the requirement-level gate needs: the call is switched off
+    in turn, the fixtures that notice it going away are dropped, and the
+    call is exercised by nobody, so the gate has to report it.
+    """
+    import copy
+
+    baseline = _rows_without_call_site(base, ("\x00no-call", "\x00no-call", -1, -1, "\x00"))
+    for site in _rule_call_sites():
+        switched = _rows_without_call_site(base, site)
+        dropped = {
+            (row[0], row[1]) for row, other in zip(baseline, switched) if _notices(row, other)
+        }
+        if dropped:
+            table = copy.deepcopy(REGRESSION_FIXTURES)
+            for name, group in table.items():
+                table[name] = [fixture for fixture in group if (name, fixture[0]) not in dropped]
+            return table
+    return copy.deepcopy(REGRESSION_FIXTURES)
+
+
+def _scenario_without_asserting_fixture(base: dict) -> dict:
+    """A fixture table in which one rule is asserted by no fixture.
+
+    The witness the rule-level gate needs: the fixture that names the rule
+    is dropped, and the rule is then reported by no fixture that names it.
+    """
+    import copy
+
+    compiled = _compiled_specs()
+    rows = _fixture_rows(base)
+    asserted = _asserted_rules(rows, compiled)
+    for row_indices in asserted.values():
+        if len(row_indices) != 1:
+            continue
+        field, label, _expect, _problems = rows[row_indices[0]]
+        table = copy.deepcopy(REGRESSION_FIXTURES)
+        table[field] = [fixture for fixture in table[field] if fixture[0] != label]
+        return table
+    return copy.deepcopy(REGRESSION_FIXTURES)
+
+
+def _scenario_with_ambiguous_rule() -> dict:
+    """A fixture table in which one fixture's expected text names two rules.
+
+    The witness the rule attribution gate needs: the expected text is
+    carried by two rules' messages at once, so the rule it names cannot be
+    told apart from the other one by that fixture.
+    """
+    import copy
+
+    table = copy.deepcopy(REGRESSION_FIXTURES)
+    table["cases"] = list(table["cases"]) + [
+        (
+            "a scenario fixture whose expected text names two rules",
+            lambda r: r["cases"].__setitem__(0, "first"),
+            "the case",
+        )
+    ]
+    return table
+
+
+def _scenario_with_ambiguous_requirement() -> dict:
+    """A fixture table in which one fixture's expected text names two requirements.
+
+    The witness the requirement attribution gate needs: the expected text is
+    carried by two keys' messages at once, so the requirement it names cannot
+    be told apart from the other one by that fixture.
+    """
+    import copy
+
+    table = copy.deepcopy(REGRESSION_FIXTURES)
+    table["cases"] = list(table["cases"]) + [
+        (
+            "a scenario fixture whose expected text names two requirements",
+            lambda r: (r["cases"][0].__setitem__("id", ""), r.__setitem__("documents", [])),
+            "is empty",
+        )
+    ]
+    return table
+
+
+def _notices(baseline_row, switched_row) -> bool:
+    """Whether a fixture notices a check being switched off.
+
+    A fixture notices when the text it expects is carried by a message the
+    check produced and is carried by no message once the check is off.
+    """
+    _field, _label, expect, problems = baseline_row
+    if not _expects_present(problems, expect):
+        return False
+    return not _expects_present(switched_row[3], expect)
+
+
+def _requirement_coverage_failures(base: dict, fixtures=None) -> list[str]:
+    """The call sites no fixture exercises.
+
+    Every call the validator makes is switched off in turn, and the
+    fixtures have to notice. A call that no fixture notices is a check that
+    can be lost without anyone noticing, and it is reported by the place it
+    is made - the function, the key, the lines and the helper - because
+    neither the key nor the function and the key together tell two calls
+    apart.
+
+    The switch-off is message-local and value-preserving: the call still
+    runs and still returns what it returned, so the checks that read that
+    value keep reporting, and the only messages that go away are the ones
+    the call itself produced. A fixture notices a call when the text it
+    expects was carried by a message this call produced and by no message
+    that is left once the call is off.
+    """
+    baseline = _rows_without_call_site(base, ("\x00no-call", "\x00no-call", -1, -1, "\x00"), fixtures)
+    failures: list[str] = []
+    for site in _rule_call_sites():
+        switched = _rows_without_call_site(base, site, fixtures)
+        if not any(_notices(row, other) for row, other in zip(baseline, switched)):
+            failures.append(f"{site[0]}: {site[1]} (line {site[2]}, {site[4]})")
+    return failures
+
+
+def _ambiguous_row(rows, compiled):
+    """A row whose expected text two rules' messages carry at once.
+
+    The witness the mutation gate needs: over a battery where every
+    fixture names one rule, the gate has nothing to refuse, and a gate
+    with nothing to refuse is not a gate. This builds the shape that
+    makes it refuse.
+    """
+    import itertools
+
+    messages: list[tuple[str, int]] = []
+    for _field, _label, _expect, problems in rows:
+        for message in problems:
+            owner = _message_owner(message, compiled)
+            if owner is not None and (message, owner) not in messages:
+                messages.append((message, owner))
+    for (first, first_owner), (second, second_owner) in itertools.combinations(messages, 2):
+        if first_owner == second_owner:
+            continue
+        shared = ""
+        for start in range(len(first)):
+            for end in range(start + max(len(shared), 1), len(first) + 1):
+                if first[start:end] in second and len(first[start:end]) > len(shared):
+                    shared = first[start:end]
+        if len(shared) >= 10:
+            return ("witness", "a fixture whose expected text names two rules", shared, (first, second))
+    return None
 
 
 def _fixtures_digest(fixtures) -> str:
@@ -1986,10 +3145,20 @@ def _fixture_table_differences(table: dict, expected) -> list[str]:
 # second entry of the same name override the first, and the defect this
 # exists to catch would be in the shape as well as in the table.
 EXPECTED_FIXTURE_GROUPS: list[tuple[str, int, str]] = [
-    ("kind", 2, "1fc4a5a62139"),
+    ("kind", 2, "58c53e628eab"),
     ("id", 2, "7faf0d26c413"),
     ("resolves_to", 1, "5a6941b6d851"),
     ("verdict", 1, "7819dd454142"),
+    ("document", 1, "d8f721cd83a9"),
+    ("document_quote", 1, "ab48d51802eb"),
+    ("derivation_output", 5, "612065d3c803"),
+    ("out_of_scope_site", 1, "a7e80206ba26"),
+    ("count", 3, "d72f8c2791b1"),
+    ("claims", 6, "c51f1c5ce8f9"),
+    ("claim", 1, "4f51b826a484"),
+    ("measurement", 1, "00ed45abb0b7"),
+    ("disposition", 5, "fa6e24026630"),
+    ("disposition_note", 1, "1e3da99ff94e"),
     ("status", 1, "57ad7f6431bc"),
     ("answer", 1, "f0cac7f88d57"),
     ("object", 2, "c50271115444"),
@@ -2000,15 +3169,15 @@ EXPECTED_FIXTURE_GROUPS: list[tuple[str, int, str]] = [
     ("scope", 1, "77ff1e2ab3d4"),
     ("rule_subject", 1, "5145eccc90c5"),
     ("qualifiers_present", 2, "feb01c16e699"),
-    ("cases", 5, "7669a7f72709"),
+    ("cases", 5, "3d113398988d"),
     ("symbols", 1, "b4f6cd6ed25f"),
-    ("surface_added", 3, "006dcb2f98ce"),
-    ("sweep", 3, "59ba8ef57de0"),
-    ("conflicts_checked", 3, "871647e65ac1"),
-    ("class_sweep", 3, "a94d3f4f4835"),
+    ("surface_added", 4, "ccf1d7e9dc85"),
+    ("sweep", 3, "a8ce028ca31d"),
+    ("conflicts_checked", 4, "a701148b2761"),
+    ("class_sweep", 3, "71883839bc12"),
     ("objects_touched", 3, "ddbc49247bbe"),
     ("divergence", 3, "7cd446acc658"),
-    ("out_of_scope", 3, "e2b014651abb"),
+    ("out_of_scope", 3, "0d9f6f9ccce9"),
     ("reason", 1, "771643ca372c"),
     ("predicates_note", 1, "a98cb29a6303"),
     ("symbols_note", 1, "0c1ec5e220b7"),
@@ -2029,7 +3198,7 @@ EXPECTED_FIXTURE_GROUPS: list[tuple[str, int, str]] = [
     ("surface", 1, "b1f47739ab0a"),
     ("bypass_attempted", 1, "4edf409d0d9b"),
     ("party", 1, "ce0d8f73fd03"),
-    ("party_holds", 2, "604b026f5a49"),
+    ("party_holds", 3, "26004bcc98ad"),
     ("party_holds_object", 2, "8a6e2c45e588"),
     ("sweep_method", 1, "ddf668a00132"),
     ("asserts", 1, "34559a92f821"),
@@ -2040,13 +3209,13 @@ EXPECTED_FIXTURE_GROUPS: list[tuple[str, int, str]] = [
     ("derivation", 1, "7d5fb9307224"),
     ("result", 1, "71439a40ab8d"),
     ("members", 4, "42c0c7be7003"),
-    ("layers", 2, "60bfabfe3f0b"),
+    ("layers", 2, "9d48be1332b5"),
     ("layers_note", 1, "ff83ec720122"),
     ("layer", 1, "b6400c391e5c"),
     ("binds", 1, "5eed37e397d6"),
     ("shared_mechanism", 1, "1a4b86144a73"),
     ("implementations", 3, "d5e6f349fafb"),
-    ("falsification", 4, "df186cc2e17a"),
+    ("falsification", 4, "5dba5a400552"),
     ("case", 2, "5a4a72a56029"),
     ("check", 1, "e89be1099328"),
     ("witness", 1, "9ecffd274780"),
@@ -2213,10 +3382,72 @@ CITATION_FIXTURES: list[tuple[str, bool]] = [
 ]
 
 
-def cmd_self_test() -> int:
-    """A gate that cannot fail is not a gate. Prove every rule can reject."""
+def _rule_call_sites() -> list[tuple[str, str, int, int, str]]:
+    """Every check the validator makes, as the call sites a mutation names.
+
+    The unit of the coverage gate is a rule, and a rule's identity is the
+    message it produces. The unit of the mutation gate is the CALL that
+    produces it - the place in the validator's own source where a key is
+    required - because that is the unit that can be switched off.
+
+    A call is named by the function it is made in, the key it requires, the
+    lines it is written on and the helper that makes it. The lines and the
+    helper are part of the name because two calls in ONE function that
+    require the same key are two calls, and a gate that reads the function
+    and the key alone cannot tell them apart: a check added under a key
+    another check in the same function already enforces is invisible to it.
+    """
+    import ast as _ast
+
+    tree = _ast.parse(Path(__file__).read_text())
+    sites: list[tuple[str, str, int, int, str]] = []
+    for node in _ast.walk(tree):
+        if not isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+            continue
+        if not (node.name.startswith("_check") or node.name == "check_record"):
+            continue
+        for sub in _ast.walk(node):
+            if not isinstance(sub, _ast.Call):
+                continue
+            if not isinstance(sub.func, _ast.Name) or sub.func.id not in {"_text", "_req"}:
+                continue
+            if len(sub.args) < 2:
+                continue
+            key = sub.args[1]
+            if isinstance(key, _ast.Constant) and isinstance(key.value, str):
+                end = getattr(sub, "end_lineno", sub.lineno) or sub.lineno
+                site = (node.name, key.value, sub.lineno, end, sub.func.id)
+                if site not in sites:
+                    sites.append(site)
+    return sites
+
+
+def _aliased_rules(rules) -> list[tuple[tuple[str, ...], list[str]]]:
+    """The rules that produce the same message as another rule.
+
+    A fixture asserts one message. Two rules that produce the same message
+    cannot both be tested by one fixture, and the one that is not is the
+    one that can be lost without anyone noticing - so the rules must not
+    share their message text.
+    """
+    seen: dict[tuple[str, ...], list[str]] = {}
+    for function, chunks in rules:
+        seen.setdefault(chunks, []).append(function)
+    return [(chunks, fns) for chunks, fns in seen.items() if len(fns) > 1]
+
+
+def cmd_self_test(fixtures=None, _witnesses=True) -> int:
+    """A gate that cannot fail is not a gate. Prove every rule can reject.
+
+    The fixture table can be given, so that a scenario table can be run
+    through the whole command: a gate is witnessed by the command it
+    lives in refusing a shape that gate exists for, and a witness that
+    calls the gate's helper directly proves only the helper.
+    """
     import copy
 
+    if fixtures is None:
+        fixtures = REGRESSION_FIXTURES
     differences = _fixture_table_differences(REGRESSION_FIXTURES, EXPECTED_FIXTURE_GROUPS)
     if differences:
         # The table as it stands is not the table the shape names, so the
@@ -2400,8 +3631,8 @@ def cmd_self_test() -> int:
     # fails on a synthetic shape is not a gate against that defect.
     fixture_count = 0
     wrong_rule = []
-    for field, fixtures in REGRESSION_FIXTURES.items():
-        for label, mutate, expect in fixtures:
+    for field, group in fixtures.items():
+        for label, mutate, expect in group:
             fixture_count += 1
             rec = copy.deepcopy(base)
             try:
@@ -2437,6 +3668,24 @@ def cmd_self_test() -> int:
                 "documented boundary drift."
             )
             return 2
+
+    # The requirement level of the coverage gate. The unit is the CALL the
+    # validator makes - the place in its own source where a key is
+    # required - and not the key: two calls that enforce the same key in
+    # different functions produce the same message text, so a check added
+    # under a key another check already enforces is invisible to a gate
+    # that reads the key alone. Every call is switched off in turn and the
+    # fixtures have to notice.
+    gate_failures: list[tuple[str, list[str]]] = []
+    requirement_failures = _requirement_coverage_failures(base, fixtures)
+    if requirement_failures:
+        gate_failures.append(
+            (
+                "these checks are enforced at a call no fixture exercises. A check nobody "
+                "exercises is a check that can be lost without anyone noticing:",
+                [f"call: {site}" for site in requirement_failures],
+            )
+        )
 
     # Every requirement the validator makes must carry at least one fixture.
     # The keys come from the validator's own source, so a rule added to a
@@ -2484,6 +3733,78 @@ def cmd_self_test() -> int:
             print(f"FAIL: the validator rejected a legal record - {label}: {problems[0]!r}")
             return 2
 
+    # The claims read-back is an enforcement point of its own: a claim whose
+    # own document does not carry its sentence must be reported absent. The
+    # witness is a record built for the purpose, so that deleting the
+    # helper would leave this self-test green and be noticed.
+    synthetic = {
+        "claims": [
+            {
+                "document": "CLAUDE.md",
+                "document_quote": "a sentence the document does not carry at all",
+            },
+            {
+                "document": "CLAUDE.md",
+                "document_quote": "**Stop growing the author side.**",
+            },
+        ]
+    }
+    ok, absent_lines, unread_lines, drift_lines = _verify_claim_quotes(
+        synthetic, "synthetic", "pending", REPO
+    )
+    if not absent_lines:
+        print(
+            "FAIL: the claims read-back did not report a claim whose own document does not carry "
+            "its sentence. A rule that is not exercised is a rule that can be lost."
+        )
+        return 2
+    if unread_lines or drift_lines:
+        print(
+            f"FAIL: the claims read-back reported a witness it should not have: "
+            f"{unread_lines or drift_lines}"
+        )
+        return 2
+    if ok != 1:
+        print(f"FAIL: the claims read-back verified {ok} witness quote(s), expected 1")
+        return 2
+
+    # The document quote is read back from the claim's own document, and that
+    # reading has to be able to fail in three ways: a sentence that is there
+    # must verify, a sentence that is not there must be reported absent, and a
+    # document that cannot be read must be reported unreadable rather than
+    # passed. The witnesses are built in a temporary directory, so the check
+    # does not depend on a document in the tree that a later edit would move.
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "doc.md").write_text("the sentence the document makes the claim with\n")
+        witnesses = [
+            (
+                "a sentence the document carries",
+                {"document": "doc.md", "document_quote": "the sentence the document makes the claim with"},
+                "ok",
+            ),
+            (
+                "a sentence the document does not carry",
+                {"document": "doc.md", "document_quote": "a sentence the document does not carry"},
+                "absent",
+            ),
+            (
+                "a document that cannot be read",
+                {"document": "missing.md", "document_quote": "a sentence of any kind"},
+                "unreadable",
+            ),
+        ]
+        for label, entry, want in witnesses:
+            verdict, detail = _document_quote_verdict(entry, root)
+            if verdict != want:
+                print(
+                    f"FAIL: the document quote witness {label!r} returned {verdict!r}, "
+                    f"expected {want!r} ({detail!r})"
+                )
+                return 2
+
     # The corpus-level false-positive measurement: citations that are sound
     # must verify. A stricter gate that rejects sound citations is not
     # stricter, it is wrong.
@@ -2493,33 +3814,213 @@ def cmd_self_test() -> int:
             print(f"FAIL: a sound citation did not verify - {authority}: {detail!r}")
             return 2
 
-    # Coverage over rules, not keys. Every message the validator can produce
-    # must be produced by some fixture, so a rule added under a key that
-    # already has a fixture cannot ship untested.
-    produced: list[str] = []
-    for rec in [base]:
-        pass
-    for label, mutate in list(mutations.items()) + [
-        (label, mutate) for field, fixtures in REGRESSION_FIXTURES.items() for label, mutate, _ in fixtures
-    ]:
-        rec = copy.deepcopy(base)
+    # Coverage over rules, not keys, and by attribution rather than by
+    # co-firing. Every rule the validator can report must be asserted by a
+    # fixture that names its own message. A rule that fires beside another
+    # rule is produced by that other rule's fixture, so the old coverage
+    # gate was satisfied while nothing tested the rule that fired beside
+    # it - and the rule could be deleted with the self-test still green.
+    compiled = _compiled_specs()
+    unasserted = _unasserted_rules(base, fixtures=fixtures, compiled=compiled)
+    if unasserted:
+        gate_failures.append(
+            (
+                "these rules are reported by no fixture that names them. A rule that fires "
+                "beside another rule is not exercised by the fixture that exercises the other "
+                "one, so a rule nobody asserts can be lost without anyone noticing:",
+                [f"{spec['function']}: {spec['literal'][:60]}" for spec in unasserted],
+            )
+        )
+
+    # The gate is a MUTATION gate: every rule is switched off in turn, and
+    # the fixtures have to notice. The switch-off removes that rule's own
+    # messages - the ones its own template recognizes - so two rules that
+    # share their opening words do not take each other's messages with
+    # them, and the fixture that asserts a rule is the one that has to
+    # notice it going away.
+    battery_rows = _fixture_rows(base, fixtures, compiled)
+    disturbed = _disturbed_rows(battery_rows, compiled)
+    if disturbed:
+        gate_failures.append(
+            (
+                "a fixture's expected text names more than one rule, so the rule it names "
+                "cannot be told apart from the other one by that fixture:",
+                [f"{function}: {literal}: {label}: {why}" for function, literal, label, why in disturbed],
+            )
+        )
+
+    # The mutation gate needs a witness of its own: a check that cannot fail
+    # is not a gate. Over a battery where every fixture names one rule the
+    # gate has nothing to refuse, so the witness is a row whose expected
+    # text two rules' messages carry at once - the shape the gate refuses.
+    witness = _ambiguous_row(battery_rows, compiled)
+    if witness is None:
+        print(
+            "FAIL: the battery holds no two messages that share a text, so the mutation gate's "
+            "refusal cannot be exercised. A gate whose refusal cannot be reached is not a gate."
+        )
+        return 2
+    if not _disturbed_rows(battery_rows + (witness,), compiled):
+        print(
+            "FAIL: the mutation gate did not report a fixture whose expected text names two "
+            "rules. A gate that cannot fail on the shape it exists for is not a gate."
+        )
+        return 2
+
+    # The requirement-level switch-off needs a witness of its own, for the
+    # same reason: over a battery where every fixture names one message it
+    # has nothing to refuse.
+    key_witness = _ambiguous_key_row(battery_rows)
+    if key_witness is None:
+        print(
+            "FAIL: the battery holds no two requirement messages that share a text, so the "
+            "requirement-level switch-off cannot be exercised. A gate whose refusal cannot be "
+            "reached is not a gate."
+        )
+        return 2
+    if not _disturbed_key_rows(battery_rows + (key_witness,)):
+        print(
+            "FAIL: the requirement-level switch-off did not report a fixture whose expected text "
+            "names two requirements. A gate that cannot fail on the shape it exists for is not a "
+            "gate."
+        )
+        return 2
+
+    # The same switch-off at the level of the requirement: every required
+    # key the validator enforces is switched off in turn, and the fixture
+    # that names that key's own message has to notice it going away.
+    disturbed_sites = _disturbed_key_rows(battery_rows)
+    if disturbed_sites:
+        gate_failures.append(
+            (
+                "a fixture's expected text is carried by another message as well, so the "
+                "requirement it names cannot be told apart from the other one by that fixture:",
+                [f"{site}: {label}: {why}" for site, label, why in disturbed_sites],
+            )
+        )
+
+    if gate_failures:
+        print("FAIL: the self-test found checks it cannot pass with:")
+        for heading, reasons in gate_failures:
+            print(f"  {heading}")
+            for reason in reasons:
+                print(f"    {reason}")
+        return 2
+
+    # The loader must refuse a record that states a key twice: a plain parse
+    # keeps the last value, so a record can carry two counts and the check
+    # reads one of them and reports the record as complete.
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        duplicate = Path(tmp_dir) / "duplicate.yaml"
+        duplicate.write_text("id: x\ncount: 1\ncount: 2\n")
         try:
-            mutate(rec)
-        except (KeyError, IndexError, TypeError):
-            continue
-        produced.extend(check_record(rec, "self-test"))
-    uncovered_rules = []
-    for where_rule, chunks in _rule_messages():
-        if not any(all(chunk in message for chunk in chunks) for message in produced):
-            uncovered_rules.append(f"{where_rule}: {chunks[0][:60]}")
-    if uncovered_rules:
-        print("FAIL: these rules produce a problem no fixture exercises:")
-        for rule in uncovered_rules:
-            print(f"  {rule}")
+            load(duplicate)
+        except Unverifiable:
+            pass
+        else:
+            print(
+                "FAIL: the loader read a record that states a key twice. A record whose earlier "
+                "value is invisible cannot be checked, and the check must refuse it."
+            )
+            return 2
+
+    # The gate needs a witness of its own: a check that cannot fail is not a
+    # gate. The witness is a fixture table with one fixture removed, and the
+    # gate must then report the rule that fixture asserted - if it does not,
+    # the comparison cannot tell an asserted rule from an unasserted one.
+    # The witness removes every fixture that asserts one chosen rule - the
+    # rule with the fewest fixtures asserting it - and the gate must then
+    # report that rule. Removing one fixture is not enough when two
+    # fixtures assert the same rule.
+    witness_rows = _fixture_rows(base, compiled=compiled)
+    witness_asserted = _asserted_rules(witness_rows, compiled)
+    if not witness_asserted:
+        print(
+            "FAIL: no fixture asserts any rule. The coverage gate cannot see anything, so it "
+            "would pass anything."
+        )
+        return 2
+    witness_rule = min(witness_asserted, key=lambda index: len(witness_asserted[index]))
+    witness_labels = {witness_rows[row][1] for row in witness_asserted[witness_rule]}
+    reduced = {
+        name: [f for f in group if f[0] not in witness_labels]
+        for name, group in REGRESSION_FIXTURES.items()
+    }
+    if witness_rule not in _unasserted_indices(base, reduced, compiled=compiled):
+        print(
+            "FAIL: the coverage gate did not notice the fixtures that were removed. A gate that "
+            "cannot fail on the shape it exists for is not a gate."
+        )
+        return 2
+
+
+    # The rules must not share their message text, because a fixture asserts
+    # one message: two rules that produce the same message cannot both be
+    # tested, and the one that is not is the one that can be lost. The
+    # comparison needs a witness of its own - a pair of rules that share a
+    # message must be reported.
+    aliased = _aliased_rules(_rule_messages())
+    if aliased:
+        print(
+            "FAIL: these rules produce the same message, so a fixture can assert only one of "
+            "them and the other can be lost without anyone noticing:"
+        )
+        for chunks, functions in aliased:
+            print(f"  {chunks[0][:60]}: {functions}")
+        return 2
+    if not _aliased_rules([("a", ("same message",)), ("b", ("same message",))]):
+        print(
+            "FAIL: the aliased-rule comparison did not see two rules that share a message. A "
+            "check that cannot fail on the shape it exists for is not a check."
+        )
         return 2
 
     citation_failures = [label for label, ok in CITATION_FIXTURES if not ok]
     undetected.extend(f"citation: {label}" for label in citation_failures)
+
+    # Every gate needs a witness of its own: a check that cannot fail is
+    # not a check. Each gate is witnessed by the WHOLE command refusing a
+    # shape that gate exists for, so deleting the gate's refusal leaves the
+    # self-test red. A witness that calls the gate's helper directly proves
+    # only the helper, and the helper is not what the self-test runs.
+    if _witnesses:
+        import contextlib
+        import io
+
+        scenarios = [
+            (
+                "requirement-level gate",
+                _scenario_without_call_site_fixtures(base),
+                "these checks are enforced at a call no fixture exercises",
+            ),
+            (
+                "rule-level gate",
+                _scenario_without_asserting_fixture(base),
+                "these rules are reported by no fixture that names them",
+            ),
+            (
+                "rule attribution gate",
+                _scenario_with_ambiguous_rule(),
+                "a fixture's expected text names more than one rule",
+            ),
+            (
+                "requirement attribution gate",
+                _scenario_with_ambiguous_requirement(),
+                "a fixture's expected text is carried by another message as well",
+            ),
+        ]
+        for label, table, phrase in scenarios:
+            buffer = io.StringIO()
+            with contextlib.redirect_stdout(buffer):
+                code = cmd_self_test(table, _witnesses=False)
+            if code == 0 or phrase not in buffer.getvalue():
+                print(
+                    f"FAIL: the self-test did not refuse the shape the {label} exists for. A gate "
+                    "that cannot fail is not a gate, and a gate nobody watches is not a gate."
+                )
+                return 2
 
     if undetected or wrong_rule:
         print("FAIL: the validator did NOT reject these violations:")
@@ -2541,7 +4042,8 @@ def cmd_self_test() -> int:
     print(f"self-test ok: all {len(KNOWN_LIMITS)} documented limits still hold")
     print(
         f"self-test ok: all {len(_rule_messages())} rules the validator can report are exercised "
-        "by a fixture"
+        "by a fixture, by the message they produce - two rules may not share that message, so "
+        "every rule has one of its own, and the limits are written down in CLAUDE.md"
     )
     print(f"self-test ok: all {len(CITATION_FIXTURES)} citation fixtures held")
     print(f"self-test ok: the landed/pending classifier returned all {len(expected)} expected states")
@@ -2571,9 +4073,14 @@ def cmd_new(record_id: str) -> int:
             "derivation": "",
             "result": "",
             "members": [],
+            "count": 0,
+            "derivation_output": [],
             "layers": [],
             "layers_note": "",
         },
+        # The substantive claims the changed documents make about the tree and
+        # the corpus, each with the source it rests on and how it was measured.
+        "claims": [],
         # Each refusal the mechanism adds carries a test that reaches it: the
         # case whose branch the witness reaches, the check, the observation
         # that shows it reaches that branch, and what happened when the check

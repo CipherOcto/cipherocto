@@ -1,0 +1,2209 @@
+id: 2026-12-11-protocol-claims-and-dispositions
+kind: mechanism
+
+object: >
+  The fix protocol's requirement that a record state the claims its changed
+  documents make, that every class sweep finding say what the batch did about
+  it, that every closure state the search its members were derived by and the
+  places that search yielded, that every claim name the sentence in its own
+  document that makes it, and that the validator's own coverage gate be a
+  mutation gate — the rules added after the DID wire form batch, whose second
+  lens round found three false claims in the documents and one finding the
+  record parked, and after this batch, whose first lens round found a rule
+  that shipped with no fixture able to catch its removal.
+
+acceptance: >
+  A record under the current schema carries a closure whose count is the size
+  of its own member list, a closure whose derivation states the search and
+  not the members and carries the places that search yielded, of which every
+  member is one, a claims list in which every claim names the document it is
+  about, the sentence in that document that makes the claim, the source it
+  rests on and how it was measured, and a disposition on every class sweep
+  finding that says whether the batch superseded the finding, left it standing
+  as a residual, declared it out of scope, or found no instance at all — and
+  a finding the record does not reconcile is refused; and every check the
+  validator's rules cover is switched off in turn by the self-test, and a
+  check that no fixture notices is refused; and a rule is attributed to the fixture
+  that names its message, so a rule that fires beside another rule is not
+  covered by that other rule's fixture; and two rules may not produce the same
+  message, so that every rule a fixture asserts is the rule the fixture
+  tests; and a claim's document quote is a sentence of at least four words
+  and twenty characters, read back from the document the claim is about.
+
+acceptance_test: >
+  The validator's own source was read for the rules it enforces, and each new
+  rule was exercised by a fixture that plants the shape the defect took. A
+  closure whose count says 9 above a list of one member is refused with the
+  count message; a claim with no source is refused; a class sweep finding
+  with no disposition is refused; a finding the record does not reconcile is
+  refused with the reconciliation message, in each of the three dispositions
+  that require one, including a claim with no source and a claim whose source
+  names no sentence, so that removing the rule that refuses either turns the
+  self-test red. The self-test plants 136 fixtures and reports that all 68
+  rules the validator can report are exercised by one, so none of the new
+  rules ships untested, and it now switches every check off in turn and
+  requires the fixtures to notice: on its first run the mutation gate found
+  four checks no fixture covered — the requirement that a MUST surface names
+  what its party holds, the requirement that an out-of-scope note names its
+  site, the requirement that a surface's kind is one of the enum, and the
+  refusal of a conflict the record calls incompatible — and all four now
+  have fixtures. A closure whose members are not
+  among the places its derivation yielded is refused; a derivation that writes
+  a member down is refused; a claim that names no sentence in its own
+  document is refused, and a claim whose document does not carry that
+  sentence is caught by the quote verifier. The mutation gate now switches
+  each rule off in turn by removing that rule's own messages from the
+  problems each fixture is rejected by, so a rule that leaves its fixture
+  rejected by another rule is still seen; it found four checks no fixture
+  covered, and
+  the rules that produced the same message were made distinct so that every
+  rule has a message of its own. The gate then attributes each rule to the
+  fixture that names its message: the rule's identity is the template of its
+  message, and a fixture asserts the rule that owns the message its expected
+  text names. Measured: a rule added beside the sweep rule, with a message
+  of its own, was reported as covered before this change and stayed green
+  when the rule was deleted; it is now reported as a rule no fixture
+  asserts, and the self-test exits 2 naming it. Switching a rule off removes
+  the messages that rule owns and no other rule's, so the two closure rules
+  that share their opening words are switched off one at a time and neither
+  takes the other's messages with it. The required keys are switched off in
+  turn as well, and that switch-off removes the messages that report the
+  key's presence - the ones that say the key is missing, empty or whitespace
+  only - and leaves the rules that read the key alone, so what is measured is
+  the requirement's own check and not what depends on it. The mutation gate's
+  refusal is the shape where a fixture's expected text is carried by two
+  rules' messages at once, so the rule it names cannot be told apart from
+  the other one by that fixture; over the shipped battery every fixture
+  names one rule and the gate has nothing to refuse, so the self-test builds
+  that shape and requires the gate to report it. The gate's witness is a row
+  the self-test constructs from two rules' messages that share a text. The claims read-back is a function and not
+  a block inside the verifier, and the self-test exercises it with a record
+  built for the purpose, so that deleting it would be noticed. The DID wire
+  form record was rewritten to carry the new fields, and the check reports
+  its only remaining residuals as the nine incompatible verdicts and the
+  divergence that are human decisions.
+
+documents:
+  - scripts/fix-protocol.py
+  - CLAUDE.md
+
+closure:
+  universe: >
+    Every place the new rules are enforced, and every place the requirement
+    they add is stated to the author of a record. A rule that is enforced but
+    not stated ships a requirement nobody knows about, and a requirement that
+    is stated but not enforced is a shape, not a rule — the defect class this
+    protocol has already paid for twice.
+  derivation: >
+    Three searches, each stated so that it can be run again. First, the
+    validator's own source, read for every rule it reports and the place each
+    rule is enforced at, which is where a new rule has to be enforced and
+    where the checks the mutation gate switches off are found. Second, the
+    CLAUDE.md sections that state to the author of a record what the protocol
+    asks of them: the field table, the patterns, the documented limits, and
+    the section that says why the rules added after a batch were added.
+    Third, the fix records themselves, read for the records that carry the
+    new fields, which is where the DID wire form record was found: it was
+    rewritten to carry them, and it is the one entry of this closure's
+    output that no search over the validator's source or over CLAUDE.md
+    reaches.
+  result: >
+    Forty-two locations, of which forty-one are the members of this closure
+    and one is the record the DID wire form batch wrote, which carries the
+    new fields and was rewritten to carry them. Of the members, thirty-seven
+    are the enforcement points of the new rules and the helpers they run
+    through: the closure's count, the closure's derivation and the places it
+    yielded, the claims list and the sentence each claim's own document makes
+    it with, the class sweep's disposition, the quote verifier that reads the
+    claims' sources and the documents they are filed against, the self-test's
+    mutation gate, the rule that refuses two rules with the same message, the
+    read-back that reads a claim's own document, the length that read-back
+    requires of a quote, the template that identifies a rule, the owner that
+    says which rule produced a message, the attribution that says which
+    fixture asserts a rule, the switch-off that removes a rule's own
+    messages, the switch-off that removes the messages that report a required
+    key's presence, the witness the mutation gate refuses, the gate that refuses a
+    fixture whose expected text two requirements' messages carry at once,
+    the witness that gate refuses, the helpers that read the validator's own
+    source and compare its messages, and the call-level machinery the
+    requirement level of the coverage gate runs on: the scan that names the
+    call sites, the switch-off that silences one call site's own messages
+    while keeping the value it returns, the test of whether a fixture
+    noticed a call site going away, the gate that reports the call sites no
+    fixture exercises, and the four builders that construct the shapes the
+    four gates refuse. Four are the places the author learns the rules: the
+    field table, the patterns, the documented limits and the section that
+    says why these rules were added.
+  count: 41
+  members:
+    - scripts/fix-protocol.py _check_closure count
+    - scripts/fix-protocol.py _check_closure derivation
+    - scripts/fix-protocol.py _check_closure derivation_output
+    - scripts/fix-protocol.py _check_claims
+    - scripts/fix-protocol.py _check_claims document_quote
+    - scripts/fix-protocol.py _check_defect_class disposition
+    - scripts/fix-protocol.py cmd_verify_quotes claims
+    - scripts/fix-protocol.py cmd_verify_quotes document_quote
+    - scripts/fix-protocol.py cmd_self_test mutation gate
+    - scripts/fix-protocol.py load duplicate key
+    - scripts/fix-protocol.py _aliased_rules
+    - scripts/fix-protocol.py _rule_messages
+    - scripts/fix-protocol.py _rule_segments
+    - scripts/fix-protocol.py _rule_specs
+    - scripts/fix-protocol.py _spec_pattern
+    - scripts/fix-protocol.py _compiled_specs
+    - scripts/fix-protocol.py _message_owner
+    - scripts/fix-protocol.py _asserted_rules
+    - scripts/fix-protocol.py _unasserted_indices
+    - scripts/fix-protocol.py _fixture_rows
+    - scripts/fix-protocol.py _rows_without_key
+    - scripts/fix-protocol.py _message_about_key
+    - scripts/fix-protocol.py _expects_present
+    - scripts/fix-protocol.py _disturbed_rows
+    - scripts/fix-protocol.py _ambiguous_row
+    - scripts/fix-protocol.py _disturbed_key_rows
+    - scripts/fix-protocol.py _ambiguous_key_row
+    - scripts/fix-protocol.py _verify_claim_quotes
+    - scripts/fix-protocol.py _document_quote_verdict
+    - scripts/fix-protocol.py _rule_call_sites
+    - scripts/fix-protocol.py _rows_without_call_site
+    - scripts/fix-protocol.py _notices
+    - scripts/fix-protocol.py _requirement_coverage_failures
+    - scripts/fix-protocol.py _scenario_without_call_site_fixtures
+    - scripts/fix-protocol.py _scenario_without_asserting_fixture
+    - scripts/fix-protocol.py _scenario_with_ambiguous_rule
+    - scripts/fix-protocol.py _scenario_with_ambiguous_requirement
+    - CLAUDE.md §A record states, for the mechanism being changed
+    - CLAUDE.md §The ten patterns the reviews produced
+    - CLAUDE.md §What these rules do not check, stated plainly
+    - CLAUDE.md §The rules added after the protocol batch, and why
+  derivation_output:
+    - scripts/fix-protocol.py _check_closure count
+    - scripts/fix-protocol.py _check_closure derivation
+    - scripts/fix-protocol.py _check_closure derivation_output
+    - scripts/fix-protocol.py _check_claims
+    - scripts/fix-protocol.py _check_claims document_quote
+    - scripts/fix-protocol.py _check_defect_class disposition
+    - scripts/fix-protocol.py cmd_verify_quotes claims
+    - scripts/fix-protocol.py cmd_verify_quotes document_quote
+    - scripts/fix-protocol.py cmd_self_test mutation gate
+    - scripts/fix-protocol.py load duplicate key
+    - scripts/fix-protocol.py _aliased_rules
+    - scripts/fix-protocol.py _rule_messages
+    - scripts/fix-protocol.py _rule_segments
+    - scripts/fix-protocol.py _rule_specs
+    - scripts/fix-protocol.py _spec_pattern
+    - scripts/fix-protocol.py _compiled_specs
+    - scripts/fix-protocol.py _message_owner
+    - scripts/fix-protocol.py _asserted_rules
+    - scripts/fix-protocol.py _unasserted_indices
+    - scripts/fix-protocol.py _fixture_rows
+    - scripts/fix-protocol.py _rows_without_key
+    - scripts/fix-protocol.py _message_about_key
+    - scripts/fix-protocol.py _expects_present
+    - scripts/fix-protocol.py _disturbed_rows
+    - scripts/fix-protocol.py _ambiguous_row
+    - scripts/fix-protocol.py _disturbed_key_rows
+    - scripts/fix-protocol.py _ambiguous_key_row
+    - scripts/fix-protocol.py _verify_claim_quotes
+    - scripts/fix-protocol.py _document_quote_verdict
+    - scripts/fix-protocol.py _rule_call_sites
+    - scripts/fix-protocol.py _rows_without_call_site
+    - scripts/fix-protocol.py _notices
+    - scripts/fix-protocol.py _requirement_coverage_failures
+    - scripts/fix-protocol.py _scenario_without_call_site_fixtures
+    - scripts/fix-protocol.py _scenario_without_asserting_fixture
+    - scripts/fix-protocol.py _scenario_with_ambiguous_rule
+    - scripts/fix-protocol.py _scenario_with_ambiguous_requirement
+    - CLAUDE.md §A record states, for the mechanism being changed
+    - CLAUDE.md §The ten patterns the reviews produced
+    - CLAUDE.md §What these rules do not check, stated plainly
+    - CLAUDE.md §The rules added after the protocol batch, and why
+    - docs/05-process/fix-records/2026-12-11-0985-identity-wire-form.yaml
+  layers:
+    - layer: the enforcement points of the new rules
+      binds: >
+        each rule is enforced in exactly one place, so a record that does not
+        satisfy it is refused at that place and the refusal names the rule
+      implementations:
+        - scripts/fix-protocol.py _check_closure count
+        - scripts/fix-protocol.py _check_closure derivation
+        - scripts/fix-protocol.py _check_closure derivation_output
+        - scripts/fix-protocol.py _check_claims
+        - scripts/fix-protocol.py _check_claims document_quote
+        - scripts/fix-protocol.py _check_defect_class disposition
+        - scripts/fix-protocol.py cmd_verify_quotes claims
+        - scripts/fix-protocol.py cmd_verify_quotes document_quote
+        - scripts/fix-protocol.py cmd_self_test mutation gate
+        - scripts/fix-protocol.py load duplicate key
+        - scripts/fix-protocol.py _aliased_rules
+        - scripts/fix-protocol.py _rule_messages
+        - scripts/fix-protocol.py _rule_segments
+        - scripts/fix-protocol.py _rule_specs
+        - scripts/fix-protocol.py _spec_pattern
+        - scripts/fix-protocol.py _compiled_specs
+        - scripts/fix-protocol.py _message_owner
+        - scripts/fix-protocol.py _asserted_rules
+        - scripts/fix-protocol.py _unasserted_indices
+        - scripts/fix-protocol.py _fixture_rows
+        - scripts/fix-protocol.py _rows_without_key
+        - scripts/fix-protocol.py _message_about_key
+        - scripts/fix-protocol.py _expects_present
+        - scripts/fix-protocol.py _disturbed_rows
+        - scripts/fix-protocol.py _ambiguous_row
+        - scripts/fix-protocol.py _disturbed_key_rows
+        - scripts/fix-protocol.py _ambiguous_key_row
+        - scripts/fix-protocol.py _verify_claim_quotes
+        - scripts/fix-protocol.py _document_quote_verdict
+        - scripts/fix-protocol.py _rule_call_sites
+        - scripts/fix-protocol.py _rows_without_call_site
+        - scripts/fix-protocol.py _notices
+        - scripts/fix-protocol.py _requirement_coverage_failures
+        - scripts/fix-protocol.py _scenario_without_call_site_fixtures
+        - scripts/fix-protocol.py _scenario_without_asserting_fixture
+        - scripts/fix-protocol.py _scenario_with_ambiguous_rule
+        - scripts/fix-protocol.py _scenario_with_ambiguous_requirement
+    - layer: the places the requirements are stated to the author
+      binds: >
+        the author learns what the protocol asks of them from these, so a
+        requirement that is enforced and not stated here is invisible to
+        them
+      implementations:
+        - CLAUDE.md §A record states, for the mechanism being changed
+        - CLAUDE.md §The ten patterns the reviews produced
+        - CLAUDE.md §What these rules do not check, stated plainly
+        - CLAUDE.md §The rules added after the protocol batch, and why
+
+claims:
+  - claim: >
+      the coverage gate is checked at the requirement level too, and the unit
+      of that level is the CALL SITE the validator makes - the function, the
+      key, the lines and the helper - so a check the validator enforces that
+      no fixture exercises is refused
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "A call is named by the function it is made in, the key it requires, the"
+    document_quote: "A call is named by the function it is made in, the key it requires, the"
+    measurement: >
+      added a call the validator makes under a key another call already
+      enforces, gave every record the key so that nothing else fails, and
+      ran the self-test, which refused the call by name
+  - claim: >
+      the switch-off of one call site is message-local and value-preserving,
+      so the checks that read the value the call returns keep reporting and
+      only the messages the call site itself produced are dropped
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "The switch-off is MESSAGE-LOCAL and VALUE-PRESERVING"
+    document_quote: "The switch-off is MESSAGE-LOCAL and VALUE-PRESERVING"
+    measurement: >
+      added a check whose value feeds a later rule - a call that reads a
+      field and hands it to a rule that reads it - and ran the self-test,
+      which refused the call site by name. Before this change the same
+      mutation was reported as covered, because the switch-off skipped the
+      call and the later rule's message vanished with it
+  - claim: >
+      the unit of the requirement level is the call site and not the pair of
+      function and key, so a second check under a key another check in the
+      same function already enforces is visible to the gate
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "two calls in ONE function that require the same key are two calls"
+    document_quote: "two calls in ONE function that require the same key are two calls"
+    measurement: >
+      added a second call under a key another call in the same function
+      already enforced, and ran the self-test, which refused both call sites
+      by name; before this change the second call was invisible to the gate
+      because the pair of function and key was the same for both
+  - claim: >
+      every gate of the self-test is witnessed by the whole command refusing
+      a shape that gate exists for, so deleting a gate's refusal turns the
+      self-test red
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "Each gate is witnessed by the WHOLE command refusing a"
+    document_quote: "Each gate is witnessed by the WHOLE command refusing a"
+    measurement: >
+      deleted the refusal of each of the four gates in turn, one at a time,
+      and ran the self-test over each, which reported that it did not refuse
+      the shape the gate exists for
+  - claim: >
+      a closure's count must be the size of its own member list
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "the number it states is the number of members"
+    document_quote: "the number it states is the number of members"
+    measurement: >
+      set a record's count to 9 above a list of one member and ran the check,
+      which refused it
+  - claim: >
+      every claim names the document it is about, and that document is one of
+      the record's own
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "A claim about a document this record does not touch belongs to"
+    document_quote: "A claim about a document this record does not touch belongs to"
+    measurement: >
+      pointed a claim at a document the record does not touch and ran the
+      check, which refused it
+  - claim: >
+      a class sweep finding that is an instance must be reconciled by the
+      batch's own sweep, by the record's conflicts, or by its out-of-scope
+      notes
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "A finding the record does not reconcile is a finding the"
+    document_quote: "A finding the record does not reconcile is a finding the"
+    measurement: >
+      set a finding's disposition to each of the three that require a
+      reconciliation, named a site the record does not mention, and ran the
+      check, which refused all three
+  - claim: >
+      a claim's source is read back from the file it names, like a symbol's
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "The claim's source is the external document the claim rests on."
+    document_quote: "Read every claim's source and every claim's own document back."
+    measurement: >
+      ran verify-quotes over the tree's records, which reported the quotes
+      present in their cited source, and the claim's own source among them
+  - claim: >
+      the coverage gate is a mutation gate: every check the validator makes is
+      switched off in turn, and a check no fixture notices is refused
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "The gate is a MUTATION gate"
+    document_quote: "The gate is a MUTATION gate"
+    measurement: >
+      switched every check off in turn over the fixture battery, which found
+      four checks no fixture covered, and added the fixtures that cover them
+  - claim: >
+      a closure's derivation states the search and not the members, and the
+      closure carries the places that search yielded
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "the closure carries the locations the stated derivation yielded, so the population can be diffed against the members"
+    document_quote: "the locations the stated derivation yielded, so the population can be diffed against the members"
+    measurement: >
+      set a member the derivation did not yield and a derivation that names a
+      member, and ran the check, which refused both
+  - claim: >
+      every claim names the sentence in its own document that makes the
+      claim, and the verifier reads that sentence back from that document
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "each enumerated claim quotes the sentence in its own document that makes the claim"
+    document_quote: "The sentence in a claim's own document that makes the claim."
+    measurement: >
+      removed a claim's document quote and ran the check, which refused it,
+      and built the three witnesses in a temporary directory - a sentence the
+      document carries, a sentence it does not, and a document that cannot be
+      read - which the self-test now runs and which returned ok, absent and
+      unreadable
+  - claim: >
+      the field table, the patterns, the documented limits and the new section
+      state the new rules to the author of a record
+    document: CLAUDE.md
+    authority: CLAUDE.md
+    authority_quote: "This section states the patterns and names the mechanism each one is enforced by"
+    document_quote: "This section states the patterns and names the mechanism each one is enforced by"
+    measurement: >
+      read each section the new rules live in after the edit and checked
+      that each names the requirement the validator enforces
+  - claim: >
+      two rules may not produce the same message, so that every rule a
+      fixture asserts is the rule the fixture tests
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "Two rules that produce the same message"
+    document_quote: "Two rules that produce the same message"
+    measurement: >
+      counted the rules the validator's own source declares and the message
+      each produces, and found twelve rules that produced the same message
+      as another, and made each of them say what it is a mapping of
+  - claim: >
+      the mutation gate switches each rule off in turn, by removing that
+      rule's own messages from the problems each fixture is rejected by, so a
+      rule that loses its test is seen
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "The switch-off is message-local"
+    document_quote: "The switch-off is message-local"
+    measurement: >
+      switched every rule off in turn over the fixture battery, which found
+      four checks no fixture covered, and removed each rule's own messages
+      from the problems the fixtures are rejected by, so a rule that another
+      rule's message has taken over is seen
+  - claim: >
+      a rule is attributed to the fixture that names its message, so a rule
+      that fires beside another rule is not covered by that other rule's
+      fixture
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "A fixture asserts the rule that owns the message its expected text"
+    document_quote: "A fixture asserts the rule that owns the message its expected text"
+    measurement: >
+      added a rule beside the sweep rule, with a message of its own, and ran
+      the self-test, which reported it as a rule no fixture asserts and
+      exited 2; the same rule was reported as covered before this change and
+      the self-test stayed green when it was deleted
+  - claim: >
+      a record that states a key twice is refused, because a plain parse
+      keeps the last value and the earlier one is invisible to every check
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "the record states a key twice"
+    document_quote: "the record states a key twice"
+    measurement: >
+      wrote a record that states a key twice and ran the loader over it,
+      which refused it, and the same record before the rule was added
+      passed every check
+  - claim: >
+      the mutation gate refuses a fixture whose expected text names two
+      rules, and the self-test builds that shape as the gate's witness
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "That is the shape the gate refuses."
+    document_quote: "The witness the mutation gate needs"
+    measurement: >
+      built a row whose expected text two rules' messages carry at once and
+      ran the gate over it, which reported it, and removed the witness and
+      ran the gate again, which reported nothing
+  - claim: >
+      switching a rule off removes that rule's own messages and no other
+      rule's, so two rules that share their opening words are switched off
+      one at a time
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "The most specific template that matches owns the message"
+    document_quote: "The most specific template that matches owns the message"
+    measurement: >
+      switched the two closure rules that share their opening words off in
+      turn and read the problems each fixture is rejected by, and neither
+      rule took the other's messages with it
+  - claim: >
+      the claims read-back is a function the self-test exercises, so that
+      deleting it would be noticed
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "def _verify_claim_quotes(rec: dict, path_name: str, state: str, root: Path):"
+    document_quote: "This is a function and not a block inside the verifier so that the"
+    measurement: >
+      built a record with one claim whose document does not carry its
+      sentence and one whose does, and ran the read-back over it, which
+      reported the first absent and the second present
+  - claim: >
+      a claim's document quote must be a sentence of at least four words and
+      twenty characters, like the authority quote it sits beside
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "a quote must be at least {MIN_QUOTE_WORDS} words and {MIN_QUOTE_CHARS} characters"
+    document_quote: "A quote of one or two words matches almost any document"
+    measurement: >
+      read a document quote of one word back against a document that carries
+      that word, which the read-back now reports unreadable rather than
+      present
+
+falsification:
+  - case: a record that states a key twice
+    check: >
+      wrote a record that states a key twice and ran the loader over it
+    witness: >
+      the loader parses the record's own text, so the witness reaches the
+      parse and not a field of the record
+    outcome: >
+      the loader refused the record and named the key and the line it is
+      stated on twice. Before the rule the record passed every check,
+      because the check read the last value and the earlier one was gone
+  - case: a fixture whose expected text names two rules
+    check: >
+      built a row whose expected text two rules' messages carry at once, and
+      ran the mutation gate over the battery with that row added
+    witness: >
+      the gate compares each fixture's expected text with the problems the
+      fixture is rejected by, so the witness reaches the comparison and not
+      the rules that carry the text
+    outcome: >
+      the gate reported the row and named the rules that carry its expected
+      text, so the rule a fixture names cannot be told apart from another
+      one by that fixture. With the witness removed the gate reports nothing,
+      because every fixture of the shipped battery names one rule
+  - case: a fixture whose expected text names two requirements
+    check: >
+      built the row whose expected text two requirements' messages carry at
+      once, and ran the requirement attribution gate over the battery with
+      that row added
+    witness: >
+      the gate switches the key off and asks whether the fixture that named
+      it still loses its expected text, so the witness reaches the
+      key-level comparison and not the call-site coverage gate, and the rows
+      it reports are rows and not requirements
+    outcome: >
+      the gate reported three rows for the two requirements the witness names,
+      one of them reported at each of the two call sites that require it, so
+      a fixture that names two requirements cannot attribute either of them.
+      With the witness removed the gate reports nothing, because every
+      fixture of the shipped battery names one requirement
+  - case: a closure whose derivation writes its members down
+    check: >
+      wrote a record whose closure derivation repeats one of its own members
+      and ran the record check over it
+    witness: >
+      the check reads the derivation and compares it with the token that
+      follows each member's location, so the witness reaches the
+      comparison and not the enumeration
+    outcome: >
+      the check refused the record and named the member the derivation
+      wrote down: "the derivation names '§A', which is a member of the
+      enumeration. A derivation states the search that produced the members,
+      not the members". Before the rule the derivation could carry the
+      answer with the question attached
+  - case: two rules that produce the same message
+    check: >
+      counted the rules the validator's own source declares and compared the
+      message each produces
+    witness: >
+      the comparison is over the static text of the messages, so the witness
+      reaches the pair and not one rule's fixture
+    outcome: >
+      twelve rules produced the same message as another, so the rule that
+      states a record's kind and the ten that state that something is a
+      mapping all shared one message. Each of them now says what it is a
+      mapping of, and a pair that shares a message is refused
+  - case: a claim whose document does not carry its sentence
+    check: >
+      built a record with one claim whose document does not carry its
+      sentence and one whose does, and ran the read-back over it
+    witness: >
+      the read-back opens the document the claim names, so the witness
+      reaches the claim's own document and not the source it rests on
+    outcome: >
+      the read-back reported the first claim absent and the second present,
+      so the enforcement point is exercised and deleting it would leave the
+      self-test red
+  - case: the closure states a count its list does not bear out
+    check: >
+      set a record's closure count to a number its member list did not have,
+      and ran the validator
+    witness: >
+      the count rule compares the number with the list's length, so the
+      witness reaches the comparison and not a type check
+    outcome: >
+      the record was refused with the count message, naming the count it
+      stated and the size of the list. With the rule deleted the record would
+      have passed, and the number beside the list would have said nine where
+      the list held one
+  - case: a document claim with no source
+    check: >
+      removed a claim's authority quote and ran the validator
+    witness: >
+      the quote is the source the claim rests on, so the witness reaches the
+      claim's own check and not the record's other fields
+    outcome: >
+      the record was refused with the missing-quote message. With the rule
+      deleted the claim would have stood with no source, and a claim that
+      names nothing is the shape of the three false claims the DID batch's
+      second lens found
+  - case: a class sweep finding the record never reconciled
+    check: >
+      set a finding's disposition to residual, named a site the record does
+      not mention in its conflicts or its out-of-scope notes, and ran the
+      validator
+    witness: >
+      the reconciliation rule looks for the site in the record's own lists,
+      so the witness reaches the search and not the enum check
+    outcome: >
+      the record was refused with the reconciliation message, naming the
+      lists that should have carried the finding. With the rule deleted the
+      the finding would have stood unreconciled, which is what the DID batch's
+      record did with the registry check it named and then left there
+  - case: a check no fixture would notice being removed
+    check: >
+      added a second requirement at a call site under a key another call site
+      already enforces - a call that requires 'object' in the closure check,
+      where the record's own 'object' is required as well - and ran the
+      self-test
+    witness: >
+      the requirement level of the coverage gate switches off one call site at
+      a time — the function, the key, the lines it is written on and the
+      helper that makes it — so the new call site is a unit of its own, and
+      the requirement that no fixture exercises is reported by the gate rather
+      than credited to the fixture that exercised the other call site under
+      that key
+    outcome: >
+      the gate reported the two call sites it could not reach as ones no
+      fixture exercises, naming the function, the key, the line and the
+      helper: "call: check_record: object (line 256, _text)" and "call:
+      _check_closure: object (line 573, _req)". The third call site that
+      requires the same key, in the sweep check, is exercised by a fixture of
+      its own and is not reported. Two calls, one key, two units, and the
+      fixture that covered the first could not cover the second. The
+      requirement was there and nothing tested it, which is the defect the
+      protocol batch's first lens round found in the rules about a claim's
+      source
+  - case: a rule fires beside another rule and has no fixture of its own
+    check: >
+      added a rule beside the sweep rule, with a message of its own, and ran
+      the self-test. The added rule fires on a condition the canonical
+      record does not satisfy, so that the rule it fires beside is the one
+      that fires on the record - a rule that fired on the record as well
+      would change the record's verdict and the self-test would abort
+      before the gate reported
+    witness: >
+      the gate attributes each rule to the fixture that names its message, so
+      the new rule has no fixture, and the witness reaches the rule and not
+      the rule it fires beside
+    outcome: >
+      the self-test failed and named the new rule as one no fixture asserts:
+      "these rules are reported by no fixture that names them", with the new
+      rule's own message. Before this change the same rule was reported as
+      covered and the self-test stayed green when the rule was deleted
+  - case: a claim filed against a document that does not make it
+    check: >
+      filed a claim against a document that does not carry the sentence the
+      claim says it makes, and ran the quote verifier
+    witness: >
+      the verifier reads the document the claim names, so the witness reaches
+      the claim's own document and not the source the claim rests on
+    outcome: >
+      the verifier reported the sentence absent from the document it names, so
+      a claim can no longer be filed against a document that never says it
+
+cases:
+  - id: a record that states a key twice
+    trigger: >
+      a record's YAML states the same key twice
+    rule: >
+      the loader MUST refuse such a record, because a plain parse keeps the
+      last value and the earlier one cannot be checked
+    scope: >
+      every record the check reads
+    symbols:
+      - symbol: the duplicate key
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          the key a mapping states twice, with the line the second statement
+          is on
+        authority: scripts/fix-protocol.py
+        authority_quote: "The keys a YAML mapping states twice."
+      - symbol: the loader
+        kind: construction
+        resolves_to: decision
+        resolution: >
+          the function that reads a record, which refuses a record it cannot
+          read unambiguously
+        authority: scripts/fix-protocol.py
+        authority_quote: "so its earlier value"
+  - id: a fixture whose expected text names two rules
+    trigger: >
+      two rules produce messages that share a text, and a fixture names that
+      text
+    rule: >
+      the mutation gate MUST refuse such a fixture, and the self-test MUST
+      build that shape so the refusal is reachable
+    scope: >
+      every rule the validator reports, under the mutation gate
+    symbols:
+      - symbol: the fixture's expected text
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          the text a fixture names as the rule that rejects it, which is what
+          the switch-off is measured against
+        authority: scripts/fix-protocol.py
+        authority_quote: "Whether any of these problems carries the text the fixture names"
+      - symbol: the witness row
+        kind: construction
+        resolves_to: value
+        resolution: >
+          the row the self-test builds from two rules' messages that share a
+          text, which is the shape the gate refuses
+        authority: scripts/fix-protocol.py
+        authority_quote: "A row whose expected text two rules' messages carry at once"
+  - id: a fixture whose expected text names two requirements
+    trigger: >
+      two requirements produce messages that share a text, and a fixture
+      names that text
+    rule: >
+      the requirement attribution gate MUST refuse such a fixture, and the
+      self-test MUST build that shape so the refusal is reachable
+    scope: >
+      every required key the validator enforces through the `_req` and
+      `_text` helpers, under the requirement attribution gate. Two
+      requirements are enforced by a hand-written message outside those
+      helpers - the record's own `id` and the case list's `case` - and a
+      fixture that names those is refused at the rule level, by the rule
+      attribution gate, and not by this one
+    symbols:
+      - symbol: the fixture's expected text
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          the text a fixture names as the requirement that rejects it, which is
+          what the key-level switch-off removes and what survives it
+        authority: scripts/fix-protocol.py
+        authority_quote: "A fixture whose expected text is carried by another message as well"
+      - symbol: the requirement
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          the key the message reports the presence of, which is what the gate
+          switches off
+        authority: scripts/fix-protocol.py
+        authority_quote: "Switching a requirement's check off removes the messages that report"
+      - symbol: the witness row
+        kind: construction
+        resolves_to: decision
+        resolution: >
+          the row the gate's own witness builds, so that the refusal is
+          reachable
+        authority: scripts/fix-protocol.py
+        authority_quote: "The witness the requirement-level switch-off needs"
+  - id: two rules that produce the same message
+    trigger: >
+      a rule is added to the validator whose message is the message another
+      rule already produces
+    rule: >
+      two rules MUST NOT produce the same message, and a rule that would
+      share another's message MUST be refused
+    scope: >
+      every rule the validator reports, under the new alias rule
+    symbols:
+      - symbol: the rules' messages
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          the static text of the message each rule produces, which is what
+          the alias rule compares
+        authority: scripts/fix-protocol.py
+        authority_quote: "Two rules that produce the same message"
+      - symbol: the alias rule
+        kind: construction
+        resolves_to: decision
+        resolution: >
+          the rule that refuses the pair, which the self-test exercises with
+          a pair of rules that share a message
+        authority: scripts/fix-protocol.py
+        authority_quote: "return [(chunks, fns) for chunks, fns in seen.items() if len(fns) > 1]"
+  - id: a rule fires beside another rule and has no fixture of its own
+    trigger: >
+      a rule is added to the validator that states a message of its own and
+      that no fixture names, whether it fires beside another rule or beside
+      nothing at all
+    rule: >
+      every rule MUST be asserted by a fixture that names its message, and a
+      rule no fixture asserts MUST be refused
+    scope: >
+      every rule the validator reports, under the attribution the coverage
+      gate now uses
+    symbols:
+      - symbol: the rule's message template
+        kind: construction
+        resolves_to: value
+        resolution: >
+          the literal text of the rule's message with the record's own values
+          as placeholders, which is what identifies the rule
+        authority: scripts/fix-protocol.py
+        authority_quote: "A rule is identified by its own template"
+      - symbol: the owner of a message
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          the most specific template that matches the message, which is what
+          decides which rule a fixture asserts
+        authority: scripts/fix-protocol.py
+        authority_quote: "The most specific template that matches owns the message"
+  - id: the closure states a count its list does not bear out
+    trigger: >
+      a record states a count beside its member list and the two disagree
+    rule: >
+      the count MUST be the size of the list, and a record whose count
+      disagrees with its list is refused
+    scope: >
+      every closure in every mechanism record, under the new count rule
+    symbols:
+      - symbol: the closure count
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          the integer beside the member list, which the rule compares with
+          the list's length
+        authority: scripts/fix-protocol.py
+        authority_quote: "'count' is {count} but the member list holds {len(members)}"
+      - symbol: the member list
+        kind: construction
+        resolves_to: value
+        resolution: >
+          the list of member names the closure enumerates, whose length the
+          count must equal
+        authority: scripts/fix-protocol.py
+        authority_quote: "'members' must be a list of the names of the universe's members,"
+  - id: a document claim with no source
+    trigger: >
+      a record enumerates a claim its changed documents make and the claim
+      names no source
+    rule: >
+      every claim MUST name the document it is about, the source it rests on,
+      the sentence in that source, and how it was measured
+    scope: >
+      every claim in every mechanism record, under the new claims rule
+    symbols:
+      - symbol: the claim's source
+        kind: predicate
+        resolves_to: reference
+        resolution: >
+          the authority and the quoted sentence the claim rests on, which the
+          quote verifier reads back from the file the authority names
+        authority: scripts/fix-protocol.py
+        authority_quote: "for i, entry in enumerate(rec.get(\"claims\") or []):"
+      - symbol: the claim's document
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          the document the claim is about, which must be one of the record's
+          own documents
+        authority: scripts/fix-protocol.py
+        authority_quote: "which is not one of the record's own documents "
+  - id: a class sweep finding the record never reconciled
+    trigger: >
+      a record's class sweep finds an instance of the defect class and says
+      nothing about what the batch did with it
+    rule: >
+      every class sweep finding MUST state a disposition, and a finding the
+      record does not reconcile is refused
+    scope: >
+      every class sweep entry in every mechanism record, under the new
+      disposition rule
+    symbols:
+      - symbol: the disposition
+        kind: predicate
+        resolves_to: decision
+        resolution: >
+          the decision the batch took about the finding, which is one of
+          superseded, residual, out_of_scope or not_an_instance
+        authority: scripts/fix-protocol.py
+        authority_quote: "'disposition' must be one of {sorted(DISPOSITIONS)}"
+      - symbol: the reconciliation
+        kind: construction
+        resolves_to: decision
+        resolution: >
+          the place the record says what it did with the finding: the
+          batch's own sweep, the conflicts, or the out-of-scope notes
+        authority: scripts/fix-protocol.py
+        authority_quote: "A finding the record does not reconcile is a finding the"
+  - id: a closure whose derivation writes its members down
+    trigger: >
+      a record's closure names a member inside the text that states how the
+      members were derived, or enumerates a member the stated derivation did
+      not yield
+    rule: >
+      the derivation MUST state the search and not the members, and the
+      closure MUST carry the places that search yielded, of which every
+      member is one
+    scope: >
+      every closure in every mechanism record, under the new derivation rules
+    symbols:
+      - symbol: the derivation
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          the text that states how the members were derived, which the rule
+          checks against the members it names
+        authority: scripts/fix-protocol.py
+        authority_quote: "A derivation states the search that produced the members, not the"
+      - symbol: the derivation output
+        kind: construction
+        resolves_to: value
+        resolution: >
+          the list of places the stated derivation yielded, of which every
+          member must be one
+        authority: scripts/fix-protocol.py
+        authority_quote: "'derivation_output' must be a list of the locations the stated"
+  - id: a claim filed against a document that does not make it
+    trigger: >
+      a record enumerates a claim and the claim names no sentence in the
+      document it is about, or that document does not carry the sentence
+    rule: >
+      every claim MUST quote the sentence in its own document that makes the
+      claim, and the quote verifier MUST read it back from that document
+    scope: >
+      every claim in every mechanism record, under the new document quote
+      rule
+    symbols:
+      - symbol: the document quote
+        kind: predicate
+        resolves_to: reference
+        resolution: >
+          the sentence the claim's own document makes the claim with, which
+          the quote verifier reads back from that document
+        authority: scripts/fix-protocol.py
+        authority_quote: "each enumerated claim quotes the sentence in its own document that makes the claim"
+      - symbol: the claim's document
+        kind: construction
+        resolves_to: value
+        resolution: >
+          the document the claim is about, which the verifier opens to read
+          the sentence back
+        authority: scripts/fix-protocol.py
+        authority_quote: "The sentence in a claim's own document that makes the claim."
+  - id: a check no fixture would notice being removed
+    trigger: >
+      a check the validator makes is exercised by no fixture, so removing it
+      changes nothing about what the fixture battery produces
+    rule: >
+      every check the validator makes MUST be exercised by a fixture that
+      names it, and a check no fixture notices MUST be refused
+    scope: >
+      every check in the validator, under the new mutation gate
+    symbols:
+      - symbol: the mutation
+        kind: construction
+        resolves_to: decision
+        resolution: >
+          the removal of a rule's own messages from the problems each fixture
+          is rejected by, and the reading of a requirement from the key its
+          message names
+        authority: scripts/fix-protocol.py
+        authority_quote: "The gate is a MUTATION gate"
+      - symbol: the fixture battery
+        kind: construction
+        resolves_to: value
+        resolution: >
+          the set of fixtures and the problems they produce, which the
+          removal is compared over
+        authority: scripts/fix-protocol.py
+        authority_quote: "What each fixture is rejected by, one row each."
+      - symbol: the check no fixture notices
+        kind: predicate
+        resolves_to: decision
+        resolution: >
+          the verdict the gate reaches about a check, which is that no
+          fixture names the rule it produces or the key its message carries
+        authority: scripts/fix-protocol.py
+        authority_quote: "A fixture asserts the rule that owns the message its expected text"
+  - id: a claim whose document does not carry its sentence
+    trigger: >
+      a record enumerates a claim and the document the claim names does not
+      carry the sentence the claim says it makes
+    rule: >
+      every claim MUST quote the sentence in its own document that makes the
+      claim, and the quote verifier MUST read it back from that document
+    scope: >
+      every claim in every mechanism record, under the new document quote
+      rule
+    symbols:
+      - symbol: the document quote
+        kind: predicate
+        resolves_to: reference
+        resolution: >
+          the sentence the claim's own document makes the claim with, which
+          the quote verifier reads back from that document
+        authority: scripts/fix-protocol.py
+        authority_quote: "each enumerated claim quotes the sentence in its own document that makes the claim"
+      - symbol: the verifier's verdict
+        kind: construction
+        resolves_to: decision
+        resolution: >
+          what the verifier concludes about the claim's own document, which
+          is that the sentence is not in it
+        authority: scripts/fix-protocol.py
+        authority_quote: 'the quote is not in {document}'
+      - symbol: the read-back
+        kind: construction
+        resolves_to: decision
+        resolution: >
+          the function the verifier's claims loop calls, which the self-test
+          exercises with a record built for the purpose
+        authority: scripts/fix-protocol.py
+        authority_quote: "def _verify_claim_quotes(rec: dict, path_name: str, state: str, root: Path):"
+
+surface_added:
+  - surface: >
+      a refusal of a requirement the validator enforces that no fixture
+      exercises
+    purpose: >
+      the rule level of the coverage gate credits a rule by the template of
+      its message, so a requirement enforced at a call site no fixture
+      exercises can be credited to the fixture that exercised another call
+      site under the same key. The requirement level switches off one call
+      site at a time — the function, the key, the lines it is written on and
+      the helper that makes it — so a call site nothing exercises is refused,
+      and a second call site under a key another call site already enforces
+      is refused on its own
+    kind: precondition
+    bypass_attempted: >
+      the bypass attempted was to add a requirement at a new call site under a
+      key another call site already enforces, together with a fixture group
+      named after that key whose fixture exercises the other call site. It
+      fails because the requirement level switches off the new call site
+      itself — the call site, not the key and not the pair of function and
+      key — so the fixture that exercises the other call site does not carry
+      the new call site's expectation, and the gate reports the new call site
+  - surface: >
+      a refusal of two rules that produce the same message
+    purpose: >
+      a fixture asserts one message, so two rules that produce the same
+      message cannot both be tested, and the one that is not is the one that
+      can be lost without anyone noticing
+    kind: other
+    bypass_attempted: >
+      the bypass attempted was to give a new rule the message of an existing
+      one, so the coverage gate would be satisfied by the other rule's
+      fixture. It fails because the alias rule refuses the pair, and the
+      self-test exercises the refusal with a pair that shares a message
+  - surface: >
+      a read-back of a claim's own document, in a function the self-test calls
+    purpose: >
+      a rule that only ever runs inside a loop has no witness, and a witness
+      is the only way to know that deleting the loop would be noticed
+    kind: other
+    bypass_attempted: >
+      the bypass attempted was to leave the read-back inside the verifier's
+      loop, where no fixture reaches it. It fails because the read-back is a
+      function the self-test calls with a record built for the purpose
+  - surface: >
+      a required integer count beside every closure's member list
+    purpose: >
+      the prose count above a list is the lens's question, but the number
+      beside the list is the list's own size and can be checked, and a count
+      the document does not bear out is the defect this rule exists to catch
+    kind: precondition
+    bypass_attempted: >
+      the bypass attempted was to make the count optional, so a record that
+      omits it is refused for the missing key and a record that carries a
+      wrong one is refused for the disagreement
+  - surface: >
+      a required claims list on every mechanism record
+    purpose: >
+      the documents a change lands in make claims of their own, and a record
+      that backs only the mechanism cannot see them, which is how three false
+      claims and one parked finding survived two rounds of review
+    kind: precondition
+    bypass_attempted: >
+      the bypass attempted was to let a record enumerate no claims, which the
+      empty-list rule refuses, and to let a claim name a document the record
+      does not touch, which the document rule refuses
+  - surface: >
+      a required disposition on every class sweep finding
+    purpose: >
+      a sweep that finds an instance and says nothing about it is a finding
+      parked, and the park is invisible unless something requires the record
+      to say what it did
+    kind: precondition
+    bypass_attempted: >
+      the bypass attempted was to let a finding be declared not_an_instance
+      without saying why, which the disposition-note rule refuses, and to
+      let a finding be declared superseded without being swept, which the
+      reconciliation rule refuses
+  - surface: >
+      a required list of the places the stated derivation yielded, beside every
+      closure's member list
+    purpose: >
+      the search's output is the evidence and the member list is a claim
+      about it, so the population can be diffed against the members without
+      re-running the search, and a member the output does not hold was not
+      derived by the derivation the record states
+    kind: precondition
+    bypass_attempted: >
+      the bypass attempted was to leave the output out, so a record that omits
+      it is refused for the missing key, and to enumerate a member the output
+      does not hold, which the derivation rule refuses
+  - surface: >
+      a required sentence in the claim's own document, beside every claim
+    purpose: >
+      a claim filed against a document is a claim the document may not make,
+      and the external source the claim rests on does not say what the
+      document says
+    kind: precondition
+    bypass_attempted: >
+      the bypass attempted was to name only the external source, so a claim
+      that carries no sentence in its own document is refused for the missing
+      key, and to name a sentence the document does not carry, which the
+      quote verifier reports absent from the document it names
+  - surface: >
+      a mutation gate that switches every check the validator makes off in
+      turn
+    purpose: >
+      a rule that no fixture can catch being removed is a rule that is not
+      there, and the coverage gate could not see that because a rule which
+      fires alongside another rule is produced by that other rule's fixture
+    kind: other
+    bypass_attempted: >
+      the bypass attempted was to remove a check whose rule another rule also
+      fires, which leaves every fixture's problems the same, and the
+      mutation gate reports that check as one no fixture names
+
+defect_class: >
+  a rule stated over a population the record never enumerated, and a finding
+  the record never reconciled — the claim is checked against an enumeration
+  the author wrote, and the enumeration is the evidence; and a gate that
+  replaced another gate without being measured against the mutation the gate
+  it replaced caught, so a replacement weaker than what it replaced ships as
+  an improvement
+
+class_sweep:
+  - site: docs/05-process/fix-records/2026-12-11-protocol-claims-and-dispositions.yaml §falsification
+    method: >
+      read the record's own fields that state what the requirement level of
+      the coverage gate does and compared them with the gate
+    finding: >
+      an instance of this record's class, and superseded by this batch's own
+      amendment. The falsification's witness said the requirement level
+      "reads the key the message names", which is the mechanism the batch
+      replaced: the gate switches off one call site at a time, and a key
+      that two call sites require is two units. The surface's purpose and
+      its bypass attempted said the same. The class sweep had reached the
+      two sites in CLAUDE.md and not the record's own fields, so the
+      instance of the record's own class inside the record was unreconciled
+    class: >
+      an instance of this record's class, a rule stated over a population the
+      record never enumerated: the record's own fields state a mechanism the
+      code no longer has
+    disposition: superseded
+
+  - site: CLAUDE.md §The rules added after the protocol batch, and why
+    method: >
+      read the section's description of the requirement level and compared its
+      unit with the unit the gate enforces
+    finding: >
+      an instance of this record's class, and superseded by this batch's own
+      amendment. The section said that at the requirement level "the messages
+      that name the key are removed and the rules that read the key are left
+      alone", which is the key as the unit, while the gate switches off one
+      call site at a time and removes that call site's own messages. A key
+      that two call sites require is two units, so the sentence was false for
+      every such key, and two lines below the same section named the call
+      site as the unit. The sentence now names the call site and says what a
+      key required twice means
+    class: >
+      an instance of this record's class, a rule stated over a population the
+      record never enumerated: the prose names the key and the code switches
+      off the call site, and the two are not the same unit
+    disposition: superseded
+
+  - site: CLAUDE.md §What these rules do not check, stated plainly
+    method: >
+      read the limits paragraph and measured which gate refuses each of the
+      two shapes it describes
+    finding: >
+      an instance of this record's class, and superseded by this batch's own
+      amendment. The paragraph described one shape - a fixture whose expected
+      text is carried by another call site's message as well - and attributed
+      its refusal to a gate. Measured: the call-site coverage gate reports no
+      failure for that shape, because each call site has its own fixture that
+      carries its message uniquely; and the requirement attribution gate, which
+      works at the key, refuses a different shape - a fixture whose expected
+      text two different requirements' messages carry at once, which it
+      reported as three rows when its witness was added to the battery. The
+      paragraph now names the key-level gate for the shape it refuses, and
+      says that the call site is reported as one no fixture exercises. The
+      first amendment of this sentence named the coverage gate instead, and
+      that was wrong in the other direction
+    class: >
+      an instance of this record's class, a rule stated over a population the
+      record never enumerated: the prose attributes a refusal to a gate that
+      does not make it
+    disposition: superseded
+
+  - site: CLAUDE.md §The rules added after the protocol batch, and why
+    method: >
+      read the whole section and looked for the gates the validator enforces
+      and the section does not describe
+    finding: >
+      an instance of this record's class, and superseded by this batch's own
+      amendment. The requirement attribution gate - the one that works at the
+      key and refuses a fixture whose expected text two requirements' messages
+      carry at once - was described nowhere in the section, so a reader of
+      CLAUDE.md was told about four gates and only three were there. The
+      section now carries the bullet that states that gate, its unit and the
+      shape it refuses
+    class: >
+      an instance of this record's class, a rule stated over a population the
+      record never enumerated: a gate the code enforces that the document the
+      author reads does not describe
+    disposition: superseded
+
+  - site: scripts/fix-protocol.py _rows_without_owner
+    method: >
+      searched the validator's own source for the callers of every function
+      the record's closure names
+    finding: >
+      an instance of this record's class, and superseded by this batch's own
+      amendment. The switch-off that removes a rule's own messages had no
+      caller: the rule-level gate filters the messages inline, so the
+      function was dead code introduced by this batch, and the closure and
+      the sweep named it as an enforcement point. The batch deleted it
+    class: >
+      an instance of this record's class, a rule stated over a population the
+      record never enumerated: a location named as an enforcement point that
+      enforces nothing
+    disposition: superseded
+
+  - site: scripts/fix-protocol.py _rule_messages
+    method: >
+      read the coverage gate and asked whether a rule no fixture reached
+      could ship
+    finding: >
+      an instance of this record's class, and superseded by this batch's own
+      amendment. The gate asked whether a fixture produces a rule's message,
+      and a rule that fires alongside another rule is produced by that other
+      rule's fixture, so the gate was satisfied while nothing tested the
+      first one. The rules' messages are now the templates that identify a
+      rule, and the attribution rule is what refuses a rule no fixture names
+    class: >
+      an instance of this record's class, a rule that counts an enumeration
+      the author wrote and cannot see what is missing from it
+    disposition: superseded
+
+  - site: scripts/fix-protocol.py _check_cases
+    method: >
+      read the minimum-case rule and asked whether a missing case is caught
+    finding: >
+      an instance of this record's class, and a residual. The rule refuses a
+      record with fewer than the minimum number of cases, and a record with
+      exactly the minimum and one case missing from the value space passes.
+      The value space is enumerated by the author and the rule only counts
+      what the author wrote
+    class: >
+      an instance of this record's class, a rule that counts an enumeration
+      the author wrote and cannot see what is missing from it
+    disposition: residual
+  - site: scripts/fix-protocol.py _check_surface_added
+    method: >
+      read the surfaces rule and asked whether a surface the edit adds and
+      does not name is caught
+    finding: >
+      an instance of this record's class, and a residual. The rule refuses a
+      record that names no surface, and a record that names one of the two
+      surfaces its edit adds and not the other passes
+    class: >
+      an instance of this record's class, a rule that checks an enumeration
+      the author wrote and cannot see what is missing from it
+    disposition: residual
+  - site: scripts/fix-protocol.py _check_sweep
+    method: >
+      read the objects-touched rule and asked whether it enumerates the
+      population it covers
+    finding: >
+      not an instance. The rule checks that every object the record touches
+      is covered by a swept site, and the sweep sites are the enumeration it
+      checks against, so the check runs in the direction that can fail
+    class: >
+      not an instance of this record's class, a rule that checks coverage in
+      the direction that can fail
+    disposition: not_an_instance
+    disposition_note: >
+      the rule runs from the objects to the swept sites, so an object the
+      record touches and never sweeps is refused
+  - site: docs/05-process/fix-records/2026-12-11-dcs-field-identifier-range.yaml
+    method: >
+      ran the check against the landed records and read which ones the new
+      schema leaves incomplete
+    finding: >
+      an instance of this record's class, and out of scope. The landed records
+      do not carry the new fields, and the check reports them rather than
+      failing them, because a landed record cannot be brought up to the
+      current schema without re-deriving an enumeration for a fix that has
+      already shipped
+    class: >
+      an instance of this record's class, a record whose enumeration was
+      derived under an earlier schema
+    disposition: out_of_scope
+  - site: scripts/fix-protocol.py cmd_self_test mutation gate
+    method: >
+      read the coverage gate and asked whether a rule that no fixture covered
+      could ship
+    finding: >
+      an instance of this record's class, and superseded by this batch's own
+      amendment. The gate asked whether a fixture produces a rule's message,
+      and a rule that fires alongside another rule is produced by that other
+      rule's fixture, so the gate was satisfied while nothing tested the
+      first one. The gate now attributes each rule to the fixture that names
+      its message, and a rule no fixture names is refused, which is what the
+      measured rule beside the sweep rule showed
+    class: >
+      an instance of this record's class, a rule that counts an enumeration
+      the author wrote and cannot see what is missing from it
+    disposition: superseded
+
+  - site: scripts/fix-protocol.py _check_closure derivation_output
+    method: >
+      read the derivation output rule and asked whether a place the search
+      really yielded and the record left out is caught
+    finding: >
+      an instance of this record's class, and a residual. The rule checks that
+      every member is among the places the stated derivation yielded, and the
+      output is the author's own list, so a place the search really yields
+      and the author left out of it is not seen
+    class: >
+      an instance of this record's class, a rule that checks an enumeration
+      the author wrote and cannot see what is missing from it
+    disposition: residual
+
+  - site: scripts/fix-protocol.py cmd_self_test requirement-level coverage gate
+    method: >
+      read the coverage gate's requirement level and asked which mutation the
+      gate it replaced caught, then ran that mutation against the
+      replacement
+    finding: >
+      an instance of this record's class, twice over. The requirement level
+      had been replaced by a presence check - a requirement counted as
+      covered when a fixture GROUP was named after its key - and the
+      presence check did not notice the mutation the gate it replaced
+      caught: a requirement enforced under a key no fixture exercises, with
+      a fixture group named after that key whose fixture exercises another
+      rule. The replacement was measured against that mutation and passed,
+      while the gate it replaced refused it. The requirement level now
+      switches every CALL the validator makes off in turn, and the mutation
+      is refused by the call's name. The second instance is the same class
+      one level down: the gate's unit is the CALL the mechanism advertises,
+      and a gate that read the KEY alone let a new call under an already
+      enforced key ship with nothing testing it
+    class: >
+      a replacement gate that was never measured against the mutation the
+      gate it replaced caught, so a weaker check ships as an improvement
+    disposition: superseded
+
+  - site: scripts/fix-protocol.py cmd_self_test rule-level coverage gate
+    method: >
+      read the rule level of the coverage gate and ran the mutation its
+      predecessor caught against it
+    finding: >
+      not an instance of this record's class. The rule level was replaced by
+      the message-template attribution, and the replacement was measured
+      against the mutation the gate it replaced caught - a rule that fires
+      beside another rule - which the replacement refuses and the gate it
+      replaced credited. The replacement is stricter than what it replaced,
+      so the class does not apply here
+    class: >
+      a replacement gate that was never measured against the mutation the
+      gate it replaced caught, so a weaker check ships as an improvement
+    disposition: not_an_instance
+    disposition_note: >
+      the replacement was measured against the mutation the gate it replaced
+      caught, and it refuses that mutation, so it is not an instance of the
+      class
+
+  - site: scripts/fix-protocol.py _rows_without_call_site
+    method: >
+      read the switch-off and asked what it changes besides the messages it
+      is meant to change, then ran a mutation whose value feeds a later rule
+      against it
+    finding: >
+      an instance of this record's class, and superseded by this batch's own
+      amendment. The switch-off SKIPPED the call, so the call returned
+      nothing where it had returned a value, the checks that read that value
+      stopped running, and their messages vanished as well. The gate read
+      the vanished messages as evidence that a fixture exercised the call
+      that was switched off: a new check added where the value fed a later
+      rule was reported as covered by the fixture that exercised the later
+      rule, and the self-test stayed green. The switch-off is now
+      message-local and value-preserving - the call still runs and still
+      returns what it returned, so the checks that read its value keep
+      reporting - and the mutation is refused by the call site's name
+    class: >
+      a replacement gate that was never measured against the mutation the
+      gate it replaced caught, so a weaker check ships as an improvement
+    disposition: superseded
+
+  - site: scripts/fix-protocol.py _rule_call_sites
+    method: >
+      read the source scan that names the call sites and asked whether two
+      calls in one function that enforce the same key are told apart, then
+      ran the mutation that adds the second one
+    finding: >
+      an instance of this record's class, and superseded by this batch's own
+      amendment. The scan named a call site by the function and the key
+      alone, so two calls in ONE function that require the same key were one
+      site, and a second check under a key another check in the same function
+      already enforced was invisible to the gate. The unit is now the call
+      site - the function, the key, the lines and the helper - and the
+      mutation is refused by the call site's name
+    class: >
+      a replacement gate that was never measured against the mutation the
+      gate it replaced caught, so a weaker check ships as an improvement
+    disposition: superseded
+
+  - site: scripts/lint-rfc-anchors.py baseline
+    method: >
+      read the lint's own account of the baseline and asked whether the
+      baseline replaced an earlier gate and whether the replacement was
+      measured
+    finding: >
+      not an instance of this record's class. The baseline replaced the rule
+      that every dangling anchor fails the lint, and the lint's own account
+      records the measurement - a citation planted against the old baseline
+      that passed, and then the same citation failing against the new one.
+      The replacement was measured against the shape it replaced
+    class: >
+      a replacement gate that was never measured against the mutation the
+      gate it replaced caught, so a weaker check ships as an improvement
+    disposition: not_an_instance
+    disposition_note: >
+      the lint's own account records the measurement against the shape the
+      baseline replaced, so the replacement is not an instance of the class
+
+sweep_method: >
+  Three searches, none of them over the wording this change wrote. First, the
+  validator's own source, read for the rules it reports and the places it
+  reports them, which is where a new rule has to be enforced. Second, the
+  CLAUDE.md sections that state the field table, the patterns and the limits
+  to the author of a record. Third, the records themselves, read for the
+  places a finding could be parked, which is the class sweep's own list.
+  A fourth search was added for the class this round's amendment names: the
+  gates in the tree that replaced another gate, read for whether the
+  replacement was measured against the mutation the gate it replaced caught.
+
+objects_touched:
+  - the requirements a fix record carries
+  - the claims a changed document makes
+  - the findings a class sweep produces
+  - the checks the validator makes
+  - the sentence a claim's own document makes the claim with
+
+sweep:
+  - site: docs/05-process/fix-records/2026-12-11-protocol-claims-and-dispositions.yaml §falsification
+    asserts: >
+      the requirement level of the coverage gate switches off one call site
+      at a time and reports a call site no fixture exercises, naming the
+      function, the key, the line and the helper
+    method: >
+      read the witness and the outcome and ran the mutation the witness
+      describes - a second requirement at a call site under a key another
+      call site already enforces - and read the gate's own message
+    object: the checks the validator makes
+    rule_subject: the new requirement-level coverage rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the witness said the requirement level reads the key, which is the
+      mechanism this batch replaced. It now names the call site, and the
+      outcome carries the message the gate produces: "call: _check_closure:
+      sweep (line 701, _req)"
+
+  - site: docs/05-process/fix-records/2026-12-11-protocol-claims-and-dispositions.yaml §surface_added
+    asserts: >
+      the refusal of a requirement no fixture exercises is a surface whose
+      purpose is that a call site nothing exercises is refused
+    method: >
+      read the purpose and the bypass attempted and checked each against the
+      gate's own unit
+    object: the checks the validator makes
+    rule_subject: the new requirement-level coverage rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the purpose said the requirement level reads the key, and the bypass
+      attempted a key that no fixture names. Both now state the call site,
+      which is the unit the gate enforces
+
+  - site: scripts/fix-protocol.py _requirement_coverage_failures
+    asserts: >
+      the requirement level of the coverage gate switches every call the
+      validator makes off in turn, so a call no fixture exercises is
+      reported
+    method: >
+      read the coverage function and ran the mutation that the gate it
+      replaced caught - a call the validator makes under a key another call
+      already enforces, with every record carrying the key so that nothing
+      else fails
+    object: the checks the validator makes
+    rule_subject: the new requirement-level coverage rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the mutation is refused by the call's name, and the gate has a witness
+      of its own: the fixtures that exercise one call are dropped, and the
+      whole command has to refuse the shape that gate exists for
+  - site: scripts/fix-protocol.py _rows_without_call_site
+    asserts: >
+      the switch-off of one call removes the messages that call produced and
+      no other call's
+    method: >
+      read the switch-off and ran the coverage gate over the fixture battery
+      with each call switched off in turn
+    object: the checks the validator makes
+    rule_subject: the new requirement-level coverage rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the switch-off is at the call, and not at the key, because two calls
+      that enforce the same key produce the same message text and only the
+      call tells them apart
+  - site: scripts/fix-protocol.py _rule_call_sites
+    asserts: >
+      the source scan names every call site the validator makes by the
+      function, the key, the lines and the helper, so two calls in one
+      function that enforce the same key are two call sites
+    method: >
+      read the scan and counted the call sites it yields, then added a
+      second call under a key another call in the same function already
+      enforced and ran the self-test
+    object: the checks the validator makes
+    rule_subject: the new requirement-level coverage rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the scan yields one call site per call, and the mutation that adds
+      the second call under an already enforced key is refused by the call
+      site's name
+  - site: scripts/fix-protocol.py _notices
+    asserts: >
+      a fixture notices a call site when the text it expects was carried by
+      a message that call site produced and by no message that is left once
+      the call site is off
+    method: >
+      read the test and ran the coverage gate over the fixture battery with
+      each call site switched off in turn
+    object: the checks the validator makes
+    rule_subject: the new requirement-level coverage rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the test reads the difference the switch-off makes, and the switch-off
+      is message-local and value-preserving, so the difference is the
+      messages the call site produced and nothing else
+  - site: scripts/fix-protocol.py _scenario_without_call_site_fixtures
+    asserts: >
+      the requirement-level gate has a witness of its own - a fixture table
+      with the fixtures that exercise one call site removed - and the whole
+      command has to refuse that shape
+    method: >
+      read the builder and ran the whole command over the table it builds
+    object: the checks the validator makes
+    rule_subject: the new requirement-level coverage rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the builder drops the fixtures that notice the call site going away,
+      and the gate then reports that call site
+  - site: scripts/fix-protocol.py _scenario_without_asserting_fixture
+    asserts: >
+      the rule-level gate has a witness of its own - a fixture table with the
+      fixture that names one rule removed - and the whole command has to
+      refuse that shape
+    method: >
+      read the builder and ran the whole command over the table it builds
+    object: the checks the validator makes
+    rule_subject: the new rule-level coverage rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the builder drops the fixture that names the rule, and the gate then
+      reports that rule
+  - site: scripts/fix-protocol.py _scenario_with_ambiguous_rule
+    asserts: >
+      the rule attribution gate has a witness of its own - a fixture whose
+      expected text is carried by two rules' messages at once - and the
+      whole command has to refuse that shape
+    method: >
+      read the builder and ran the whole command over the table it builds
+    object: the checks the validator makes
+    rule_subject: the new rule attribution rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the builder adds the fixture that names two rules, and the gate then
+      reports it
+  - site: scripts/fix-protocol.py _scenario_with_ambiguous_requirement
+    asserts: >
+      the requirement attribution gate has a witness of its own - a fixture
+      whose expected text is carried by another message as well - and the
+      whole command has to refuse that shape
+    method: >
+      read the builder and ran the whole command over the table it builds
+    object: the checks the validator makes
+    rule_subject: the new requirement attribution rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the builder adds the fixture whose expected text two requirements'
+      messages carry, and the gate then reports it
+  - site: scripts/fix-protocol.py cmd_self_test requirement-level coverage gate
+    asserts: >
+      the requirement-level gate is run against the fixture battery, and a
+      call no fixture exercises fails the self-test
+    method: >
+      read the self-test's requirement-level block and ran the self-test
+      against the mutation, and against the deletion of each of the four
+      gates' refusals
+    object: the checks the validator makes
+    rule_subject: the new requirement-level coverage rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the block refuses the mutation by naming the call, and every gate of
+      the self-test is witnessed by the whole command refusing a shape that
+      gate exists for, so deleting a gate's refusal turns the self-test red
+  - site: scripts/fix-protocol.py _check_closure count
+    asserts: >
+      a closure's count is the size of its own member list
+    method: read the closure check and the count comparison
+    object: the requirements a fix record carries
+    rule_subject: the new count rule
+    qualifiers_present: "yes"
+    status: changed
+    note: ""
+  - site: scripts/fix-protocol.py _check_claims
+    asserts: >
+      a mechanism record enumerates the claims its documents make, each with
+      its document, its source and its measurement
+    method: read the claims check and the fields it requires
+    object: the claims a changed document makes
+    rule_subject: the new claims rule
+    qualifiers_present: "yes"
+    status: changed
+    note: ""
+  - site: scripts/fix-protocol.py _check_defect_class disposition
+    asserts: >
+      every class sweep finding states what the batch did about it, and a
+      finding the record does not reconcile is refused
+    method: read the disposition check and the three reconciliations it accepts
+    object: the findings a class sweep produces
+    rule_subject: the new disposition rule
+    qualifiers_present: "yes"
+    status: changed
+    note: ""
+  - site: scripts/fix-protocol.py cmd_verify_quotes claims
+    asserts: >
+      every claim's quoted source is verified against the file it names
+    method: read the quote verifier and the claims loop it runs
+    object: the claims a changed document makes
+    rule_subject: the new claims rule
+    qualifiers_present: "yes"
+    status: changed
+    note: ""
+  - site: CLAUDE.md §A record states, for the mechanism being changed
+    asserts: >
+      the field table states the count, the claims and the disposition
+    method: read the table and checked each row against the rule it names
+    object: the requirements a fix record carries
+    rule_subject: the new count, claims and disposition rules
+    qualifiers_present: "yes"
+    status: changed
+    note: ""
+  - site: CLAUDE.md §The ten patterns the reviews produced
+    asserts: >
+      the patterns state that a restatement inherits its source's scope, and
+      that a claim and its own sweep are two views of one population
+    method: read the patterns and checked each against the defect it names
+    object: the claims a changed document makes
+    rule_subject: the two new patterns
+    qualifiers_present: "yes"
+    status: changed
+    note: ""
+  - site: CLAUDE.md §What these rules do not check, stated plainly
+    asserts: >
+      the limits state that a claim's breadth is not judged, and that a
+      disposition's adequacy is not judged
+    method: read the limits and checked each against the rule it bounds
+    object: the requirements a fix record carries
+    rule_subject: the two new limits
+    qualifiers_present: "yes"
+    status: changed
+    note: ""
+  - site: scripts/fix-protocol.py _check_closure derivation
+    asserts: >
+      a closure's derivation states the search that produced its members and
+      does not write the members down
+    method: read the derivation comparison and the token it takes from a member
+    object: the requirements a fix record carries
+    rule_subject: the new derivation rule
+    qualifiers_present: "yes"
+    status: changed
+    note: ""
+  - site: scripts/fix-protocol.py _check_closure derivation_output
+    asserts: >
+      a closure carries the places its derivation yielded, and every member is
+      one of them
+    method: read the output rule and the membership comparison it makes
+    object: the requirements a fix record carries
+    rule_subject: the new derivation output rule
+    qualifiers_present: "yes"
+    status: changed
+    note: ""
+  - site: scripts/fix-protocol.py _check_claims document_quote
+    asserts: >
+      every claim quotes the sentence in its own document that makes the claim
+    method: read the claims check and the field it requires
+    object: the sentence a claim's own document makes the claim with
+    rule_subject: the new document quote rule
+    qualifiers_present: "yes"
+    status: changed
+    note: ""
+  - site: scripts/fix-protocol.py cmd_verify_quotes document_quote
+    asserts: >
+      every claim's document quote is read back from the document the claim
+      names
+    method: read the quote verifier and the claims loop it runs
+    object: the sentence a claim's own document makes the claim with
+    rule_subject: the new document quote rule
+    qualifiers_present: "yes"
+    status: changed
+    note: ""
+  - site: scripts/fix-protocol.py cmd_self_test mutation gate
+    asserts: >
+      every check the validator's rules cover is switched off in turn, and a check no
+      fixture notices is refused
+    method: >
+      read the mutation gate and switched every check off in turn over the
+      fixture battery, which found four checks no fixture covered
+    object: the checks the validator makes
+    rule_subject: the new mutation gate
+    qualifiers_present: "yes"
+    status: changed
+    note: ""
+  - site: scripts/fix-protocol.py _aliased_rules
+    asserts: >
+      two rules that produce the same message are refused, so that every rule
+      a fixture asserts is the rule the fixture tests
+    method: read the alias rule and counted the rules the validator declares
+    object: the requirements a fix record carries
+    rule_subject: the new alias rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the rule compares the static text of the rules' messages, and the
+      twelve rules that shared one were made distinct, so that every rule
+      has a message of its own
+  - site: scripts/fix-protocol.py load duplicate key
+    asserts: >
+      a record that states a key twice is refused, because a plain parse
+      keeps the last value and the earlier one is invisible
+    method: >
+      read the loader and ran it over a record that states a key twice
+    object: the requirements a fix record carries
+    rule_subject: the new duplicate key rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the record that carried two counts passed every check, because the
+      check read one of them
+  - site: scripts/fix-protocol.py _rule_specs
+    asserts: >
+      a rule is identified by the template of its own message
+    method: >
+      read the template builder and ran it over the validator's own source,
+      and read the templates it produced
+    object: the checks the validator makes
+    rule_subject: the new attribution rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the template keeps the literal text of the message and marks the
+      record's own values as placeholders, so two rules that begin alike are
+      two rules
+  - site: scripts/fix-protocol.py _message_owner
+    asserts: >
+      the most specific template that matches a message owns it, and a
+      message two templates match equally well belongs to neither
+    method: >
+      read the owner rule and ran it over the fixture battery's messages
+    object: the checks the validator makes
+    rule_subject: the new attribution rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      an unowned message belongs to no rule, so it is never the evidence that
+      a rule is covered
+  - site: scripts/fix-protocol.py _asserted_rules
+    asserts: >
+      a fixture asserts the rule that owns the message its expected text
+      names
+    method: >
+      read the attribution and ran it over the fixture battery, and then
+      added a rule beside the sweep rule and ran it again
+    object: the checks the validator makes
+    rule_subject: the new attribution rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the rule the batch added beside the sweep rule is reported as one no
+      fixture asserts, where the earlier gate reported it as covered
+  - site: scripts/fix-protocol.py _disturbed_rows
+    asserts: >
+      a fixture's expected text names one rule, so switching that rule off
+      changes what the fixture is rejected by
+    method: >
+      switched every rule off in turn over the fixture battery and compared
+      each fixture's verdict, and read the two closure rules that share
+      their opening words
+    object: the checks the validator makes
+    rule_subject: the new mutation gate
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the switch-off removes the messages the rule owns, so neither of the
+      two closure rules takes the other's messages with it. The gate's
+      refusal is the shape where a fixture's expected text is carried by
+      two rules' messages at once, and the witness builds that shape
+  - site: scripts/fix-protocol.py _rows_without_key
+    asserts: >
+      every required key is switched off in turn, and the switch-off removes
+      the messages that report the key's presence and not the rules that read it
+    method: >
+      switched every required key off in turn over the fixture battery and
+      compared each fixture's verdict
+    object: the requirements a fix record carries
+    rule_subject: the new mutation gate
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the switch-off is message-local, so what is measured is the
+      requirement's own check and not what depends on it
+  - site: scripts/fix-protocol.py _rule_segments
+    asserts: >
+      a rule's message template keeps the literal text and marks the record's
+      own values as placeholders
+    method: >
+      read the template builder and ran it over the validator's own source
+    object: the checks the validator makes
+    rule_subject: the new attribution rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the placeholders are what lets one template recognize a message whose
+      values differ from fixture to fixture
+  - site: scripts/fix-protocol.py _spec_pattern
+    asserts: >
+      a rule's template compiles to a pattern that recognizes its message
+    method: >
+      read the pattern builder and compiled every template the source scan
+      produced
+    object: the checks the validator makes
+    rule_subject: the new attribution rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the pattern is what the owner uses to decide which rule produced a
+      message
+  - site: scripts/fix-protocol.py _compiled_specs
+    asserts: >
+      the rules and their patterns are compiled once and used by the gate
+    method: >
+      read the helper and the calls that use it
+    object: the checks the validator makes
+    rule_subject: the new attribution rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the gate compares the same compiled set the owner uses, so the two
+      cannot drift
+  - site: scripts/fix-protocol.py _unasserted_indices
+    asserts: >
+      a rule no fixture names is reported, and the rule it reports is the
+      one no fixture asserts
+    method: >
+      read the coverage gate and ran it over the fixture battery
+    object: the checks the validator makes
+    rule_subject: the new attribution rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the gate's witness removes every fixture that asserts one rule and
+      requires the gate to report that rule
+  - site: scripts/fix-protocol.py _fixture_rows
+    asserts: >
+      what each fixture is rejected by, one row each
+    method: >
+      read the row builder and ran it over the fixture battery
+    object: the checks the validator makes
+    rule_subject: the new attribution rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the rows carry the fixture's expected text and the problems it is
+      rejected by, which is what the attribution reads
+  - site: scripts/fix-protocol.py _message_about_key
+    asserts: >
+      a message is the requirement's own check speaking when it reports the
+      key's presence - missing, empty or whitespace only
+    method: >
+      read the predicate and ran it over the battery's messages
+    object: the requirements a fix record carries
+    rule_subject: the new mutation gate
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      a message that reads the key is not the requirement's message, so it
+      is not removed with it
+  - site: scripts/fix-protocol.py _expects_present
+    asserts: >
+      whether a fixture's expected text is carried by any of the problems it
+      is rejected by
+    method: >
+      read the predicate and ran it over the battery's rows
+    object: the checks the validator makes
+    rule_subject: the new attribution rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the predicate is what both the attribution and the switch-off read
+  - site: scripts/fix-protocol.py _rows_without_owner
+    asserts: >
+      switching one rule off removes that rule's own messages and no other
+      rule's
+    method: >
+      searched the validator's own source for the callers of the function
+      and read the rule-level gate's own filter
+    object: the checks the validator makes
+    rule_subject: the new mutation gate
+    qualifiers_present: "yes"
+    status: not-applicable
+    note: >
+      the function had no caller - the rule-level gate filters the messages
+      inline - so this batch deleted it and it asserts nothing now
+  - site: scripts/fix-protocol.py _disturbed_key_rows
+    asserts: >
+      the requirement attribution gate switches a key off and refuses a
+      fixture whose expected text two requirements' messages carry at once
+    method: >
+      read the gate and ran it over the battery with the witness row added
+      to it
+    object: the checks the validator makes
+    rule_subject: the new requirement attribution gate
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the switch-off is the key level and the unit is the key, because the
+      shape the gate refuses is two requirements and not two calls. Run
+      over the battery with the witness row, it reported three rows
+  - site: scripts/fix-protocol.py _ambiguous_key_row
+    asserts: >
+      the requirement attribution gate has a witness of its own, a row whose
+      expected text two requirements' messages carry at once
+    method: >
+      read the witness builder and ran the gate over the row it builds
+    object: the checks the validator makes
+    rule_subject: the new requirement attribution gate
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      over a battery where every fixture names one requirement the gate has
+      nothing to refuse, and a gate with nothing to refuse is not a gate
+  - site: scripts/fix-protocol.py _ambiguous_row
+    asserts: >
+      the mutation gate has a witness of its own, a row whose expected text
+      two rules' messages carry at once
+    method: >
+      read the witness builder and ran the gate over the row it builds
+    object: the checks the validator makes
+    rule_subject: the new mutation gate
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      over a battery where every fixture names one rule the gate has nothing
+      to refuse, and a gate with nothing to refuse is not a gate
+  - site: scripts/fix-protocol.py _rule_messages
+    asserts: >
+      the rules' messages are read out of the validator's own source, so a
+      rule added anywhere in it appears without being registered
+    method: >
+      read the source scan and counted the rules it declares, and read the
+      alias rule that compares them
+    object: the checks the validator makes
+    rule_subject: the new alias rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the same messages are now the templates that identify a rule, so a rule
+      is told apart from another that begins alike
+
+  - site: scripts/fix-protocol.py _verify_claim_quotes
+    asserts: >
+      a claim's source and the claim's own document are both read back
+    method: >
+      read the read-back and ran it over a record built for the purpose, with
+      one claim whose document does not carry its sentence
+    object: the claims a changed document makes
+    rule_subject: the new document quote rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the read-back is a function and not a block inside the verifier, so
+      that the self-test can exercise it, and it reported the witness claim
+      absent
+  - site: scripts/fix-protocol.py _document_quote_verdict
+    asserts: >
+      a document quote must be a sentence of at least four words and twenty
+      characters
+    method: read the length rule and the limits it applies
+    object: the claims a changed document makes
+    rule_subject: the new document quote rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      a one-word quote matches almost any document, so the same limits the
+      authority quote carries apply here, and a quote that is too short is
+      reported unreadable rather than present
+  - site: CLAUDE.md §The rules added after the protocol batch, and why
+    asserts: >
+      the section states why the mutation gate, the derivation rule, the
+      derivation output, the document quote and the replacement-gate rule
+      were added
+    method: read the section and checked each rule against the defect it names
+    object: the requirements a fix record carries
+    rule_subject: the new rules
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the section's own count of the rules below it was removed, because a
+      rule added to the section made the number in the prose a second copy
+      of a number the section no longer carried
+
+conflicts_checked:
+  - rule: >
+      the rule that scripts/fix-protocol.py _rule_messages identifies a rule by
+      the static text of the message it produces, and the alias rule refuses
+      two rules that share that text
+    verdict: compatible
+    note: >
+      the coverage gate asks whether a fixture produces the message and the
+      alias rule asks whether two rules share it, so the gate can only be
+      satisfied by making the rules distinct
+    counterexample: >
+      the bypass attempted was to give a new rule an existing rule's message,
+      so the coverage gate would be satisfied by the other rule's fixture.
+      It fails because the alias rule refuses the pair, and the self-test
+      exercises that refusal with a pair that shares a message
+  - rule: >
+      the closure's member coverage rule, which runs from the members to the
+      swept sites
+    verdict: compatible
+    note: >
+      the count rule compares a number with a list's length and does not touch
+      the coverage rule, so the two can both hold
+    counterexample: >
+      the bypass attempted was that a record whose count matches its list
+      could still carry a member no sweep reaches, which the coverage rule
+      refuses on its own. It fails because the coverage rule is still there
+      and still runs, and the count rule did not replace it
+  - rule: >
+      the rule that a finding filed as Drift cannot hide in a document the
+      record edits
+    verdict: compatible
+    note: >
+      the disposition rule says what the batch did with a finding; the Drift
+      rule says which document the finding may be filed against. Both apply
+      to the same entry and neither overrides the other
+    counterexample: >
+      the bypass attempted was to file a finding as Drift and give it the
+      not_an_instance disposition, so the reconciliation would not be
+      required. It fails because the Drift rule still refuses a finding filed
+      as Drift in a document the record edits, whatever disposition it carries
+  - rule: >
+      the rule that a landed record is reported rather than failed
+    verdict: compatible
+    note: >
+      the new rules are enforced like every other rule, and a landed record
+      that does not satisfy them is reported under the same note as any other
+      incompleteness
+    counterexample: >
+      the bypass attempted was that the new rules would fail a landed record
+      and block the gate on records committed under an earlier schema. It
+      fails because the landed branch of the check reports and does not fail,
+      which is what the note in its output says
+  - rule: >
+      the rule that every authority quote is read back from the file it names
+    verdict: compatible
+    note: >
+      the claims' quotes are verified by the same machinery as the symbols'
+      quotes, so a claim's source is read back the same way
+    counterexample: >
+      the bypass attempted was that a claim's quote is not a symbol's quote and
+      so escapes the verifier. It fails because the quote verifier now walks
+      the claims list as well, and the DID wire form record's nine claims
+      were reported present by that run
+  - rule: >
+      the rule that a claim names the document it is about, and that document
+      is one of the record's own documents
+    verdict: compatible
+    note: >
+      the document quote rule asks a different question of the same field: the
+      document rule asks whether the claim is filed against a document the
+      record touches, and the quote rule asks whether that document carries
+      the sentence the claim says it makes
+    counterexample: >
+      the bypass attempted was to file a claim against a document the record
+      does not touch and rely on the quote rule to catch it, which would make
+      the document rule redundant. It fails because the quote rule is checked
+      by the quote verifier and the document rule by the record check, and a
+      claim whose document is not one of the record's own is refused before
+      any file is read
+  - rule: >
+      the rule that scripts/fix-protocol.py cmd_self_test mutation gate is the
+      coverage gate's own unit, and the coverage gate it replaces cannot see
+      a rule no fixture covered
+    verdict: compatible
+    note: >
+      the coverage gate asks whether a fixture produces a rule's message, and
+      the mutation gate asks whether the fixtures notice when the rule is
+      switched off. One asks for a witness, the other asks that the witness
+      be the only one
+    counterexample: >
+      the bypass attempted was to let a rule pass the coverage gate on another
+      rule's fixture and rely on the mutation gate to catch it, which would
+      make the coverage gate redundant. It fails because the mutation gate
+      runs over the fixture battery as it stands and reports the check that
+      no fixture notices, which is a different failure from the coverage
+      gate's and is reported even when the coverage gate is satisfied
+  - rule: >
+      the rule that scripts/fix-protocol.py _check_closure derivation_output
+      carries the places the stated search yielded, and the member coverage
+      rule it runs beside cannot see a place the search yields and the author
+      left out
+    verdict: compatible
+    note: >
+      the member coverage rule runs from the members to the swept sites and
+      the derivation output rule runs from the members to the places the
+      derivation yielded, and the two together close the two directions a
+      member can be missing from
+    counterexample: >
+      the bypass attempted was to enumerate a member the derivation did not
+      yield and rely on the coverage rule to catch it, which would make the
+      derivation output rule redundant. It fails because the coverage rule
+      asks whether a swept site names the member and the derivation output
+      rule asks whether the stated derivation yielded it, and a member no
+      sweep reaches is refused by the first and a member no derivation
+      yielded is refused by the second
+
+divergence:
+  answer: "no"
+  evidence: >
+    Two implementations holding the same record reach the same verdict: the
+    rules compare a record's own fields with each other and read the files
+    the record names, and both are functions of the record and the tree. The
+    one thing that changed between two runs of the check is the tree, and a
+    record whose authority quotes no longer match is reported as drift rather
+    than silently passed.
+
+out_of_scope:
+  - site: >
+      scripts/fix-protocol.py _check_cases, whose minimum case count cannot
+      see a case missing from the value space
+    reason: >
+      the rule counts the cases the author wrote, and no rule can see what the
+      author left out. The finding is recorded in class_sweep and the limit is
+      the lens's question
+  - site: >
+      scripts/fix-protocol.py _check_surface_added, whose surface list cannot
+      see a surface the edit adds and does not name
+    reason: >
+      the same shape as the case count, and the same answer: the enumeration
+      is the author's and the rule checks what is there
+  - site: >
+      docs/05-process/fix-records/2026-12-11-dcs-field-identifier-range.yaml,
+      one of the landed records that does not satisfy the current schema
+    reason: >
+      a landed record cannot be brought up to the current schema without
+      re-deriving an enumeration for a fix that has already shipped, so the
+      check reports them and does not fail them
+  - site: >
+      the completeness of a closure's derivation output against the
+      population the search really yields
+    reason: >
+      the output is the author's own list, and the rule checks the direction
+      that can fail: every member is one of the places the derivation
+      yielded. A place the search yields and the author left out is not seen
+      by any rule, and it is the lens's question

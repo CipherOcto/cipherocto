@@ -1,96 +1,3103 @@
-# Fix record for the identity's canonical wire form (RFC-0985 v0.2.7).
+# Fix record for the identity's canonical DID wire form.
+#
+# The mechanism of the landed 2026-12-11-0985-identity-wire-form record is
+# changed again by this batch, so the record is pending and the current schema
+# applies to it in full.
 id: 2026-12-11-0985-identity-wire-form
 kind: mechanism
 
 object: >
-  What string EpochRetentionRecord.identity and RetentionAnchor.identity carry,
-  and therefore what bytes the §C7.1 genesis preimage hashes.
+  The wire form of an OctoID's DID — which 32 bytes an identity's DID carries,
+  and therefore what string RFC-0985's EpochRetentionRecord.identity and
+  RetentionAnchor.identity hold, and what bytes the §C7.1 genesis preimage
+  hashes.
 
 acceptance: >
-  The identity string is attributed to a named document that specifies its
-  form, so two implementations do not choose different string forms for the same
-  identity and compute different genesis constants.
+  Every site that states what an identity's DID carries names a payload, and
+  the corpus holds two readings of that payload: the RFC-0010 canonical one,
+  in which the DID carries the domain-separated hash of the public key, and
+  the other reading, in which the DID carries the key. A third kind of site
+  names the hash-of-the-key form and rejects it as an identity, which
+  RFC-0009's alternatives table does. This batch's own amendments reach the
+  eight sites in RFC-0009 that state what the DID carries — the DID-format
+  bullet, the key-generation step, the verification section (its step and the
+  Note under it), TV-1, the Identity struct's id field comment, TV-3's
+  audience DID, the Role/Authority table's Node Identity row and the
+  "Hash(public_key) as ID" row of §Alternatives Considered — and RFC-0011's
+  CLI-side DID construction; RFC-0137's
+  Amendments 1 to 4 take the first four of the eight, Amendment 7 takes the
+  next three, Amendment 8 takes the last, and Amendment 9 takes the CLI-side
+  construction. RFC-0137's Amendment 5 reaches RFC-0009's Phase-1 checklist
+  item as well, but that item names the shape and leaves the payload open,
+  so it states no payload and is swept rather than counted. The sites that
+  state the other reading and that these amendments do not reach are
+  RFC-0011-a's subject DID line, RFC-0011-x's slot slug requirement,
+  RFC-0957's subject DID and token issuer rows, RFC-0957-A1's identity
+  construction stub and RFC-0873's §One key, four strings; they are recorded
+  as conflicts and are not amended here, because an amendment to an Accepted
+  RFC is a human decision and not a mission's. Until a human
+  promotes the amendments, the corpus holds both readings, and an
+  implementation that reads only the documents that state the other reading
+  mints the raw-key form and not the tree's canonical one — and the
+  carrier's genesis constant, which is taken over the identity string,
+  differs with it.
+
+acceptance_test: >
+  The corpus was searched for every document that states what an identity DID
+  carries — for the two forms' payloads, for the words that name a payload
+  beside the form, and for the DID string itself — and the third of those
+  searches reaches RFC-0011, the `octo` CLI Substrate
+  (`rfcs/accepted/process/0011-octo-cli-substrate.md`), whose [ADD] surface
+  states that the CLI
+  builds a `Did` as the `did:octo:` prefix plus a base32 encoding of
+  `key.public_key_bytes()`. That is a third spelling of the raw-key reading:
+  it carries the key, and it carries no multibase marker, so it is not the
+  retired base32 spelling either. RFC-0137's Amendment 9 supersedes that
+  clause, and the site is a member of this closure. The tree's own codec
+  was run to measure the two forms for one key. `CanonicalCodec::mint` on the public key
+  `000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f` yields
+  the hash
+  `7c15ce0b07ba183c6ca8c2399242043b1d306a33a904bd6d7dda954e6801b2dc` and the
+  DID `did:octo:z9MNqetCLRwe6C7G3EcMGPaTVwwS62nHRV1Vkgd9YrGxs`, whose payload
+  is 44 characters, while the raw-key rendering of the same key is
+  `did:octo:z1thX6LZfHDZZKUs92febYZhYRcXddmzfzF2NvTkPNE`, whose payload is 42
+  characters and which `CanonicalCodec::parse` refuses with `InvalidLength`,
+  because the codec requires 43-44. Those four measured values are RFC-0137's
+  TV-0137-1, TV-0137-2, TV-0137-3 and TV-0137-6, and they are reproducible
+  from the tree's codec. RFC-0009's own example DID has a payload that decodes
+  to 31 bytes and is not a well-formed DID, which is RFC-0137's TV-0137-7.
+  The three places in RFC-0985 that named RFC-0009's DID form were corrected
+  and the text was read back. RFC-0009 was read end to end for the places
+  that state what a DID carries, and eight were found: the DID-format bullet,
+  the key-generation step, the verification step, TV-1, the Identity struct's
+  field comment, TV-3's audience DID, the Role/Authority table's Node Identity
+  row and the "Hash(public_key) as ID" row of §Alternatives Considered —
+  TV-3 naming the raw-key rendering outright, and the last row rejecting the
+  hash form this batch elects. RFC-0137's amendments supersede them:
+  Amendments 1 to 4 take the first four, Amendment 7 takes the next three,
+  and Amendment 8 takes the last, while Amendment 6 states the consequence
+  that follows from them. Five more places in RFC-0009 make no claim about
+  the payload — four of them name the DID's shape and one names no DID at all
+  — so they are swept in class_sweep rather than
+  counted here, and the closure's universe states which population this
+  record's claim ranges over.   A search of every crate's source for the substrate's constructor and for
+  the codec's mint, reading the enclosing definition of every hit and
+  following the definitions that delegate to it, yields thirty-two
+  definitions in the tree that produce an identity DID's wire string:
+  twenty-nine of them derive it from a public key and every one of those
+  reaches the codec's mint, and three render the wire string from a hash the
+  tree already holds — the codec's renderer and two call sites that render a
+  DID the tree holds. The record's member list holds all thirty-two, so the
+  lens can diff the tree against the list instead of against a summary of
+  it. Two codec definitions look like producers and are not:
+  `CanonicalCodec::parse` returns the string it was given, and
+  `CanonicalCodec::legacy_to_wire` renders nothing, because the base32
+  decoder turns the retired spelling's 52 characters into 32 bytes and the
+  renderer demands 52, which is what Accepted RFC-0873 §A2 records. The
+  definition that re-mints the retired hex spellings by the key they carry is
+  `did_forms::parse_identity_did`, which is among the twenty-nine. The corpus was searched for every document that
+  states what an identity DID carries, and every place that search yielded
+  that the claim ranges over is a member of this closure; the places it
+  yielded that the claim does not range over — the documents that state only
+  the shape, the retired spellings and the signature form — are swept in
+  class_sweep, each with what the batch did about it.
+  The capability roots of TV-0137-8 were measured with the tree's own
+  derivation on the key `0102…20`, whose raw-key rendering is 43 characters
+  and is therefore an audience `AudienceId::from_str` accepts: the raw-key
+  rendering derives
+  `19dd980d405362ed28012a79a9dfe282244425fd7116bf01b4b9e2df8d5b2118` and the
+  canonical rendering derives
+  `7619d244fb930ee7fbf8e8f441986cb97beaf3b45f6bb784b0fe3043a7a596a6`. The
+  key of the earlier vector keeps its own measurement, TV-0137-9: the tree
+  refuses its raw-key rendering as an audience with `InvalidAudienceId`, so
+  no root is derived under that rendering for that key.
+  RFC-0985's genesis constant is computed as
+  `BLAKE3-256(RETENTION_CHAIN_DOMAIN ‖ dcs_string(identity))`, so its value
+  is a function of the identity string and changes with the form, while the
+  construction it is computed under and the field identifier the encoding
+  gives the `identity` field do not change; that was read in §C7.1 rather
+  than assumed. The two values are computed and shown in the
+  falsification on the genesis constant below. The record's five
+  falsifications are recorded below: four were performed against the tree's
+  codec, and the genesis constant was computed from RFC-0985 §C7.1's own
+  construction, because the tree carries no retention-chain code.
 
 documents:
   - rfcs/draft/networking/0985-the-configuration-carrier.md
+  - rfcs/draft/process/0137-canonical-octoid-did-wire-form.md
+
+closure:
+  universe: >
+    Every place in the tree that derives an identity's DID from a public key —
+    every definition that produces an identity DID's wire string, whether it
+    calls the substrate's constructor or delegates to a definition that does —
+    and every site in the corpus that states what an identity's DID carries:
+    its payload, or which of the two renderings it elects. A site that names
+    the DID's shape and says nothing about its payload makes no claim in this
+    population; the five such sites in RFC-0009 — four of which name the
+    shape and one of which names no DID at all — are swept in class_sweep
+    instead. A definition that only computes or compares a DID is not in this
+    population either, because it does not mint an identity, and those nine
+    are swept in class_sweep. The corpus's identity form is bound by four
+    Accepted RFCs, six Accepted RFCs state the other reading, and one row of
+    RFC-0009 rejects the elected one, so the population is wider than the
+    tree's minters.
+  derivation: >
+    Five searches, each stated so that it can be run again. First, the tree:
+    every definition whose body produces an identity DID's wire string, found
+    by searching every crate's source for the substrate's canonical
+    constructor and for the codec's mint, reading the enclosing definition of
+    every hit, and following from each of those the definitions that delegate
+    to it. That search yields the definitions that mint an identity DID, the
+    two that render the wire string, and the definitions that only compute or
+    compare one, and the difference is settled by reading what each
+    definition does with the result. The search is run over production code
+    only: a hit after the first `#[cfg(test)]` of its file, or in a
+    `tests/` directory, is not a definition the tree runs. Second, the tree:
+    every definition that derives a DID by some other construction, found by
+    listing the definitions that decode a signature-form DID or hold a
+    literal one, which are the RFC-0872 signature form and the two retired
+    hex forms, none of which mints an identity. Third, the corpus: every
+    document under rfcs/ that states what an identity's DID carries, found by
+    searching for the two forms' payloads, for the words that name a payload
+    beside the form, and for the DID string itself — "base58btc of",
+    "multibase(z)-32-bytes", "hash of the key", "BLAKE3 hash", "hash form" and
+    "did:octo:" — and reading every file the searches returned. The two drafts
+    this batch edits carry a row each in their version-history tables, and the
+    rows that record this batch's revision are read with the rest, because a
+    row states what the document states. The six
+    wordings fall into three groups, and the groups matter: the first finds
+    the statements that write the payload out, the second finds the
+    statements that name the payload in words, which is where RFC-0011-a,
+    RFC-0957, RFC-0975 and RFC-0976 were found, and the third finds every
+    document that shows a DID at all, which is
+    where RFC-0011's CLI-side construction was found — the corpus's number
+    0011-o names two files, and the CLI substrate is the one this batch
+    reaches, so it is cited by its path. A file the third
+    search returns states one of three things: it names a payload, it names a
+    shape or a spelling without a payload, or it shows a DID as an identifier
+    and says nothing about what a DID carries. The last two are swept in
+    class_sweep with what the batch did about each. Fourth, RFC-0009 read end
+    to end for every place that names the
+    identity form. That read is a walk of the document's headings rather than
+    a search for wording, so it reaches the places that name the form without
+    naming the payload — the DID-format bullet, the key-generation step, the
+    verification step, the two test vectors, the struct's field comment, the
+    table row and the rejected alternative, which are the eight that state a
+    payload, and the five that state only the shape or say nothing about a
+    DID, which are swept in class_sweep. Fifth, the corpus's RFC numbers read for the
+    documents that share a number with the RFC this batch amends, which is
+    where the other document numbered 0009 was found; it states no canonical
+    wire form and no round trip, and it is swept in class_sweep.
+  result: >
+    The locations are the places the searches yielded, of which the members
+    are the ones the claim ranges over; the rest are the places the claim
+    does not range over, and the ones among them that state what a DID
+    carries are swept in class_sweep with what the batch did about each. Of
+    the members, thirty-two are the definitions in the tree that produce an
+    identity DID's wire string: twenty-nine of them derive it from a public
+    key and every one of those reaches the codec's mint, and three render
+    the wire string from a hash the tree already holds. Eight are the places
+    in RFC-0009 that state what the DID carries, and each is classified by
+    its own text: a site identifies the 32 bytes as the public key's when
+    something in the list, the vector or the struct it sits in says so. Five
+    of the eight do: the DID-format bullet, whose Encoding line names the
+    key's encoding, the key-generation step, whose second step encodes the
+    public key, TV-1, whose input line names the public key, TV-3's audience
+    DID, which names pubkey B, and the Identity struct's id field comment,
+    whose next field names the public key — that one names what a DID carries
+    without naming it as the identity form. The verification step names 32
+    bytes without saying whose they are, and the Note under its steps says
+    the earlier draft's comparison of the parsed-DID bytes against
+    `Identity.public_key` was redundant and implicit, which reads as the
+    DID's bytes being the key's; RFC-0137's Amendment 3 supersedes the step
+    and the Note together, so either reading of the Note is closed. The
+    Role/Authority table's Node Identity row names 32 bytes without saying
+    whose bytes they are. The §Alternatives Considered row rejects the form
+    this batch elects. The Phase-1 checklist
+    item names the shape and leaves the payload open, so it states no payload
+    and is swept in class_sweep rather than counted here. The rest are the
+    places in the other Accepted RFCs and in the two drafts this batch edits
+    that state what the DID carries,
+    among them the corpus's statements of the other reading — RFC-0011-a,
+    RFC-0011-x, RFC-0957, RFC-0957-A1, RFC-0011 and RFC-0873's
+    §One key, four strings each state that the DID carries the key — the
+    carriers that hold the string, and the amendment that supersedes the
+    stale statements.
+  count: 56
+  members:
+    - crates/octo-ident/src/lib.rs CanonicalCodec::mint
+    - crates/octo-ident/src/lib.rs CanonicalCodec::raw_to_wire
+    - crates/octo-identity-resolver-node/src/backend.rs resolve_via
+    - crates/octo-reputation/src/types.rs RecorderDid::to_wire
+    - crates/octo-ident/src/did_forms.rs canonical_did_from_key
+    - crates/octo-ident/src/did_forms.rs parse_identity_did
+    - crates/octo-protocol/src/node.rs canonical_did_from_key
+    - crates/octo-wallet/src/identity.rs IdentityKey::did
+    - crates/octo-wallet/src/identity.rs IdentityKey::did (CapabilitySigner trait impl)
+    - crates/octo-ident/src/derived_identity.rs from_public_key
+    - crates/octo-network/src/specialized/node_record.rs from_key
+    - crates/octo-cap-macaroon/src/signer.rs CapabilitySigner::did
+    - crates/octo-cap-zk/src/lib.rs mint_with_zk_and_signers
+    - crates/octo-capability-issuer-node/src/node.rs canonical_did
+    - crates/octo-cli/src/commands/identity.rs active_signer_for_did
+    - crates/octo-cli/src/commands/identity.rs derived_active_did
+    - crates/octo-identity-resolver-node/src/handlers/registration.rs handle
+    - crates/octo-identity-resolver-node/src/node.rs canonical_did
+    - crates/octo-reputation-anchor-node/src/node.rs canonical_did
+    - crates/octo-role/src/select.rs upsert
+    - crates/octo-wallet/src/index_migration.rs canonical_did_of_record
+    - crates/octo-wallet/src/index_migration.rs canonical_did_of_legacy_hex
+    - crates/octo-wallet/src/index_migration.rs canonical_dids
+    - crates/octo-wallet-node/src/handlers/mint.rs handle
+    - crates/octo-wallet-node/src/handlers/resolve.rs handle
+    - crates/octo-wallet-node/src/node.rs canonical_did
+    - crates/octo-wallet-node/src/node.rs canonical_did (SpecializedNode impl)
+    - crates/quota-router-core/src/node/handler.rs relay_forward
+    - crates/quota-router-core/src/node/mod.rs canonical_did_for
+    - crates/quota-router-core/src/node/mod.rs route
+    - crates/quota-router-storage/src/stoolap_spend_ledger.rs require_derived_holder
+    - crates/quota-router-storage/src/stoolap_spend_ledger.rs canonical_sibling_did
+    - rfcs/accepted/process/0009-identity-management.md §Identity Key Format
+    - rfcs/accepted/process/0009-identity-management.md §Key Generation
+    - rfcs/accepted/process/0009-identity-management.md §Verification
+    - rfcs/accepted/process/0009-identity-management.md TV-1
+    - rfcs/accepted/process/0009-identity-management.md §Identity Struct
+    - rfcs/accepted/process/0009-identity-management.md TV-3
+    - rfcs/accepted/process/0009-identity-management.md §Role/Authority Coverage Table
+    - rfcs/accepted/process/0009-identity-management.md §Alternatives Considered
+    - rfcs/accepted/process/0010-canonical-did-codec.md §mint
+    - rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md §The two forms are syntactically identical
+    - rfcs/accepted/networking/0873-did-string-forms-and-migration.md §One key, four strings
+    - rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md §Data Structures
+    - rfcs/accepted/process/0011-a-audit-subcommands.md §7.2 Subcommand taxonomy
+    - rfcs/accepted/economics/0957-capability-token-format.md §Data Structures
+    - rfcs/accepted/economics/0957-capability-token-format.md §Role/Authority Coverage Table
+    - rfcs/accepted/process/0011-x-wallet-store-identity-substrate.md §Determinism Requirements
+    - rfcs/accepted/economics/0957-a1-holder-registry.md §Dependencies
+    - rfcs/accepted/process/0011-octo-cli-substrate.md §Subcommand Taxonomy
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §C7
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §C7.1
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §C7.1.1
+    - rfcs/draft/process/0137-canonical-octoid-did-wire-form.md §Amendments
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §Version History
+    - rfcs/draft/process/0137-canonical-octoid-did-wire-form.md §Version History
+  derivation_output:
+    - crates/octo-ident/src/lib.rs CanonicalCodec::mint
+    - crates/octo-ident/src/lib.rs CanonicalCodec::raw_to_wire
+    - crates/octo-ident/src/lib.rs CanonicalCodec::legacy_to_wire
+    - crates/octo-ident/src/lib.rs CanonicalCodec::parse
+    - crates/octo-identity-resolver-node/src/backend.rs resolve_via
+    - crates/octo-reputation/src/types.rs RecorderDid::to_wire
+    - crates/octo-ident/src/did_forms.rs canonical_did_from_key
+    - crates/octo-ident/src/did_forms.rs parse_identity_did
+    - crates/octo-protocol/src/node.rs canonical_did_from_key
+    - crates/octo-wallet/src/identity.rs IdentityKey::did
+    - crates/octo-wallet/src/identity.rs IdentityKey::did (CapabilitySigner trait impl)
+    - crates/octo-ident/src/derived_identity.rs from_public_key
+    - crates/octo-network/src/specialized/node_record.rs from_key
+    - crates/octo-cap-macaroon/src/signer.rs CapabilitySigner::did
+    - crates/octo-cap-zk/src/lib.rs mint_with_zk_and_signers
+    - crates/octo-capability-issuer-node/src/node.rs canonical_did
+    - crates/octo-cli/src/commands/identity.rs active_signer_for_did
+    - crates/octo-cli/src/commands/identity.rs derived_active_did
+    - crates/octo-identity-resolver-node/src/handlers/registration.rs handle
+    - crates/octo-identity-resolver-node/src/node.rs canonical_did
+    - crates/octo-reputation-anchor-node/src/node.rs canonical_did
+    - crates/octo-role/src/select.rs upsert
+    - crates/octo-wallet/src/index_migration.rs canonical_did_of_record
+    - crates/octo-wallet/src/index_migration.rs canonical_did_of_legacy_hex
+    - crates/octo-wallet/src/index_migration.rs canonical_dids
+    - crates/octo-wallet-node/src/handlers/mint.rs handle
+    - crates/octo-wallet-node/src/handlers/resolve.rs handle
+    - crates/octo-wallet-node/src/node.rs canonical_did
+    - crates/octo-wallet-node/src/node.rs canonical_did (SpecializedNode impl)
+    - crates/quota-router-core/src/node/handler.rs relay_forward
+    - crates/quota-router-core/src/node/mod.rs canonical_did_for
+    - crates/quota-router-core/src/node/mod.rs route
+    - crates/quota-router-storage/src/stoolap_spend_ledger.rs require_derived_holder
+    - crates/quota-router-storage/src/stoolap_spend_ledger.rs canonical_sibling_did
+    - rfcs/accepted/process/0009-identity-management.md §Identity Key Format
+    - rfcs/accepted/process/0009-identity-management.md §Key Generation
+    - rfcs/accepted/process/0009-identity-management.md §Verification
+    - rfcs/accepted/process/0009-identity-management.md TV-1
+    - rfcs/accepted/process/0009-identity-management.md §Identity Struct
+    - rfcs/accepted/process/0009-identity-management.md TV-3
+    - rfcs/accepted/process/0009-identity-management.md §Role/Authority Coverage Table
+    - "rfcs/accepted/process/0009-identity-management.md §Phase 1: Core"
+    - rfcs/accepted/process/0009-identity-management.md §Alternatives Considered
+    - rfcs/accepted/process/0010-canonical-did-codec.md §mint
+    - rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md §The two forms are syntactically identical
+    - rfcs/accepted/networking/0873-did-string-forms-and-migration.md §One key, four strings
+    - rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md §Data Structures
+    - rfcs/accepted/process/0011-a-audit-subcommands.md §7.2 Subcommand taxonomy
+    - rfcs/accepted/economics/0957-capability-token-format.md §Data Structures
+    - rfcs/accepted/economics/0957-capability-token-format.md §Role/Authority Coverage Table
+    - rfcs/accepted/process/0011-x-wallet-store-identity-substrate.md §Determinism Requirements
+    - rfcs/accepted/economics/0957-a1-holder-registry.md §Dependencies
+    - rfcs/accepted/process/0011-octo-cli-substrate.md §Subcommand Taxonomy
+    - "rfcs/accepted/economics/0959-ask-settlement-chain.md §Test vector 1: minimal Ask + settlement_hash + receipt_id"
+    - rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md §StoolapSpendLedger substrate (v2.0, additive on v1.4.0)
+    - rfcs/accepted/process/0011-b-reputation-subcommands.md §Roles and Authorities
+    - rfcs/accepted/process/0011-g-governance-subcommands.md §Redaction
+    - rfcs/accepted/process/0011-r-oct-cli-network-phase-10.md §Compatibility (RFC-0011-h §Compatibility Phase 10)
+    - rfcs/accepted/process/0011-v-oct-cli-network-phase-14.md §Design Goals
+    - rfcs/accepted/process/0015-wallet-agent-operations.md §Test Vectors
+    - rfcs/accepted/proof-systems/0958-zk-capability-subclass.md §Status
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §C7
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §C7.1
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §C7.1.1
+    - rfcs/draft/process/0137-canonical-octoid-did-wire-form.md §Amendments
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §Version History
+    - rfcs/draft/process/0137-canonical-octoid-did-wire-form.md §Version History
+    - crates/octo-protocol/src/dispatch.rs verify_all
+    - crates/octo-protocol/src/dispatch.rs check_recipient
+    - crates/octo-protocol/src/revocation.rs check
+    - crates/octo-role/src/select.rs select_with_chain_id
+    - crates/octo-wallet/src/index_migration.rs mark_contradictions
+    - crates/quota-router-core/src/node/mod.rs node_id_for_named
+    - crates/octo-ident/src/derived_identity.rs echo_names_this_key
+    - crates/octo-ident/src/test_helpers.rs sample_did
+    - crates/octo-ident/src/registry.rs canonical_hash_for_key
+    - rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md §Data Structures
+    - rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md §Data Structures
+    - crates/octo-ident/src/did_forms.rs parse_identity_did comment
+    - crates/octo-ident/src/registry.rs hash_key_pair_is_consistent
+    - crates/octo-ident/src/did_forms.rs signature_did_from_key
+    - crates/octo-ident/src/did_forms.rs legacy_hex_did_to_key
+    - crates/octo-ident/src/did_forms.rs legacy_marked_hex_did_from_key
+    - crates/octo-ident/src/did_forms.rs legacy_unmarked_hex_did_from_key
+    - crates/octo-protocol/src/node.rs signature_did_from_key
+    - crates/octo-identity-resolver-node/src/node.rs broadcast_announce
+    - crates/octo-governance/src/attest.rs subject_did
+    - crates/octo-protocol/src/authorization.rs did_payload
+    - crates/octo-protocol/src/node.rs node_id_from_signature_did
+    - crates/octo-cap-macaroon/src/holder_persist.rs canonical_holder_did_or_none
+    - crates/octo-cap-macaroon/src/holder_persist.rs register_mint
+    - crates/octo-cap-zk/src/lib.rs canonicalize_holder_did
+    - crates/octo-cli/src/commands/mesh.rs resolve_canonical_did
+    - crates/octo-cli/src/commands/mesh.rs validate_dto_did_shape
+    - crates/octo-governance/src/attest.rs canonicalize_attestation_did
+    - crates/octo-governance/src/attest.rs canonicalize_signer_did
+    - crates/octo-governance/src/vote.rs canonical_voter_did
+    - crates/octo-ident/src/did_forms.rs identity_dids_equal_checked
+    - crates/octo-ident/src/lib.rs wire_to_raw
+    - crates/octo-ident/src/rich_document.rs parse_controller_hash
+    - crates/octo-identity-resolver-node/src/handlers/chain.rs handle
+    - crates/octo-identity-resolver-node/src/handlers/resolve.rs handle
+    - crates/octo-identity-resolver-node/src/handlers/resolve_with_chain.rs handle
+    - crates/octo-mesh/src/peer_table.rs canonical_peer_did
+    - crates/octo-mesh/src/peer_table.rs validate_peer_did
+    - crates/octo-reputation/src/types.rs from_wire
+    - crates/octo-role/src/select.rs canonical_operator_did
+    - crates/octo-vault/src/lib.rs canonical_owner_did
+    - crates/octo-wallet/src/agent_persist.rs migrate_registry_to_canonical
+    - crates/octo-wallet/src/index_migration.rs is_canonical_identity_did
+    - crates/octo-wallet/src/role_nonce.rs canonical_counter_key
+    - crates/quota-router-core/src/marketplace/reputation_compat.rs parse_canonical_did
+    - crates/quota-router-core/src/zk_verify/capability.rs holder_did_equal
+    - crates/quota-router-storage/src/stoolap_spend_ledger.rs require_identity_holder
+    - crates/quota-router-storage/src/stoolap_spend_ledger.rs migrate_non_canonical_rows
+    - rfcs/accepted/economics/0957-a2-revocation-authority-and-convergence.md §3.2 The revocation record
+    - rfcs/accepted/economics/0955-r1-reputation-anchoring.md §Wire Contract
+    - rfcs/accepted/process/0009-identity-evolution-v12.md
+    - "rfcs/accepted/process/0009-identity-management.md §Open question resolutions (amended 2026-07-19)"
+    - rfcs/accepted/process/0009-identity-management.md §Open Questions
+    - rfcs/accepted/process/0009-identity-management.md §Compatibility
+    - rfcs/accepted/process/0009-identity-management.md §Determinism Requirements
+    - rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md §Data Structures
+    - rfcs/accepted/networking/0873-did-string-forms-and-migration.md §The DID string forms
+    - rfcs/accepted/networking/0975-derived-identity-and-key-holder-proof.md §Design Goals
+    - rfcs/accepted/networking/0975-derived-identity-and-key-holder-proof.md §Performance Targets
+    - rfcs/accepted/networking/0975-derived-identity-and-key-holder-proof.md §Implicit Assumptions Audit
+    - rfcs/accepted/networking/0976-derived-identity-and-the-gate.md §B1 — derive the identity
+    - rfcs/accepted/networking/0976-derived-identity-and-the-gate.md §Performance Targets
+    - rfcs/accepted/process/0011-f-mesh-operations.md §Subcommand Taxonomy
+    - rfcs/accepted/process/0011-f-mesh-operations.md §Output Envelope
+    - rfcs/accepted/process/0010-canonical-did-codec.md §Canonical DID Codec
+    - rfcs/accepted/networking/0874-did-forms-are-told-apart-by-shape.md §Summary
+    - "rfcs/accepted/economics/0968-reputation-registry.md §2. Identity: Canonical `did:octo:` Encoding"
+  layers:
+    - layer: the places that derive an identity DID
+      binds: >
+        the identity's DID's wire string is produced in these thirty-two
+        places: twenty-nine derive it from a public key and every one of
+        those reaches the codec's mint, and three render the wire string
+        from a hash the tree already holds, so a key has one DID
+      implementations:
+        - crates/octo-ident/src/lib.rs CanonicalCodec::mint
+        - crates/octo-ident/src/lib.rs CanonicalCodec::raw_to_wire
+        - crates/octo-identity-resolver-node/src/backend.rs resolve_via
+        - crates/octo-reputation/src/types.rs RecorderDid::to_wire
+        - crates/octo-ident/src/did_forms.rs canonical_did_from_key
+        - crates/octo-ident/src/did_forms.rs parse_identity_did
+        - crates/octo-protocol/src/node.rs canonical_did_from_key
+        - crates/octo-wallet/src/identity.rs IdentityKey::did
+        - crates/octo-wallet/src/identity.rs IdentityKey::did (CapabilitySigner trait impl)
+        - crates/octo-ident/src/derived_identity.rs from_public_key
+        - crates/octo-network/src/specialized/node_record.rs from_key
+        - crates/octo-cap-macaroon/src/signer.rs CapabilitySigner::did
+        - crates/octo-cap-zk/src/lib.rs mint_with_zk_and_signers
+        - crates/octo-capability-issuer-node/src/node.rs canonical_did
+        - crates/octo-cli/src/commands/identity.rs active_signer_for_did
+        - crates/octo-cli/src/commands/identity.rs derived_active_did
+        - crates/octo-identity-resolver-node/src/handlers/registration.rs handle
+        - crates/octo-identity-resolver-node/src/node.rs canonical_did
+        - crates/octo-reputation-anchor-node/src/node.rs canonical_did
+        - crates/octo-role/src/select.rs upsert
+        - crates/octo-wallet/src/index_migration.rs canonical_did_of_record
+        - crates/octo-wallet/src/index_migration.rs canonical_did_of_legacy_hex
+        - crates/octo-wallet/src/index_migration.rs canonical_dids
+        - crates/octo-wallet-node/src/handlers/mint.rs handle
+        - crates/octo-wallet-node/src/handlers/resolve.rs handle
+        - crates/octo-wallet-node/src/node.rs canonical_did
+        - crates/octo-wallet-node/src/node.rs canonical_did (SpecializedNode impl)
+        - crates/quota-router-core/src/node/handler.rs relay_forward
+        - crates/quota-router-core/src/node/mod.rs canonical_did_for
+        - crates/quota-router-core/src/node/mod.rs route
+        - crates/quota-router-storage/src/stoolap_spend_ledger.rs require_derived_holder
+        - crates/quota-router-storage/src/stoolap_spend_ledger.rs canonical_sibling_did
+    - layer: the documents that name the identity form
+      binds: >
+        an implementer reads these to learn the form, and they name two
+        different payloads and reject the elected one, so the rule has to
+        bind each of them
+      implementations:
+        - rfcs/accepted/process/0009-identity-management.md §Identity Key Format
+        - rfcs/accepted/process/0009-identity-management.md §Key Generation
+        - rfcs/accepted/process/0009-identity-management.md §Verification
+        - rfcs/accepted/process/0009-identity-management.md TV-1
+        - rfcs/accepted/process/0009-identity-management.md §Identity Struct
+        - rfcs/accepted/process/0009-identity-management.md TV-3
+        - rfcs/accepted/process/0009-identity-management.md §Role/Authority Coverage Table
+        - rfcs/accepted/process/0009-identity-management.md §Alternatives Considered
+        - rfcs/accepted/process/0010-canonical-did-codec.md §mint
+        - rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md §The two forms are syntactically identical
+        - rfcs/accepted/networking/0873-did-string-forms-and-migration.md §One key, four strings
+        - rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md §Data Structures
+        - rfcs/accepted/process/0011-a-audit-subcommands.md §7.2 Subcommand taxonomy
+        - rfcs/accepted/economics/0957-capability-token-format.md §Data Structures
+        - rfcs/accepted/economics/0957-capability-token-format.md §Role/Authority Coverage Table
+        - rfcs/accepted/process/0011-x-wallet-store-identity-substrate.md §Determinism Requirements
+        - rfcs/accepted/economics/0957-a1-holder-registry.md §Dependencies
+        - rfcs/accepted/process/0011-octo-cli-substrate.md §Subcommand Taxonomy
+    - layer: the carriers that hold the identity string
+      binds: >
+        the string is carried and hashed by these, and what they carry decides
+        the genesis constant
+      implementations:
+        - rfcs/draft/networking/0985-the-configuration-carrier.md §C7
+        - rfcs/draft/networking/0985-the-configuration-carrier.md §C7.1
+        - rfcs/draft/networking/0985-the-configuration-carrier.md §C7.1.1
+        - rfcs/draft/process/0137-canonical-octoid-did-wire-form.md §Amendments
+    - layer: the version histories that record what the change was
+      binds: >
+        the row that records this revision states which form the document's
+        changed places name, so a reader of the history reads the claim too
+      implementations:
+        - rfcs/draft/networking/0985-the-configuration-carrier.md §Version History
+        - rfcs/draft/process/0137-canonical-octoid-did-wire-form.md §Version History
+
+claims:
+  - claim: >
+      the canonical DID of a key carries the domain-separated hash of the key,
+      and not the key itself
+    document: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md
+    authority: rfcs/accepted/process/0010-canonical-did-codec.md
+    authority_quote: "hash = BLAKE3(\"cipherocto/octoid/v1\" || pubkey); truncate to 32 bytes"
+    document_quote: "a domain-separated hash of the key, not the key"
+    measurement: >
+      ran CanonicalCodec::mint on the vector's public key and read the
+      payload it returned
+  - claim: >
+      the raw-key rendering is the RFC-0872 signature form, a value for an
+      envelope's signature field and not an identity
+    document: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md
+    authority: rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md
+    authority_quote: "The raw public key renders as"
+    document_quote: "reserves the RFC-0872 signature form"
+    measurement: >
+      read the two-forms section and the tree's signature_did_from_key, which
+      builds the same rendering for the envelope's from_did and signer_did
+      fields
+  - claim: >
+      a 32-byte base58btc payload renders in 43 or 44 characters for most
+      values, and can be shorter
+    document: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md
+    authority: crates/octo-ident/src/lib.rs
+    authority_quote: "32-byte base58btc payload encodes to 43-44 chars (no leading zeros)"
+    document_quote: "a 32-byte payload renders in 43 or 44 characters for most keys"
+    measurement: >
+      counted the characters of both renderings of the vector's key, 42 and
+      44, and encoded an all-zero payload, which renders 32
+  - claim: >
+      CanonicalCodec::parse accepts a payload of 43 to 44 characters and
+      refuses the rest
+    document: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md
+    authority: crates/octo-ident/src/lib.rs
+    authority_quote: "did:octo:z wire form must be 43-44 chars"
+    document_quote: "the tree's CanonicalCodec::parse accepts 43 to 44 characters"
+    measurement: >
+      ran parse on the raw-key rendering and on the canonical rendering of
+      the vector's key: Err(InvalidLength) and Ok
+  - claim: >
+      the tree mints the canonical form everywhere it mints an identity DID
+    document: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md
+    authority: crates/octo-ident/src/did_forms.rs
+    authority_quote: "The canonical DID of a public key (RFC-0010 §Algorithms)."
+    document_quote: "The tree mints the canonical form everywhere it mints an identity DID."
+    measurement: >
+      read every place that derives an identity DID and the constructors'
+      callers, and saw that each of them returns the codec's hash form
+  - claim: >
+      one registry check still accepts a pair whose hash field carries the
+      key itself
+    document: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md
+    authority: crates/octo-ident/src/registry.rs
+    authority_quote: "canonical_hash == public_key || crate::CanonicalCodec::mint(public_key).hash"
+    document_quote: "accepts a (canonical_hash, public_key) pair when the hash equals the key"
+    measurement: >
+      read the check and the comment above it, which names the cutover
+      placeholder it accepts
+  - claim: >
+      RFC-0009's own example DID is not a well-formed DID
+    document: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md
+    authority: rfcs/accepted/process/0009-identity-management.md
+    authority_quote: "multibase(z) of raw 32 bytes (e.g., did:octo:z6MkhaXgBZDvotDkfaiztiGiC2QtKLGpbnnEGta2doK)"
+    document_quote: "The example in that bullet is not a well-formed DID."
+    measurement: >
+      base58btc-decoded the example's payload: 42 characters, 31 bytes
+  - claim: >
+      RFC-0009's alternatives table rejects the hash-of-the-key identity form
+      that this batch elects
+    document: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md
+    authority: rfcs/accepted/process/0009-identity-management.md
+    authority_quote: "Rejected — violates pairwise unlinkability invariant"
+    document_quote: "its §Alternatives Considered row rejects the hash-of-the-key"
+    measurement: >
+      read the row and RFC-0009 §Capability Keys, which derives a capability
+      key per audience and channel
+  - claim: >
+      the carrier's identity field carries the RFC-0010 canonical DID form
+    document: rfcs/draft/networking/0985-the-configuration-carrier.md
+    authority: rfcs/accepted/process/0010-canonical-did-codec.md
+    authority_quote: "hash = BLAKE3(\"cipherocto/octoid/v1\" || pubkey); truncate to 32 bytes"
+    document_quote: "the canonical DID form §C7's identity field carries"
+    measurement: >
+      read the three places the carrier names the form and compared them with
+      the tree's mint
+  - claim: >
+      the carrier's dependency table names the amendment that states which 32
+      bytes the DID carries
+    document: rfcs/draft/networking/0985-the-configuration-carrier.md
+    authority: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md
+    authority_quote: "the elected form is a domain-separated hash rather than the key"
+    document_quote: "the amendment that states which 32 bytes that DID carries"
+    measurement: >
+      read the carrier's dependency table and compared the row with RFC-0137's
+      §Amendment 1, which is the amendment that elects the hash form
+  - claim: >
+      TV-3's derivation changes with the rendering of the audience DID, because
+      the DID's string is the tree's input keying material
+    document: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md
+    authority: crates/octo-wallet/src/identity.rs
+    authority_quote: "let ikm = audience.to_string();"
+    document_quote: "The vector's derivation does change, and this amendment says so"
+    measurement: >
+      reproduced the tree's derivation with the seed of 32 bytes, 0x00 followed
+      by 31 bytes of 0x01, and the channel test-channel-001, and read the two
+      roots on the key 0102…20, whose raw-key rendering is 43 characters and
+      is therefore an audience the tree accepts:
+      19dd980d405362ed28012a79a9dfe282244425fd7116bf01b4b9e2df8d5b2118 under
+      the raw-key rendering and
+      7619d244fb930ee7fbf8e8f441986cb97beaf3b45f6bb784b0fe3043a7a596a6 under
+      the canonical one
+  - claim: >
+      the tree has thirty-two places that produce an identity DID's wire
+      string, twenty-nine of which derive it from a public key and reach the
+      codec's mint
+    document: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md
+    authority: crates/octo-ident/src/did_forms.rs
+    authority_quote: "The canonical DID of a public key (RFC-0010 §Algorithms)."
+    document_quote: "thirty-two places that produce the identity's wire string"
+    measurement: >
+      searched every crate's source for the substrate's constructor, for the
+      codec's mint and for the codec's renderer, read the enclosing
+      definition of every hit, and followed the definitions that delegate to
+      it: twenty-nine definitions derive the identity's DID from a public key
+      and every one of them reaches the mint, and three render the wire
+      string from a hash the tree already holds
+  - claim: >
+      a raw-key rendering of forty-three characters is an audience the tree
+      accepts, and one of forty-two is not
+    document: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md
+    authority: crates/octo-ident/src/lib.rs
+    authority_quote: "did:octo:z wire form must be 43-44 chars"
+    document_quote: "whose raw-key rendering is 43 characters and is therefore an audience the tree accepts"
+    measurement: >
+      counted the characters of both renderings of the key 0102…20, which are
+      43 and 44, and of both renderings of the key 000102…1f, which are 42 and
+      44, and read the parser's window, which is 43 to 44
+  - claim: >
+      the tree refuses a raw-key rendering whose payload is 42 characters as an
+      audience, so the two renderings of that key derive no root under one of
+      them
+    document: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md
+    authority: crates/octo-wallet/src/identity.rs
+    authority_quote: "canonical DID validation failed"
+    document_quote: "no capability root is derived under that rendering for that key"
+    measurement: >
+      read AudienceId::from_str, which validates through
+      CanonicalCodec::parse and requires a payload of 43 to 44 characters, and
+      counted the characters of the vector's raw-key rendering, which is 42,
+      so the tree returns Err(InvalidAudienceId) for it
+
+falsification:
+  - case: the raw-key rendering as an audience the tree refuses
+    check: >
+      read the wallet's audience validation and the codec's parser, and
+      counted the characters of the raw-key rendering of the vector's key
+    witness: >
+      the audience's own constructor is the branch, and the payload length is
+      the observation that reaches it, so the witness reaches the validation
+      and not a formatting difference
+    outcome: >
+      the audience's constructor returns Err(InvalidAudienceId) for the
+      raw-key rendering of the vector's key, whose payload is 42 characters,
+      because the parser requires 43 to 44. The two renderings of that key
+      therefore derive no capability root under the raw-key one, which is
+      why the measured vector of TV-0137-8 uses a key whose raw-key
+      rendering the parser accepts
+  - case: the raw-key form presented as an identity
+    check: >
+      minted the DID of the vector's public key with the raw key as the
+      payload and compared it with the codec's mint
+    witness: >
+      the two mints differ in their payload and therefore in their string, so
+      the witness reaches the payload choice and not a formatting difference
+    outcome: >
+      the raw-key mint produced
+      did:octo:z1thX6LZfHDZZKUs92febYZhYRcXddmzfzF2NvTkPNE and the codec
+      produced did:octo:z9MNqetCLRwe6C7G3EcMGPaTVwwS62nHRV1Vkgd9YrGxs, so
+      the payload choice is what makes the difference
+  - case: the genesis constant under the other form
+    check: >
+      read RFC-0985 §C7.1's genesis construction and computed the constant
+      under both strings
+    witness: >
+      the constant is BLAKE3-256 over RETENTION_CHAIN_DOMAIN concatenated with
+      the string's own RFC-0126 §String encoding, so the two strings give two
+      constants and the difference is in the preimage
+    outcome: >
+      the two constants differ, which is why the form has to be fixed rather
+      than left to the carrier: the record's own acceptance says two
+      implementations must not compute different constants for one identity.
+      Computed over BLAKE3-256 of `b"cipherocto/retention-chain/v1"` (29 bytes)
+      concatenated with the identity string's RFC-0126 §String encoding
+      (`u32_be(len) || bytes`), the canonical rendering
+      did:octo:z9MNqetCLRwe6C7G3EcMGPaTVwwS62nHRV1Vkgd9YrGxs gives
+      10ee6fa4b4385b4baad13cb35a58d69617b86c3e1e9b8b74cf9d0f9f4ac227c6 and the
+      raw-key rendering did:octo:z1thX6LZfHDZZKUs92febYZhYRcXddmzfzF2NvTkPNE
+      gives b8bb087776c4489c98a756dba5f0191fc461137bb6b2b5a6760aa8aaa87c91d1
+  - case: a key recovered from a canonical DID
+    check: >
+      ran the codec's wire_to_raw on the canonical DID and compared its
+      payload with the public key
+    witness: >
+      the payload the DID carries is compared with the key, so the witness
+      reaches the derivation and not a length or prefix check
+    outcome: >
+      the payload is the hash and not the key, so the key is not recoverable
+      from the DID, which is the consequence RFC-0137 §Amendment 6 states
+  - case: the raw-key rendering under the codec's parser
+    check: >
+      ran `CanonicalCodec::parse` on the raw-key rendering of the vector's
+      public key, and counted the characters of both renderings
+    witness: >
+      the parser's length check is the branch, and the character count is
+      the observation that reaches it, so the witness reaches the check and
+      not a formatting difference
+    outcome: >
+      the parser returned Err(InvalidLength) with the message "did:octo:z
+      wire form must be 43-44 chars" for the raw-key rendering, whose
+      payload is 42 characters, and Ok for the canonical rendering, whose
+      payload is 44. The record's earlier claim that both renderings are 43
+      to 44 characters and both accepted by the parser was therefore false,
+      and it is withdrawn
 
 cases:
-  - id: identity present
-    trigger: a retention record or an anchor is written for an identity
+  - id: the raw-key rendering as an audience the tree refuses
+    trigger: >
+      a key's raw-key rendering is used as the audience DID of a capability
+      derivation
     rule: >
-      identity is RFC-0009's DID form - did:octo: followed by multibase(z) of
-      the raw 32 bytes - carried verbatim with no further normalisation
+      the tree MUST refuse an audience DID whose payload it cannot read, and
+      the refusal MUST be reported rather than answered with a root
+    scope: >
+      the capability derivation's audience, in every crate that derives one
     symbols:
-      - symbol: identity
+      - symbol: the audience identifier
+        kind: construction
+        resolves_to: value
+        resolution: >
+          the wallet's audience type, which validates through the codec's
+          parser
+        authority: crates/octo-wallet/src/identity.rs
+        authority_quote: "MUST validate via `octo_ident::CanonicalCodec::parse(s, allow_legacy_bare: false)`"
+      - symbol: the parser's length window
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          the payload length the parser accepts, which decides whether a
+          rendering is an audience at all
+        authority: crates/octo-ident/src/lib.rs
+        authority_quote: "did:octo:z wire form must be 43-44 chars"
+  - id: the capability key vector under the other rendering
+    trigger: >
+      an audience DID is written in the other rendering and the capability key
+      is derived from it
+    rule: >
+      the derived capability key MUST be a function of the audience DID's
+      string, so the two renderings of one key derive two keys
+    scope: >
+      every capability key derivation in the tree, under the tree's own
+      derive_capability_key
+    symbols:
+      - symbol: the audience DID's string
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          the rendering the audience DID is written in, which the derivation
+          takes as its input keying material and which the two renderings of
+          one key differ in
+        authority: crates/octo-wallet/src/identity.rs
+        authority_quote: "let ikm = audience.to_string();"
+      - symbol: the input keying material
+        kind: construction
         resolves_to: bytes
         resolution: >
-          the UTF-8 bytes of the RFC-0009 DID string, hashed through RFC-0126
+          the seed followed by the audience DID's string, which is what the
+          tree's derive_capability_key hashes
+        authority: crates/octo-wallet/src/identity.rs
+        authority_quote: "let mut salted_ikm = Vec::with_capacity(32 + ikm.len());"
+      - symbol: the derived root
+        kind: construction
+        resolves_to: bytes
+        resolution: >
+          the 32 bytes the derivation returns, which differ between the two
+          renderings of one key
+        authority: crates/octo-wallet/src/identity.rs
+        authority_quote: "let derived = blake3::derive_key(&context, &salted_ikm);"
+  - id: the identity present
+    trigger: a retention record or an anchor is written for an identity
+    rule: >
+      the identity is the RFC-0010 canonical DID form — did:octo: followed by
+      multibase(z) of the 32-byte domain-separated hash of the public key —
+      carried verbatim with no further normalisation
+    scope: >
+      every retention record and every anchor, under RFC-0137 §Amendment 1
+      and §Amendment 6
+    symbols:
+      - symbol: the identity string
+        kind: construction
+        resolves_to: bytes
+        resolution: >
+          the UTF-8 bytes of the canonical DID string, hashed through RFC-0126
           §String with a u32_be byte-length prefix
-        authority: RFC-0009 §DID format; RFC-0126 §String; RFC-0985 §C7.1.2 field-id table field id 1
-
-  - id: identity in the genesis preimage
+        authority: RFC-0126 §String
+        authority_quote: "Length prefix is byte count, not character count"
+      - symbol: the canonical DID form
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          the string is the RFC-0010 canonical DID, whose payload is the
+          domain-separated hash of the public key and not the key itself
+        authority: rfcs/accepted/process/0010-canonical-did-codec.md
+        authority_quote: "hash = BLAKE3(\"cipherocto/octoid/v1\" || pubkey); truncate to 32 bytes"
+  - id: the identity in the genesis preimage
     trigger: an identity's first record is written
     rule: >
       the genesis constant hashes RETENTION_CHAIN_DOMAIN concatenated with
-      dcs_string of that same string
+      the RFC-0126 §String encoding of that same string
+    scope: >
+      the genesis constant only, under RFC-0985 §C7.1 as corrected by this
+      batch
     symbols:
-      - symbol: dcs_string(identity)
+      - symbol: dcs_string of the identity
+        kind: construction
         resolves_to: bytes
-        resolution: u32_be(utf8_bytes.len()) then utf8_bytes
+        resolution: >
+          u32_be of the UTF-8 byte length, then the UTF-8 bytes of the
+          canonical DID string
         authority: RFC-0126 §String
+        authority_quote: "Length prefix is byte count, not character count"
+      - symbol: the chain domain
+        kind: predicate
+        resolves_to: bytes
+        resolution: >
+          the domain string the genesis constant is prefixed with, so the
+          constant is not a hash of the bare identity bytes
+        authority: RFC-0985 §C7.1
+        authority_quote: "The genesis constant is used only when the identity holds no retained record"
+  - id: the raw-key form presented as an identity
+    trigger: >
+      an implementation derives an identity's DID by putting the raw public
+      key in the DID's payload
+    rule: >
+      the DID MUST carry the domain-separated hash, and the raw-key rendering
+      is the RFC-0872 signature form and MUST NOT be minted as an identity
+    scope: >
+      every mint of an identity DID, under RFC-0137 §Amendment 1 and
+      §Amendment 2
+    symbols:
+      - symbol: the raw-key rendering
+        kind: construction
+        resolves_to: value
+        resolution: >
+          did:octo:z followed by multibase(z) of the raw 32 public-key bytes,
+          which is the signature form the corpus reserves for envelope
+          signature fields
+        authority: RFC-0872 §The two forms are syntactically identical
+        authority_quote: "The raw public key renders as"
+      - symbol: the form's payload
+        kind: predicate
+        resolves_to: bytes
+        resolution: >
+          the payload is the hash of the key under the binding domain, so the
+          key is not recoverable from the DID; the two renderings have the
+          same shape and draw their lengths from the same range, and neither
+          the bytes nor the length says which form a DID carries
+        authority: rfcs/accepted/networking/0873-did-string-forms-and-migration.md
+        authority_quote: "two DID strings of the same shape can differ in length"
+  - id: the genesis constant under the other form
+    trigger: >
+      a second implementation computes the genesis constant for the same
+      identity, using the other form of the DID string
+    rule: >
+      the two implementations MUST compute the same constant, which they can
+      only do if they carry the same string
+    scope: >
+      the genesis constant, under RFC-0985 §C7.1 as corrected by this batch
+      and RFC-0137 §Amendment 1
+    symbols:
+      - symbol: the preimage
+        kind: construction
+        resolves_to: bytes
+        resolution: >
+          the chain domain concatenated with the string's own RFC-0126 §String
+          encoding, so the constant is a function of the string
+        authority: RFC-0985 §C7.1
+        authority_quote: "The genesis constant is used only when the identity holds no retained record"
+      - symbol: the identity string
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          the string is the canonical DID, so the two implementations compute
+          the same constant only if both carry the canonical form
+        authority: rfcs/accepted/process/0010-canonical-did-codec.md
+        authority_quote: "hash = BLAKE3(\"cipherocto/octoid/v1\" || pubkey); truncate to 32 bytes"
+  - id: a key recovered from a canonical DID
+    trigger: a verifier tries to obtain the public key from the DID alone
+    rule: >
+      the verifier MUST obtain the key from the identity's record or its DID
+      document, and MUST NOT attempt to invert the DID
+    scope: >
+      every verification of an identity, under RFC-0137 §Amendment 3 and
+      §Amendment 6
+    symbols:
+      - symbol: the DID's payload
+        kind: predicate
+        resolves_to: bytes
+        resolution: >
+          the payload is a hash, so no construction recovers the key from it
+        authority: RFC-0872 §System Architecture
+        authority_quote: "the canonical DID is a hash, so it cannot be inverted to a node id"
+      - symbol: the key's own record
+        kind: construction
+        resolves_to: value
+        resolution: >
+          the Identity record or the DID document, which is where the verifier
+          reads the key from
+        authority: rfcs/accepted/process/0009-identity-management.md
+        authority_quote: "Verify DID format: prefix"
+  - id: the raw-key rendering under the codec's parser
+    trigger: >
+      a receiver parses a DID string that was minted under RFC-0009's
+      raw-key reading
+    rule: >
+      the receiver MUST accept the canonical form, and MUST NOT treat the
+      raw-key form as it; a payload of 42 characters is outside the codec's
+      parse and MUST be handled by the decoder that accepts the whole range
+    scope: >
+      every parse of a DID string, under RFC-0137 §Amendment 1 and
+      §Conformance
+    symbols:
+      - symbol: the payload's length
+        kind: predicate
+        resolves_to: value
+        resolution: >
+          the character count of the base58btc payload, which is 43 or 44
+          characters for a 32-byte payload with no leading zeros and 42 for
+          the vector's key, whose leading zero byte leaves a small number to
+          encode, and which the two renderings of one key need not share
+        authority: crates/octo-ident/src/lib.rs
+        authority_quote: "32-byte base58btc payload encodes to 43-44 chars (no leading zeros)"
+      - symbol: the codec's accepted range
+        kind: predicate
+        resolves_to: bytes
+        resolution: >
+          the range the parser accepts, which is narrower than the range a
+          32-byte payload can occupy, so a length check separates neither
+          the form nor the payload
+        authority: crates/octo-ident/src/lib.rs
+        authority_quote: "did:octo:z wire form must be 43-44 chars"
 
+surface_added:
+  - surface: >
+      RFC-0137 Amendment 1 supersedes RFC-0009 §Identity Key Format's DID
+      format bullet
+    purpose: >
+      the bullet is the sentence an implementer reads to learn what an
+      identity's DID carries, and it carries the key rather than the hash
+    kind: must
+    party: a conforming OctoID implementation
+    party_holds: >
+      the public key it holds, and the domain constant the hash is taken
+      under
+    party_holds_object: the wire form of an OctoID's DID
+    bypass_attempted: >
+      the bypass attempted was to leave RFC-0009's bullet standing and rely on
+      the reader to find RFC-0010. It fails because the two documents give
+      different payloads and the two renderings have the same shape and the
+      same length range, so a reader cannot tell from a DID which convention
+      it follows, and the corpus has no rule that says which document wins.
+  - surface: >
+      RFC-0137 Amendment 3 and §Amendment 6 require a verifier to obtain the
+      key from the record and never from the DID
+    purpose: >
+      a rule that reads the key out of the DID is unsatisfiable, because the
+      DID carries a hash and the derivation is not invertible
+    kind: must
+    party: a conforming verifier
+    party_holds: >
+      the DID it was given, and the identity record or DID document it
+      resolves it against
+    party_holds_object: the wire form of an OctoID's DID
+    bypass_attempted: >
+      the bypass attempted was to leave RFC-0009's verification step standing,
+      which decodes the suffix to 32 bytes and uses them as the key. It fails
+      because the 32 bytes are the hash, and using them as the key would
+      verify every signature against a value that is not the signer's key.
+  - surface: >
+      RFC-0137 Amendment 2 supersedes RFC-0009 §Key Generation's DID step
+    purpose: >
+      the step is where an implementation is told how to derive the DID it
+      mints, and the superseded step lets it render the key itself or take
+      the hash under a domain string of its own
+    kind: must
+    party: a conforming OctoID implementation
+    party_holds: >
+      the public key it holds, and the domain constant the hash is taken under
+    party_holds_object: the wire form of an OctoID's DID
+    bypass_attempted: >
+      the bypass attempted was to leave RFC-0009's step 3 standing and to let
+      an implementation take the hash under a domain string of its own, on the
+      ground that the domain constant is a local detail. It fails twice. The
+      superseded step names the raw key as the DID's payload and the amendment
+      names the hash, and the two renderings have the same shape and the same
+      length range, so a DID cannot be told from its bytes which convention it
+      follows. And a domain string of the implementer's own choosing means two
+      implementations derive different DIDs for one key, which no rule in the
+      corpus permits.
+  - surface: >
+      RFC-0137 Amendment 9 supersedes RFC-0011 §Subcommand Taxonomy's CLI-side
+      DID construction clause
+    purpose: >
+      the clause is the CLI's own construction of the DID it prints, and it
+      spells the raw key where the amendment elects the hash
+    kind: other
+    bypass_attempted: >
+      the bypass attempted was to leave the clause standing and to let the
+      amendment's own §Amendments cover it by reference. It fails because
+      RFC-0011 is Accepted and keeps its text until a human promotes the
+      amendment, and because the clause is a third spelling of the raw-key
+      reading — a base32 payload with no multibase marker — that no other
+      document in the corpus uses, so a reader who reads RFC-0011 alone is
+      given a construction the tree does not use.
+  - surface: >
+      RFC-0137 Amendment 4 supersedes RFC-0009's TV-1 round trip
+    purpose: >
+      the vector is the corpus's statement of what the round trip does, and it
+      states that parsing a DID yields the public key
+    kind: must
+    party: an implementation shipping the corpus's test vectors
+    party_holds: >
+      the vector's public key, and the codec's mint and parse
+    party_holds_object: the wire form of an OctoID's DID
+    bypass_attempted: >
+      the bypass attempted was to leave TV-1 standing and let the codec
+      disagree with it. It fails because a vector is what an implementation
+      pins itself against, and a vector that demands an invertible DID would
+      fail every conforming implementation.
+  - surface: >
+      RFC-0137 Amendment 7 supersedes the three remaining places in RFC-0009
+      that name the DID's payload without naming it as the identity form
+    purpose: >
+      a field comment, a test vector and a table row are three more places an
+      implementer reads, and one of them names the raw-key rendering outright
+    kind: must
+    party: a conforming OctoID implementation
+    party_holds: >
+      the public key it holds, and the domain constant the hash is taken
+      under
+    party_holds_object: the wire form of an OctoID's DID
+    bypass_attempted: >
+      the bypass attempted was to leave the three places standing, on the
+      grounds that they name a shape rather than a payload. It fails for
+      TV-3, which names the raw-key rendering as the audience DID, and the
+      other two are the same statement in prose.
+  - surface: >
+      RFC-0137 Amendment 8 supersedes RFC-0009 §Alternatives Considered's
+      "Hash(public_key) as ID" row
+    purpose: >
+      the row is the corpus's own record of the decision this batch reverses,
+      and leaving it standing would have the corpus stating in one place
+      that the elected identity form was rejected
+    kind: must
+    party: a conforming OctoID implementation
+    party_holds: >
+      the public key it holds, and the domain constant the hash is taken
+      under
+    party_holds_object: the wire form of an OctoID's DID
+    bypass_attempted: >
+      the bypass attempted was to leave the row standing, on the grounds that
+      it records a past decision and is not a rule. It fails because
+      RFC-0009 is the document an implementer reads to learn the identity
+      form, and a table that rejects the elected form is the same defect as
+      the bullet that names the other payload: two places in one document
+      giving two answers
+  - surface: >
+      RFC-0985's three places that named RFC-0009's DID form now name the
+      RFC-0010 canonical form
+    purpose: >
+      the carrier's string is hashed into the genesis constant, so a stale
+      attribution in the carrier is a stale genesis constant
+    kind: other
+    bypass_attempted: >
+      the bypass attempted was to leave RFC-0985's three mentions standing and
+      let the amendment carry the correction. It fails because RFC-0985 is a
+      Draft and can be corrected now, while RFC-0009 is Accepted and cannot,
+      so the correction lands in one place only if the carrier's text is
+      corrected too.
+
+defect_class: >
+  a document that names a form without naming the owner of the form, so two
+  documents state two payloads for one identifier and neither can tell the
+  reader which governs
+class_sweep:
+  - site: rfcs/accepted/process/0009-identity-management.md §Verification
+    method: >
+      read the verification step and asked what the 32 bytes it decodes are
+    finding: >
+      the step decodes the suffix to 32 bytes and then verifies the signature
+      against the key the record holds, so the DID's payload is never used as
+      the key there. The step's wording says the suffix decodes to 32 bytes
+      without saying whose bytes they are, and the Note under the steps is
+      where the section names them: it says the earlier draft's comparison of
+      the parsed-DID bytes against Identity.public_key was redundant and
+      implicit, and a comparison is redundant when the two are the same thing.
+      The Note can also be read as saying that no comparison is made because
+      the record is the source of truth, and RFC-0137 §Amendment 3
+      supersedes the step and the Note together, so either reading is closed
+      and what they are is stated
+    class: >
+      an instance of this record's class, a step that names a value without
+      naming what the value is
+    disposition: superseded
+
+  - site: rfcs/accepted/process/0009-identity-management.md §Key Generation
+    method: >
+      read the generation steps and asked which one mints the DID
+    finding: >
+      the step says "Compute DID: did:octo: + multibase(z) encoding", and its
+      own sentence does not say whether the payload is the key or its hash.
+      The step before it encodes the public key, so the document's answer is
+      the key, and the DID-format bullet identifies its own bytes the same
+      way, through the line beside it. RFC-0137 §Amendment 2 states the
+      derivation and the domain string
+    class: >
+      an instance of this record's class, a step that names a construction
+      without naming its input, in a list that identifies the key in the step
+      above it
+    disposition: superseded
+
+  - site: rfcs/accepted/process/0009-identity-management.md TV-1
+    method: >
+      read the vector and compared its round trip with the codec's
+    finding: >
+      the vector's expected round trip is parse(did) to Some(public_key_raw),
+      which is the invertible reading and is false against the tree's codec
+      for a canonical DID. RFC-0137 §Amendment 4 replaces it with the mint
+      round trip, and the vector's fixture path does not exist in the tree
+    class: >
+      an instance of this record's class, a vector that states a round trip
+      the implementation does not have
+    disposition: superseded
+
+  - site: rfcs/accepted/process/0009-identity-management.md §Identity Struct
+    method: >
+      read every place in RFC-0009 that names what a DID carries and checked
+      each against the canonical form
+    finding: >
+      three more places name the payload without naming it as the identity
+      form: the Identity struct's id field comment, TV-3's audience DID,
+      which names the raw-key rendering outright, and the Role/Authority
+      table's Node Identity row. RFC-0137 §Amendment 7 supersedes all three,
+      and it states that the vector's derivation changes with the rendering,
+      because the audience DID's string is the input keying material
+    class: >
+      an instance of this record's class, three more places that name a
+      payload without naming what it is
+    disposition: superseded
+
+  - site: "rfcs/accepted/process/0009-identity-management.md §Phase 1: Core"
+    method: >
+      read the Phase-1 checklist and asked what the item's wire form names
+    finding: >
+      the item names the shape and leaves the payload open, so it makes no
+      claim about what the DID carries and states no answer: it is unchecked,
+      and the shape it names is the shape the canonical form has. It is
+      therefore not a member of this closure, and RFC-0137 §Amendment 5
+      states which codec satisfies it rather than what the DID carries
+    class: >
+      an instance of this record's class, a site that names the shape and
+      says nothing about the payload
+    disposition: superseded
+
+  - site: rfcs/accepted/networking/0873-did-string-forms-and-migration.md §One key, four strings
+    method: >
+      read the section's table of the four producers and compared each producer
+      with the tree's own accessor
+    finding: >
+      the section states the raw-key reading as the tree's current state: it
+      says all four spellings are live and that the wallet, the capability
+      signers and the role-binding path use the three that carry the key. The
+      tree mints the canonical form in the wallet and in the capability
+      signer, so the section's statement of the tree is false against the
+      tree. RFC-0137 does not amend this document
+    class: >
+      an instance of this record's class, a document that states the other
+      reading as the current state of the tree
+    disposition: residual
+
+  - site: rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md §Data Structures
+    method: >
+      read the three-representations diagram and its inversion note
+    finding: >
+      not an instance. The document states the canonical form and the
+      signature form, states that the canonical form is a hash and is not
+      invertible, and fixes the field each form appears in. It is the
+      document that says what RFC-0009's bullet contradicts
+    class: >
+      not an instance of this record's class, a document that names the owner
+      and the form correctly
+    disposition: not_an_instance
+    disposition_note: >
+      the document names the owner and the form correctly, and fixes the field each form appears in
+
+  - site: rfcs/accepted/networking/0975-derived-identity-and-key-holder-proof.md §Design Goals
+    method: >
+      read the goal table and asked what it says the identity's derivation is
+    finding: >
+      not an instance. The row states that the identity's derivation is one
+      BLAKE3 hash of the key and one base58btc encoding, which is the
+      elected form
+    class: >
+      not an instance of this record's class, a document that names the owner
+      and the form correctly
+    disposition: not_an_instance
+    disposition_note: >
+      the row names the hash of the key, which is the form this batch elects
+  - site: rfcs/accepted/networking/0975-derived-identity-and-key-holder-proof.md §Performance Targets
+    method: >
+      read the target table and asked what it says the derivation is
+    finding: >
+      not an instance. The row states that the derivation is one BLAKE3 hash
+      plus one base58btc encode, which is the elected form
+    class: >
+      not an instance of this record's class, a document that names the owner
+      and the form correctly
+    disposition: not_an_instance
+    disposition_note: >
+      the row names the hash of the key, which is the form this batch elects
+  - site: rfcs/accepted/networking/0975-derived-identity-and-key-holder-proof.md §Implicit Assumptions Audit
+    method: >
+      read the assumption and asked what it says a DID carries
+    finding: >
+      not an instance. The row states that the canonical DID is a hash of the
+      key, which is the elected form
+    class: >
+      not an instance of this record's class, a document that names the owner
+      and the form correctly
+    disposition: not_an_instance
+    disposition_note: >
+      the row names the hash of the key, which is the form this batch elects
+  - site: rfcs/accepted/networking/0976-derived-identity-and-the-gate.md §B1 — derive the identity
+    method: >
+      read the derivation step and asked what it says the identity's DID
+      carries
+    finding: >
+      not an instance. The step states the derivation as one BLAKE3 hash of the
+      key and one base58btc encoding, which is the elected form
+    class: >
+      not an instance of this record's class, a document that names the owner
+      and the form correctly
+    disposition: not_an_instance
+    disposition_note: >
+      the step names the hash of the key, which is the form this batch elects
+  - site: rfcs/accepted/networking/0976-derived-identity-and-the-gate.md §Performance Targets
+    method: >
+      read the target table and asked what it says the derivation is
+    finding: >
+      not an instance. The row states that the derivation is one BLAKE3 hash
+      plus one base58btc encode, which is the elected form
+    class: >
+      not an instance of this record's class, a document that names the owner
+      and the form correctly
+    disposition: not_an_instance
+    disposition_note: >
+      the row names the hash of the key, which is the form this batch elects
+  - site: rfcs/accepted/process/0011-f-mesh-operations.md §Subcommand Taxonomy
+    method: >
+      read the peer's DID comment and asked what it says the payload is
+    finding: >
+      not an instance. The comment names the RFC-0010 canonical wire form and
+      does not say what its payload is, so it states the shape and makes no
+      claim about the payload
+    class: >
+      not an instance of this record's class, a site that states the shape
+      and not the payload
+    disposition: not_an_instance
+    disposition_note: >
+      the comment names the form without naming its payload, so it makes no
+      claim in this closure's population
+  - site: rfcs/accepted/process/0011-f-mesh-operations.md §Output Envelope
+    method: >
+      read the paragraph that names the wire form and asked what it says the
+      payload is
+    finding: >
+      not an instance. The paragraph states the wire form as
+      did:octo:z<base58btc> and does not say what the 32 bytes are
+    class: >
+      not an instance of this record's class, a site that states the shape
+      and not the payload
+    disposition: not_an_instance
+    disposition_note: >
+      the paragraph names the form without naming its payload, so it makes no
+      claim in this closure's population
+  - site: rfcs/accepted/process/0010-canonical-did-codec.md §Canonical DID Codec
+    method: >
+      read the codec's note and its wire-form comment and asked what they say
+      the payload is
+    finding: >
+      not an instance. The note and the comment name the base58btc encoding of
+      32 bytes and do not say what those bytes are, so they state the shape
+      and make no claim about the payload
+    class: >
+      not an instance of this record's class, a site that states the shape
+      and not the payload
+    disposition: not_an_instance
+    disposition_note: >
+      the codec's own mint is a member of this closure, and it states the
+      payload; these two places state the encoding and not the payload
+  - site: rfcs/accepted/networking/0874-did-forms-are-told-apart-by-shape.md §Summary
+    method: >
+      read the shape test and asked what it says about the payload
+    finding: >
+      not an instance. The document tells the retired spellings apart by
+      shape and says that the canonical and signature forms cannot be told
+      apart, so it states the shape and makes no claim about which 32 bytes
+      an identity's DID carries
+    class: >
+      not an instance of this record's class, a document that states the shape
+      and not the payload
+    disposition: not_an_instance
+    disposition_note: >
+      the document's own conclusion is the one RFC-0137 adopts, that the two
+      forms are separated by the field they appear in
+  - site: "rfcs/accepted/economics/0968-reputation-registry.md §2. Identity: Canonical `did:octo:` Encoding"
+    method: >
+      read the paragraph that describes a DID's string and asked which form it
+      names
+    finding: >
+      not an instance. The paragraph describes the retired base32 spelling,
+      which RFC-0873 retired, and not the identity form this closure ranges
+      over
+    class: >
+      not an instance of this record's class, a site that names a retired
+      spelling and not the identity form
+    disposition: not_an_instance
+    disposition_note: >
+      the retired spelling is not the identity form, and RFC-0873 is already
+      a member of this closure
+  - site: crates/octo-ident/src/did_forms.rs signature_did_from_key
+    method: >
+      read the signature form's constructor and asked whether it produces an
+      identity's wire string
+    finding: >
+      not an instance. The constructor builds the RFC-0872 signature form,
+      which is the public key itself and not an identity's DID
+    class: >
+      not an instance of this record's class, a definition that builds the
+      signature form and not the identity form
+    disposition: not_an_instance
+    disposition_note: >
+      the signature form is reserved for the envelope's signature fields, and
+      RFC-0137 names it as such
+  - site: crates/octo-ident/src/did_forms.rs legacy_hex_did_to_key
+    method: >
+      read the retired hex reader and asked whether it produces an identity's
+      wire string
+    finding: >
+      not an instance. The function reads a key out of a retired hex DID and
+      produces no DID at all
+    class: >
+      not an instance of this record's class, a definition that decodes a key
+      and produces no DID
+    disposition: not_an_instance
+    disposition_note: >
+      the definition that re-mints the retired hex spellings by the key they
+      carry is did_forms::parse_identity_did, which is a member
+  - site: crates/octo-ident/src/did_forms.rs legacy_marked_hex_did_from_key
+    method: >
+      read the retired hex constructor and asked whether it produces an
+      identity's wire string
+    finding: >
+      not an instance. The constructor builds the retired hex spelling of the
+      key, which RFC-0873 retired and which is not the identity form
+    class: >
+      not an instance of this record's class, a definition that builds a
+      retired spelling and not the identity form
+    disposition: not_an_instance
+    disposition_note: >
+      the retired spelling is not the identity form, and RFC-0873 is a member
+      of this closure
+  - site: crates/octo-ident/src/did_forms.rs legacy_unmarked_hex_did_from_key
+    method: >
+      read the retired hex constructor and asked whether it produces an
+      identity's wire string
+    finding: >
+      not an instance. The constructor builds the retired hex spelling of the
+      key, which RFC-0873 retired and which is not the identity form
+    class: >
+      not an instance of this record's class, a definition that builds a
+      retired spelling and not the identity form
+    disposition: not_an_instance
+    disposition_note: >
+      the retired spelling is not the identity form, and RFC-0873 is a member
+      of this closure
+  - site: crates/octo-protocol/src/node.rs signature_did_from_key
+    method: >
+      read the protocol's signature form constructor and asked whether it
+      produces an identity's wire string
+    finding: >
+      not an instance. The constructor builds the RFC-0872 signature form,
+      which is the public key itself and not an identity's DID
+    class: >
+      not an instance of this record's class, a definition that builds the
+      signature form and not the identity form
+    disposition: not_an_instance
+    disposition_note: >
+      the signature form is reserved for the envelope's signature fields, and
+      RFC-0137 names it as such
+  - site: crates/octo-ident/src/lib.rs CanonicalCodec::legacy_to_wire
+    method: >
+      read the legacy renderer and asked whether it produces an identity's
+      wire string
+    finding: >
+      not an instance. The renderer renders nothing: the base32 decoder turns
+      the retired spelling's 52 characters into 32 bytes, and the renderer
+      demands 52, so every retired base32 input fails with InvalidLength.
+      The decoder's own comment says the decode yields 32 bytes, and
+      Accepted RFC-0873 records the same contradiction
+    class: >
+      not an instance of this record's class, a definition that produces no
+      wire string at all
+    disposition: not_an_instance
+    disposition_note: >
+      the dead legacy path is the tree's own defect and RFC-0873 already
+      records it, so this batch names it and does not describe it as a
+      producer
+  - site: crates/octo-ident/src/lib.rs CanonicalCodec::parse
+    method: >
+      read the parser and asked whether it produces an identity's wire string
+    finding: >
+      not an instance. The parser validates a DID's shape and returns the
+      string it was given, and its legacy branch reaches the renderer that
+      renders nothing
+    class: >
+      not an instance of this record's class, a definition that validates a
+      DID and does not derive one
+    disposition: not_an_instance
+    disposition_note: >
+      the definition that re-mints the retired hex spellings by the key they
+      carry is did_forms::parse_identity_did, which is a member
+  - site: rfcs/accepted/economics/0957-a2-revocation-authority-and-convergence.md §3.2 The revocation record
+    method: >
+      read the revocation record's fields and asked what they say the DID
+      carries
+    finding: >
+      not an instance. The field says the canonical DID is a hash of the key,
+      which is the elected form
+    class: >
+      not an instance of this record's class, a document that names the owner
+      and the form correctly
+    disposition: not_an_instance
+    disposition_note: >
+      the field names the hash of the key, which is the form this batch elects
+  - site: rfcs/accepted/economics/0955-r1-reputation-anchoring.md §Wire Contract
+    method: >
+      read the wire contract's field and asked which spelling it names
+    finding: >
+      not an instance. The field names the retired base32 spelling, which
+      RFC-0873 retired, and calls it canonical; it is not the identity form
+      this closure ranges over
+    class: >
+      not an instance of this record's class, a site that names a retired
+      spelling and not the identity form
+    disposition: not_an_instance
+    disposition_note: >
+      the retired spelling is not the identity form, and RFC-0873 is a member
+      of this closure
+  - site: crates/octo-identity-resolver-node/src/node.rs broadcast_announce
+    method: >
+      read the announce path and asked whether it constructs a DID of its own
+    finding: >
+      not an instance. The path constructs the RFC-0872 signature form inline,
+      which is a DID built from the public key for an envelope's from_did
+      field and not an identity's DID
+    class: >
+      not an instance of this record's class, a definition that constructs the
+      signature form and not the identity form
+    disposition: not_an_instance
+    disposition_note: >
+      the signature form is reserved for the envelope's signature fields, and
+      RFC-0137 names it as such
+  - site: rfcs/accepted/process/0009-identity-evolution-v12.md
+    method: >
+      searched the corpus for the other document numbered 0009 and read its
+      identity statements
+    finding: >
+      not an instance of this record's class, and a corpus fact worth
+      recording. The number 0009 names three files in the tree: this RFC's
+      target, an amendment to it, and an unrelated Accepted RFC about
+      identity evolution, which states no canonical wire form and no DCS
+      round trip. The number 0010 names two files, of which one is the
+      canonical DID codec and the other is a chain-id registration authority.
+      Twenty-four numbers in the corpus name more than one file by the fix
+      protocol's own resolver glob `rfcs/**/{v}-*.md`, which matches a number
+      followed by a dash. By a bare four-digit filename prefix the count is
+      twenty-eight, because four numbers - 0850, 0851, 0855 and 0863 - have a
+      sibling whose name begins with the digits followed by a letter, and the
+      glob does not match those. An
+      implementer who reads "RFC-0009" cannot tell which document it is, and
+      the fix protocol's own authority resolver refuses an ambiguous number
+      rather than guessing
+    class: >
+      not an instance of this record's class, a corpus-level number collision
+      that makes an RFC reference ambiguous
+    disposition: not_an_instance
+    disposition_note: >
+      the document states no canonical wire form and no DCS round trip
+
+  - site: rfcs/accepted/process/0009-identity-management.md §Identity Key Format
+    method: >
+      decoded the example DID in the DID-format bullet and counted its
+      payload
+    finding: >
+      an instance of this record's class, and worse than the others: the
+      bullet's example is not a well-formed instance of the form it
+      illustrates. Its payload is 42 characters and decodes to 31 bytes, so
+      it is malformed under every form this batch distinguishes. RFC-0137
+      §Amendment 1 replaces the example with a canonical one and TV-0137-7
+      states the measurement. RFC-0009 is Accepted and keeps the example
+      until a human promotes the amendment
+    class: >
+      an instance of this record's class, a stated form whose own example is
+      not a well-formed instance of it
+    disposition: superseded
+
+  - site: rfcs/accepted/process/0009-identity-management.md §Open question resolutions (amended 2026-07-19)
+    method: read the four resolutions and asked what each one names
+    finding: >
+      an instance of this record's class. The first resolution states the id
+      format as did:octo: plus multibase(z), which names the shape and not
+      the payload, so it is the same ambiguity as the bullet it sits under.
+      the second resolution is about the key's own encoding, and this batch
+      does not decide that It is not a member of this record's closure, because it makes no claim about the payload.
+    class: >
+      an instance of this record's class, a resolution that names a shape
+      without naming the payload
+    disposition: out_of_scope
+
+  - site: rfcs/accepted/process/0009-identity-management.md §Open Questions
+    method: read the resolved questions and asked what each answer commits to
+    finding: >
+      an instance of this record's class. The first question asks whether the
+      id should be a UUID, a DID or a hash of the public key, and the answer
+      is DID without saying which 32 bytes the DID carries. It is the
+      question RFC-0137 answers, and the answer does not contradict it It is not a member of this record's closure, because it makes no claim about the payload.
+    class: >
+      an instance of this record's class, a resolved question whose answer
+      does not name the payload
+    disposition: out_of_scope
+
+  - site: rfcs/accepted/process/0009-identity-management.md §Compatibility
+    method: read the compatibility table's DID rows
+    finding: >
+      an instance of this record's class. The W3C DID Core row names the
+      target as did:octo:z<multibase-b58btc> and the multibase row names the
+      z prefix and base58btc, which is the shape and not the payload. Neither
+      row contradicts the hash form, and RFC-0137 leaves both alone It is not a member of this record's closure, because it makes no claim about the payload.
+    class: >
+      an instance of this record's class, a compatibility row that names the
+      shape and not the payload
+    disposition: out_of_scope
+
+  - site: rfcs/accepted/process/0009-identity-management.md §Determinism Requirements
+    method: read the determinism contract and asked what it binds
+    finding: >
+      an instance of this record's class, and the rule this batch's
+      disagreement breaks while it is in force. The contract requires two
+      implementations of §Identity Key Format, §Capability Keys and
+      §Verification to produce identical results for the same inputs, and
+      under RFC-0009's reading and RFC-0010's they do not: they mint
+      different strings for one key. RFC-0137 states the rule that closes the
+      gap, and the contract holds once the amendment is promoted It is not a member of this record's closure, because it makes no claim about the payload.
+    class: >
+      an instance of this record's class, a determinism contract that the
+      corpus's disagreement violates
+    disposition: out_of_scope
+
+  - site: crates/octo-ident/src/registry.rs hash_key_pair_is_consistent
+    method: read the pair check and the comment above it
+    finding: >
+      an instance of this record's class, in the tree rather than the corpus.
+      The check accepts a (canonical_hash, public_key) pair when the hash
+      equals the key, which is RFC-0010's cutover placeholder shape, so it
+      accepts a pair in which the DID's payload is the key itself — the
+      reading this batch supersedes. The comment above the check names the
+      placeholder, so the acceptance is not silent, but the site is an
+      implementation that holds both readings, which RFC-0137 §Amendment 6's
+      consequence forbids: an implementation that stores a DID and the key it
+      names MUST keep the two consistent and MUST NOT treat the DID as a
+      derivation of the key
+    class: >
+      an instance of this record's class, a check that accepts the raw-key
+      payload as the canonical hash
+    disposition: residual
+
+  - site: rfcs/accepted/networking/0873-did-string-forms-and-migration.md §The DID string forms
+    method: read the forms section and its statement of the payload's length range
+    finding: >
+      not an instance, and the correction this batch adopts. The document
+      corrects RFC-0872's earlier "43-44" and records that the codec's parse
+      accepts only 43 to 44, so a canonical DID is not always accepted by it.
+      Its own range, "a 32-byte base58btc payload is 42-44 characters", is
+      narrower than the tree's own: the tree's raw_to_wire says a 32-byte
+      payload encodes to 43-44 characters with no leading zeros OR up to 32
+      leading-'1' characters for an all-zero payload. RFC-0137 and this
+      record therefore state the tree's range rather than restate the
+      document's, and the difference is recorded here rather than edited into
+      an Accepted RFC
+    class: >
+      not an instance of this record's class, a document that states the
+      length range and the parser's narrowness correctly
+    disposition: not_an_instance
+    disposition_note: >
+      the document states the length range and the parser's narrowness, and this batch adopts both
+
+  - site: crates/octo-governance/src/attest.rs subject_did
+    method: >
+      decoded the DID literal the attestation fixtures use as the subject
+    finding: >
+      an instance of this record's class, in the tree rather than the corpus,
+      and the tree's own instance of the defect RFC-0009's example carries.
+      The literal's payload is 47 characters and decodes to 34 bytes, so it
+      is not a well-formed DID under any of the forms this batch
+      distinguishes. The file's other literal, the signer DID, is 44
+      characters and decodes to 32 bytes and is well formed. Neither literal
+      is the raw-key form, so neither is a reading of RFC-0009; they are
+      malformed instances of the shape
+    class: >
+      an instance of this record's class, a DID literal in the tree that is
+      not a well-formed instance of the form it stands for
+    disposition: residual
+
+  - site: crates/octo-ident/src/did_forms.rs parse_identity_did
+    method: >
+      read the comment above the parser and measured the payload's length
+    finding: >
+      an instance of this record's class, in the tree rather than the corpus,
+      and a falsehood in a document this batch does not edit. The comment
+      says a 32-byte base58btc payload "is 42-44 characters (42 when the
+      value's leading byte is zero)". Measured, the payload is 43 or 44
+      characters for most values, 42 only when the encoded number is small
+      enough - and a payload of 32 leading zero bytes renders 32 characters,
+      which the comment's range does not reach. The comment's conclusion is
+      right - the codec's parse is narrower than the range - and its reason
+      is wrong
+    class: >
+      an instance of this record's class, a stated length range that the
+      tree's own measurements do not bear out
+    disposition: out_of_scope
+  - site: crates/octo-protocol/src/authorization.rs did_payload
+    method: read the decoder and the comment above it
+    finding: >
+      not an instance. The decoder takes the 32-byte payload of a did:octo:z
+      string and does not say which form it decoded, because the caller knows
+      from the field the string came from. That is exactly the separation
+      RFC-0137 states: the forms are told apart by the field, and not by the
+      bytes
+    class: >
+      not an instance of this record's class, a decoder that is told the form
+      by the field it came from
+    disposition: not_an_instance
+    disposition_note: >
+      the decoder is told the form by the field the string came from, which is the separation this batch states
+
+  - site: crates/octo-protocol/src/node.rs node_id_from_signature_did
+    method: read the decoder and the comment above it
+    finding: >
+      not an instance. The function is named for the signature form and its
+      comment says the 32 bytes are the node's key, which is what the
+      RFC-0872 signature form carries. It is the reverse of a canonical DID,
+      and the tree says so
+    class: >
+      not an instance of this record's class, a decoder that names the form
+      it decodes
+    disposition: not_an_instance
+    disposition_note: >
+      the function is named for the signature form and its comment says the 32 bytes are the node's key
+  - site: crates/octo-protocol/src/dispatch.rs verify_all
+    method: >
+      read the definition or the section and asked whether it mints an
+      identity DID
+    finding: >
+      not an instance. the function computes the expected DID of a signer's key to compare a signature against, so it makes no claim in this population
+    class: >
+      not an instance of this record's class, a place that reaches the
+      constructor without minting an identity DID
+    disposition: not_an_instance
+    disposition_note: >
+      the place computes or compares a DID, and the population is the places
+      that mint one
+  - site: crates/octo-protocol/src/dispatch.rs check_recipient
+    method: >
+      read the definition or the section and asked whether it mints an
+      identity DID
+    finding: >
+      not an instance. the function computes the expected DID of the local node to compare a recipient against, so it makes no claim in this population
+    class: >
+      not an instance of this record's class, a place that reaches the
+      constructor without minting an identity DID
+    disposition: not_an_instance
+    disposition_note: >
+      the place computes or compares a DID, and the population is the places
+      that mint one
+  - site: crates/octo-protocol/src/revocation.rs check
+    method: >
+      read the definition or the section and asked whether it mints an
+      identity DID
+    finding: >
+      not an instance. the function computes the expected DID of the revoker to check a revocation against, so it makes no claim in this population
+    class: >
+      not an instance of this record's class, a place that reaches the
+      constructor without minting an identity DID
+    disposition: not_an_instance
+    disposition_note: >
+      the place computes or compares a DID, and the population is the places
+      that mint one
+  - site: crates/octo-role/src/select.rs select_with_chain_id
+    method: >
+      read the definition or the section and asked whether it mints an
+      identity DID
+    finding: >
+      not an instance. the function compares a stored DID with the one the constructor derives, so it makes no claim in this population
+    class: >
+      not an instance of this record's class, a place that reaches the
+      constructor without minting an identity DID
+    disposition: not_an_instance
+    disposition_note: >
+      the place computes or compares a DID, and the population is the places
+      that mint one
+  - site: crates/octo-wallet/src/index_migration.rs mark_contradictions
+    method: >
+      read the definition or the section and asked whether it mints an
+      identity DID
+    finding: >
+      not an instance. the function compares a stored DID with the one the constructor derives, so it makes no claim in this population
+    class: >
+      not an instance of this record's class, a place that reaches the
+      constructor without minting an identity DID
+    disposition: not_an_instance
+    disposition_note: >
+      the place computes or compares a DID, and the population is the places
+      that mint one
+  - site: crates/quota-router-core/src/node/mod.rs node_id_for_named
+    method: >
+      read the definition or the section and asked whether it mints an
+      identity DID
+    finding: >
+      not an instance. the function searches for the node id whose DID equals a given DID, so it makes no claim in this population
+    class: >
+      not an instance of this record's class, a place that reaches the
+      constructor without minting an identity DID
+    disposition: not_an_instance
+    disposition_note: >
+      the place computes or compares a DID, and the population is the places
+      that mint one
+  - site: crates/octo-ident/src/derived_identity.rs echo_names_this_key
+    method: >
+      read the definition or the section and asked whether it mints an
+      identity DID
+    finding: >
+      not an instance. the function compares an echo string with the two renderings of a key, so it makes no claim in this population
+    class: >
+      not an instance of this record's class, a place that reaches the
+      constructor without minting an identity DID
+    disposition: not_an_instance
+    disposition_note: >
+      the place computes or compares a DID, and the population is the places
+      that mint one
+  - site: crates/octo-ident/src/test_helpers.rs sample_did
+    method: >
+      read the definition or the section and asked whether it mints an
+      identity DID
+    finding: >
+      not an instance. the helper mints a sample DID for the tests that use it, so it makes no claim in this population
+    class: >
+      not an instance of this record's class, a place that reaches the
+      constructor without minting an identity DID
+    disposition: not_an_instance
+    disposition_note: >
+      the place computes or compares a DID, and the population is the places
+      that mint one
+  - site: crates/octo-ident/src/registry.rs canonical_hash_for_key
+    method: >
+      read the definition or the section and asked whether it mints an
+      identity DID
+    finding: >
+      not an instance. the function derives the canonical hash a DID carries and not the DID's wire string, so it makes no claim in this population
+    class: >
+      not an instance of this record's class, a place that reaches the
+      constructor without minting an identity DID
+    disposition: not_an_instance
+    disposition_note: >
+      the place computes or compares a DID, and the population is the places
+      that mint one
+  - site: rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md §Data Structures
+    method: >
+      read the definition or the section and asked whether it mints an
+      identity DID
+    finding: >
+      not an instance. the section states the RFC-0872 signature form's payload for an envelope field and not what an identity's DID carries, so it makes no claim in this population
+    class: >
+      not an instance of this record's class, a corpus section that
+      states the signature form's payload for envelope fields and not
+      what an identity's DID carries
+    disposition: not_an_instance
+    disposition_note: >
+      the place computes or compares a DID, and the population is the places
+      that mint one
+  - site: rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md §Data Structures
+    method: >
+      read the definition or the section and asked whether it mints an
+      identity DID
+    finding: >
+      not an instance. the section states the signature form's payload for two envelope fields and not what an identity's DID carries, so it makes no claim in this population
+    class: >
+      not an instance of this record's class, a corpus section that
+      states the signature form's payload for envelope fields and not
+      what an identity's DID carries
+    disposition: not_an_instance
+    disposition_note: >
+      the place computes or compares a DID, and the population is the places
+      that mint one
+  - site: crates/octo-ident/src/did_forms.rs parse_identity_did comment
+    method: >
+      read the comment above the parser and compared its range with the
+      codec's own length window
+    finding: >
+      an instance of this record's class, and out of scope. The comment
+      states the payload's length range wrongly, and correcting it means
+      editing a source file's prose about a codec this batch does not change
+    class: >
+      an instance of this record's class, a place that states what the DID
+      carries and states it wrongly
+    disposition: out_of_scope
+
+  - site: "rfcs/accepted/economics/0959-a1-market-delivery.md §TV1: Minimal Delivery"
+    method: >
+      read the file the DID-string search returned and asked what it states about what a DID carries
+    finding: >
+      not an instance. The vector uses did:octo:buyer1 and did:octo:seller1 as identifiers, and states no payload and no spelling of its own
+    class: >
+      not an instance of this record's class, a document that names a form without naming the owner of the form
+    disposition: not_an_instance
+    disposition_note: >
+      the file shows a DID as an identifier and says nothing about what it carries
+  - site: "rfcs/accepted/economics/0959-ask-settlement-chain.md §Test vector 1: minimal Ask + settlement_hash + receipt_id"
+    method: >
+      read the file the DID-string search returned and asked what it states about what a DID carries
+    finding: >
+      not an instance. The vector's asker_did is a 64-hex-character payload, which is the retired hex spelling, and it is used as a value for a vector and not as a statement of what the identity's DID carries
+    class: >
+      not an instance of this record's class, a document that names a form without naming the owner of the form
+    disposition: not_an_instance
+    disposition_note: >
+      the file shows the retired spelling in a test vector and states no payload of its own
+  - site: rfcs/accepted/economics/0960-grand-design-vaults-capabilities-reservations.md §§2.2 Capability
+    method: >
+      read the file the DID-string search returned and asked what it states about what a DID carries
+    finding: >
+      not an instance. The value did:octo:claude-sonnet is a name in a destination list, and the file states no payload and no spelling of its own
+    class: >
+      not an instance of this record's class, a document that names a form without naming the owner of the form
+    disposition: not_an_instance
+    disposition_note: >
+      the file shows a DID as an identifier and says nothing about what it carries
+  - site: "rfcs/accepted/economics/0969-dual-pipeline-authorization.md §TV1: Bearer-Only Request"
+    method: >
+      read the file the DID-string search returned and asked what it states about what a DID carries
+    finding: >
+      not an instance. The vector's subject_did is the placeholder did:octo:<multibase>, and the file states no payload of its own
+    class: >
+      not an instance of this record's class, a document that names a form without naming the owner of the form
+    disposition: not_an_instance
+    disposition_note: >
+      the file shows a DID as a placeholder and says nothing about what it carries
+  - site: rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md §StoolapSpendLedger substrate (v2.0, additive on v1.4.0)
+    method: >
+      read the file the DID-string search returned and asked what it states about what a DID carries
+    finding: >
+      not an instance. The section states that the substrate applies a did:octo: prefix check on the holder_did field, and that a prefix option such as did:octo:test: is a separate RFC-0010 amendment; it states no payload of its own
+    class: >
+      not an instance of this record's class, a document that names a form without naming the owner of the form
+    disposition: not_an_instance
+    disposition_note: >
+      the file names the method prefix and the shape check, and states no payload of its own
+  - site: "rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md §TV1: Single-Hop Wrap + Unwrap"
+    method: >
+      read the file the DID-string search returned and asked what it states about what a DID carries
+    finding: >
+      not an instance. The vector uses did:octo:router_1 as a next hop identifier, and the file states no payload and no spelling of its own
+    class: >
+      not an instance of this record's class, a document that names a form without naming the owner of the form
+    disposition: not_an_instance
+    disposition_note: >
+      the file shows a DID as an identifier and says nothing about what it carries
+  - site: "rfcs/accepted/networking/0971-destination-node-role-consolidation.md §TV2: Cross-Role Data Flow — Deal Settlement"
+    method: >
+      read the file the DID-string search returned and asked what it states about what a DID carries
+    finding: >
+      not an instance. The vector uses did:octo:buyer1 as an identifier, and the file states no payload and no spelling of its own
+    class: >
+      not an instance of this record's class, a document that names a form without naming the owner of the form
+    disposition: not_an_instance
+    disposition_note: >
+      the file shows a DID as an identifier and says nothing about what it carries
+  - site: rfcs/accepted/process/0011-b-reputation-subcommands.md §Roles and Authorities
+    method: >
+      read the file the DID-string search returned and asked what it states about what a DID carries
+    finding: >
+      not an instance. The row names the spelling did:octo:b<52> and the document that owns it, RFC-0968 section 2, so the payload it carries is stated there and not here
+    class: >
+      not an instance of this record's class, a document that names a form without naming the owner of the form
+    disposition: not_an_instance
+    disposition_note: >
+      the row names the document that owns the form, so the class does not apply
+  - site: rfcs/accepted/process/0011-d-role-provisioning.md §Sample vectors (Phase 1)
+    method: >
+      read the file the DID-string search returned and asked what it states about what a DID carries
+    finding: >
+      not an instance. The vectors use did:octo:wallet-A and did:octo:wallet-B as identities, and the file states no payload and no spelling of its own
+    class: >
+      not an instance of this record's class, a document that names a form without naming the owner of the form
+    disposition: not_an_instance
+    disposition_note: >
+      the file shows a DID as an identifier and says nothing about what it carries
+  - site: rfcs/accepted/process/0011-e-vault-operations.md §`octo vault list`
+    method: >
+      read the file the DID-string search returned and asked what it states about what a DID carries
+    finding: >
+      not an instance. The value did:octo:chain:chain-a is a chain id and not an identity's DID, so the file states nothing about what an identity's DID carries
+    class: >
+      not an instance of this record's class, a document that names a form without naming the owner of the form
+    disposition: not_an_instance
+    disposition_note: >
+      the file shows a chain id and says nothing about what an identity's DID carries
+  - site: rfcs/accepted/process/0011-g-governance-subcommands.md §Redaction
+    method: >
+      read the file the DID-string search returned and asked what it states about what a DID carries
+    finding: >
+      not an instance. The row names the canonical form's prefix and the truncation a redacted subject DID carries, and states no payload of its own
+    class: >
+      not an instance of this record's class, a document that names a form without naming the owner of the form
+    disposition: not_an_instance
+    disposition_note: >
+      the file names the canonical form's prefix and states no payload of its own
+  - site: rfcs/accepted/process/0011-r-oct-cli-network-phase-10.md §Compatibility (RFC-0011-h §Compatibility Phase 10)
+    method: >
+      read the file the DID-string search returned and asked what it states about what a DID carries
+    finding: >
+      not an instance. The note names the canonical wire form did:octo:z<base58btc> and the retired spellings the CLI now refuses, and states no payload of its own
+    class: >
+      not an instance of this record's class, a document that names a form without naming the owner of the form
+    disposition: not_an_instance
+    disposition_note: >
+      the file names the canonical form and the retired spellings and states no payload of its own
+  - site: rfcs/accepted/process/0011-v-oct-cli-network-phase-14.md §Design Goals
+    method: >
+      read the file the DID-string search returned and asked what it states about what a DID carries
+    finding: >
+      not an instance. The line says a peer DID is a structured did:octo: string and not a hex byte array, which names the method prefix and not a payload
+    class: >
+      not an instance of this record's class, a document that names a form without naming the owner of the form
+    disposition: not_an_instance
+    disposition_note: >
+      the file names the method prefix and states no payload of its own
+  - site: rfcs/accepted/process/0015-wallet-agent-operations.md §Test Vectors
+    method: >
+      read the file the DID-string search returned and asked what it states about what a DID carries
+    finding: >
+      not an instance. The vectors name the canonical RFC-0010 string form and the section that owns it, so the payload is stated there and not here
+    class: >
+      not an instance of this record's class, a document that names a form without naming the owner of the form
+    disposition: not_an_instance
+    disposition_note: >
+      the vector names the document that owns the form, so the class does not apply
+  - site: rfcs/accepted/proof-systems/0958-zk-capability-subclass.md §Status
+    method: >
+      read the file the DID-string search returned and asked what it states about what a DID carries
+    finding: >
+      not an instance. The status note names DIDs the boundary refuses and the table carries a canonical DID as a value, and the file states no payload of its own
+    class: >
+      not an instance of this record's class, a document that names a form without naming the owner of the form
+    disposition: not_an_instance
+    disposition_note: >
+      the file names DIDs as values and states no payload of its own
+
+sweep_method: >
+  The same five searches the closure's derivation states, run again over the
+  tree as it stands after this batch's edit, and none of them over the wording
+  this batch wrote. First, every definition in the tree whose body produces an
+  identity DID's wire string, found by searching every crate's source for the
+  substrate's canonical constructor, for the codec's mint and for the codec's
+  renderers, reading the enclosing definition of every hit, and following
+  from each of those the definitions that delegate to it, over production
+  code only. Second, every
+  definition in the tree that derives a DID by some other construction, found
+  by listing the definitions that decode a signature-form DID or hold a
+  literal one. Third, every document under rfcs/ that states a DID's payload,
+  found by searching for the two forms' payloads, for the words that name a
+  payload beside the form, and for the DID string itself - "base58btc of",
+  "multibase(z)-32-bytes", "hash of the key", "BLAKE3 hash", "hash form" and
+  "did:octo:" - and reading every file the searches returned. The DID string
+  is the wording that reaches the CLI substrate, the holder registry and the
+  wallet store, and no other of the six wordings reaches them.
+  Fourth, RFC-0009 read end to end for every place that names the identity
+  form. Fifth, the corpus's RFC numbers read for the documents that share a
+  number with the RFC this batch amends, which is the only search that
+  reaches the other document numbered 0009. The places RFC-0985 carries the
+  identity string in are re-read in full after the edit, and the carrier's own
+  §C7.1 is read again for the genesis constant. The two drafts' version-history
+  tables are read in full after the edit as well, and the two rows that record
+  this batch's revision are swept with the rest: a row states what the document
+  states, so it asserts the claim too.
+objects_touched:
+  - the wire form of an OctoID's DID
+  - RFC-0985's retention record and anchor identity fields
+  - the genesis constant the identity string is hashed into
 sweep:
-  - site: rfcs/draft/networking/0985-the-configuration-carrier.md EpochRetentionRecord.identity field doc
-    asserts: the identity is in canonical wire form
-    status: changed
-    note: now names RFC-0009's DID form and states no further normalisation is applied
-  - site: rfcs/draft/networking/0985-the-configuration-carrier.md RetentionAnchor.identity field doc
-    asserts: the identity is in canonical wire form
-    status: changed
-    note: same attribution
-  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C7.1 genesis construction
-    asserts: the identity is the second preimage component
-    status: changed
-    note: now states the string is RFC-0009's DID form
-  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Dependencies RFC-0009 row
-    asserts: RFC-0009 is the algorithm registry a proof's algorithm dispatches through
+  - site: crates/octo-ident/src/derived_identity.rs from_public_key
+    asserts: >
+      the identity DID it produces is the RFC-0010 canonical form
+    method: read the definition and the constructor it calls
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
     status: unchanged
     note: >
-      a second purpose for RFC-0009 is now cited from §C7.1; the Dependencies row
-      was not edited because that is a Meta-class change and out of scope here
-  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md
-    asserts: nothing about the retention record's identity string
-    status: not-applicable
-    note: no identity wire-form references
+      the definition calls the canonical constructor at line 80 and
+      stores the constructor's result as the record's did field, so the DID it produces carries the hash and this batch changes
+      no code
+  - site: crates/octo-network/src/specialized/node_record.rs from_key
+    asserts: >
+      the identity DID it produces is the RFC-0010 canonical form
+    method: read the definition and the constructor it calls
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the definition calls the canonical constructor at line 56 and
+      builds the node record's DID from the constructor's result, so the DID it produces carries the hash and this batch changes
+      no code
+  - site: crates/octo-cap-macaroon/src/signer.rs CapabilitySigner::did
+    asserts: >
+      the identity DID it produces is the RFC-0010 canonical form
+    method: read the definition and the constructor it calls
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the definition calls the canonical constructor at line 123 and
+      maps a key to the constructor's result, so the DID it produces carries the hash and this batch changes
+      no code
+  - site: crates/octo-cap-zk/src/lib.rs mint_with_zk_and_signers
+    asserts: >
+      the identity DID it produces is the RFC-0010 canonical form
+    method: read the definition and the constructor it calls
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the definition calls the canonical constructor at line 615 and
+      names the holder's DID from the constructor's result, so the DID it produces carries the hash and this batch changes
+      no code
+  - site: crates/octo-capability-issuer-node/src/node.rs canonical_did
+    asserts: >
+      the identity DID it produces is the RFC-0010 canonical form
+    method: read the definition and the constructor it calls
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the definition calls the canonical constructor at line 539 and
+      maps a key to the protocol constructor's result, so the DID it produces carries the hash and this batch changes
+      no code
+  - site: crates/octo-cli/src/commands/identity.rs active_signer_for_did
+    asserts: >
+      the identity DID it produces is the RFC-0010 canonical form
+    method: read the definition and the constructor it calls
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the definition calls the canonical constructor at line 1966 and
+      derives the signer's DID for the command's output, so the DID it produces carries the hash and this batch changes
+      no code
+  - site: crates/octo-cli/src/commands/identity.rs derived_active_did
+    asserts: >
+      the identity DID it produces is the RFC-0010 canonical form
+    method: read the definition and the constructor it calls
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the definition calls the canonical constructor at line 2032 and
+      derives the active signer's DID for the command's output, so the DID it produces carries the hash and this batch changes
+      no code
+  - site: crates/octo-identity-resolver-node/src/handlers/registration.rs handle
+    asserts: >
+      the identity DID it produces is the RFC-0010 canonical form
+    method: read the definition and the constructor it calls
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the definition calls the canonical constructor at line 290 and
+      derives the document's DID for the registration it writes, so the DID it produces carries the hash and this batch changes
+      no code
+  - site: crates/octo-identity-resolver-node/src/node.rs canonical_did
+    asserts: >
+      the identity DID it produces is the RFC-0010 canonical form
+    method: read the definition and the constructor it calls
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the definition calls the canonical constructor at line 763 and
+      maps a key to the protocol constructor's result, so the DID it produces carries the hash and this batch changes
+      no code
+  - site: crates/octo-reputation-anchor-node/src/node.rs canonical_did
+    asserts: >
+      the identity DID it produces is the RFC-0010 canonical form
+    method: read the definition and the constructor it calls
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the definition calls the canonical constructor at line 521 and
+      maps a key to the protocol constructor's result, so the DID it produces carries the hash and this batch changes
+      no code
+  - site: crates/octo-role/src/select.rs upsert
+    asserts: >
+      the identity DID it produces is the RFC-0010 canonical form
+    method: read the definition and the constructor it calls
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the definition calls the canonical constructor at line 87 and
+      stores the constructor's result as the record's DID, so the DID it produces carries the hash and this batch changes
+      no code
+  - site: crates/octo-wallet/src/index_migration.rs canonical_did_of_record
+    asserts: >
+      the identity DID it produces is the RFC-0010 canonical form
+    method: read the definition and the constructor it calls
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the definition calls the canonical constructor at line 402 and
+      returns the constructor's result for a stored record, so the DID it produces carries the hash and this batch changes
+      no code
+  - site: crates/octo-wallet/src/index_migration.rs canonical_did_of_legacy_hex
+    asserts: >
+      the identity DID it produces is the RFC-0010 canonical form
+    method: read the definition and the constructor it calls
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the definition calls the canonical constructor at line 419 and
+      returns the constructor's result for a key recovered from a legacy hex DID, so the DID it produces carries the hash and this batch changes
+      no code
+  - site: crates/octo-wallet-node/src/handlers/mint.rs handle
+    asserts: >
+      the identity DID it produces is the RFC-0010 canonical form
+    method: read the definition and the constructor it calls
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the definition calls the canonical constructor at line 386 and
+      names the issuer's DID for the mint it writes, so the DID it produces carries the hash and this batch changes
+      no code
+  - site: crates/octo-wallet-node/src/handlers/resolve.rs handle
+    asserts: >
+      the identity DID it produces is the RFC-0010 canonical form
+    method: read the definition and the constructor it calls
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the definition calls the canonical constructor at line 100 and
+      mints the node's own DID through the codec's mint, so the DID it produces carries the hash and this batch changes
+      no code
+  - site: crates/octo-wallet-node/src/node.rs canonical_did
+    asserts: >
+      the identity DID it produces is the RFC-0010 canonical form
+    method: read the definition and the constructor it calls
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the definition calls the canonical constructor at line 498 and
+      renders the codec's mint as a wire DID and maps a key to the protocol constructor's result, so the DID it produces carries the hash and this batch changes
+      no code
+  - site: crates/quota-router-core/src/node/handler.rs relay_forward
+    asserts: >
+      the identity DID it produces is the RFC-0010 canonical form
+    method: read the definition and the constructor it calls
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the definition calls the canonical constructor at line 380 and
+      names the destination's DID for the forward it makes, so the DID it produces carries the hash and this batch changes
+      no code
+  - site: crates/quota-router-core/src/node/mod.rs canonical_did_for
+    asserts: >
+      the identity DID it produces is the RFC-0010 canonical form
+    method: read the definition and the constructor it calls
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the definition calls the canonical constructor at line 413 and
+      returns the protocol constructor's result for a node id, so the DID it produces carries the hash and this batch changes
+      no code
+  - site: crates/quota-router-core/src/node/mod.rs route
+    asserts: >
+      the identity DID it produces is the RFC-0010 canonical form
+    method: read the definition and the constructor it calls
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the definition calls the canonical constructor at line 859 and
+      names the peer's DID for the route it picks, so the DID it produces carries the hash and this batch changes
+      no code
+  - site: crates/quota-router-storage/src/stoolap_spend_ledger.rs require_derived_holder
+    asserts: >
+      the identity DID it produces is the RFC-0010 canonical form
+    method: read the definition and the constructor it calls
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the definition calls the canonical constructor at line 824 and
+      derives the holder's DID to require it, so the DID it produces carries the hash and this batch changes
+      no code
+  - site: crates/quota-router-storage/src/stoolap_spend_ledger.rs canonical_sibling_did
+    asserts: >
+      the identity DID it produces is the RFC-0010 canonical form
+    method: read the definition and the constructor it calls
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the definition calls the canonical constructor at line 852 and
+      derives the sibling's DID for the spend it records, so the DID it produces carries the hash and this batch changes
+      no code
+  - site: rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md §Data Structures
+    asserts: >
+      the identity DID it names carries the domain-separated hash of the
+      public key
+    method: read the data structures section and the form it names
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the section already names the canonical form, with the same domain
+      separation the tree's mint uses, so no amendment is needed and this
+      batch changes nothing in it
+  - site: crates/octo-ident/src/lib.rs CanonicalCodec::mint
+    asserts: >
+      the canonical DID's payload is the domain-separated hash of the public
+      key
+    method: read the mint function and its two domain constants
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the tree already mints the hash form, so this batch changes no code. The
+      domain constant is the string RFC-0010 states and RFC-0137 §Amendment 2
+      names.
+  - site: crates/octo-ident/src/did_forms.rs canonical_did_from_key
+    asserts: >
+      the canonical DID of a public key is the RFC-0010 hash form
+    method: read the constructor and the callers it serves
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      this is the tree's public constructor of the identity DID, and it
+      calls the codec's mint and renders the result. It was missing from
+      this record's first enumeration, which named the primitive and the
+      wallet's accessor and not the constructor between them
+  - site: crates/octo-ident/src/did_forms.rs parse_identity_did
+    asserts: >
+      a legacy hex DID is re-minted as the canonical form of the key it
+      carries
+    method: read the parser and the branch that re-mints
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the branch recovers a key from a legacy hex DID and re-mints it through
+      the canonical constructor, so it derives the same form as every other
+      derivation site
+  - site: crates/octo-protocol/src/node.rs canonical_did_from_key
+    asserts: >
+      the protocol's constructor returns the canonical DID of a public key
+    method: read the constructor and the call it makes
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      it delegates to the substrate's constructor, so it returns the same
+      string as the primitive does
+  - site: crates/octo-wallet/src/identity.rs IdentityKey::did (CapabilitySigner trait impl)
+    asserts: >
+      the wallet's substrate accessor returns the same DID as its inherent
+      one
+    method: read the trait implementation and the call it makes
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      it delegates to the inherent accessor, which delegates to the
+      constructor, so it is the same string by construction
+  - site: crates/octo-wallet/src/identity.rs IdentityKey::did
+    asserts: the wallet returns the canonical DID of its key
+    method: read the accessor and the comment above it
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 2, the DID is minted under the binding domain
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the accessor returns the canonical codec's wire form, and its own
+      comment already names the hash rather than the key.
+  - site: rfcs/accepted/process/0009-identity-management.md §Identity Key Format
+    asserts: >
+      the DID format is did:octo: plus multibase(z) of the raw 32 bytes
+    method: read the section and compared it with the tree's mint
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "no"
+    status: unchanged
+    note: >
+      the section is an Accepted RFC's normative surface, which a mission does
+      not edit, and it states the payload this batch supersedes. RFC-0137
+      §Amendment 1 supersedes the bullet when the amendment is promoted,
+      which is a human decision, and the standing disagreement is filed in
+      class_sweep.
+  - site: rfcs/accepted/process/0009-identity-management.md §Key Generation
+    asserts: >
+      the DID is computed as did:octo: plus a multibase(z) encoding, without
+      saying what the payload is
+    method: read the generation steps and asked which one mints the DID
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 2, the DID is minted under the binding domain
+    qualifiers_present: "no"
+    status: unchanged
+    note: >
+      the step names the construction and not the payload; the step above it
+      encodes the public key, so the list's answer is the key, and RFC-0137
+      §Amendment 2 states the derivation and the domain string
+  - site: rfcs/accepted/process/0009-identity-management.md §Verification
+    asserts: >
+      the suffix of a DID decodes to 32 bytes, and the signature is verified
+      against the key the record holds
+    method: read the section and compared it with the tree's verification
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 3, the verifier resolves the key from the record
+    qualifiers_present: "no"
+    status: unchanged
+    note: >
+      the section's step 1 does not say what the 32 bytes are, and step 2
+      takes the key from the record rather than from the DID; the Note under
+      the steps is where the section names them, and it says the earlier
+      draft's comparison of the parsed-DID bytes against the key was
+      redundant, which reads as the DID's bytes being the key's; RFC-0137
+      §Amendment 3 supersedes the step and the Note together, says what the
+      bytes are and states where the key comes from.
+  - site: rfcs/accepted/process/0009-identity-management.md TV-1
+    asserts: >
+      the round trip is parse(did) to Some(public_key_raw)
+    method: read the vector and ran the codec's parse on the vector's key
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 4, the round trip is mint to wire and back
+    qualifiers_present: "no"
+    status: unchanged
+    note: >
+      the vector states the invertible reading, which the tree's codec does
+      not have for a canonical DID, and its fixture path does not exist in the
+      tree. RFC-0137 §Amendment 4 replaces the round trip and names the
+      vector the tree does hold.
+  - site: rfcs/accepted/process/0009-identity-management.md §Identity Struct
+    asserts: >
+      the Identity struct's id field holds a DID whose payload is
+      multibase(z)-encoded 32 bytes
+    method: read the struct and its field comment
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 7, the DID carries the hash
+    qualifiers_present: "no"
+    status: unchanged
+    note: >
+      the field comment names the payload without saying what it is, and
+      RFC-0137 §Amendment 7 supersedes it to say the payload is the hash
+  - site: rfcs/accepted/process/0009-identity-management.md TV-3
+    asserts: >
+      the capability key vector's audience DID is the raw-key rendering
+    method: read the vector and compared it with the canonical form
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 7, the DID carries the hash
+    qualifiers_present: "no"
+    status: unchanged
+    note: >
+      the vector writes the raw-key rendering as the audience DID. It is the
+      one vector in the corpus that names the other reading as an input, and
+      RFC-0137 §Amendment 7 supersedes it. The derivation **does** change
+      with the rendering, because the tree's derive_capability_key takes the
+      audience DID's string as the HKDF input keying material, and the two
+      renderings of one key derive two different capability roots
+      (TV-0137-8). A capability root derived under one rendering is not
+      comparable with one derived under the other
+  - site: rfcs/accepted/process/0009-identity-management.md §Role/Authority Coverage Table
+    asserts: >
+      the Node Identity row names the identity's DID as
+      did:octo:<multibase(z)-32-bytes>
+    method: read the table row
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 7, the DID carries the hash
+    qualifiers_present: "no"
+    status: unchanged
+    note: >
+      the row names the payload without saying what it is, and RFC-0137
+      §Amendment 7 supersedes it to say the payload is the hash
+  - site: "rfcs/accepted/process/0009-identity-management.md §Phase 1: Core"
+    asserts: >
+      the DID's canonical wire form is an unchecked checklist item that names
+      the shape and leaves the payload open
+    method: read the Phase-1 checklist and its companion line about the fixture directory
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 5, the item is satisfied by the RFC-0010 codec
+    qualifiers_present: "no"
+    status: unchanged
+    note: >
+      the item is unchecked and names only the shape, so it states no answer
+      and an implementer cannot read one from it. RFC-0137 §Amendment 5
+      states that RFC-0010's codec satisfies it and names the fixture
+      directory the tree actually holds
+  - site: rfcs/accepted/process/0009-identity-management.md §Alternatives Considered
+    asserts: >
+      the Hash(public_key) as ID approach was rejected because it violates
+      the pairwise unlinkability invariant
+    method: read the alternatives table and compared its decision with the form this batch elects
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 8, the hash under the binding domain is the elected identity form
+    qualifiers_present: "no"
+    status: unchanged
+    note: >
+      the row rejects the form this batch elects, and RFC-0009 is Accepted,
+      so its text stands until a human promotes RFC-0137. RFC-0137
+      §Amendment 8 supersedes the row's Decision cell and its Pros cell,
+      because the Pros cell describes the ID as the public key and the
+      elected ID is a hash of it. The Cons cell is not contradicted by this
+      batch: the corpus carries the per-audience separation in the capability
+      key, which RFC-0009 §Capability Keys derives per audience and channel
+  - site: rfcs/accepted/process/0010-canonical-did-codec.md §mint
+    asserts: >
+      the canonical DID is minted as the hash of the key under a binding
+      domain
+    method: read the algorithm and compared it with the codec's mint
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the document states the form this batch adopts, and the tree implements
+      it. Its own note that RFC-0009 owns the canonical wire form is the
+      attribution this batch corrects, because RFC-0009's own checklist leaves
+      that definition unfinished.
+  - site: rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md §The two forms are syntactically identical
+    asserts: >
+      the canonical form and the signature form have the same shape and cannot
+      be told apart from the bytes
+    method: read the section and its consequence rule
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the document is the reason the disagreement cannot be settled by a
+      reader: the two renderings are the same shape, so the form is fixed by
+      the field it appears in and not by the bytes. Its length claim of 43 to
+      44 characters is corrected by RFC-0873 §The DID string forms, which
+      RFC-0137 adopts; the correction is recorded in class_sweep and does
+      not change the two-forms rule this site asserts.
+  - site: rfcs/accepted/networking/0873-did-string-forms-and-migration.md §One key, four strings
+    asserts: >
+      all four spellings of one key are live in the tree, and the three that
+      carry the key are what the wallet, the capability signers and the
+      role-binding path use
+    method: >
+      read the table of the four producers and the sentences that follow it
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the section states the raw-key reading as the tree's current state, and
+      the tree contradicts it: the wallet's IdentityKey::did and the
+      capability signer's CapabilitySigner::did both call
+      canonical_did_from_key, so the three spellings the section calls live
+      are the ones the tree retired. The document is Accepted and this batch
+      does not edit it, so the disagreement is recorded as a conflict in
+      conflicts_checked and as a residual in class_sweep. The document's
+      election of the RFC-0010 canonical form is a separate statement, in its
+      §Summary, and that statement is recorded in conflicts_checked, where it
+      is checked against this batch's rule; its Rule F5 is the rule that a key
+      is recovered from the key.
+  - site: crates/octo-ident/src/lib.rs CanonicalCodec::raw_to_wire
+    asserts: >
+      the renderer that produces the wire string renders the hash the mint
+      derives
+    method: >
+      read the renderer and the mint it is called with, in every crate's
+      source
+    object: the places that derive an identity DID
+    rule_subject: the new count rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the renderer takes the hash and produces the string, so it is one of the
+      places the wire string is produced
+  - site: rfcs/accepted/economics/0957-a1-holder-registry.md §Dependencies
+    asserts: >
+      the wallet's identity DID is the canonical form
+    method: >
+      read the construction stub and compared it with the wallet's own DID
+      accessor
+    object: the claims a changed document makes
+    rule_subject: the new claims rule
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the stub constructs the DID from the multibase of the public key bytes,
+      which is the other reading, and the document is Accepted and this
+      batch does not edit it, so the disagreement is recorded as a conflict
+  - site: rfcs/accepted/process/0011-octo-cli-substrate.md §Subcommand Taxonomy
+    asserts: >
+      the CLI builds the identity's DID as the did:octo: prefix plus a base32
+      encoding of the public key bytes
+    method: >
+      read the [ADD] surface's second item and compared it with the wallet's
+      own DID accessor
+    object: the claims a changed document makes
+    rule_subject: the new claims rule
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the item constructs the identity's DID from the key itself, in a
+      spelling no other document in the corpus uses, and the document is
+      Accepted and this batch does not edit it, so RFC-0137 §Amendment 9
+      supersedes the clause by amendment and the disagreement is recorded as
+      a conflict
+  - site: rfcs/accepted/process/0011-x-wallet-store-identity-substrate.md §Determinism Requirements
+    asserts: >
+      the wallet's identity DID is the canonical form
+    method: >
+      read the slug requirement and compared it with the wallet's own DID
+      accessor
+    object: the claims a changed document makes
+    rule_subject: the new claims rule
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the item states that the identity DID is the hex of the public key
+      bytes, which is the other reading, and it is an Accepted RFC this
+      batch does not edit, so the disagreement is recorded as a conflict
+  - site: crates/octo-identity-resolver-node/src/backend.rs resolve_via
+    asserts: >
+      the resolver renders the target's wire string through the codec
+    method: >
+      read the function and the render it calls, and searched the tree for
+      every call of that render
+    object: the places that derive an identity DID
+    rule_subject: the new count rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      it renders the wire string of a DID the tree holds, so it is one of the
+      places that produce the identity's wire string
+  - site: crates/octo-reputation/src/types.rs RecorderDid::to_wire
+    asserts: >
+      the recorder's DID renders through the codec's renderer
+    method: >
+      read the function and the render it calls, and searched the tree for
+      every call of that render
+    object: the places that derive an identity DID
+    rule_subject: the new count rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      it renders the wire string from a hash the recorder holds, so it is one
+      of the places that produce the identity's wire string
+  - site: crates/octo-wallet-node/src/node.rs canonical_did (SpecializedNode impl)
+    asserts: >
+      the node's trait implementation returns the same canonical DID as the
+      inherent method beside it
+    method: >
+      read the trait implementation and the inherent method above it, and
+      searched the file for every definition of that name
+    object: the places that derive an identity DID
+    rule_subject: the new count rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the file holds two definitions with that name, and a search that lists
+      one of them understates the count
+  - site: crates/octo-wallet/src/index_migration.rs canonical_dids
+    asserts: >
+      the migration re-mints every record's DID from the key the record holds
+    method: >
+      read the function and the helper it calls, and followed the delegation
+      to the substrate's constructor
+    object: the places that derive an identity DID
+    rule_subject: the new count rule
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      it produces the wire string through the helper rather than through the
+      constructor, and a definition that delegates to one that mints is one
+      that produces the string
+  - site: rfcs/accepted/process/0011-a-audit-subcommands.md §7.2 Subcommand taxonomy
+    asserts: >
+      the subject DID is the RFC-0010 canonical form
+    method: >
+      read the line and compared it with the codec's mint, which derives the
+      hash of the key
+    object: the claims a changed document makes
+    rule_subject: the new claims rule
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the line states the raw 32-byte payload under the name of the canonical
+      codec form, so it is the corpus's second statement of the other
+      reading. The document is Accepted and this batch does not edit it, so
+      the disagreement is recorded as a conflict rather than corrected here
+  - site: rfcs/accepted/economics/0957-capability-token-format.md §Data Structures
+    asserts: >
+      the subject DID is the identity's DID
+    method: >
+      read the two lines that name the form and compared them with RFC-0009's
+      DID-format bullet
+    object: the claims a changed document makes
+    rule_subject: the new claims rule
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the lines name RFC-0009's DID format, which states the raw 32 bytes, so
+      they carry the other reading. The document is Accepted and this batch
+      does not edit it, so the disagreement is recorded as a conflict
+  - site: rfcs/accepted/economics/0957-capability-token-format.md §Role/Authority Coverage Table
+    asserts: >
+      the token issuer's DID is the identity's DID
+    method: >
+      read the table row and compared it with RFC-0009's DID-format bullet
+    object: the claims a changed document makes
+    rule_subject: the new claims rule
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      the row names RFC-0009's DID format, which states the raw 32 bytes, so
+      it carries the other reading. The document is Accepted and this batch
+      does not edit it, so the disagreement is recorded as a conflict
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C7.1
+    asserts: >
+      the genesis constant hashes the chain domain and the identity string's
+      own String encoding, and the identity string is a DID form
+    method: read the section and compared its construction with the tree's
+    object: the genesis constant the identity string is hashed into
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the section named RFC-0009's DID form and now names the RFC-0010
+      canonical form. The constant is computed as
+      `BLAKE3-256(RETENTION_CHAIN_DOMAIN ‖ dcs_string(identity))`, so its
+      value is a function of the identity string and changes with the form;
+      the construction it is computed under changes with nothing, and neither
+      does the field identifier the encoding gives the `identity` field.
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C7
+    asserts: >
+      the record's identity field carries the RFC-0010 canonical DID form
+    method: read the record struct's field and its doc comment
+    object: RFC-0985's retention record and anchor identity fields
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the record's field comment named RFC-0009's DID form and now names the
+      RFC-0010 canonical form, so the carrier and the amendment agree
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C7.1.1
+    asserts: >
+      the anchor's identity field carries the same DID form as the record's
+    method: read the anchor's field and its doc comment
+    object: RFC-0985's retention record and anchor identity fields
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the anchor's field comment named RFC-0009's DID form and now names the
+      RFC-0010 canonical form, so the two carriers agree. The anchor is
+      §C7.1.1's `RetentionAnchor`, and §C7.1.2 is the consistency proof
+  - site: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md §Amendments
+    asserts: >
+      the amendment supersedes RFC-0009's DID-format bullet, its generation
+      step, its verification step and the Note under it, its TV-1, its
+      Identity Struct field comment, its TV-3 audience DID, its
+      Role/Authority table's Node Identity row and its rejected
+      Hash(public_key) as ID row, it supersedes RFC-0011's CLI-side DID
+      construction clause, it states which codec satisfies RFC-0009's
+      Phase-1 checklist item, and it states the consequence that a DID
+      carries no key
+    method: >
+      read the nine amendments. Seven of them supersede a section of another
+      document — Amendments 1, 2, 3, 4, 7 and 8 in RFC-0009, and Amendment 9
+      in RFC-0011 — and each of the seven was checked against the section it
+      supersedes. The two that supersede nothing are Amendment 5, which states
+      which codec satisfies RFC-0009's Phase-1 checklist item, and Amendment
+      6, which states the consequence that a DID carries no key; each was
+      checked to state what it states and to supersede nothing. The ten sites
+      the amendments reach are covered by the amendments that reach them
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the amendment is new, and it is a Draft: an agent drafts an amendment to
+      an Accepted RFC and a human promotes it, so RFC-0009 keeps its old text
+      until then.
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Version History
+    asserts: >
+      the row that records this revision states which DID form the carrier's
+      identity field carries and how the two forms are told apart
+    method: >
+      read the table's rows and the one that records this revision
+    object: RFC-0985's retention record and anchor identity fields
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the table held four rows for this unpublished batch, one for each review
+      round, and the newest of them quoted the row it corrected, so the two
+      contradicted each other. The four are one row now: it states what changed
+      in this document and quotes no other row
+  - site: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md §Version History
+    asserts: >
+      the row that records this draft states what the amendment supersedes and
+      what the tree does with the two forms
+    method: >
+      read the table's rows and the one that records this draft
+    object: the wire form of an OctoID's DID
+    rule_subject: RFC-0137 §Amendment 1, the DID carries the hash
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the table held thirteen rows for a document that has never been published,
+      one for each review round, and three of them quoted a row they corrected.
+      It holds one row now: this draft's own first revision, which states what
+      the document states and quotes no other row
 
 conflicts_checked:
-  - rule: RFC-0009 §DID format
-    verdict: compatible
-    note: 'RFC-0009 states did:octo: plus multibase(z) of the raw 32 bytes, which is what §C7.1 now cites'
-  - rule: RFC-0010 canonical DID codec note that RFC-0009 owns the canonical wire form
-    verdict: compatible
-    note: RFC-0010 names RFC-0009 as the owner, consistent with this attribution
-  - rule: RFC-0009's own open checklist item for the canonical wire form round-trip
+  - rule: >
+      RFC-0957-A1's IdentityKey construction stub, which states that the
+      identity's DID is the multibase of the public key bytes
     verdict: incompatible
     note: >
-      RFC-0009:510 carries an UNCHECKED item to define the canonical wire form
-      with to_wire and from_wire round-trip. The owner is named and the format is
-      stated, but the owner's own definition is not finished. NOT fixed here -
-      it belongs to RFC-0009, which this fix does not amend.
-  - rule: RFC-0126 §String encoding of the identity
+      the stub constructs the DID from the key, which is the other reading,
+      and RFC-0137 supersedes RFC-0009's bullet but not this stub, so the
+      corpus holds two readings until a human promotes the amendment. An
+      implementer that follows the stub mints the raw-key form
+    counterexample: >
+      the bypass attempted was to read the stub as a construction it need not
+      follow, because RFC-0137 states the form and RFC-0010 supplies the
+      codec. It fails because the stub is the only statement of the identity
+      form in its own document, so an implementer that reads the document
+      alone has nothing else to follow
+  - rule: >
+      RFC-0011-x's slot slug requirement, which states that the identity DID
+      is the hex of the public key bytes
+    verdict: incompatible
+    note: >
+      the item states the retired hex reading of the identity's DID and
+      names the wallet's own accessor as its source, and RFC-0137 supersedes
+      RFC-0009's bullet but not this item, so the corpus holds two readings
+      until a human promotes the amendment. An implementer that reads the
+      item alone expects a 73-character DID where the tree returns 54
+    counterexample: >
+      the bypass attempted was to read the item as naming a display form and
+      not the identity's DID. It fails because the item names the wallet's
+      own accessor as its source, and that accessor returns the canonical
+      form, so the item's own citation contradicts the payload it states
+  - rule: >
+      RFC-0011-a's subject DID line, which states the raw 32-byte payload as
+      the RFC-0010 canonical form
+    verdict: incompatible
+    note: >
+      the line and RFC-0137 state two different payloads for one identifier,
+      and RFC-0011-a is Accepted while RFC-0137 is a Draft, so the corpus
+      holds two readings until a human promotes the amendment. The line names
+      the codec's own section, so an implementer that follows the citation
+      mints the raw-key form
+    counterexample: >
+      the bypass attempted was to read the line as naming a field the audit
+      record happens to carry, and not the identity's DID at all. It fails
+      because the line's own citation is the codec's section, so the payload
+      it names is stated to be the canonical form's payload and is not
+  - rule: >
+      RFC-0957's subject DID and token issuer rows, which name RFC-0009's DID
+      format for the identity's DID
+    verdict: incompatible
+    note: >
+      the rows carry RFC-0009's raw-key reading into the capability token
+      format, and RFC-0137 supersedes RFC-0009's bullet but not these rows,
+      so the corpus holds two readings until a human promotes the amendment
+    counterexample: >
+      the bypass attempted was to read the rows as naming RFC-0009's form
+      and not the corpus's, so that the amendment's supersession of
+      RFC-0009 reaches them. It fails because a row that names another
+      document's form states that form as the corpus's, and the amendment
+      that supersedes the document does not supersede the row that cites it
+      until a human promotes it
+  - rule: >
+      RFC-0009 §Identity Key Format's DID format bullet, which states the raw
+      32 bytes
+    verdict: incompatible
+    note: >
+      the bullet and RFC-0137 state two different payloads for one identifier,
+      and RFC-0137 is a Draft, so the corpus holds two readings until a human
+      promotes it. An implementer that reads RFC-0009 alone mints the
+      raw-key form and its DIDs are not the DIDs the tree mints
+    counterexample: >
+      the bypass attempted was to read the bullet as naming the shape of the
+      DID and not its payload, so that the two forms differ only in which
+      field they appear in. It fails because the bullet says the payload is
+      the raw 32 bytes, and RFC-0137's Amendment 1 names the hash for the
+      same field
+  - rule: >
+      RFC-0009 §Verification's step 1, which decodes a DID's suffix to 32
+      bytes
     verdict: compatible
-    note: unchanged; the string form and its encoding are separate questions
+    note: >
+      the step takes the key from the record rather than from the DID, so
+      nothing in it contradicts the hash form
+    counterexample: >
+      the bypass attempted was to read the decoded 32 bytes as the key and
+      verify the signature against them. It fails because the step's own second
+      line verifies against Identity.public_key, which is the record's key and
+      not the DID's payload, so the two readings of the DID's payload do not
+      change what the step verifies
+  - rule: >
+      RFC-0009 §Verification's Note, which calls the earlier draft's comparison
+      of the parsed-DID bytes against Identity.public_key redundant
+    verdict: incompatible
+    note: >
+      the Note says the comparison was redundant and implicit, and a
+      comparison is redundant when the two are the same thing, so on that
+      reading the Note states the other reading: the DID's bytes are the
+      key's. The Note can also be read as reporting that no comparison is
+      made, and on that reading it states no payload, so this verdict is the
+      verdict on the first reading and the counterexample says what makes
+      the second reading untenable as a statement about redundancy. RFC-0137
+      §Amendment 3 supersedes the Note under either reading, but the
+      amendment is a Draft, so the corpus holds both readings until a human
+      promotes it, and the record gives RFC-0009's DID-format bullet the
+      same verdict for the same reason
+    counterexample: >
+      the bypass attempted was to read the Note as saying only that no
+      comparison is made, because Identity is the source of truth. It fails
+      because a Note that reports no comparison cannot say that the earlier
+      draft's comparison was redundant, and redundancy is what the Note says
+  - rule: >
+      RFC-0010's canonical DID codec, whose mint derives the hash
+    verdict: compatible
+    note: >
+      RFC-0137 adopts this form and names its mint and its domain string
+    counterexample: >
+      the bypass attempted was that adopting the codec's form would change the
+      DID of every key the tree has already named. It fails because the tree
+      already mints this form, so the adoption ratifies the tree and moves no
+      DID
+  - rule: >
+      RFC-0872's rule that the canonical and signature forms are
+      syntactically identical
+    verdict: compatible
+    note: >
+      the rule is the reason the form is fixed by field and not by bytes or
+      length, and RFC-0137 states that consequence. The document's length
+      claim of 43 to 44 characters is corrected by RFC-0873, which RFC-0137
+      adopts, so the correction does not contradict the rule itself
+    counterexample: >
+      the bypass attempted was to give the two forms different prefixes so a
+      receiver could tell them apart. It fails because it invalidates every
+      stored DID and every signature that names one, and the corpus has
+      already accepted the ambiguity as a consequence of the field-to-form
+      assignment
+  - rule: >
+      RFC-0873's election of the RFC-0010 canonical DID as the one identity
+      form
+    verdict: compatible
+    note: >
+      the election is what this batch adopts, and its Rule F5 is what
+      RFC-0137 §Amendment 3 and §Amendment 6 restate
+    counterexample: >
+      the bypass attempted was that RFC-0873's election is about the tree's
+      four spellings and does not govern the corpus's wire form. It fails
+      because RFC-0873 is an Accepted RFC and it names the RFC-0010 canonical
+      DID as the identity form, which is a statement about the form itself
+  - rule: >
+      rfcs/accepted/networking/0873-did-string-forms-and-migration.md §One key,
+      four strings, which states that all four spellings are live and that the
+      wallet, the capability signers and the role-binding path use the three
+      that carry the key
+    verdict: incompatible
+    note: >
+      the section states the raw-key reading as the tree's current state, and
+      the tree contradicts it today: the wallet's IdentityKey::did and the
+      capability signer's CapabilitySigner::did both call
+      canonical_did_from_key, so the three spellings the section calls live
+      are the ones the tree retired. The section is an Accepted RFC's
+      normative surface, which a mission does not edit, and RFC-0137 amends
+      RFC-0009 and RFC-0011 rather than this document, so the corpus and
+      the tree disagree about what the wallet mints until a human promotes
+      the amendment. Recorded, not resolved.
+    counterexample: >
+      the bypass attempted was to treat the section as describing a state the
+      tree has already left, and so as a historical note rather than a
+      statement of the tree's wire form. It fails because the section says
+      "All four are live" and names the wallet, the capability signers and
+      the role-binding path as the users of the three key-carrying spellings,
+      and a reader of it alone is told that the wallet mints a DID that
+      carries the key.
+
+  - rule: >
+      RFC-0126 §String, which encodes the identity string inside the genesis
+      preimage
+    verdict: compatible
+    note: >
+      the encoding is unchanged; what the string says changed
+    counterexample: >
+      the bypass attempted was that the genesis preimage's encoding has to
+      change with the string. It fails because the preimage is the chain
+      domain followed by the string's own String encoding, and neither the
+      encoding nor the domain changes
+  - rule: >
+      RFC-0009 §Alternatives Considered's "Hash(public_key) as ID" row, which
+      rejects the form this batch elects
+    verdict: incompatible
+    note: >
+      the row rejects the hash-of-the-key identity form and RFC-0137 elects
+      it, so the corpus holds two answers until a human promotes the
+      amendment. The row's stated reason is the pairwise unlinkability
+      invariant, and the corpus carries that property in the per-audience
+      capability key, which RFC-0009 §Capability Keys derives for each
+      (audience_did, channel_id) pair, and not in the identity form
+    counterexample: >
+      the bypass attempted was to read the row as a settled decision that
+      binds the corpus, so that the elected form cannot be adopted. It fails
+      because the row is one document's rejected alternative and RFC-0137's
+      Amendment 8 supersedes it, and the invariant the row names is carried
+      by the per-audience capability key the tree already derives
+  - rule: >
+      RFC-0011's CLI-side DID construction, which states the base32
+      encoding of the public key bytes as the identity's DID
+    verdict: incompatible
+    note: >
+      the item states the payload this batch supersedes, in a spelling no
+      other document in the corpus uses, and it is an Accepted RFC's
+      normative surface, which a mission does not edit
+    counterexample: >
+      the bypass attempted was to treat the CLI's construction as a
+      presentation spelling that need not be the identity form, so the
+      amendment need not reach it. It fails because the item constructs
+      IdentityKey::did, which is the identity's DID in the tree, and the
+      payload it names is the key itself
+  - rule: >
+      RFC-0009's own Phase-1 checklist item for the canonical wire form
+    verdict: compatible
+    note: >
+      the item names the shape the canonical form has and leaves the payload
+      open, so it states no answer and contradicts nothing. It is the item
+      that was never finished, and RFC-0137 §Amendment 5 says which codec
+      satisfies it
+    counterexample: >
+      the bypass attempted was to treat the unchecked item as the settled
+      answer and read the raw-key form from it. It fails because an item that
+      is unchecked states no answer, and the item's own text names only the
+      shape, so it neither states the other reading nor supports this one
 
 divergence:
-  answer: 'yes'
+  answer: "yes"
   evidence: >
-    Two implementations can still disagree on the bytes of the identity string,
-    because RFC-0009's own checklist leaves the canonical wire form's
-    to_wire/from_wire round-trip undefined. Naming the owner removes the
-    ambiguity about WHICH document governs; it does not make that document
-    complete. Recorded, not resolved.
+    Two implementations holding the same public key reach different DIDs: one
+    that reads RFC-0009 mints did:octo:z1thX6LZfHDZZKUs92febYZhYRcXddmzfzF2NvTkPNE
+    and one that reads RFC-0010 and the tree mints
+    did:octo:z9MNqetCLRwe6C7G3EcMGPaTVwwS62nHRV1Vkgd9YrGxs. The two strings
+    have the same shape and the same length range, so a receiver cannot tell
+    from the bytes or from the length which convention a DID follows.
+    RFC-0137 states the rule that settles it, but it is a Draft and
+    RFC-0009 is Accepted, so the corpus holds both readings until a human
+    promotes the amendment. Recorded, not resolved.
 
 out_of_scope:
-  - amending RFC-0009 to finish its canonical wire form definition
-  - the RFC-0985 Dependencies row purpose for RFC-0009
-  - RetentionAnchor, pruning versus truncation, the linkage hash
+  - site: >
+      rfcs/accepted/process/0009-identity-management.md
+    reason: >
+      RFC-0009 is an Accepted RFC and its normative surface is not edited by a
+      mission. The amendment states what its bullet means, and the promotion
+      that accepts it is a human decision.
+  - site: >
+      the twenty-four RFC numbers that name more than one file
+    reason: >
+      the corpus's number collisions are a corpus-level defect and fixing
+      them means renumbering documents, which is a governance decision about
+      citations this batch does not make. The two collisions this batch
+      touches, 0009 and 0010, are worked around by citing the document by
+      path, and the fact is recorded in class_sweep.
+  - site: >
+      RFC-0009's own example DID, which decodes to 31 bytes
+    reason: >
+      the example is malformed under every form this batch distinguishes, and
+      it is named in an Accepted RFC's normative bullet. RFC-0137
+      §Amendment 1 replaces it with a canonical one, and the measurement is
+      in TV-0137-7, but RFC-0009's own text is not edited by this batch
+  - site: >
+      crates/octo-ident/src/did_forms.rs parse_identity_did comment, whose
+      comment states the payload's length range wrongly
+    reason: >
+      the comment's conclusion holds and its reason does not, and correcting
+      it means editing a source file's prose about a codec this batch does
+      not change. The range it states is recorded in class_sweep, and
+      RFC-0137 states the measured range in its own text
+  - site: >
+      crates/octo-governance/src/attest.rs subject_did, whose payload decodes
+      to 34 bytes and is not a well-formed DID
+    reason: >
+      the literal is malformed in a way this batch does not fix, because
+      fixing it means changing a test fixture and the identity form it was
+      written under. It is named in class_sweep and in RFC-0137's own
+      measurement, so the defect is stated where a reader of either document
+      will look
+  - site: >
+      crates/octo-ident/src/registry.rs hash_key_pair_is_consistent, which
+      accepts a pair whose hash field carries the key itself
+    reason: >
+      the check accepts RFC-0010's cutover placeholder, because the
+      registration path still produces that shape, and closing the cutover
+      is a change to the tree's registration path and not to a DID's wire
+      form. RFC-0137 names the site in its conformance section, and this
+      record names it in class_sweep, so the residual is stated in both
+      places the reader of either document will look
+  - site: >
+      the codec's own length window, which is narrower than the range a
+      32-byte payload can occupy
+    reason: >
+      `CanonicalCodec::parse` accepts 43 to 44 characters while a 32-byte
+      base58btc payload is 42 to 44, which RFC-0873 already records as a
+      residual. Widening the codec's window is a change to the tree's code
+      and not to a DID's wire form, so this batch measures it and records it
+      rather than changing it
+  - site: >
+      RFC-0872's signature form
+    reason: >
+      the signature form stays what it is, and RFC-0137 names it so that no
+      implementer mistakes it for the identity form. Nothing about it changes.
+  - site: >
+      the RFC-0985 Dependencies row for RFC-0009
+    reason: >
+      that row names RFC-0009 as the algorithm registry a proof's algorithm
+      dispatches through, which is a second purpose for the same document and
+      is not about the DID's wire form.

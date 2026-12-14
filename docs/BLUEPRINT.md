@@ -561,10 +561,21 @@ To create a Planned RFC:
 
 1. Draft RFC in `rfcs/draft/{category}/XXXX-title.md`
 2. Submit PR for discussion
-3. Address feedback (minimum 7 days)
+3. Address feedback
 4. Accepted → Move to `rfcs/accepted/{category}/`
 5. Implemented → Move to `rfcs/final/{category}/`
 6. Rejected/Superseded/Deprecated → Move to `rfcs/archived/`
+
+**The rule is stated once, at `rfcs/README.md` §3. Discussion Period**, which
+holds the minimum for a substantial RFC, the minimum for a minor clarification,
+and the requirement that all feedback is addressed. This document names the
+review step in four places — the list above, and three inside the fenced
+template region below: its RFC Process list, its RFC Author Flow and §RFC
+Acceptance Process — and none of the four states a duration of its own. Only
+the list above is prose a reader can follow to a section; the other three sit
+inside the fenced template region, which stays open past all three of them and
+closes 400 lines later, so a pointer added there would render as code. That
+over-long fence is a defect of this document and not of this edit.
 
 **Template:**
 
@@ -907,7 +918,7 @@ Reference material.
 ```text
 **RFC Process:**
 1. Draft RFC in `rfcs/draft/{category}/XXXX-title.md`
-2. Submit PR for discussion (minimum 7 days)
+2. Submit PR for discussion
 3. Address all feedback
 4. Accepted → Move to `rfcs/accepted/{category}/`
 5. Implemented → Move to `rfcs/final/{category}/`
@@ -1176,7 +1187,7 @@ Agents may fail during implementation (API errors, tool failures, stuck processe
 ## RFC Acceptance Process
 
 1. **Draft:** Author creates RFC PR
-2. **Review:** Community discusses (7-day minimum)
+2. **Review:** Community discusses
 3. **Decision:** Maintainers accept/reject
 4. **Outcome:**
    - Accepted → Renumber, create Missions

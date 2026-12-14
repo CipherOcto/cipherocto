@@ -1,0 +1,220 @@
+# Fix record: the discussion period is stated once.
+#
+# Editorial. The rule did not change: `rfcs/README.md` §3. Discussion Period
+# holds the minimum for a substantial RFC, the minimum for a minor
+# clarification and the requirement that all feedback is addressed, and it held
+# all three before this edit. What this edit removes is four echoes of one of
+# those numbers — three in `docs/BLUEPRINT.md` and one in
+# `docs/07-developers/rfc-0011-pr-description.md` — and what it adds is a
+# pointer from each of those sites to where the rule lives.
+id: 2026-12-14-blueprint-discussion-period-one-statement
+kind: editorial
+
+object: >
+  The discussion period an RFC's review has to run for: one statement of the
+  rule, in one place, with the governing documents pointing at it rather than
+  restating it.
+
+acceptance: >
+  After this edit the rule has one home, `rfcs/README.md` §3. Discussion Period,
+  and no governing process document states a duration of its own.
+  `docs/BLUEPRINT.md` names the review step in four places — the process list
+  above, and, inside the fenced template region, its RFC Process list, its RFC
+  Author Flow and §RFC Acceptance Process — and none of the four states a
+  duration. The process list carries a pointer to that section, and the
+  acceptance criteria in `docs/07-developers/rfc-0011-pr-description.md` point
+  there and state no number. The other three are inside the fenced template
+  region, which stays open past all three and closes 400 lines later, so a
+  pointer added to any of them would render as code; they are recorded below as
+  unreachable until that defect is fixed, and this edit does not fix it. The property is therefore: no two governing process documents
+  give different durations for one review, and every pointer this edit leaves
+  where a reader can follow it resolves to the section that states the rule.
+  Accepted RFCs that record the window a review they ran took are outside the
+  property by design: they are evidence of the rule rather than statements of it,
+  they are Accepted, and they are swept below rather than edited.
+
+documents:
+  - docs/BLUEPRINT.md
+  - docs/07-developers/rfc-0011-pr-description.md
+
+sweep_method: >
+  Two routes, because a claim about where a rule is stated cannot be found by
+  searching for its number alone. First, the corpus was searched for the
+  duration in every spelling — `7 day`, `7-day`, `seven day`, `seven-day` and
+  `minimum 7` — over `docs/` and `rfcs/`, and every hit was read and classified
+  as a statement of the rule, a record of a review that ran, or an unrelated
+  seven-day period. Second, both governing documents were read in full at every
+  place they name the review step, because a process list that states a step
+  without its duration is exactly what the edit leaves behind and no search can
+  see silence.
+
+objects_touched:
+  - the discussion period a review has to run for
+
+sweep:
+  - site: rfcs/README.md §3. Discussion Period
+    asserts: the review runs a minimum of 7 days for a substantial RFC and 3 days for a minor clarification, and all feedback must be addressed
+    method: read the section in full and compared it with the four echoes
+    object: the discussion period a review has to run for
+    rule_subject: the rule is stated once
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      unchanged, and it is the one place the rule is stated. It states more than
+      the echoes did — two tiers and the feedback requirement — which is why the
+      echoes were removed rather than this section
+  - site: docs/BLUEPRINT.md §RFC Process, step 3
+    asserts: address feedback, having previously added a minimum of 7 days
+    method: read the list and confirmed the step now states no duration, and that the paragraph under it points at the section that does
+    object: the discussion period a review has to run for
+    rule_subject: the rule is stated once
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the parenthetical is removed and the paragraph under the list names
+      `rfcs/README.md` §3. Discussion Period and says what it holds, so a reader
+      of BLUEPRINT alone can still find the rule and BLUEPRINT states no number
+  - site: docs/BLUEPRINT.md, the RFC Process list beside the template
+    asserts: submit a PR for discussion, having previously added a minimum of 7 days
+    method: searched `docs/` and `rfcs/` for the duration and read every hit, then read the block each hit sits in, which is a six-step list repeated beside the template rather than a section with a name of its own
+    object: the discussion period a review has to run for
+    rule_subject: the rule is stated once
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the parenthetical is removed and no pointer is added: the block is the
+      second of the four places this document names the review step, it sits
+      inside the fenced template region, which stays open past all three template
+      sites and closes 400 lines later, so a line added there renders as code
+      rather than as a pointer. The block is also
+      a second copy of the process list, and this edit does not merge the two
+      copies — that is BLUEPRINT's own defect and a separate question
+  - site: docs/BLUEPRINT.md, the RFC Author Flow list
+    asserts: submit a PR for discussion, with no duration added at any point
+    method: "read both governing documents in full at every place they name the review step, which is how a place that never carried the number was found — a search for the number cannot see a site that states the step and no duration"
+    object: the discussion period a review has to run for
+    rule_subject: the rule is stated once
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      unchanged: it never carried the number, and it is the fourth of the four
+      places this document names the review step. It is recorded because the
+      acceptance counts the places, and a count taken from the sites that carried
+      the echo would have said three. It sits inside the fenced region as well, so
+      it cannot carry a readable pointer either
+  - site: docs/BLUEPRINT.md §RFC Acceptance Process, step 2
+    asserts: the community discusses, having previously added a 7-day minimum
+    method: read the numbered list and confirmed the step now states no duration and names the section that does
+    object: the discussion period a review has to run for
+    rule_subject: the rule is stated once
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the parenthetical is removed and no pointer is added, because this section
+      is inside the same fenced template region: it renders as code today, so a
+      reader can follow nothing from it and a pointer written into it would be
+      dead text. It
+      is recorded rather than repaired. RFC-0012 records its promotion as reaching
+      Accepted "via standard BLUEPRINT.md §RFC Acceptance Process", so that
+      citation now lands on a section carrying neither the number nor a pointer;
+      the sentence it lands on is unchanged by this edit and its own document's
+      amendment owns it
+  - site: docs/07-developers/rfc-0011-pr-description.md §Acceptance criteria
+    asserts: a 7-day community review minimum, attributed to BLUEPRINT.md §RFC Process
+    method: searched `docs/` and `rfcs/` for the duration and read the hit, which is a counterexample to a claim that the rule is stated once
+    object: the discussion period a review has to run for
+    rule_subject: the rule is stated once
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the number is removed and the criterion now reads as a criterion — that the
+      review has run for at least the period `rfcs/README.md` §3. Discussion
+      Period states — instead of restating the period as a bullet with no verb.
+      It cited BLUEPRINT §RFC Process for the number, which after this edit is a
+      section that points at the README, so the citation resolved one hop further
+      than it said
+  - site: docs/BLUEPRINT.md §PR lifecycle, the stale-PR rule
+    asserts: a PR in review for 7 days is followed up or closed
+    method: read the bullet and compared it with the review period
+    object: the discussion period a review has to run for
+    rule_subject: the rule is stated once
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      unchanged, and it is a different rule: it is the age at which an open PR is
+      followed up or closed, not the minimum a review has to run for. The two
+      numbers happen to be equal and they mean different things, so this one stays
+      where it is
+  - site: "rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:484, 0012-audit-substrate.md:481, 0206-v34-value-transfer-canonicalization.md:9, 0011-caveat-form-amendment.md:103 and :129, 0958-zk-capability-subclass.md:50 and :63, 0853-overlay-cryptography.md:785, 0957-capability-token-format.md:1136, 0959-ask-settlement-chain.md:926 and :999, 0960-v37-vault-balance-projection-substrate.md:876, 0960-v36-burn-event-dqa-migration.md:577, 0965-v21-payment-caveat-asset-binding.md:590, 0959-v28-settlement-cost-dqa-migration.md:575, 0105-v35-payment-caveat-asset-generality.md:762, 0009-identity-management.md:721"
+    asserts: >-
+      the window a review ran for, or was required to run — a checklist item, a
+      promotion trail, a maintainer approval note, a document's own promotion
+      criteria, or a record that the window was not held
+    method: every hit of the duration over `rfcs/` was read in its own paragraph and classified, because a number is not a statement of the rule just because it matches
+    object: the discussion period a review has to run for
+    rule_subject: the rule is stated once
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      unchanged, and outside the property, though not all for the same reason:
+      most record a review that happened — "promoted to Accepted, 7-day review",
+      "acceptance promotion (7-day minimum per BLUEPRINT.md)" — which is evidence
+      about a past review; 0206:9 restates the window as a promotion criterion of
+      its own; and 0011-caveat:103 records that the window was NOT held and was
+      waived, which is the same two documents disagreeing about their own review
+      rather than a statement of the rule. None of them fixes the period for
+      another document, which is what the property forbids. They are Accepted documents this
+      edit does not reach, and several cite a section whose number this edit
+      removed, so after it they cite a section that points at the README: the
+      chain resolves, one hop longer than each said. Whether a record should cite
+      the rule it relied on or the section that states it is a question for those
+      documents' own amendments, not for this one
+  - site: "rfcs/accepted/process/0011-octo-cli-substrate.md:1203 and 0011-b-reputation-subcommands.md:587"
+    asserts: >-
+      an inline quotation of a BLUEPRINT §RFC sentence reading "Draft = full
+      template, open for discussion, 7-day minimum review", cited to justify a
+      RFC's Draft status
+    method: the same sweep read each hit; these two are a quotation of the rule rather than a record of a review, and the quoted sentence was looked for in BLUEPRINT
+    object: the discussion period a review has to run for
+    rule_subject: the rule is stated once
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      unchanged, and the quotation was already stale before this edit: BLUEPRINT
+      carries no sentence of that wording in the working copy and carried none at
+      the commit this edit starts from, so both documents quote a sentence that
+      document does not hold. This edit removes the number the quotation names,
+      which makes the staleness larger and does not create it. Two Accepted
+      documents quoting a BLUEPRINT sentence that BLUEPRINT does not carry is a
+      defect of those documents and of BLUEPRINT's own §RFC list, and the fix is
+      their own amendments' and a separate one; it is flagged here rather than
+      edited, because neither document is one this edit touches
+  - site: "rfcs/accepted/storage/0205-stoolap-fork-stability.md:122, economics/0949-enterprise-sso.md:312 and :593, economics/0968-reputation-registry.md:285 and :930, economics/0955-model-liquidity-layer.md:927, economics/0960-grand-design-vaults-capabilities-reservations.md:198, economics/0963-resource-shard-routing.md:221 and :417"
+    asserts: a seven-day period that is not a review — a CVE bypass window, a refresh-token lifetime, a suspension grace period, a governance latency, a drain timeout
+    method: the same sweep read each hit; these are the ones whose seven days are a different mechanism, and each was read to confirm it
+    object: the discussion period a review has to run for
+    rule_subject: the rule is stated once
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      unchanged: the token matches and the object does not. They are recorded
+      because a search for the number returns them and a reader of this record
+      should not have to run it again to find out why they are not echoes
+
+# The pointer was verified by reading the heading it names rather than by a gate:
+# `rfcs/README.md:154` is titled "3. Discussion Period", and the repository's
+# anchor lint indexes only `rfcs/` and CLAUDE.md, so a reference written in
+# `docs/` is not scanned at all. The record says so rather than implying a gate
+# checked it.
+divergence:
+  answer: "no"
+  evidence: >
+    Two readers reach the same answer: the review period is the one
+    `rfcs/README.md` §3. Discussion Period states, and every governing process
+    document either states none and points there or states none and says nothing
+    about the review. Before this edit three documents stated the review period —
+    `rfcs/README.md` once, `docs/BLUEPRINT.md` three times and
+    `docs/07-developers/rfc-0011-pr-description.md` once — so a reader of
+    BLUEPRINT alone and a reader of the README alone could differ as soon as the
+    number changed in one of them, which is the drift this edit removes rather
+    than creates.

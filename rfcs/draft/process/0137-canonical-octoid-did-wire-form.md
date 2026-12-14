@@ -1,17 +1,19 @@
 ---
 title: "RFC-0137: The Canonical OctoID DID Wire Form (Amendment)"
 status: Draft
-version: 0.1.0
+version: 0.2.0
 created: 2026-12-11
-updated: 2026-12-11
+updated: 2026-12-14
 authors:
   - CipherOcto Core Team
 related:
   - RFC-0009 (Process): Identity Management
   - RFC-0010 (Process): Canonical OctoID Identifier Codec
+  - RFC-0011 (Process): octo CLI Substrate
   - RFC-0872 (Networking): Specialized Node Identity and Response Envelope
   - RFC-0873 (Networking): DID String Forms
   - RFC-0874 (Networking): The DID Forms Are Told Apart by Shape
+  - RFC-0976 (Networking): Derived Identity and the Gate
   - RFC-0985 (Networking): The Configuration Carrier
 ---
 
@@ -19,20 +21,29 @@ related:
 
 ## Status
 
-Draft (2026-12-11), v0.1.0.
+Draft (2026-12-11), v0.2.0. The document has never been published, so its
+Version History carries the one row that describes it.
 
-> **Note:** This is an **in-place amendment** to RFC-0009 and, by
-> §Amendment 9, to RFC-0011's `octo` CLI Substrate
-> (`rfcs/accepted/process/0011-octo-cli-substrate.md`, whose file name shares the
-> 0011-o prefix with a second document). Both are Accepted, so this amendment does not
-> edit them and does not renumber. It states what RFC-0009's DID form is,
-> because RFC-0009 states the identity form in a way the rest of the corpus
-> does not agree with: its DID-format bullet names the raw key as the
-> payload, and its §Alternatives Considered row rejects the hash-of-the-key
-> form the corpus mints, and the note under §Verification reads the DID's
-> bytes and the record's key as the same thing. It changes **no byte sequence** of any key, any
-> signature or any stored identity: it changes which of two existing 32-byte
-> payloads an identity's DID carries.
+> **Note:** This is an **in-place amendment** to RFC-0009
+> (`rfcs/accepted/process/0009-identity-management.md`) and, by §Amendment 9,
+> to RFC-0011's `octo` CLI Substrate
+> (`rfcs/accepted/process/0011-octo-cli-substrate.md`, whose file name shares
+> the `0011-o` prefix with a second document). Both are Accepted, so this
+> amendment does not edit them and does not renumber; a human applies it.
+>
+> **It deletes and cites; it writes no statement of its own.** The identity
+> DID's payload is defined in exactly one place — RFC-0010 §Algorithms
+> `mint` — and that definition is elected as the identity form in exactly one
+> place — RFC-0976 Rules G2 and G3. This amendment removes every statement in
+> RFC-0009 and RFC-0011 that restates that payload. Eight of the nine are
+> replaced by a citation naming the document and the section a reader must
+> open — RFC-0010 §Algorithms `mint` at six of them, RFC-0010's own vectors at
+> one, and RFC-0873 Rule F5 with RFC-0976 Rule G2 at the one whose subject is
+> where a key comes from — and the ninth, a rejected alternative, is deleted
+> outright. It states no formula and no canonical payload, and it writes no DID
+> string of its own except the malformed example it deletes (§Evidence,
+> TV-0137-7). It changes **no byte sequence** of any key, any signature or any
+> stored identity.
 
 ## Authors
 
@@ -44,493 +55,446 @@ Draft (2026-12-11), v0.1.0.
 
 ## Summary
 
-RFC-0009 §Identity Key Format states the DID format as:
+RFC-0009 states the identity DID's payload in its §Identity Key Format bullet,
+and restates it in seven more places: its §Key Generation step, the Note under
+its §Verification steps, its TV-1, an `id` field comment in §Identity Struct,
+its TV-3 `audience_did`, a row of its §Role/Authority Coverage Table, and its
+§Alternatives Considered. RFC-0011 states it a ninth time, in its
+§Subcommand Taxonomy. Nine statements of one fact, in two Accepted documents.
+
+**The corpus already states it once, and elects it once:**
+
+- **RFC-0010 §Algorithms `mint`** defines the canonical DID's payload, and its
+  §Algorithms `wire_to_raw` note says the 32-byte value the wire form carries
+  "IS the canonical payload". RFC-0010's own §Dependencies still says RFC-0009
+  supplies that definition, which is the deferral recorded as the sixth site
+  in §Statements this amendment does not touch: the document that defines the
+  payload is the one that still defers it, which is the clearest form of the
+  defect this amendment removes.
+- **RFC-0976 Rule G2** elects the form a boundary must store: "the handle is
+  the only identity type. A boundary that stores or compares an identity MUST
+  use the derived identity, or the canonical DID derived from it… a third type
+  is a third spelling." **Rule G3** states the key from which it is derived.
+- **The tree** has one implementation. Every definition that derives an
+  identity DID's wire string reaches `CanonicalCodec::mint`
+  (`crates/octo-ident/src/lib.rs`); `IdentityKey::did` and
+  `CapabilitySigner::did` both delegate to
+  `octo_ident::did_forms::canonical_did_from_key`, which is that mint. Two
+  accessors that could drift were made one implementation under RFC-0976
+  Rule G2, and the comment on the delegation says why: the only way to
+  guarantee they cannot drift apart is for there to be one implementation.
+
+**So the defect is not only that RFC-0009's payload is wrong. The defect is
+that there is a second statement to be wrong.** Two documents stating one
+subject are two copies, and a copy drifts: RFC-0009's payload and the tree's
+have already drifted apart, which is what the eleven sites in §Statements this
+amendment does not touch show, each naming a payload the tree does not
+produce in a document that cites RFC-0010 or RFC-0009 for it. Correcting
+RFC-0009's bullet would leave two statements that agree today and nothing that
+keeps them agreeing, which is the state the next correction would have to
+repair again.
+
+**What this amendment does.** It deletes RFC-0009's eight statements and
+RFC-0011's one. Eight of the nine are replaced by a citation of RFC-0010
+§Algorithms `mint` at six of them, of RFC-0010's vectors at one, and of
+RFC-0873 Rule F5 with RFC-0976 Rule G2 at the one whose subject is where a key
+comes from; the ninth, a rejected alternative, is deleted outright. It adds no
+statement, so it adds no copy.
+
+**What does not change.** RFC-0009's **Encoding** line — the encoding of the
+key itself — is a separate question, is not a statement of the DID's payload,
+and is unchanged. No key, no signature and no stored identity changes.
+
+## Why a deletion rather than a correction
+
+A correction would have replaced RFC-0009's payload with the other payload.
+That repair is wrong, for three reasons the tree already paid for:
+
+1. **It adds a tenth statement.** A correction writes the payload into a
+   second document again, so the next correction has two places to reach, and
+   the one after that has three. A deletion writes nothing.
+2. **It makes Accepted documents depend on a Draft.** Eleven Accepted
+   documents state the payload. A correction makes each of them correct only
+   once a human promotes this Draft, so a Draft becomes the authority the
+   Accepted corpus needs. A citation of RFC-0010 §Algorithms `mint` names an
+   Accepted document, so each of those eleven is correctable today.
+3. **It leaves the copies standing.** The eleven sites in §Statements this
+   amendment does not touch restate the payload in their own words. Correcting
+   RFC-0009 would leave them restating it; deleting it gives each of them one
+   thing to cite and one fix to make.
+
+The mechanism the corpus already uses for this is RFC-0976 Rule G2: retire the
+second spelling, keep one implementation, and let a boundary that needs the
+form obtain it from the one place. This amendment is that rule applied to the
+documents.
+
+## Statements this amendment does not touch
+
+Eleven Accepted documents restate the payload outside RFC-0009 and RFC-0011.
+This amendment does not amend them — an Accepted RFC's normative surface is not
+edited by a document under review, and each of them needs its own in-place
+amendment. They are recorded here because a reader of this amendment will meet
+them, and because they are the reason the deletion is the repair rather than a
+tidy-up.
+
+**What counts as a statement.** A statement of the payload is a sentence an
+implementation can be built from, or a sentence that says where the definition
+lives. The first kind names the derivation that produces the bytes, or gives the
+value — a DID string written out whose payload is a base58btc string, or a
+named constructor asserted to return one — and giving the value states the payload by
+example, which is the doctrine
+§Evidence applies to RFC-0009's own expected values. The second kind is a
+deferral, and it is counted because it is the sentence that becomes false when
+the definition moves. Those are what two documents can state differently.
+
+Two things are therefore not counted.
+
+A sentence that the canonical DID is _a hash of the key_ names the derivation's
+nature and not its bytes — nothing can be minted from it, and RFC-0976 Rule G3
+already states it.
+
+A character count, or an encoding given for a payload whose derivation the
+sentence does not name and for which it writes out no multibase DID — a
+placeholder like `did:octo:z1abc2def...` holds a character base58btc does not
+use, so it is a sketch of the shape and not a value — states the form's
+**shape** rather than its bytes, and a shape is what §Amendment 3 leaves
+standing: RFC-0876's retired-spelling row and RFC-0873's legacy rows give a
+rendering and a length as shape tests, so they are not statements of the
+identity DID's payload and need no citation.
+
+The line is stated because the count depends on it.
+
+Two of the eleven show the drift in its sharpest form. RFC-0968 presents a
+spelling the codec does not emit as the canonical encoding, builds a length
+arithmetic on the rendering, and cites nothing for it; RFC-0873 §The DID string
+forms records that spelling as one the codec does not produce and says its codec
+path is unreachable. RFC-0871 writes out a DID and labels it "RFC-0009
+canonical", and the value is a copy of the example §Amendment 1 deletes — 47
+characters decoding to 34 bytes, where the canonical form's suffix decodes to 32
+(TV-0137-7) — so the document that says canonical is the malformed one,
+reproduced.
+
+| Document                                                                                                  | What it states                                                                                                                                                 | What its amendment deletes, and what it cites instead                                                                                                                                                   |
+| --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rfcs/accepted/economics/0957-a1-holder-registry.md:82`                                                   | a working `IdentityKey` stub that constructs the DID from the public key bytes                                                                                 | the construction; the stub obtains the DID from `IdentityKey::did`, and cites RFC-0010 §Algorithms `mint`                                                                                               |
+| `rfcs/accepted/process/0011-x-wallet-store-identity-substrate.md:915`                                     | a rationale sentence asserting what `IdentityKey::did()` returns, and a length arithmetic built on it                                                          | the sentence and that arithmetic; the property the requirement is about — the slug is a pure function of the key — is unchanged                                                                         |
+| `rfcs/accepted/process/0011-a-audit-subcommands.md:168`                                                   | the `subject_did` field's payload, attributed to RFC-0010's codec section                                                                                      | the payload; the line cites RFC-0010 §Algorithms `mint`, which is the section that exists                                                                                                               |
+| `rfcs/accepted/economics/0957-capability-token-format.md:153`                                             | a field comment that states the payload and attributes it to RFC-0009's §Identity Key Format                                                                   | the payload; the comment cites RFC-0010 §Algorithms `mint`                                                                                                                                              |
+| `rfcs/accepted/networking/0873-did-string-forms-and-migration.md:133`, `:142`, `:284`, `:436` and `:990`  | a table giving each producer's payload with the sentence "All four are live", and the §Data Structures forms table, which states the canonical payload in full | the per-producer payloads, that sentence and the forms table's payload cell; the sections state that every producer routes through the codec's mint and that the canonical row is the codec's mint      |
+| `rfcs/accepted/process/0010-canonical-did-codec.md:9`                                                     | a note and a §Dependencies entry that defer the wire-form definition to RFC-0009                                                                               | the deferral; the codec names itself as the definition, which is the section this amendment cites                                                                                                       |
+| `rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md:127`, `:319` and `:383` | the `mint` formula restated beside the signature form's, and a second spelling of it in an enum comment                                                        | the formula; the section names RFC-0010 §Algorithms `mint` and the signature form's own rendering, and states neither payload                                                                           |
+| `rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md:295`                 | a DID written out in full, formula and all, in an argument about recipients, and the same formula again at :393                                                | the rendering at both sites; the sentences name the canonical DID and cite RFC-0010 §Algorithms `mint`                                                                                                  |
+| `rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md:543`                                 | a test vector's input DID, written out in full and labelled the RFC-0009 canonical form                                                                        | the value; the vector obtains its `from_did` from the codec's mint and cites RFC-0010 §Algorithms `mint`                                                                                                |
+| `rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1227`                                         | a migration table giving the canonical identity DID of each ZK mint vector's holder, three values written out                                                  | the values; each fixture's holder DID is obtained from the codec's mint, and the table cites RFC-0010 §Algorithms `mint`                                                                                |
+| `rfcs/accepted/economics/0968-reputation-registry.md:111`                                                 | a passage presenting a retired DID spelling as the canonical encoding, with a length arithmetic on the render                                                  | the payload, the rendering and the arithmetic; the section names the canonical DID and cites RFC-0010 §Algorithms `mint` for its bytes, and RFC-0873 §The DID string forms for the spellings that exist |
+
+This amendment's own authority on the subject is therefore RFC-0010, not this
+document. If RFC-0010 §Algorithms `mint` changes, every citation above follows
+it and this amendment does not need to change.
+
+## Amendments
+
+Each amendment names its target, quotes the text it is about, and states what
+replaces it. Seven of the nine quote text they delete, §Amendment 5 quotes an
+item it keeps and checks, and §Amendment 6 quotes nothing because what it
+replaces is a premise rather than a text. The three sites in §Amendment 7 are
+quoted so that no site is described in this document's own voice. Every quotation is the text
+being acted on; this document states no payload of its own.
+
+### Amendment 1 — §Identity Key Format, the DID format bullet
+
+RFC-0009 §Identity Key Format carries this bullet:
 
 > **DID format:** `did:octo:` + multibase(z) of raw 32 bytes (e.g.,
 > `did:octo:z6MkhaXgBZDvotDkfaiztiGiC2QtKLGpbnnEGta2doK`)
 
-and its §Verification decodes the suffix to 32 bytes without saying what they
-are — its next step verifies the signature against the key the record holds,
-not against the decoded bytes — and the Note under those steps says the
-earlier draft's comparison of the parsed-DID bytes against the key was
-redundant, which holds only when the DID's bytes are the key's — and its TV-1
-states the round trip as `parse(did) → Some(public_key_raw)`.
+The bullet is **deleted**, including its example, and replaced by:
 
-> **Note:** The example in that bullet is **not a well-formed DID**. Its
-> payload is 42 characters and decodes to **31 bytes**, not 32, so it is
-> malformed under every form this RFC distinguishes. The measurement is
-> TV-0137-7, and §Amendment 1 replaces the example with a canonical one.
+> **DID format:** the canonical DID, defined by RFC-0010 §Algorithms `mint`
+> and elected by RFC-0976 Rule G2.
 
-Three Accepted RFCs and the tree say that those 32 bytes are not the public
-key:
+The example is not carried over and not replaced. It is **not a well-formed
+DID**: its payload is 42 characters and decodes to **31 bytes**, not 32, so it
+is malformed under every form RFC-0874 distinguishes (the measurement is
+TV-0137-7). RFC-0010's own vectors are the vectors for this form, and this
+document publishes none.
 
-- **RFC-0010 §`mint`** derives the canonical DID as
-  `base58btc(blake3("cipherocto/octoid/v1" ‖ public_key))` — a
-  domain-separated hash of the key, not the key.
-- **RFC-0872 §The two forms are syntactically identical** says the raw-key
-  rendering `did:octo:z<base58btc(pk)>` and the canonical form have the same
-  shape, and that a receiver "**cannot** tell which form it holds from the
-  bytes", and that "the form is determined by the field it appears in". Its
-  §Discovery and addressing do not join says "the canonical DID is a hash, so a
-  peer holding only a canonical DID cannot recover a node id, and therefore
-  cannot verify that node's signatures, whose verifying key _is_ the node id".
-- **RFC-0873 §Summary** elects "exactly one" identity form — "the RFC-0010
-  canonical DID" — reserves the RFC-0872 signature form "for envelope
-  signature fields only", and retires the two legacy hex forms. Its Rule F5
-  says "a public key is recovered from the key, never from a DID".
-- **The tree** implements the hash form:
-  `crates/octo-ident/src/lib.rs` (`CanonicalCodec::mint`) and
-  `crates/octo-wallet/src/identity.rs` (`IdentityKey::did`).
-
-So the corpus holds two readings of RFC-0009's DID format. An implementer who
-reads RFC-0009 alone mints `did:octo:z<base58btc(pk)>`; an implementer who
-reads RFC-0010, RFC-0872, RFC-0873 and the tree mints
-`did:octo:z<base58btc(blake3(DOMAIN ‖ pk))>`.
-
-The two renderings are the same shape, but they are not the same string, and
-for some keys they are not even the same length. The length of a base58btc
-payload is a function of its value and not of its size: a 32-byte payload
-renders in **43 or 44** characters for most keys, and can be shorter — 42
-when the encoded number is small enough (RFC-0873 §The DID string forms, which
-states the range as 42 to 44 and corrects RFC-0872's earlier "43–44" on exactly
-this point), and as few as 32 for an all-zero payload (the tree's own
-`crates/octo-ident/src/lib.rs` renderer, which says so). The tree's
-`CanonicalCodec::parse` accepts 43 to 44 characters. For the key in TV-0137-1
-the raw-key rendering is 42 characters and the canonical rendering is 44, so
-for that key the raw-key reading of RFC-0009 mints a DID that
-`CanonicalCodec::parse` refuses with `InvalidLength`.
-
-That difference does not settle the disagreement either, because it is a
-difference in the payload's value and not in the form: both renderings draw
-from the same range of lengths, most raw-key renderings are 43 or 44
-characters and are accepted, and a canonical DID whose hash happens to encode
-to 42 characters is refused by the same check. The tree's `wire_to_raw`
-accepts the whole range while `parse` accepts only part of it. A receiver
-holding a DID string cannot tell from the bytes — or from the length — which
-convention the DID follows. Which is why the disagreement cannot be settled
-by a reader and has to be settled by a rule.
-
-**The decision: the canonical OctoID DID wire form carries the domain-separated
-hash.** RFC-0009's DID-format bullet is superseded: the 32 bytes a DID
-carries are `BLAKE3-256("cipherocto/octoid/v1" ‖ public_key)`, and the
-raw-key rendering is the RFC-0872 signature form, which is a different field's
-value and not an identity.
-
-**What does not change.** This amendment decides what the DID carries, not how
-the key itself is encoded. RFC-0009's **Encoding** line — "multibase(z) of raw
-32-byte public key" — is a separate question about the key's own encoding, and
-this amendment does not decide it; the tree keeps the key as raw bytes in the
-wallet's `Identity` record and hex-encodes it for display, which is a third
-answer and is not this amendment's business. What changes here is the payload
-the DID carries, and the consequence that follows from it — a DID no longer
-carries the key, so a verifier resolves the key from the identity's record or
-its DID document and never from the DID.
-
-## Why this cannot be settled by reading RFC-0009 alone
-
-RFC-0009 is not wrong about the key, and it is not the only document that
-says so. It is wrong about one thing: which of two 32-byte payloads an
-identity's DID carries. The alternative it rejected in
-§Alternatives Considered is the same disagreement seen from the other side,
-and §Amendment 8 supersedes that row too. Its own Phase-1 checklist carries
-the item that was never finished:
-
-> - [ ] Define `DID` canonical wire form `did:octo:z<base58btc>` with
->       `to_wire()` + `from_wire()` round-trip
-
-The item names the shape and leaves the payload open, and RFC-0010 filled it
-in with the hash. RFC-0009 §Open Questions resolved the _key_ encoding
-("What encoding for `public_key`? → **multibase(z) of raw 32 bytes**"), which
-is a different question and stays answered that way.
-
-## Amendments
-
-### Amendment 1 — §Identity Key Format, the DID format bullet
-
-The **DID format** bullet in RFC-0009 §Identity Key Format is superseded by:
-
-> **DID format:** `did:octo:` + multibase(z) of 32 bytes, where those 32
-> bytes are `BLAKE3-256("cipherocto/octoid/v1" ‖ public_key)` — the
-> domain-separated hash of the public key, as RFC-0010 §`mint` derives it
-> (e.g. `did:octo:z9MNqetCLRwe6C7G3EcMGPaTVwwS62nHRV1Vkgd9YrGxs` for the
-> key in TV-0137-1). The identity's public key is NOT recoverable from its
-> DID. The rendering `did:octo:z<base58btc(public_key)>` is the RFC-0872
-> **signature form**, and it is a value for an envelope's signature field, not
-> an identity.
-
-The bullet's **example** is replaced rather than carried over: RFC-0009's
-example `did:octo:z6MkhaXgBZDvotDkfaiztiGiC2QtKLGpbnnEGta2doK` has a payload
-of 42 characters that decodes to 31 bytes, so it is not a well-formed DID
-under any of the forms this RFC distinguishes (TV-0137-7). RFC-0009 is
-Accepted and keeps the example until a human promotes this amendment.
-
-The bullet's **Encoding** line is unchanged and this amendment does not decide
-it: it is about the key's own encoding and not about the DID's payload. The
-tree keeps the key as raw bytes and hex-encodes it for display, which is a
-separate question from the one this amendment answers.
+That document's **Encoding** line — the encoding of the key itself — is
+unchanged and is not this bullet's subject.
 
 ### Amendment 2 — §Key Generation, the DID step
 
-RFC-0009 §Key Generation step 3 is superseded by:
+RFC-0009 §Key Generation step 3 reads:
 
-> 3. Mint the DID: `hash = BLAKE3-256("cipherocto/octoid/v1" ‖ public_key)`,
->    and the DID is `did:octo:` + multibase(z) of `hash`, as RFC-0010 §`mint`
->    and `raw_to_wire` derive it. An implementation MUST NOT render the public
->    key itself as the DID, and MUST NOT use any other domain string.
+> 3. Compute DID: `did:octo:` + multibase(z) encoding
 
-Step 2 (encoding the public key) is unchanged.
+It is **deleted** and replaced by:
 
-### Amendment 3 — §Verification, the DID step and the Note under it
+> 3. The DID is the canonical DID of RFC-0010 §Algorithms `mint`, rendered by
+>    `raw_to_wire`. No step of this list states its payload.
 
-RFC-0009 §Verification step 1 is superseded by:
+Step 2, which encodes the public key itself, is unchanged.
 
-> 1. Verify the DID's _shape_: the prefix is `did:octo:` and the suffix
->    decodes as multibase(z) to 32 bytes. Those 32 bytes are the identity's
->    DID hash. A verifier MUST obtain the public key from the identity's
->    record or its DID document, and MUST NOT attempt to derive the public key
->    from the DID, because the DID carries a hash and the derivation is not
->    invertible (RFC-0872 §Data Structures, RFC-0873 Rule F5).
+### Amendment 3 — §Verification, the Note under the steps
 
-Step 2 (verifying the Ed25519 signature against `Identity.public_key`) is
-unchanged: the key comes from the record, not from the DID.
+RFC-0009 §Verification step 1 checks the DID's **shape** — the prefix, and
+that the suffix decodes to 32 bytes — and is unchanged, because a shape check
+is not a statement of what the bytes are.
 
-The **Note** below the steps is superseded as well, and it is superseded
-because it reads the identity form:
+The **Note** under the steps is deleted:
 
 > Note: Step 1 in earlier draft redundantly compared parsed-DID bytes against
 > Identity.public_key. Since Identity is the source of truth, the comparison is
 > implicit. Verification checks (a) DID format, (b) signature validity.
 
-The Note says the earlier draft's comparison of the parsed-DID bytes against
-`Identity.public_key` was **redundant**, and a comparison is redundant when
-the two are the same thing. Under the canonical form they are not: the DID's
-bytes are the hash, the key is not recoverable from them, and the comparison is
-therefore not implicit. A verifier MUST NOT read the Note as license to treat a
-DID's payload and the record's key as the same bytes, and MUST NOT derive the
-key from the DID to make them so.
+It is replaced by:
+
+> Note: Step 1 checks the DID's shape only. Where the public key is obtained
+> from, and that no key is decoded out of a DID, are stated once — by RFC-0873
+> Rule F5 — and RFC-0976 Rule G2 states the consequence for a stored or
+> compared identity. This document states neither.
+
+The Note's argument is the reason it must go: "the comparison is implicit"
+holds only when the DID's bytes and the key are the same thing, and the corpus
+elects a form for which they are not. A Note whose premise the corpus rejects
+cannot be repaired by rewording; it has to be removed.
 
 ### Amendment 4 — TV-1, the round trip
 
-RFC-0009's TV-1 is superseded. Its expected value stands for the _shape_; its
-round trip does not:
+RFC-0009's TV-1 states its expected value as a payload and its round trip as
+the raw key:
 
-> ### TV-1: DID encoding (multibase)
->
 > ```text
-> Vector: did-encoding-known-001
-> Input:
->   public_key_raw: 0x<32 bytes>
 > Expected:
->   did: "did:octo:z<base58btc of BLAKE3-256(\"cipherocto/octoid/v1\" ‖ public_key_raw)>"
->   decoding_round_trip: mint(public_key_raw) → wire; wire_to_raw(wire) → the same RawDid
->   NOT: parse(did) → Some(public_key_raw), because the DID carries a hash
-> Notes: z-prefix = base58btc encoding per multibase spec.
+>   did: "did:octo:z<base58btc of 0x<32 bytes>>"
+>   decoding_round_trip: parse(did) → Some(public_key_raw)
 > ```
 
-The vector's fixture path in RFC-0009 is
-`crates/octo-wallet/tests/fixtures/tv1.json`, and that path does not exist in
-the tree. The tree's own vector for the identity proof body, which pins the
-bytes of a body that carries the canonical DID, is
-`crates/octo-ident/tests/identity_proof_body_tv.rs`.
+Both expected lines are **deleted**. The vector's `Input` stanza is unchanged,
+and the vector is replaced by a pointer:
+
+> **TV-1 is superseded by RFC-0010's vectors**, which pin the canonical DID's
+> value in `crates/octo-ident/tests/`. This document publishes no DID vector
+> of its own and restates no expected value.
+
+The fixture path RFC-0009 names for this vector —
+`crates/octo-wallet/tests/fixtures/tv1.json` — does not exist in the tree, so
+the value the line names cannot be read back in any case.
 
 ### Amendment 5 — the Phase-1 checklist item
 
-RFC-0009's Phase-1 item "Define `DID` canonical wire form
-`did:octo:z<base58btc>` with `to_wire()` + `from_wire()` round-trip" is
-satisfied by RFC-0010's codec, which the tree implements in
-`crates/octo-ident/src/lib.rs` as `CanonicalCodec::raw_to_wire`,
-`CanonicalCodec::wire_to_raw` and `CanonicalCodec::mint`. The item's
-companion line names `crates/octo-wallet/tests/fixtures/identity/` as the
-directory holding TV-1 through TV-4; that directory does not exist in the
-tree, and the vectors that do exist are in `crates/octo-ident/tests/`.
+RFC-0009's Phase-1 item reads:
 
-### Amendment 6 — the consequence a DID no longer carries the key
+> - [ ] Define `DID` canonical wire form `did:octo:z<base58btc>` with
+>       `to_wire()` + `from_wire()` round-trip
 
-A DID that carries a hash is not invertible, and every rule that read the key
-out of a DID MUST be restated to read it from the key's own record:
+The item names the shape and leaves the payload open, so it is not a statement
+of the payload and its wording is unchanged. It is **checked** as satisfied by
+RFC-0010's codec, which the tree implements as
+`CanonicalCodec::raw_to_wire`, `CanonicalCodec::wire_to_raw` and
+`CanonicalCodec::mint`.
 
-- A verifier MUST obtain the public key from the identity's record or DID
-  document, and MUST NOT attempt to invert the DID.
-- A comparison between two DIDs is a comparison of two identity names, and
-  MUST NOT be read as a comparison of two public keys.
-- An implementation that stores a DID and separately stores the key it
-  names MUST keep the two consistent, and MUST NOT treat the DID as a
-  derivation of the key.
+The companion line beneath it names `crates/octo-wallet/tests/fixtures/identity/`
+as the directory holding TV-1 through TV-4. That directory does not exist in
+the tree; the vectors that do exist are in `crates/octo-ident/tests/`, and
+Amendment 4 points TV-1 at them.
 
-### Amendment 7 — the three remaining places that name the DID's payload
+### Amendment 6 — the consequence of the election
 
-Three places in RFC-0009 name what a DID carries without naming it as the
-identity form, and one of them is a test vector that names the raw-key
-rendering:
+This amendment adds no rule of its own. The Note deleted in §Amendment 3
+assumed that a DID's bytes and the public key are the same thing; two rules
+answer the questions that assumption raised, and both are stated once,
+elsewhere:
 
-1. **The `id` field comment in RFC-0009 §Identity Struct** — "W3C DID:
-   `did:octo:<multibase(z)-encoded-32-bytes>`" — becomes "W3C DID:
-   `did:octo:<multibase(z)-encoded-32-byte-hash>`", the hash and not the key.
-2. **TV-3's `audience_did`** — "`did:octo:z<base58btc of pubkey B>` (ikm)" —
-   becomes "`did:octo:z<base58btc of blake3(\"cipherocto/octoid/v1\" ‖ pubkey B)>`
-   (ikm)". **The vector's derivation does change**, and this amendment says so
-   rather than claiming otherwise: the tree's `derive_capability_key` takes the
-   audience DID's **string** as the HKDF input keying material
-   (`crates/octo-wallet/src/identity.rs`, `let ikm = audience.to_string()`),
-   and the context string carries that string a second time, so two renderings
-   of the same key derive two different capability roots. Measured with the
-   tree's own construction (TV-0137-8), on the key `0102…20`, whose raw-key
-   rendering is 43 characters and is therefore an audience the tree accepts,
-   the raw-key rendering derives
-   `19dd980d405362ed28012a79a9dfe282244425fd7116bf01b4b9e2df8d5b2118` and the
-   canonical rendering derives
-   `7619d244fb930ee7fbf8e8f441986cb97beaf3b45f6bb784b0fe3043a7a596a6`. A
-   capability root derived under one rendering is not comparable with one
-   derived under the other, so an implementation that holds a stored root
-   derived under the raw-key rendering cannot compare it with one derived
-   under the canonical rendering.
+- Where a verifier obtains a public key, and that no key is decoded out of a
+  DID: **RFC-0873 Rule F5**.
+- What a boundary that stores or compares an identity uses, and how a stored
+  DID and a stored key are kept consistent: **RFC-0976 Rules G2 and G3**.
 
-   The two roots are measurable only where the tree accepts the rendering as
-   an audience. `AudienceId::from_str` validates through
-   `CanonicalCodec::parse`, which requires a payload of 43 to 44 characters,
-   so the raw-key rendering of the key in TV-0137-1 — 42 characters, because
-   that key's bytes begin with a zero byte — is refused with
-   `InvalidAudienceId` and has no capability root the tree can produce
-   (TV-0137-9). The two renderings of one key therefore derive two roots
-   only for the keys whose raw-key rendering the parser accepts, and the
-   raw-key form is not a reliable audience DID. The raw-key rendering was never a canonical
-   audience DID, which is why the amendment supersedes the vector's input
-   rather than endorsing it.
-   RFC-0009's TV-3 Expected line names a fixture the tree does not carry —
-   `crates/octo-wallet/tests/fixtures/tv3.json` is not in the tree — so the
-   value that line names cannot be read back, and this amendment records the
-   consequence instead of editing an Accepted RFC's expected value.
+RFC-0009's §Verification answers neither question after this amendment, and
+nothing here re-answers them in other words. No sentence here states the
+payload; the election is RFC-0976's and the provenance is RFC-0873's.
 
-3. **The Node Identity row in RFC-0009 §Role/Authority Coverage Table** — "`DID =
-did:octo:<multibase(z)-32-bytes>`" — becomes "`DID =
-did:octo:<multibase(z)-32-byte-hash>`", for the same reason as the first.
+### Amendment 7 — the three remaining places that state the payload
 
-### Amendment 8 — the rejected Hash(public_key) row
+Three further places in RFC-0009 state the payload. All three are **deleted**,
+and each is quoted here — with its alignment whitespace normalised to the width
+of this document — so that the document describes no site it does not show:
+
+1. **The `id` field comment in §Identity Struct.** RFC-0009's struct carries:
+
+   > pub id: String, // W3C DID: `did:octo:<multibase(z)-encoded-32-bytes>`
+
+   The comment is **deleted**, and the field's replacement names the canonical
+   DID and cites RFC-0010 §Algorithms `mint`, stating no payload.
+
+2. **TV-3's `audience_did`.** The vector's input stanza carries:
+
+   > audience_did: "did:octo:z<base58btc of pubkey B>" (ikm)
+
+   The line is **deleted**, and its replacement names the canonical DID of pubkey
+   B and cites RFC-0010 §Algorithms `mint`. The vector's expected capability
+   root is a measurement of a DID string, so the vector's own value changes with
+   the string; RFC-0009's expected line points at
+   `crates/octo-wallet/tests/fixtures/tv3.json`, which is not in the tree, so
+   this amendment records the consequence instead of editing a fixture that does
+   not exist. The measurement that two strings derive two different roots is
+   TV-0137-8.
+
+3. **The Node Identity row of §Role/Authority Coverage Table.** The row's cell
+   carries:
+
+   > `DID = did:octo:<multibase(z)-32-bytes>`
+
+   The cell is **deleted** and replaced by one naming the canonical DID and
+   citing RFC-0010 §Algorithms `mint`. The row's authority and lifecycle columns
+   are unchanged.
+
+### Amendment 8 — the rejected row in §Alternatives Considered
 
 RFC-0009 §Alternatives Considered carries this row:
 
-> | **Hash(public_key)** as ID | Deterministic; ID is the public key | No
-> channel separation; loses unlinkability across audiences | Rejected —
-> violates pairwise unlinkability invariant |
+> | **Hash(public_key)** as ID | Deterministic; ID is the public key | No channel separation; loses unlinkability across audiences | Rejected — violates pairwise unlinkability invariant |
 
-The row's **Decision** and **Pros** cells are superseded by:
-
-> **SELECTED** — this is the form RFC-0010 §`mint` derives, and §Amendment 1
-> of this RFC elects it as the identity form. Deterministic; the ID is a
-> domain-separated hash of the key, and not the key itself.
-
-The row's **Cons** cell is unchanged, and the reason the row gives is not the
-reason the row was rejected. The row rejects an ID that **is** the hash of the
-public key, because such an ID carries no per-audience separation.
-In this corpus the per-audience separation is not carried by the identity form
-at all: RFC-0009 §Capability Keys derives "an independent capability key
-(SimpleX-style pairwise unlinkability)" for each `(audience_did, channel_id)`
-pair, and the identity's own §Adversarial Review makes the capability key's
-derivation, and not the identity form, the subject of the unlinkability
-threat. What the identity form must not be is a value a verifier can invert
-to the signer's key, and the elected form is a domain-separated hash rather
-than the key.
-
-RFC-0009 is Accepted, so this row stands until a human promotes this
-amendment, and the corpus holds two answers to "which form is the identity
-form" until then. That disagreement is recorded in the fix record that
-carries this amendment, not resolved by it.
+The row is **deleted**, and **no citation replaces it**: the row states what
+it rejects rather than where the payload is defined, and the form it rejects is
+the one RFC-0976 Rule G2 elects, which this amendment names elsewhere. The
+alternative it rejects is the form RFC-0010 §Algorithms `mint` derives and
+Rule G2 elects, so a row rejecting it contradicts the corpus in the document
+the corpus amends. Its **Cons** cell is
+answered where it is raised: RFC-0009 §Capability Keys derives "an independent
+capability key (SimpleX-style pairwise unlinkability)" for each
+`(audience_did, channel_id)` pair, and that document's own §Adversarial Review
+makes the capability key's derivation, not the identity form, the subject of
+the unlinkability threat. Per-audience separation is therefore carried by the
+capability key, and the identity form does not carry it.
 
 ### Amendment 9 — RFC-0011's CLI-side DID construction
 
-RFC-0011 §Subcommand Taxonomy
-(`rfcs/accepted/process/0011-octo-cli-substrate.md`) carries this line, as
-item 2 of its
-`[ADD]` surface:
+RFC-0011 §Subcommand Taxonomy (`rfcs/accepted/process/0011-octo-cli-substrate.md`)
+carries this line as item 2 of its `[ADD]` surface:
 
 > 2. `octo_wallet::Did` — new newtype in `octo-wallet` Layer B. Substrate
 >    today has no `Did` type. CLI-side construction: `did:octo:` prefix +
 >    base32 encoding of `key.public_key_bytes()`. `[ADD] pub struct Did(pub
 String)` + `IdentityKey::did(&self) -> Did`.
 
-The **CLI-side construction** clause is superseded by:
+The **CLI-side construction** clause is **deleted** and replaced by:
 
-> **CLI-side construction: the canonical DID, `did:octo:z<base58btc>` of
-> `blake3("cipherocto/octoid/v1" ‖ public_key)`, as
-> `IdentityKey::did` produces it.** The `Did` newtype and
-> `IdentityKey::did(&self) -> Did` are unchanged.
+> **CLI-side construction: none.** `IdentityKey::did` returns the canonical DID
+> of RFC-0010 §Algorithms `mint`, which RFC-0976 Rule G2 elects as the form a
+> boundary stores. The `Did` newtype and `IdentityKey::did(&self) -> Did` carry
+> that value and construct nothing of their own.
 
-The clause states a **third spelling** of the raw-key reading, and it is a
-spelling no other document in the corpus uses. RFC-0009 spells the raw-key
-rendering `did:octo:z<base58btc(pk)>`, and so does RFC-0873; RFC-0011-x
-spells it `did:octo:` + hex(`public_key_bytes`), which is the retired hex
-spelling; RFC-0011 spells it `did:octo:` followed by base32 of the key —
-52 characters for a 32-byte key, with **no multibase marker**, so it is not
-the retired base32 spelling either, which carries the `b` marker and the
-hash. The three are the same length band and not the same string, and a
-reader who holds only RFC-0011 mints a DID whose payload no document in
-the corpus states.
+The `Did` newtype and the method signature are unchanged.
 
-That spelling also **collides with a shape RFC-0010's `parse` already
-accepts**. RFC-0010's `parse` step 3 takes a bare `did:octo:` prefix whose
-suffix decodes as base32-no-pad in exactly 52 characters as a legacy input
-during the deprecation window, and the tree implements that branch
-(`allow_legacy_bare`). A DID built the way RFC-0011's clause says is
-exactly that shape, so the tree reads it as the legacy form whose payload is
-the hash — and refuses it, because the base32 decoder turns the 52
-characters into 32 bytes and the legacy renderer demands 52
-(`InvalidLength`). The clause therefore names a string the tree cannot
-read, and the amendment says so rather than leaving the reader to discover
-it.
-
-The superseded clause is the corpus's clearest statement of what it is to
-mint an identity's DID from the key itself, and it is superseded for the same
-reason as RFC-0009's DID-format bullet: the identity's DID carries the
-domain-separated hash of the key, and the key is carried by the signature
-form, in the field RFC-0872 fixes.
-
-RFC-0011 is Accepted, so its line stands until a human promotes this
-amendment, and the corpus holds two answers to "which form is the identity
-form" until then. That disagreement is recorded in the fix record that
-carries this amendment, not resolved by it.
-
-## The forms this amendment distinguishes, and the ones it does not elect
-
-| Form                             | Payload                               | Invertible | Role                                               |
-| -------------------------------- | ------------------------------------- | ---------- | -------------------------------------------------- |
-| Canonical identity form          | `blake3("cipherocto/octoid/v1" ‖ pk)` | no         | the identity's DID                                 |
-| RFC-0872 signature form          | `pk`                                  | yes        | an envelope's signature field                      |
-| Legacy hex form (retired)        | `hex(pk)`                             | yes        | retired by RFC-0873                                |
-| Legacy marked hex form (retired) | `did:octo:0x` + `hex(pk)`             | yes        | retired by RFC-0873                                |
-| Retired base32 form              | `base32(32 bytes)` in 52 characters   | no         | retired; told apart by shape (RFC-0874)            |
-| CLI base32 form                  | `base32(pk)` in 52 characters         | yes        | RFC-0011's construction, superseded by Amendment 9 |
-
-The canonical form and the signature form are **syntactically identical**:
-both are `did:octo:z` followed by a base58btc payload of 32 bytes. The length
-of such a payload is a function of its value and not of its size: 43 or 44
-characters for most values, 42 when the encoded number is small enough
-(RFC-0873 §The DID string forms), and as few as 32 for an all-zero payload (the
-tree's own `crates/octo-ident/src/lib.rs` renderer, which says so). RFC-0874's
-shape test tells the legacy hex and base32 spellings apart; it does not tell
-these two apart, and it cannot, because they have the same shape and the same
-length range. RFC-0872's
-Rule G1.2 already records that consequence — the wrong form is undetectable
-without a wire-format break — so the two forms are separated by **the field
-they appear in**, which RFC-0872's field→form table fixes, and not by their
-bytes or their length.
+The clause states a **third spelling** of the payload, and no other document in
+the corpus uses it: it is neither RFC-0872's signature form nor either retired
+hex spelling, and it carries no multibase marker. It also collides with a shape
+RFC-0010's `parse` accepts: RFC-0010 §Algorithms `parse` step 3 reads a bare
+`did:octo:` prefix whose suffix decodes as base32-no-pad in exactly 52
+characters as a legacy input, and the tree implements that branch
+(`allow_legacy_bare`). A DID built the way the clause says is exactly that
+shape, so the tree reads it as the legacy form — and refuses it, because the
+base32 decoder turns 52 characters into 32 bytes and the legacy renderer
+demands 52 (TV-0137-6's sibling case). The clause names a string the tree
+cannot read, which is the strongest available argument for deleting it rather
+than correcting it.
 
 ## Conformance
 
-- **No key material moves.** The public key's encoding, the wallet's stored
-  identity, the capability bundle and every signature are unchanged.
-- **A DID's bytes change for a key that has never been named.** A key's DID
-  under this amendment is the hash form, and under RFC-0009 as it stands it
-  is the raw-key form. The tree emits the raw-key rendering in RFC-0872's
-  signature fields, where it is the signature form and not an identity, and
-  no identity DID in the tree is byte-pinned to it. The canonical identity
-  DID is byte-pinned in `crates/octo-ident/tests/identity_proof_body_tv.rs`,
-  and pinning the canonical form does not change with this amendment.
-- **RFC-0985's `identity` field is conformant under this amendment** once
-  the three places that name RFC-0009's DID form are corrected, which
-  RFC-0985's corrected text does: its §C7 record field, its §C7.1 genesis
-  constant and its §C7.1.1 anchor.
-- **An implementation that reads RFC-0009 alone is NOT conformant under this
-  amendment**, and its DIDs are not the DIDs the tree parses as canonical.
-- **The tree mints the canonical form everywhere it mints an identity DID.**
-  The derivation is one: `CanonicalCodec::mint` takes the domain-separated
-  hash and `raw_to_wire` renders it. A search of every crate's source for the
-  substrate's constructor and for the codec's mint, reading the enclosing
+This amendment states no payload, so it is not conformity to a payload that is
+measured here. What it states is what the tree already does, because that is
+what makes the deletion safe rather than merely tidy.
+
+- **The tree has one implementation.** A search of every crate's source for
+  the substrate's constructor and for the codec's mint, reading the enclosing
   definition of every hit and following the definitions that delegate to it,
-  yields **twenty-nine definitions in the tree that derive an identity DID's
-  wire string from a public key**, and every one of them reaches the codec's
-  mint; three more render the wire string from a hash the tree already holds —
-  `CanonicalCodec::raw_to_wire`, which renders it, and the two call sites
-  that render a DID the tree already holds — so the tree has **thirty-two
-  places** that produce the identity's wire string. The count is the size of
-  the list the search yields and not of a summary of it: the fix record that
-  carries this amendment holds all thirty-two, and the lens re-runs the
-  search against that list.
+  yields twenty-nine definitions that derive an identity DID's wire string
+  from a public key, and every one of them reaches `CanonicalCodec::mint`;
+  three more render the wire string from a hash the tree already holds, so the
+  tree has thirty-two places that produce the identity's wire string and one
+  definition behind all of them. The landed fix record
+  `2026-12-11-0985-identity-wire-form.yaml` holds all thirty-two in its
+  closure, so a lens re-runs the search against that list rather than against
+  this sentence.
+- **Two definitions in the codec look like producers and are not.**
+  `CanonicalCodec::parse` validates a shape and returns the string it was
+  given; its legacy branch calls `CanonicalCodec::legacy_to_wire`, whose base32
+  decoder turns the retired spelling's 52 characters into 32 bytes where the
+  renderer demands 52, so every retired base32 input fails with
+  `InvalidLength`. The definition that re-mints the retired hex spellings by
+  the key they carry is `did_forms::parse_identity_did`, which is among the
+  twenty-nine and whose own comment says so.
+- **One site still accepts the other reading, and it is named here.**
+  `crates/octo-ident/src/registry.rs`'s `hash_key_pair_is_consistent` accepts a
+  `(canonical_hash, public_key)` pair when the hash equals the key, because the
+  registration path still produces RFC-0010's cutover placeholder shape. The
+  tree is therefore conformant in what it mints and not yet conformant in what
+  it accepts. This amendment does not close that site; a mission does, and it
+  is named here rather than left for a reader to find.
+- **The other reading's rendering can be one the parser refuses.**
+  `CanonicalCodec::parse` requires 43 to 44 characters, and a 32-byte payload
+  renders shorter when its leading bytes are zero, so for some keys the
+  reading RFC-0009 states produces a string the canonical parser refuses
+  (TV-0137-6). Most such renderings fall inside that range and are accepted,
+  the range itself being the one RFC-0873 §The DID string forms states, so a
+  length check separates neither the form nor the payload — which is the reason
+  the corpus separates the forms by field rather than by shape (RFC-0872
+  Rule G1.2).
 
-  Two definitions in the codec look like producers and are not.
-  `CanonicalCodec::parse` validates a DID's shape and returns the string it
-  was given; its legacy branch calls `CanonicalCodec::legacy_to_wire`, and
-  that renderer renders **nothing**: the base32 decoder turns the retired
-  spelling's 52 characters into 32 bytes, and the renderer demands 52, so
-  every retired base32 input fails with `InvalidLength`. Accepted RFC-0873
-  §A2 records the same contradiction, and the tree's own comment above the
-  decoder says the decode yields 32 bytes. The definition that re-mints the
-  retired **hex** spellings by the key they carry is
-  `did_forms::parse_identity_did`, which is among the twenty-nine and whose
-  own comment says so.
+## Evidence
 
-- **One site in the tree still accepts the raw-key reading, and it is named
-  here.** `crates/octo-ident/src/registry.rs`'s `hash_key_pair_is_consistent`
-  accepts a `(canonical_hash, public_key)` pair when the hash equals the key,
-  because the registration path still produces RFC-0010's cutover placeholder
-  shape. That is the reading §Amendment 1 supersedes, and the requirement in
-  §Amendment 6 that an implementation MUST NOT treat the DID as a derivation
-  of the key is not met at that site until the cutover closes. The tree is
-  therefore conformant in what it mints and not yet conformant in what it
-  accepts.
-- **A DID minted under RFC-0009's reading can be refused by the tree's own
-  parser.** The raw-key rendering of the key in TV-0137-1 is 42 characters,
-  because that key's bytes begin with a zero byte and the encoded number is
-  small, and `CanonicalCodec::parse` requires 43 to 44, so for that key the
-  RFC-0009 reading produces a DID the canonical codec refuses with
-  `InvalidLength` (TV-0137-6). Most raw-key renderings are 43 or 44
-  characters and are accepted, so the parser refuses some and not others, and
-  a length check separates neither the form nor the payload. The corpus
-  records the same residual for canonical DIDs whose hash encodes to 42
-  characters (RFC-0873 §The DID string forms), and the tree's `wire_to_raw`
-  accepts the whole range.
+These measurements are about **the text being deleted**, not about the
+payload: each one is a reason the deleted statement cannot stand. The payload's
+own vectors are RFC-0010's.
 
-## Test Vectors
+| Evidence  | Measurement                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TV-0137-7 | RFC-0009's example DID `did:octo:z6MkhaXgBZDvotDkfaiztiGiC2QtKLGpbnnEGta2doK` has a payload of 42 characters that decodes to 31 bytes, so it is not a well-formed DID under any form RFC-0874 distinguishes; and RFC-0871's `from_did`, labelled the RFC-0009 canonical form, is that same payload with `L5257` inserted — 47 characters decoding to 34 bytes, so an Accepted RFC's vector reproduces the malformed example |
+| TV-0137-6 | For the key `000102…1f`, the raw-key rendering is 42 characters because its bytes begin with a zero byte, and `CanonicalCodec::parse` refuses it with `InvalidLength` because the codec requires 43 to 44                                                                                                                                                                                                                   |
+| TV-0137-8 | For the key `0102…20`, whose raw-key rendering is 43 characters and is accepted, the raw-key rendering and the canonical rendering derive **different** capability roots: `19dd980d…5b2118` and `7619d244…a7a596a6`. The DID's string is the HKDF input keying material                                                                                                                                                     |
+| TV-0137-9 | For the key in TV-0137-6, `AudienceId::from_str` refuses the raw-key rendering with `InvalidAudienceId`, so the tree derives no capability root under that rendering for that key                                                                                                                                                                                                                                           |
 
-Each vector states the input and the required outcome. The payload is
-`BLAKE3-256("cipherocto/octoid/v1" ‖ public_key)`.
+Each measurement was taken with the tree's own code:
+`CanonicalCodec` in `crates/octo-ident/src/lib.rs` for the length checks, and
+`derive_capability_key` in `crates/octo-wallet/src/identity.rs` for the two
+roots, with the seed of RFC-0009 TV-3 and the channel `test-channel-001`.
 
-| TV        | Input                                                                                                                                                                     | Required outcome                                                                                                                                                                                                                                                                                                      |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| TV-0137-1 | `public_key = 000102…1f` (32 bytes)                                                                                                                                       | `hash = 7c15ce0b07ba183c6ca8c2399242043b1d306a33a904bd6d7dda954e6801b2dc`                                                                                                                                                                                                                                             |
-| TV-0137-2 | the same key                                                                                                                                                              | `did = did:octo:z9MNqetCLRwe6C7G3EcMGPaTVwwS62nHRV1Vkgd9YrGxs`                                                                                                                                                                                                                                                        |
-| TV-0137-3 | the same key                                                                                                                                                              | the raw-key rendering is `did:octo:z1thX6LZfHDZZKUs92febYZhYRcXddmzfzF2NvTkPNE`, whose payload is 42 characters, which is the RFC-0872 signature form and MUST NOT be minted as an identity                                                                                                                           |
-| TV-0137-4 | the canonical DID of TV-0137-2                                                                                                                                            | `wire_to_raw` returns the same 32-byte hash and the same 20-byte version discriminator `4bf5a67233a3ea5e32d1ffba9e7090e38327d584`                                                                                                                                                                                     |
-| TV-0137-5 | `public_key = 000102…1f`                                                                                                                                                  | the DID's payload MUST NOT equal the public key, and no implementation can recover the key from the DID                                                                                                                                                                                                               |
-| TV-0137-6 | the raw-key rendering of TV-0137-3                                                                                                                                        | `CanonicalCodec::parse` refuses it with `InvalidLength`, because the payload is 42 characters and the codec requires 43–44                                                                                                                                                                                            |
-| TV-0137-7 | RFC-0009's example DID `did:octo:z6MkhaXgBZDvotDkfaiztiGiC2QtKLGpbnnEGta2doK`                                                                                             | its payload is 42 characters and decodes to 31 bytes, so it is not a well-formed DID                                                                                                                                                                                                                                  |
-| TV-0137-8 | the raw-key rendering and the canonical rendering of the key `0102…20` (32 bytes), as the audience DID, with the seed of RFC-0009 TV-3 and the channel `test-channel-001` | the two renderings derive **different** capability roots — `19dd980d405362ed28012a79a9dfe282244425fd7116bf01b4b9e2df8d5b2118` under the raw-key rendering and `7619d244fb930ee7fbf8e8f441986cb97beaf3b45f6bb784b0fe3043a7a596a6` under the canonical one — because the DID's string is the HKDF input keying material |
-| TV-0137-9 | the raw-key rendering of TV-0137-3 as the audience DID                                                                                                                    | `AudienceId::from_str` refuses it with `InvalidAudienceId`, because the payload is 42 characters and `CanonicalCodec::parse` requires 43–44, so the tree derives no capability root under that rendering for that key                                                                                                 |
-
-TV-0137-1 through TV-0137-4 and TV-0137-6 were produced by the tree's own
-codec (`crates/octo-ident/src/lib.rs`) and are reproducible from it. TV-0137-7
-was measured by base58btc-decoding the payload. TV-0137-8 and TV-0137-9 were
-measured with the tree's own derivation (`crates/octo-wallet/src/identity.rs`,
-`derive_capability_key`): the seed is the 32 bytes `0x00` followed by 31 bytes
-of `0x01`, the channel is `test-channel-001`, so the info string is
-`cipherocto/cap/v1/test-channel-001`, and the keying material is the seed
-followed by the audience DID's string. TV-0137-8's key is `0102…20`, whose
-raw-key rendering is 43 characters and is accepted by the parser, so both
-roots are measurements the tree can produce; TV-0137-9's key is the one in
-TV-0137-1, whose raw-key rendering is 42 characters and is refused before any
-root is derived, so no capability root is derived under that rendering for that key.
+**The identifiers are not renumbered.** The earlier draft of this amendment
+carried nine vectors, TV-0137-1 to TV-0137-9, and the four above keep the
+numbers they had. TV-0137-1 to TV-0137-5 measured the payload — the mint's
+hash, the canonical DID, the raw-key rendering — and they are **retired with
+it**: a vector of the payload states the payload by example, which is the copy
+this amendment removes. The landed fix record
+`2026-12-11-0985-identity-wire-form.yaml` cites -1, -2 and -3 for those three
+values; each is reproducible from RFC-0010's own tests and from `mint` on the
+key that record names, so a reader following that citation reaches the value
+through the definition rather than through a retired table.
 
 ## Alternatives Considered
 
-| Alternative                                                              | Why it was not chosen                                                                                                                                                                                                                                                                 |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Keep RFC-0009's raw-key form as the identity form                        | RFC-0010, RFC-0872, RFC-0873 and the tree all name the hash form, and the raw-key rendering is the RFC-0872 signature form, which RFC-0873 reserves for envelope signature fields. Choosing it would make the tree's DIDs non-conformant to the corpus that governs them.             |
-| Make the raw-key form the canonical form and amend RFC-0010              | It would invert the corpus's decision, retire RFC-0872's signature form as the signature form, and change every DID the tree mints. The direction of travel in the corpus is the other one, and RFC-0873 names the hash form the identity form.                                       |
-| Give the two forms different prefixes, so a receiver can tell them apart | A wire-format break for a disagreement about a payload. RFC-0872 Rule G1.2 already accepts that the wrong form is undetectable and fixes the separation by field instead. A prefix change would invalidate every stored DID and every signature that names one.                       |
-| Leave RFC-0009 alone and rely on the reader to find RFC-0010             | The two documents give different answers to the same question, and the strings they produce have the same shape and the same length range, so a reader cannot tell from the bytes or the length which convention a DID follows. RFC-0009's own checklist item for this is unfinished. |
-| Leave RFC-0009's rejected "Hash(public_key) as ID" row standing          | The row rejects the form this amendment elects, and the corpus already mints it. Leaving the row would keep the corpus stating, in one place, that the elected identity form was rejected, which is the disagreement this amendment exists to close.                                  |
+| Alternative                                                          | Why it was not chosen                                                                                                                                                                                                                                           |
+| -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Correct RFC-0009's bullet instead of deleting it                     | A correction writes the payload into a second document, which is the defect this amendment removes; and it makes eleven Accepted documents correct only once this Draft is promoted. See §Why a deletion rather than a correction.                              |
+| Keep RFC-0009's statement and rely on the reader to find RFC-0010    | The two documents would then state the same fact twice with no rule saying which governs, which is what produced the eleven sites in §Statements this amendment does not touch.                                                                                 |
+| Give the forms different prefixes, so a receiver can tell them apart | A wire-format break for a disagreement about a payload. RFC-0872 Rule G1.2 already accepts that the wrong form is undetectable and fixes the separation by field instead. A prefix change would invalidate every stored DID and every signature that names one. |
+| Delete the bullets and add no citation                               | A deletion without a pointer leaves RFC-0009 silent about its own DID format, and a reader of that document alone would have nothing to follow. The citation is what makes the deletion safe.                                                                   |
+| State the definition in this amendment, and cite it from RFC-0009    | That is the tenth statement again, in a Draft, which every document that needs the definition would then have to cite from a document under review. The definition is RFC-0010's and stays there.                                                               |
 
 ## Compatibility
 
-| Surface                          | Before                                       | After                                                    |
-| -------------------------------- | -------------------------------------------- | -------------------------------------------------------- |
-| The public key's own encoding    | RFC-0009: `multibase(z)` of the raw 32 bytes | not decided by this amendment                            |
-| The identity DID's payload       | the raw 32 bytes (RFC-0009)                  | `blake3("cipherocto/octoid/v1" ‖ public_key)` (RFC-0010) |
-| The wallet's returned DID        | the RFC-0010 canonical DID                   | unchanged                                                |
-| The capability bundle's issuer   | the RFC-0010 canonical DID                   | unchanged                                                |
-| RFC-0872's signature form        | `did:octo:z<base58btc(pk)>`                  | unchanged, and still not an identity                     |
-| RFC-0985's `identity` field      | named RFC-0009's DID form                    | named the RFC-0010 canonical DID form                    |
-| The corpus's own RFC-0009 text   | states the raw-key form                      | superseded by this amendment when it is promoted         |
-| RFC-0011's CLI-side construction | the base32 encoding of the public key bytes  | superseded by §Amendment 9 when it is promoted           |
+| Surface                                                           | Before                                   | After                                                                                   |
+| ----------------------------------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------- |
+| The public key's own encoding                                     | stated by RFC-0009 §Encoding             | not decided by this amendment                                                           |
+| The identity DID's payload                                        | stated by RFC-0009, and by eleven others | stated by RFC-0010 §Algorithms `mint` only, once those eleven cite it                   |
+| The identity form a boundary stores                               | stated by RFC-0009's bullet              | stated by RFC-0976 Rule G2 only                                                         |
+| The wallet's returned DID                                         | the canonical DID                        | unchanged                                                                               |
+| RFC-0872's signature form                                         | as RFC-0872 §Data Structures renders it  | unchanged, and still not an identity                                                    |
+| RFC-0985's `identity` field                                       | named RFC-0009's DID form                | names the RFC-0010 canonical form                                                       |
+| The corpus's own RFC-0009 text                                    | states the payload in eight places       | states it in none, and each of its sections cites RFC-0010 (six via §Algorithms `mint`) |
+| RFC-0011's CLI-side construction                                  | built its own string from the key        | constructs nothing; returns `IdentityKey::did`                                          |
+| The eleven documents in §Statements this amendment does not touch | state the payload in their own words     | each is corrected by its own in-place amendment, recorded there                         |
 
 ## Dependencies
 
@@ -538,9 +502,10 @@ root is derived, so no capability root is derived under that rendering for that 
 
 - RFC-0009 (Accepted; the document this amendment amends)
 - RFC-0011, the `octo` CLI Substrate (Accepted; `rfcs/accepted/process/0011-octo-cli-substrate.md`; the document §Amendment 9 amends)
-- RFC-0010 (Accepted; supplies the canonical DID codec and the mint algorithm)
-- RFC-0872 (Accepted; supplies the signature form and the two-forms rule)
-- RFC-0873 (Accepted; elects the one identity form)
+- RFC-0010 (Accepted; the one definition this amendment cites)
+- RFC-0976 (Accepted; the one election this amendment cites)
+- RFC-0872 (Accepted; the signature form and the field→form rule)
+- RFC-0873 (Accepted; Rule F5, and the retired spellings)
 
 **Required By:**
 
@@ -553,9 +518,15 @@ the dependency is stated here rather than left for a reader to discover.
 **Optional:**
 
 - RFC-0874 (Accepted; the shape test that tells the retired spellings apart)
+- RFC-0876 (Accepted; §Statements records it as one of the eleven documents that
+  restate the payload, and its row names what its own amendment deletes)
+- RFC-0957, RFC-0957-A1, RFC-0011-a, RFC-0011-x, RFC-0968, RFC-0871 and RFC-0958
+  (Accepted; each restates the
+  payload and each is corrected by its own in-place amendment — see
+  §Statements this amendment does not touch)
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.1.0   | 2026-12-11 | (Current) Initial draft. States that the canonical OctoID DID wire form carries the domain-separated hash of the public key as RFC-0010 §`mint` derives it, and supersedes RFC-0009's DID-format bullet, its key-generation step, its verification step, its TV-1, its Phase-1 checklist item, its Identity Struct field comment, its TV-3 audience DID and its Role/Authority table's Node Identity row with nine amendments, the ninth of which supersedes RFC-0011's CLI-side DID construction. Records the consequence that a DID no longer carries the key, that the two forms are told apart by the field they appear in and not by their bytes or their length, that the tree's derivation of a capability root changes with the rendering of the audience DID, and the three places in RFC-0985 that name the form. |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.2.0   | 2026-12-14 | Initial draft. Deletes RFC-0009's eight statements of the identity DID's payload and RFC-0011's one: eight of the nine are replaced by a citation — six of RFC-0010 §Algorithms `mint`, one of RFC-0010's vectors, one of RFC-0873 Rule F5 with RFC-0976 Rule G2 — and the ninth is deleted outright. Writes no statement of the payload itself, and records the eleven Accepted documents that restate it and are corrected by their own in-place amendments. |

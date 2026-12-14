@@ -124,9 +124,11 @@ RFC-0850ab-a (telegram clap pattern), RFC-0917 (mode-gate invariant).
 
 ## Acceptance criteria
 
-Per BLUEPRINT.md §RFC Process:
+Per BLUEPRINT.md §RFC Process, and for the review period itself `rfcs/README.md`
+§3. Discussion Period:
 
-- 7-day community review minimum
+- the community review has run for at least the review period `rfcs/README.md`
+  §3. Discussion Period states
 - ≥2 maintainer approvals
 - No blocking objections on RFC-0011-a..g amendment reservations
 - Cite validator PASS (currently 162/162)

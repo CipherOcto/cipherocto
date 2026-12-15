@@ -1,10 +1,16 @@
 #!/usr/bin/env python3
-"""Anchor lint for rfcs/ — the defect class adversarial review does not catch.
+"""Anchor lint for rfcs/, docs/ and missions/ — the defect class adversarial review does not catch.
 
-Every `§Some Section` reference in `rfcs/` must resolve to a real heading in
-some RFC. An unresolvable anchor is a navigation dead-end, and per R41 that is
-how a security control becomes unaudited: RFC-0009's A13 defence rests on
-"Settled in RFC-0958 §Revocation and freshness", and that heading did not exist.
+Every `§Some Section` reference in `rfcs/`, `docs/`, `missions/` and
+`CLAUDE.md` must resolve to a real heading in some indexed document. An
+unresolvable anchor is a navigation dead-end, and per R41 that is how a
+security control becomes unaudited: RFC-0009's A13 defence rests on "Settled
+in RFC-0958 §Revocation and freshness", and that heading did not exist.
+
+The scan was widened from `rfcs/` and `CLAUDE.md` to `docs/` and `missions/`
+after a correction batch found prose anchors in a mission that nothing
+checked; a heading could be cited in a mission, name nothing, and the gate
+would stay green while every reference inside `rfcs/` resolved.
 
 Run: python3 scripts/lint-rfc-anchors.py [--strict] [--write-baseline]
 
@@ -69,7 +75,7 @@ INDEX_SOURCES = [RFC_ROOT, ROOT / "docs", ROOT / "missions", ROOT / "CLAUDE.md"]
 # document), and `§RFC Reference Conventions Reaffirmed` (the heading carries a
 # parenthesised suffix).
 SCAN_FILES = [ROOT / "CLAUDE.md"]
-SCAN_SOURCES = [RFC_ROOT]
+SCAN_SOURCES = [RFC_ROOT, ROOT / "docs", ROOT / "missions"]
 
 # `§Section Name` — the name runs to a backtick, pipe, newline, comma, an em or
 # en dash, or the start of the next sentence. The comma terminator matters:
@@ -184,6 +190,18 @@ def tracked_md_under(root: Path, source: Path) -> list[Path] | None:
     except ValueError:
         return None
     try:
+        # A fixture corpus inside this repository is not its own checkout: git
+        # would answer with paths relative to the real repository root, which
+        # resolve to nothing under the fixture. A mismatch means "not a
+        # checkout", so callers fall back to the filesystem walk.
+        top = subprocess.run(
+            ["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+        if Path(top).resolve() != root.resolve():
+            return None
         listing = subprocess.run(
             ["git", "-C", str(root), "ls-files", "-z", "--", "*.md"],
             capture_output=True,
@@ -331,7 +349,7 @@ def main() -> int:
     # guard, which was the last one unverifiable because its corpus root came
     # from `__file__` with no override.
     if args.root:
-        global ROOT, RFC_ROOT, INDEX_SOURCES, SCAN_FILES
+        global ROOT, RFC_ROOT, INDEX_SOURCES, SCAN_FILES, SCAN_SOURCES
         ROOT = Path(args.root).resolve()
         RFC_ROOT = ROOT / "rfcs"
         INDEX_SOURCES = [
@@ -341,6 +359,7 @@ def main() -> int:
             ROOT / "CLAUDE.md",
         ]
         SCAN_FILES = [ROOT / "CLAUDE.md"]
+        SCAN_SOURCES = [RFC_ROOT, ROOT / "docs", ROOT / "missions"]
 
     # A fixture corpus has a different set of known-dangling sites, so it must
     # not be compared against the repository baseline. Defaulting this to the
@@ -352,14 +371,22 @@ def main() -> int:
     elif args.root:
         BASELINE_PATH = Path(args.root) / "baseline.txt"
 
-    rfc_files = sorted(RFC_ROOT.rglob("*.md"))
+    rfc_files: list[Path] = []
+    for source in SCAN_SOURCES:
+        if source.is_dir():
+            rfc_files.extend(index_corpus_files(source))
     rfc_files += [p for p in SCAN_FILES if p.is_file()]
+    rfc_files = sorted(set(rfc_files))
     if not rfc_files:
         # Not a pass. An absent or renamed corpus means this gating step
         # verified nothing, and returning 0 here would let that read as a
         # clean run — the same "reads nothing, reports green" shape this
         # suite exists to catch.
-        print(f"no RFCs found under {RFC_ROOT}", file=sys.stderr)
+        print(
+            "no markdown found under the scan sources: "
+            + ", ".join(str(source) for source in SCAN_SOURCES),
+            file=sys.stderr,
+        )
         return 2
 
     known: set[str] = set()

@@ -1,0 +1,767 @@
+id: 2026-12-15-protocol-reverse-coverage-and-citation-gates
+kind: mechanism
+object: >
+  the closure reverse-coverage rule, the widened anchor scan, the path:line
+  citation gate, and the behaviour rules recorded in the protocol section
+acceptance: >
+  A mechanism record's closure enumerates every location the stated derivation
+  yielded and every changed swept site that is not a member in
+  closure.non_members, each with a reason, and the validator refuses a record
+  that omits one or lists a member as a non-member. The anchor linter scans
+  tracked markdown under docs/ and missions/ as well as rfcs/ and CLAUDE.md.
+  The path:line linter refuses a citation to a file the repository does not
+  track, a line outside the file, or a blank line. CLAUDE.md states the
+  behaviour rules the in-place correction rounds produced.
+acceptance_test: >
+  Ran the validator self-test: it rejected 40 planted violations, reported 146
+  regression fixtures rejected by the rule each asserts, covered all 76
+  requirements, exercised all 75 reportable rules by the message they produce,
+  accepted 11 legal records, confirmed 6 sound citations, held all 14
+  documented limits, and exited zero. Ran the widened anchor linter over the
+  tracked corpus: 1574 dangling occurrences over 951 distinct names, 1536
+  distinct (name, site) pairs, all baselined, zero stale entries, exit zero;
+  the anchor mutation fixture passed clean and detect, and the committed clean
+  and broken fixture corpora exited zero and one respectively with the broken
+  output naming the invented heading. Ran the path:line linter over the
+  tracked corpus: 97 unresolved citations over 1505 markdown files, all
+  baselined, zero stale entries, exit zero; over the committed clean fixture it
+  scanned one file and found nothing, exit zero; over the committed broken
+  fixture it reported five findings covering the four classes (missing file,
+  blank line, line outside the file, reversed range), exit one.
+
+documents:
+  - scripts/fix-protocol.py
+  - scripts/lint-rfc-anchors.py
+  - scripts/lint-rfc-anchors-baseline.txt
+  - scripts/lint-line-refs.py
+  - scripts/lint-line-refs-baseline.txt
+  - scripts/measure_anchor_lint.py
+  - .github/workflows/lint.yml
+  - CLAUDE.md
+  - scripts/lint-line-refs-fixtures/clean/docs/guide.md
+  - scripts/lint-line-refs-fixtures/clean/scripts/sample.py
+  - scripts/lint-line-refs-fixtures/broken/docs/guide.md
+  - scripts/lint-line-refs-fixtures/broken/scripts/sample.py
+  - scripts/lint-rfc-anchors-fixtures/clean/rfcs/0001-a.md
+  - scripts/lint-rfc-anchors-fixtures/clean/missions/m.md
+  - scripts/lint-rfc-anchors-fixtures/broken/rfcs/0001-a.md
+  - scripts/lint-rfc-anchors-fixtures/broken/missions/m.md
+
+closure:
+  universe: >
+    The locations where the three gates, their evidence, their witnesses, and
+    the protocol text that states the new rules are written down. Findings the
+    widened scans report about the corpus are recorded in the two baselines,
+    not enumerated here as closure members, so the claimed set is the
+    implementation and witness locations and not every cited site in the
+    corpus.
+  derivation: >
+    Read the validator, the two linters, the measurement tool, their baseline
+    files and the workflow source; ran the self-test; ran each linter over the
+    tracked corpus and over the committed fixture corpora in both directions;
+    and read the protocol section of CLAUDE.md that states the batch's rules.
+    The list is the places those reads returned.
+  result: >
+    Every place the three gates and their evidence are written down, plus the
+    protocol text, both baselines the scans produce, and the eight committed
+    fixture files the two scans are witnessed against.
+  members:
+    - scripts/fix-protocol.py _check_closure
+    - scripts/fix-protocol.py _same_place
+    - scripts/fix-protocol.py RULES
+    - scripts/fix-protocol.py _EXTRA_ENFORCED_KEYS
+    - scripts/fix-protocol.py _good_record
+    - scripts/fix-protocol.py REGRESSION_FIXTURES
+    - scripts/fix-protocol.py PASSING_CASES
+    - scripts/fix-protocol.py EXPECTED_FIXTURE_GROUPS
+    - scripts/fix-protocol.py cmd_new
+    - scripts/lint-rfc-anchors.py SCAN_SOURCES
+    - scripts/lint-rfc-anchors.py scan files
+    - scripts/lint-line-refs.py check_citation
+    - scripts/lint-line-refs.py markdown_files
+    - scripts/lint-line-refs.py EXCLUDED_PREFIXES
+    - scripts/lint-line-refs.py citation regex
+    - scripts/measure_anchor_lint.py gated scan
+    - .github/workflows/lint.yml path:line lint step
+    - .github/workflows/lint.yml line-ref fixture witness step
+    - .github/workflows/lint.yml anchor fixture witness step
+    - CLAUDE.md fix protocol rules
+    - scripts/lint-line-refs-fixtures/clean/docs/guide.md
+    - scripts/lint-line-refs-fixtures/clean/scripts/sample.py
+    - scripts/lint-line-refs-fixtures/broken/docs/guide.md
+    - scripts/lint-line-refs-fixtures/broken/scripts/sample.py
+    - scripts/lint-rfc-anchors-fixtures/clean/rfcs/0001-a.md
+    - scripts/lint-rfc-anchors-fixtures/clean/missions/m.md
+    - scripts/lint-rfc-anchors-fixtures/broken/rfcs/0001-a.md
+    - scripts/lint-rfc-anchors-fixtures/broken/missions/m.md
+    - scripts/lint-rfc-anchors-baseline.txt regenerated baseline
+    - scripts/lint-line-refs-baseline.txt baseline entries
+  count: 30
+  derivation_output:
+    - scripts/fix-protocol.py _check_closure
+    - scripts/fix-protocol.py _same_place
+    - scripts/fix-protocol.py RULES
+    - scripts/fix-protocol.py _EXTRA_ENFORCED_KEYS
+    - scripts/fix-protocol.py _good_record
+    - scripts/fix-protocol.py REGRESSION_FIXTURES
+    - scripts/fix-protocol.py PASSING_CASES
+    - scripts/fix-protocol.py EXPECTED_FIXTURE_GROUPS
+    - scripts/fix-protocol.py cmd_new
+    - scripts/lint-rfc-anchors.py SCAN_SOURCES
+    - scripts/lint-rfc-anchors.py scan files
+    - scripts/lint-line-refs.py check_citation
+    - scripts/lint-line-refs.py markdown_files
+    - scripts/lint-line-refs.py EXCLUDED_PREFIXES
+    - scripts/lint-line-refs.py citation regex
+    - scripts/measure_anchor_lint.py gated scan
+    - .github/workflows/lint.yml path:line lint step
+    - .github/workflows/lint.yml line-ref fixture witness step
+    - .github/workflows/lint.yml anchor fixture witness step
+    - CLAUDE.md fix protocol rules
+    - scripts/lint-line-refs-fixtures/clean/docs/guide.md
+    - scripts/lint-line-refs-fixtures/clean/scripts/sample.py
+    - scripts/lint-line-refs-fixtures/broken/docs/guide.md
+    - scripts/lint-line-refs-fixtures/broken/scripts/sample.py
+    - scripts/lint-rfc-anchors-fixtures/clean/rfcs/0001-a.md
+    - scripts/lint-rfc-anchors-fixtures/clean/missions/m.md
+    - scripts/lint-rfc-anchors-fixtures/broken/rfcs/0001-a.md
+    - scripts/lint-rfc-anchors-fixtures/broken/missions/m.md
+    - scripts/lint-rfc-anchors-baseline.txt regenerated baseline
+    - scripts/lint-line-refs-baseline.txt baseline entries
+  non_members: []
+  layers:
+    - layer: the mechanism records the validator accepts
+      binds: >
+        every mechanism record passes through check_record, which calls the
+        closure check, so the reverse-coverage rule reaches every such record
+        through a single shared mechanism
+      shared_mechanism: scripts/fix-protocol.py _check_closure
+
+falsification:
+  - case: a closure whose derivation yields a non-member
+    check: >
+      removed the derived-location reverse-coverage refusal from the closure
+      check in a copy of the validator and ran the self-test
+    witness: >
+      the fixture adds a location to derivation_output with no non_members
+      entry, so the branch reached is the derived-location refusal and not the
+      member-presence refusal
+    outcome: >
+      the self-test exited 2 with "the validator did NOT reject these
+      violations" naming regression [non_members] a derived location that is
+      not a member and is not accounted for, so the refusal is what makes that
+      fixture rejected
+  - case: a changed swept site that contains no member
+    check: >
+      removed the changed-swept-site refusal from the closure check in a copy
+      of the validator and ran the self-test
+    witness: >
+      the fixture marks a swept site changed whose text contains no member and
+      no non_members entry, so the branch reached is the changed-swept-site
+      refusal
+    outcome: >
+      the self-test exited 2 with "the validator did NOT reject these
+      violations" naming regression [non_members] a changed swept site that
+      contains no member and is not accounted for, so the refusal is what makes
+      that fixture rejected
+  - case: a non-member entry that names a member
+    check: >
+      removed the member-as-non-member refusal from the closure check in a
+      copy of the validator and ran the self-test
+    witness: >
+      the fixture lists an existing member as a non-member with a reason, so
+      the branch reached is the member-as-non-member refusal
+    outcome: >
+      the self-test exited 2 with "the validator did NOT reject these
+      violations" naming regression [location] a non-member location that is
+      also a member, so the refusal is what makes that fixture rejected
+  - case: an anchor in a mission that resolves nowhere
+    check: >
+      ran the anchor linter over the committed clean and broken fixture
+      corpora, whose mission cites a real heading and an invented one
+    witness: >
+      the invented heading is cited in missions/m.md, outside rfcs/ and
+      CLAUDE.md, so only the widened scan reaches it; the clean fixture cites
+      §Real Heading, which exists
+    outcome: >
+      the clean fixture exited zero; the broken fixture reported §invented
+      heading at missions/m.md:3 and exited one
+  - case: a path:line citation to a missing file, a blank line or a line past the end
+    check: >
+      ran the path:line linter over the committed clean and broken fixture
+      corpora, and the lint workflow asserts the class phrases in the output
+    witness: >
+      the broken fixture carries five citations: a file absent from the
+      repository, a blank line, a line past the end, a range past the end, and
+      a reversed range
+    outcome: >
+      the clean fixture reported zero unresolved and exited zero; the broken
+      fixture reported five unresolved findings and exited one, and the
+      workflow witness requires the missing-file, blank-line, outside-file and
+      reversed-range phrases in its output
+
+claims:
+  - claim: >
+      the anchor linter scans tracked markdown under docs/ and missions/ as
+      well as rfcs/ and CLAUDE.md
+    document: CLAUDE.md
+    authority: scripts/lint-rfc-anchors.py
+    authority_quote: 'SCAN_SOURCES = [RFC_ROOT, ROOT / "docs", ROOT / "missions"]'
+    document_quote: >
+      now scans tracked markdown under `docs/` and `missions/` as well as
+      `rfcs/` and `CLAUDE.md`, against the same heading index and the same
+      (name, site) baseline, with committed clean and broken fixture corpora
+      that the lint workflow runs and asserts by name.
+    measurement: >
+      ran the anchor linter over the tracked corpus and read its scanned-file
+      count and baseline line count
+  - claim: >
+      the validator refuses a derivation output that is not a member unless
+      listed in closure.non_members
+    document: CLAUDE.md
+    authority: scripts/fix-protocol.py
+    authority_quote: "derived location {loc!r} is not a member and is not listed"
+    document_quote: >
+      Every `derivation_output` location that is not a member and every changed
+      swept site that contains no member must now be listed in
+      `closure.non_members` with the reason it is not one.
+    measurement: >
+      ran the protocol self-test and read the fixture result naming this rule
+  - claim: >
+      CI runs the path:line citation lint as a gating step
+    document: .github/workflows/lint.yml
+    authority: .github/workflows/lint.yml
+    authority_quote: |
+      - name: Lint path:line citations in tracked markdown
+        run: python3 scripts/lint-line-refs.py
+    document_quote: |
+      - name: Lint path:line citations in tracked markdown
+        run: python3 scripts/lint-line-refs.py
+    measurement: >
+      read the step name and run line in the lint workflow and ran the linter
+      over the tracked corpus
+  - claim: >
+      the path:line citation linter reports a citation to a file the repository
+      does not track
+    document: CLAUDE.md
+    authority: scripts/lint-line-refs.py
+    authority_quote: "the cited file does not exist in the repository"
+    document_quote: >
+      `scripts/lint-line-refs.py` checks that the cited file exists in the
+      repository, that the line is inside it, that a range is not reversed, and
+      that the line is not blank
+    measurement: >
+      ran the linter over the broken fixture and read the five findings
+
+surface_added:
+  - surface: >
+      a required closure.non_members list on every mechanism record, with
+      reverse-coverage refusals for a derived location or changed swept site
+      that is not a member
+    purpose: >
+      the member rule runs from the members to the derivation output and the
+      sweep, so a derived location or changed swept site the member list
+      omitted was invisible; the reverse rule makes the enumeration answer for
+      the places its own search returned
+    kind: must
+    party: every author of a mechanism fix record
+    party_holds: >
+      the record, the locations the derivation yielded, and the changed sites
+      the sweep reached
+    party_holds_object: closure.non_members
+    bypass_attempted: >
+      tried a record whose derivation_output adds a location that is not a
+      member with no non_members entry, a record whose changed swept site
+      contains no member, and a record listing an existing member as a
+      non-member; each is refused by its own message, and a record whose
+      derivation_output equals its members with non_members empty is accepted
+  - surface: >
+      the anchor scan widened from rfcs/ and CLAUDE.md to tracked markdown
+      under docs/ and missions/
+    purpose: >
+      an anchor is a navigation claim wherever it is written; a mission could
+      cite a heading that does not exist while every reference inside rfcs/
+      resolved and the gate stayed green
+    kind: other
+    bypass_attempted: >
+      tried a mission citing an invented heading; the widened scan reported it
+      and exited one, while the same corpus without the citation exited zero;
+      both committed fixture corpora are run by the lint workflow, which
+      requires the invented heading by name in the broken output
+  - surface: >
+      a path:line citation lint over tracked markdown, baselined on
+      (citation, site) pairs, wired into the lint workflow with fixture
+      witnesses
+    purpose: >
+      a rewrite changes a cited file's line count, leaving every path:line
+      reference to it shifted, blank, or past the end; no path lint checks
+      line numbers
+    kind: other
+    bypass_attempted: >
+      tried citations to a file the repository does not track, a blank line, a
+      line past the end, a range past the end, a reversed range, and a .sql
+      file extension, which the widened extension pattern now accepts; each
+      broken citation is refused by its own reason; committed clean and broken
+      fixture corpora witness the directions in CI, and the workflow requires
+      each of the four finding-class phrases in the broken output
+  - surface: >
+      the behaviour rules recorded in the protocol section of CLAUDE.md
+    purpose: >
+      the in-place correction rounds produced reusable rules about sweeping a
+      claim's carriers, checking rewritten calls against their declarations,
+      diffing a regenerated baseline, and keeping the lens-passed tree
+    kind: other
+    bypass_attempted: >
+      tried to state the rules only in the pending record; a later fix reads
+      CLAUDE.md and not the record, so the rules live in the protocol section
+      where the next author reads them
+
+defect_class: >
+  a gate whose scope or direction omits the population its own claim covers,
+  leaving the unscanned surface or the reverse relation unverified
+class_sweep:
+  - site: scripts/fix-protocol.py _check_closure closure enumeration direction
+    method: >
+      read the closure check for every rule comparing a set to its evidence and
+      listed each relation's direction
+    finding: >
+      the member rule ran members to derivation output and sweep only; a
+      derived location or changed swept site absent from the members passed
+    class: Substantive
+    disposition: superseded
+  - site: scripts/lint-rfc-anchors.py SCAN_SOURCES
+    method: read the scan source list and compared it with the index source list
+    finding: >
+      the index read docs/ and missions/ headings while the scan read only
+      rfcs/ and CLAUDE.md, so prose anchors in the other two surfaces were
+      unchecked
+    class: Substantive
+    disposition: superseded
+  - site: scripts/measure_anchor_lint.py gated scan
+    method: >
+      read the measurement tool after the scan widened and ran it against the
+      gate's own counts
+    finding: >
+      the tool hardcoded the gated tree as rfcs plus CLAUDE.md and labelled it
+      as what CI runs, reporting 589 findings where the gate reported 1536
+    class: Substantive
+    disposition: superseded
+  - site: docs/06-operations/operator-guide.md:747
+    method: >
+      scanned the tracked corpus for path:line citations and classified each
+      finding's reason
+    finding: >
+      a pre-existing citation to a blank line; the corpus carries 97 unresolved
+      citations across missing files, blank lines and out-of-range lines
+    class: Substantive
+    disposition: out_of_scope
+  - site: scripts/lint-doc-paths.py path scope
+    method: >
+      read the doc-path and mission-path linters to see whether either checks
+      line numbers
+    finding: >
+      both check that a named path exists and neither checks a line number, so
+      the shifted or blank line class was uncovered
+    class: Substantive
+    disposition: out_of_scope
+
+sweep_method: >
+  Read every source file the change edits, ran the self-test and both linters,
+  and walked the protocol section of CLAUDE.md sentence by sentence looking for
+  every place a claim about the new gates or the behaviour rules is stated.
+objects_touched:
+  - closure.non_members
+  - anchor scan scope
+  - path:line citation check
+  - protocol rules
+sweep:
+  - site: scripts/fix-protocol.py _check_closure — reverse-coverage validation
+    object: closure.non_members
+    asserts: a derived non-member and a changed swept site with no member are refused unless listed
+    rule_subject: the closure enumeration must answer for its own derivation output and sweep
+    qualifiers_present: "yes"
+    method: read the closure check in full before and after the edit
+    status: changed
+    note: ""
+  - site: scripts/fix-protocol.py RULES — propositions for the new keys
+    object: closure.non_members
+    asserts: non_members and location have propositions in the rules table
+    rule_subject: every enforced requirement states one proposition
+    qualifiers_present: "yes"
+    method: read the rules table and compared it with the enforced keys
+    status: changed
+    note: ""
+  - site: scripts/fix-protocol.py _EXTRA_ENFORCED_KEYS — non_members key
+    object: closure.non_members
+    asserts: the hand-checked non_members presence is visible to the coverage gate
+    rule_subject: every enforced key must carry a regression fixture
+    qualifiers_present: "yes"
+    method: read the extra enforced keys set and ran the self-test coverage gate
+    status: changed
+    note: ""
+  - site: scripts/fix-protocol.py _good_record — canonical record closure
+    object: closure.non_members
+    asserts: a legal mechanism record carries an empty non_members list
+    rule_subject: the canonical record must be legal under the current schema
+    qualifiers_present: "yes"
+    method: read the canonical record and ran check_record on it
+    status: changed
+    note: ""
+  - site: scripts/fix-protocol.py REGRESSION_FIXTURES — non_members, location and reason fixtures
+    object: closure.non_members
+    asserts: each new refusal is asserted by a fixture naming its own message
+    rule_subject: every rule the validator reports must be asserted by a fixture
+    qualifiers_present: "yes"
+    method: ran the self-test fixture gate and read the reported fixture count
+    status: changed
+    note: ""
+  - site: scripts/fix-protocol.py PASSING_CASES — accounted-for non-members
+    object: closure.non_members
+    asserts: a record listing a derived non-member or a changed sweep non-member is accepted
+    rule_subject: a gate must not refuse a legal artifact
+    qualifiers_present: "yes"
+    method: ran the self-test passing cases
+    status: changed
+    note: ""
+  - site: scripts/fix-protocol.py EXPECTED_FIXTURE_GROUPS — fixture table shape
+    object: closure.non_members
+    asserts: the new groups and the widened reason group match the written-down shape
+    rule_subject: the fixture table as it stands matches the shape written beside it
+    qualifiers_present: "yes"
+    method: computed the digests and ran the self-test table comparison
+    status: changed
+    note: ""
+  - site: scripts/fix-protocol.py cmd_new — scaffold emits non_members
+    object: closure.non_members
+    asserts: every newly scaffolded record carries an empty non_members list
+    rule_subject: a new record starts complete by construction, incomplete only where it must be filled
+    qualifiers_present: "yes"
+    method: read the scaffold skeleton
+    status: changed
+    note: ""
+  - site: scripts/fix-protocol.py _same_place — boundary place comparison
+    object: closure.non_members
+    asserts: a non-member location matches a changed site only up to a separator and never by a bare directory prefix
+    rule_subject: same-place matching must not let a prefix account for every site under it
+    qualifiers_present: "yes"
+    method: read the comparison and ran an adversarial record with a bare prefix
+    status: changed
+    note: ""
+  - site: scripts/lint-rfc-anchors.py SCAN_SOURCES — docs and missions scan
+    object: anchor scan scope
+    asserts: tracked markdown under docs/ and missions/ is scanned for dangling anchors
+    rule_subject: an anchor is checked wherever it is written
+    qualifiers_present: "yes"
+    method: read the scan source list and ran the linter over the tracked corpus
+    status: changed
+    note: ""
+  - site: scripts/lint-rfc-anchors.py scan files — scan file collection
+    object: anchor scan scope
+    asserts: scan files are collected from each scan source using tracked markdown with a walk fallback
+    rule_subject: a fixture corpus outside git falls back to a filesystem walk
+    qualifiers_present: "yes"
+    method: read the scan collection and ran the anchor mutation fixture
+    status: changed
+    note: ""
+  - site: scripts/lint-rfc-anchors-fixtures/clean/rfcs/0001-a.md — clean fixture RFC
+    object: anchor scan scope
+    asserts: the clean fixture carries the real heading its mission cites
+    rule_subject: a gate must pass on a legal artifact
+    qualifiers_present: "yes"
+    method: ran the anchor linter with the clean fixture root
+    status: changed
+    note: ""
+  - site: scripts/lint-rfc-anchors-fixtures/clean/missions/m.md — clean fixture mission
+    object: anchor scan scope
+    asserts: a mission citing a real heading passes the widened scan
+    rule_subject: a mission anchor is checked wherever it is written
+    qualifiers_present: "yes"
+    method: ran the anchor linter with the clean fixture root
+    status: changed
+    note: ""
+  - site: scripts/lint-rfc-anchors-fixtures/broken/rfcs/0001-a.md — broken fixture RFC
+    object: anchor scan scope
+    asserts: the broken fixture carries one real heading and not the cited one
+    rule_subject: the broken fixture must fail because the named heading is absent
+    qualifiers_present: "yes"
+    method: ran the anchor linter with the broken fixture root
+    status: changed
+    note: ""
+  - site: scripts/lint-rfc-anchors-fixtures/broken/missions/m.md — broken fixture mission
+    object: anchor scan scope
+    asserts: a mission citing an invented heading is reported by name
+    rule_subject: only the widened scan reaches a mission citation
+    qualifiers_present: "yes"
+    method: ran the anchor linter with the broken fixture root
+    status: changed
+    note: ""
+  - site: scripts/measure_anchor_lint.py gated scan — measurement tool
+    object: anchor scan scope
+    asserts: the measurement tool builds the gated tree from the linter's own scan sources
+    rule_subject: a measurement tool must report the tree the gate scans
+    qualifiers_present: "yes"
+    method: read the tool and ran it against the widened gate
+    status: changed
+    note: ""
+  - site: scripts/lint-line-refs.py check_citation — citation resolution
+    object: path:line citation check
+    asserts: a cited file must be tracked, the line or range endpoints in range, and the lines non-blank
+    rule_subject: a path:line citation makes three checkable claims
+    qualifiers_present: "yes"
+    method: read the citation check and ran the fixture corpora
+    status: changed
+    note: ""
+  - site: scripts/lint-line-refs.py citation regex — citation extraction
+    object: path:line citation check
+    asserts: the extractor accepts any short extension and single lines or start-end ranges
+    rule_subject: a citation outside the first extension allowlist or a range was silently unchecked
+    qualifiers_present: "yes"
+    method: read the extractor and scanned the corpus for shapes it missed
+    status: changed
+    note: ""
+  - site: scripts/lint-line-refs.py markdown_files — scanned corpus
+    object: path:line citation check
+    asserts: tracked markdown is scanned and the fixture corpora are excluded from the main scan
+    rule_subject: a fixture corpus is not a finding about the repository
+    qualifiers_present: "yes"
+    method: read the file collection and counted marked-down files scanned
+    status: changed
+    note: ""
+  - site: scripts/lint-line-refs.py EXCLUDED_PREFIXES — fixture exclusion
+    object: path:line citation check
+    asserts: the committed broken fixture is not read as a corpus finding
+    rule_subject: the corpus scan must not read its own witnesses as findings
+    qualifiers_present: "yes"
+    method: read the exclusion and ran the linter over the tracked corpus
+    status: changed
+    note: ""
+  - site: scripts/lint-line-refs-fixtures/clean/docs/guide.md — clean fixture document
+    object: path:line citation check
+    asserts: the clean fixture cites valid single lines and a valid range
+    rule_subject: a gate must pass on a legal artifact
+    qualifiers_present: "yes"
+    method: ran the linter with the clean fixture root
+    status: changed
+    note: ""
+  - site: scripts/lint-line-refs-fixtures/clean/scripts/sample.py — clean fixture file
+    object: path:line citation check
+    asserts: the cited lines and range endpoints exist and are non-blank
+    rule_subject: a citation resolves against the fixture filesystem when not a checkout
+    qualifiers_present: "yes"
+    method: ran the linter with the clean fixture root
+    status: changed
+    note: ""
+  - site: scripts/lint-line-refs-fixtures/broken/docs/guide.md — broken fixture document
+    object: path:line citation check
+    asserts: the broken fixture cites a missing file, a blank line, an out-of-range line, an out-of-range range and a reversed range
+    rule_subject: the broken fixture witnesses each finding class
+    qualifiers_present: "yes"
+    method: ran the linter with the broken fixture root
+    status: changed
+    note: ""
+  - site: scripts/lint-line-refs-fixtures/broken/scripts/sample.py — broken fixture file
+    object: path:line citation check
+    asserts: the broken fixture file has four lines with line three blank so the citations fail as claimed
+    rule_subject: the fixture file must produce the four refusal classes
+    qualifiers_present: "yes"
+    method: ran the linter with the broken fixture root
+    status: changed
+    note: ""
+  - site: .github/workflows/lint.yml path:line lint step — workflow gate
+    object: path:line citation check
+    asserts: CI runs the path:line citation lint as a gating step
+    rule_subject: a gate that runs nowhere is not a gate
+    qualifiers_present: "yes"
+    method: read the workflow step and ran the linter
+    status: changed
+    note: ""
+  - site: .github/workflows/lint.yml line-ref fixture witness step — workflow witness
+    object: path:line citation check
+    asserts: CI runs both fixture directions, fails if the broken fixture passes, and requires the four class phrases in its output
+    rule_subject: a gate that has never been observed to fail is not known to fail
+    qualifiers_present: "yes"
+    method: read the witness step and ran both fixture directions
+    status: changed
+    note: ""
+  - site: .github/workflows/lint.yml anchor fixture witness step — workflow witness
+    object: anchor scan scope
+    asserts: CI runs both anchor fixture directions and requires the invented heading by name in the broken output
+    rule_subject: a scratch-only witness cannot guard the widened scan surface
+    qualifiers_present: "yes"
+    method: read the witness step and ran both fixture directions
+    status: changed
+    note: ""
+  - site: CLAUDE.md fix protocol rules — learned behaviour rules and limits
+    object: protocol rules
+    asserts: the protocol section states the new rules, the reverse-coverage field and the corrected completeness limit
+    rule_subject: the protocol records what the rounds learned
+    qualifiers_present: "yes"
+    method: read the protocol section in full after the edit
+    status: changed
+    note: ""
+  - site: scripts/lint-rfc-anchors-baseline.txt regenerated baseline — widened corpus
+    object: anchor scan scope
+    asserts: the baseline holds 1536 (name, site) pairs with zero stale entries
+    rule_subject: a regenerated baseline is diffed, not trusted
+    qualifiers_present: "yes"
+    method: >
+      ran the anchor linter with write-baseline and diffed before and after:
+      one removed and one added entry are the same CLAUDE.md anchor shifted by
+      a line, plus 179 docs/ and 743 missions/ entries absent before the scan
+      widened, and the clean run reports zero stale entries
+    status: changed
+    note: ""
+  - site: scripts/lint-line-refs-baseline.txt baseline entries — new corpus baseline
+    object: path:line citation check
+    asserts: the baseline holds 97 unresolved citations with zero stale entries
+    rule_subject: the default run fails only on new breakage
+    qualifiers_present: "yes"
+    method: >
+      ran the line-ref linter with write-baseline after extending the extension
+      set and adding range support, then read its clean run
+    status: changed
+    note: ""
+
+conflicts_checked:
+  - rule: the member rule requires every member named by a swept site and present in derivation_output
+    verdict: compatible
+    note: "the reverse rule adds a condition on non-members and keeps the member direction unchanged"
+    counterexample: >
+      tried a record whose derivation_output contains a member and a non-member
+      with the non-member listed in non_members; accepted, because the reverse
+      rule only constrains locations that are not members
+  - rule: the sweep rule requires an unchanged site to carry a note
+    verdict: compatible
+    note: "the reverse rule reads only changed sweep sites"
+    counterexample: >
+      tried a record whose unchanged swept site contains no member and has a
+      note; accepted, because the reverse rule does not read unchanged sites
+  - rule: the anchor linter resolves numeric anchors only on lines that cite a project RFC
+    verdict: compatible
+    note: "the scan widening changes the scanned files and not the resolution rule"
+    counterexample: >
+      tried a mission line citing an external specification's numeric anchor;
+      accepted, because the line cites no project RFC and the anchor is not
+      reported
+  - rule: the path:line linter resolves the cited path against the repository and not the machine
+    verdict: compatible
+    note: "a fixture corpus outside git falls back to the filesystem walk"
+    counterexample: >
+      tried a citation to a gitignored local file present on this machine in
+      the real checkout; refused as not tracked, because the repository does
+      not have it and a clean checkout would not
+
+divergence:
+  answer: "no"
+  evidence: >
+    the validator is deterministic over the record fields, the anchor linter
+    resolves against one heading index, and the line-ref linter resolves
+    against the tracked set or the fixture filesystem; no value depends on
+    environment state beyond the stated fallback
+
+out_of_scope:
+  - site: docs/06-operations/operator-guide.md:747
+    reason: >
+      a pre-existing citation to a blank line is baselined as debt, not repaired
+      in a gate-change batch
+  - site: docs/research/jcode-architecture.md
+    reason: >
+      citations to an unrelated project's tree are historical research prose;
+      the citation gate baselines them rather than editing the research record
+  - site: scripts/lint-doc-paths.py path scope
+    reason: >
+      the path linters are not changed in this batch; their scope is recorded in
+      the class sweep as the reason the line-ref lint exists, and that they do
+      not check line numbers is stated rather than amended
+  - site: scripts/fix-protocol.py _check_closure completeness against the true population
+    reason: >
+      the reverse rule sees only places the derivation yielded and the sweep
+      changed; a site neither yielded nor swept is still invisible to the
+      validator, and that limit remains in KNOWN_LIMITS and CLAUDE.md
+
+cases:
+  - id: a closure whose derivation yields a non-member
+    trigger: a derivation output holds a location that is no member and non_members is absent
+    rule: the validator refuses the record and names the unaccounted derived location
+    scope: every mechanism record under the closure requirement
+    symbols:
+      - symbol: the non_members list
+        kind: construction
+        resolves_to: value
+        resolution: the required list the closure carries, possibly empty
+        authority: scripts/fix-protocol.py
+        authority_quote: 'if "non_members" not in closure:'
+      - symbol: an unaccounted derived location
+        kind: predicate
+        resolves_to: decision
+        resolution: a derivation output location that is not a member and not listed as a non-member
+        authority: scripts/fix-protocol.py
+        authority_quote: "derived location {loc!r} is not a member and is not listed"
+  - id: a changed swept site that contains no member
+    trigger: a sweep site marked changed names no member and is not listed as a non-member
+    rule: the validator refuses the record and names the unaccounted swept site
+    scope: every changed sweep site of a mechanism record
+    symbols:
+      - symbol: the sweep site text
+        kind: construction
+        resolves_to: value
+        resolution: the site string a changed sweep entry carries
+        authority: scripts/fix-protocol.py
+        authority_quote: "if any(member in raw_site for member in member_set):"
+      - symbol: a changed site outside the closure
+        kind: predicate
+        resolves_to: decision
+        resolution: a changed swept site whose site text contains no member and is absent from non_members
+        authority: scripts/fix-protocol.py
+        authority_quote: "changed and contains no member "
+  - id: a non-member entry that names a member
+    trigger: a non_members entry names a location that is also a member of the closure
+    rule: the validator refuses the entry because a location cannot be both a member and a non-member
+    scope: every non_members entry of a closure
+    symbols:
+      - symbol: the non-member location
+        kind: construction
+        resolves_to: value
+        resolution: the location a non_members entry names, which must not be a member
+        authority: scripts/fix-protocol.py
+        authority_quote: '_text(entry, "location", nw, p)'
+      - symbol: a location that is both member and non-member
+        kind: predicate
+        resolves_to: decision
+        resolution: the named location also appears in the closure's member list
+        authority: scripts/fix-protocol.py
+        authority_quote: "is also a member of the closure, so it cannot be a "
+  - id: an anchor in a mission that resolves nowhere
+    trigger: a tracked markdown file under docs or missions cites an anchor that names no heading
+    rule: the anchor linter reports the new dangling anchor and exits one
+    scope: tracked markdown under rfcs, docs and missions and CLAUDE.md
+    symbols:
+      - symbol: the scanned source set
+        kind: construction
+        resolves_to: value
+        resolution: the directories whose tracked markdown is scanned for anchors
+        authority: scripts/lint-rfc-anchors.py
+        authority_quote: 'SCAN_SOURCES = [RFC_ROOT, ROOT / "docs", ROOT / "missions"]'
+      - symbol: a dangling anchor outside rfcs
+        kind: predicate
+        resolves_to: decision
+        resolution: an anchor in docs or missions that matches no indexed heading and is not baselined
+        authority: scripts/lint-rfc-anchors.py
+        authority_quote: "for source in SCAN_SOURCES:"
+  - id: a path:line citation to a missing file, a blank line or a line past the end
+    trigger: a tracked markdown file cites a path and a line or start-end range that do not resolve
+    rule: the path:line linter reports the finding and exits one
+    scope: tracked markdown files, with fixture corpora excluded from the main scan
+    symbols:
+      - symbol: the cited file
+        kind: predicate
+        resolves_to: decision
+        resolution: the cited path is tracked by the repository (or present in a fixture corpus)
+        authority: scripts/lint-line-refs.py
+        authority_quote: "the cited file does not exist in the repository"
+      - symbol: the cited line
+        kind: construction
+        resolves_to: value
+        resolution: the 1-based line or range endpoints inside the cited file, which must be in range and non-blank
+        authority: scripts/lint-line-refs.py
+        authority_quote: "if not lines[line - 1].strip():"

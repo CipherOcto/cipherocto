@@ -148,6 +148,19 @@ jobs:
       - name: Lint RFC section anchors
         run: python3 scripts/lint-rfc-anchors.py
 
+      # A `path:line` citation makes three claims: the file exists, the line
+      # is inside it, and the line is not blank. A rewrite that changes a
+      # file's line count leaves every citation to it pointing at a shifted
+      # line, a blank line, or past the end — and no path lint checks line
+      # numbers. The anchor lint above now scans docs/ and missions/ too,
+      # because prose anchors in those surfaces were unscanned.
+      #
+      # It is BASELINED on (citation, site) pairs: the corpus carries a
+      # backlog of citations to files that were moved, so the default run
+      # fails only on NEW breakage. `--strict` reports everything.
+      - name: Lint path:line citations in tracked markdown
+        run: python3 scripts/lint-line-refs.py
+
       - name: Lint RFC type references
         run: python3 scripts/lint-rfc-type-refs.py
 
@@ -220,6 +233,55 @@ jobs:
             exit 1
           fi
           python3 scripts/lint-version-row-copies.py --root scripts/lint-version-row-copies-fixtures/corrected
+
+      # The line-ref lint's witnesses: a clean fixture must pass and a broken
+      # fixture must fail, naming each of the four finding classes (missing
+      # file, line outside the file, blank line, reversed range). The broken
+      # command is inverted so a gate that stops failing turns the build red;
+      # the output is also read so a gate that keeps failing for one class only
+      # while losing another rule turns it red too.
+      - name: Witness the path:line citation gate on its fixtures
+        run: |
+          clean_out="$(python3 scripts/lint-line-refs.py --root scripts/lint-line-refs-fixtures/clean 2>&1)" || {
+            echo "the line-ref gate failed on its clean fixture" >&2
+            printf '%s\n' "$clean_out" >&2
+            exit 1
+          }
+          printf '%s\n' "$clean_out" | grep -qF "unresolved path:line citation(s): 0" || {
+            echo "the line-ref gate did not report zero findings on its clean fixture" >&2
+            exit 1
+          }
+          broken_out="$(python3 scripts/lint-line-refs.py --root scripts/lint-line-refs-fixtures/broken 2>&1)" && {
+            echo "the line-ref gate passed on a fixture with broken citations: the gate cannot fail" >&2
+            exit 1
+          }
+          for phrase in "the cited file does not exist" "is blank" "outside the file" "is reversed"; do
+            printf '%s\n' "$broken_out" | grep -qF "$phrase" || {
+              echo "the line-ref gate lost a finding class: $phrase" >&2
+              exit 1
+            }
+          done
+
+      # The anchor lint's witnesses: a mission citing a real heading must pass
+      # and a mission citing an invented heading must fail by name. The scan
+      # was widened to docs/ and missions/, and a scratch-only witness could
+      # not guard the widened surface.
+      - name: Witness the anchor scan on its fixture corpora
+        run: |
+          if python3 scripts/lint-rfc-anchors.py --root scripts/lint-rfc-anchors-fixtures/clean; then
+            echo "clean anchor fixture passed"
+          else
+            echo "the anchor gate failed on its clean fixture" >&2
+            exit 1
+          fi
+          broken_out="$(python3 scripts/lint-rfc-anchors.py --root scripts/lint-rfc-anchors-fixtures/broken 2>&1)" && {
+            echo "the anchor gate passed on a mission citing an invented heading: the gate cannot fail" >&2
+            exit 1
+          }
+          printf '%s\n' "$broken_out" | grep -qi "invented heading" || {
+            echo "the anchor gate failed on the broken fixture without naming the invented heading" >&2
+            exit 1
+          }
 
       # A table that does not render as a table is a document that has lost
       # content, and the loss is invisible in the source: the row is still

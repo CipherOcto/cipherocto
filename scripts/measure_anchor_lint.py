@@ -68,19 +68,20 @@ def index(m) -> set[str]:
         if source.is_file() and source.suffix == ".md":
             known |= m.heading_names(source)
         elif source.is_dir():
-            for path in source.rglob("*.md"):
+            for path in m.index_corpus_files(source):
                 known |= m.heading_names(path)
     return known
 
 
 def index_corpus(m) -> tuple[int, int]:
-    """How many files the index walked, and how many git does not track.
+    """How many files the index covers, and how many git does not track.
 
-    `INDEX_SOURCES` is walked with `rglob`, so the index is built from the
-    filesystem rather than from the tracked tree. In this repository that is a
-    real difference rather than a theoretical one: `docs/reviews`, `docs/audits`
-    and `docs/plans` are gitignored, so a working tree indexes hundreds of
-    markdown files a clean checkout has never seen.
+    The index is built through the linter's own `index_corpus_files`, so in a
+    checkout it lists the tracked tree, as the gate does; the filesystem walk
+    is only the fallback for a root that is not a checkout. The earlier
+    `rglob` walk made the tool's heading count disagree with the gate's index
+    whenever gitignored local markdown existed, so the untracked count is
+    normally zero and can be non-zero only in the fallback.
 
     It changes the numbers. The same linter, at the same commit, indexed 34419
     headings in a working tree and 20952 in a clean clone, and the gap is why
@@ -94,7 +95,7 @@ def index_corpus(m) -> tuple[int, int]:
         if p.is_file() and p.suffix == ".md":
             walked.add(p)
         elif p.is_dir():
-            walked.update(p.rglob("*.md"))
+            walked.update(m.index_corpus_files(p))
 
     res = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True)
     tracked = {ROOT / t for t in res.stdout.split("\n") if t}
@@ -323,15 +324,18 @@ def main() -> int:
     numbers = m.project_rfc_numbers()
     base = baseline_entries(m)
 
-    gated = sorted(m.RFC_ROOT.rglob("*.md")) + [ROOT / "CLAUDE.md"]
-    gated = [p for p in gated if p.is_file()]
+    gated: list[pathlib.Path] = []
+    for source in getattr(m, "SCAN_SOURCES", []):
+        if source.is_dir():
+            gated.extend(m.index_corpus_files(source))
+    gated += [p for p in getattr(m, "SCAN_FILES", []) if p.is_file()]
+    gated = sorted(set(gated))
     # The headline is a count of the INDEX, which is not the same set as the
-    # files the linter SCANS. The index covers every tree; the scan covers rfcs
-    # and one top-level file. Naming which is which is the whole point of this
-    # tool, so the labels are read from the linter's own constants rather than
-    # written here — an earlier version asserted the index was rfcs-only and
-    # was wrong, inferred from a headline that happened to sit near the rfcs
-    # count.
+    # files the linter SCANS. The labels are read from the linter's own
+    # constants rather than written here — an earlier version hardcoded the
+    # scan as rfcs plus CLAUDE.md and kept saying so after the scan widened to
+    # docs and missions, so the gate's own figure disagreed with the one this
+    # tool printed for "the gated tree".
     index_desc = ", ".join(
         f"{pathlib.Path(s).name}/" if pathlib.Path(s).is_dir()
         else pathlib.Path(s).name
@@ -341,7 +345,7 @@ def main() -> int:
     walked_n, untracked_n = index_corpus(m)
     if untracked_n:
         print(
-            f"index corpus: {walked_n} markdown files walked, "
+            f"index corpus: {walked_n} markdown files indexed, "
             f"{untracked_n} not tracked by git"
         )
         print(
@@ -350,7 +354,7 @@ def main() -> int:
         )
         print("             machine's corpus and will not reproduce in CI.")
     else:
-        print(f"index corpus: {walked_n} markdown files walked, all tracked by git")
+        print(f"index corpus: {walked_n} markdown files indexed, all tracked by git")
     print(f"project RFC numbers: {len(numbers)}")
     print(f"baseline entries: {len(base)}")
 
@@ -373,13 +377,17 @@ def main() -> int:
         for name in ("rfcs", "docs", "missions"):
             targets.append((name, sorted((ROOT / name).rglob("*.md"))))
     else:
-        targets.append(("gated tree (rfcs + CLAUDE.md), as CI runs it", gated))
+        targets.append((f"gated tree ({scan_desc}), as CI runs it", gated))
 
+    scanned_names = {
+        pathlib.Path(source).name
+        for source in list(getattr(m, "SCAN_SOURCES", [])) + list(getattr(m, "SCAN_FILES", []))
+    }
     for label, paths in targets:
-        if not label.startswith("gated tree") and label != "rfcs":
+        if not label.startswith("gated tree") and label not in scanned_names:
             print("")
             print(f"NOTE before {label}: the index covers {index_desc}.")
-            print(f"      What CI scans for dangling references is narrower — {scan_desc}.")
+            print(f"      What CI scans for dangling references is: {scan_desc}.")
             print("      Headings cited here already resolve, because this tree's own")
             print("      headings are indexed. The counts for it are what WOULD be")
             print("      reported if it were scanned, which is the coverage gap.")

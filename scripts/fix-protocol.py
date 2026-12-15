@@ -146,6 +146,8 @@ RULES: dict[str, str] = {
     "universe": "the closure names the closed set the claim ranges over",
     "derivation": "the closure names how its members were derived, in a way that can be run again",
     "derivation_output": "the closure carries the locations the stated derivation yielded, so the population can be diffed against the members",
+    "non_members": "the closure enumerates every location the derivation yielded or a sweep changed that is not a member, with the reason it is not one",
+    "location": "each non-member entry names the location it accounts for",
     "result": "the closure states what the derivation yielded",
     "members": "the closure enumerates the members of the universe",
     "count": "the closure states how many members its enumeration holds, and the number it states is the number of members",
@@ -696,8 +698,85 @@ def _check_closure(rec: dict, where: str, p: list[str]) -> None:
                             "layer names something the universe does not contain"
                         )
 
-    # Every member is named by a swept site.
+    # The reverse direction: what the derivation yielded and what the sweep
+    # changed, but the claim does not range over. The member check runs from
+    # the members to the output and the sweep; a derivation that yielded a
+    # place that is not a member, or a sweep that changed a site the closure
+    # does not hold, is an enumeration shorter than its own search. Every such
+    # place is listed in `non_members` with the reason it is not a member.
+    #
+    # The field is required and may be an empty list: `_req` refuses an empty
+    # list, so its presence is checked here by hand and released from that
+    # check.
+    non_members = None
+    if "non_members" not in closure:
+        p.append(f"{where}.closure: missing required key 'non_members'")
+    else:
+        non_members = closure.get("non_members")
+        if not isinstance(non_members, list):
+            p.append(
+                f"{where}.closure: 'non_members' must be a list of the locations the derivation "
+                f"yielded or the sweep changed that are not members, not "
+                f"{type(non_members).__name__}"
+            )
+            non_members = None
+
     sweep = rec.get("sweep")
+    member_set = (
+        {m.strip() for m in members if isinstance(m, str) and m.strip()}
+        if isinstance(members, list)
+        else set()
+    )
+    changed_sites = [
+        str(s.get("site", "")).strip()
+        for s in (sweep if isinstance(sweep, list) else [])
+        if isinstance(s, dict) and str(s.get("status", "")).strip() == "changed"
+    ]
+    non_member_locations: set[str] = set()
+    if isinstance(non_members, list):
+        for i, entry in enumerate(non_members):
+            nw = f"{where}.closure.non_members[{i}]"
+            if not isinstance(entry, dict):
+                p.append(f"{nw}: the non-member entry must be a mapping")
+                continue
+            _text(entry, "location", nw, p)
+            _text(entry, "reason", nw, p)
+            loc = str(entry.get("location", "")).strip()
+            if not loc:
+                continue
+            non_member_locations.add(loc)
+            if loc in member_set:
+                p.append(
+                    f"{nw}: location {loc!r} is also a member of the closure, so it cannot be a "
+                    "non-member"
+                )
+            yielded = isinstance(output, list) and any(
+                isinstance(x, str) and x.strip() == loc for x in output
+            )
+            # A non-member location accounts for a changed swept site when the
+            # two strings name the same place up to a separator. Plain
+            # substring matching would let a bare directory prefix ("rfcs")
+            # account for every changed site under it.
+            swept = any(_same_place(loc, site) for site in changed_sites)
+            if not swept and not yielded:
+                p.append(
+                    f"{nw}: location {loc!r} is neither a location the stated derivation yielded "
+                    "nor a changed swept site, so the non-member entry accounts for nothing"
+                )
+
+    if isinstance(output, list):
+        for loc in output:
+            if not isinstance(loc, str) or not loc.strip():
+                continue
+            if loc.strip() in member_set:
+                continue
+            if loc.strip() not in non_member_locations:
+                p.append(
+                    f"{where}.closure: derived location {loc!r} is not a member and is not listed "
+                    "in 'non_members', so the enumeration omits a site the derivation yielded"
+                )
+
+    # Every member is named by a swept site.
     if isinstance(members, list) and isinstance(sweep, list):
         sites = [s.get("site", "") for s in sweep if isinstance(s, dict)]
         for member in members:
@@ -708,6 +787,55 @@ def _check_closure(rec: dict, where: str, p: list[str]) -> None:
                     f"{where}.closure: member {member!r} is not named by any swept site, so the "
                     "claim ranges over something the sweep never reached"
                 )
+
+    # A changed swept site that contains no member of the closure is a site the
+    # sweep changed outside the population the closure enumerates, unless the
+    # record accounts for it as a non-member.
+    if isinstance(sweep, list) and isinstance(members, list):
+        for site in sweep:
+            if not isinstance(site, dict):
+                continue
+            if str(site.get("status", "")).strip() != "changed":
+                continue
+            raw_site = site.get("site", "")
+            if not isinstance(raw_site, str) or not raw_site.strip():
+                continue
+            if any(member in raw_site for member in member_set):
+                continue
+            if any(_same_place(loc, raw_site) for loc in non_member_locations):
+                continue
+            p.append(
+                f"{where}.closure: swept site {raw_site.strip()!r} changed and contains no member "
+                "of the closure, and is not listed in 'non_members'"
+            )
+
+
+def _same_place(a: str, b: str) -> bool:
+    """True when two strings name the same place up to a boundary.
+
+    A non-member location accounts for a changed swept site when the two name
+    the same place: equal, or one is the other followed by a separator (a
+    qualifier, a list, a clause) and not a path continuation. So
+    `rfcs/draft/x.md §Q` accounts for `rfcs/draft/x.md §Q, the table`, while
+    `rfcs` does not account for `rfcs/draft/x.md §Q` because the character
+    after the prefix is `/`.
+    """
+    a, b = a.strip(), b.strip()
+    if not a or not b:
+        return False
+    if a == b:
+        return True
+    for short, long in ((a, b), (b, a)):
+        if long.startswith(short) and long[len(short) : len(short) + 1] in {
+            " ",
+            ",",
+            ";",
+            ":",
+            "—",
+            "–",
+        }:
+            return True
+    return False
 
 
 def _occurrences(haystack: str, needle: str) -> list[int]:
@@ -1679,6 +1807,7 @@ def _good_record() -> dict:
             "members": ["rfcs/draft/x.md §A"],
             "count": 1,
             "derivation_output": ["rfcs/draft/x.md §A"],
+            "non_members": [],
             "layers": [
                 {
                     "layer": "the implementations of X.y",
@@ -2040,6 +2169,80 @@ REGRESSION_FIXTURES: dict[str, list[tuple[str, object, str]]] = {
     ],
     "reason": [
         ("an out-of-scope note says no reason", lambda r: r["out_of_scope"][0].pop("reason"), "missing required key 'reason'"),
+        (
+            "a non-member entry says no reason",
+            lambda r: (
+                r["closure"]["derivation_output"].append("rfcs/draft/x.md §Q"),
+                r["closure"]["non_members"].append({"location": "rfcs/draft/x.md §Q"}),
+            ),
+            "missing required key 'reason'",
+        ),
+    ],
+    "non_members": [
+        (
+            "a closure that accounts for no non-member",
+            lambda r: r["closure"].pop("non_members"),
+            "missing required key 'non_members'",
+        ),
+        (
+            "a non_members value that is not a list",
+            lambda r: r["closure"].__setitem__("non_members", "a place"),
+            "'non_members' must be a list",
+        ),
+        (
+            "a non-member entry that is not a mapping",
+            lambda r: r["closure"]["non_members"].append("a place"),
+            "the non-member entry must be a mapping",
+        ),
+        (
+            "a derived location that is not a member and is not accounted for",
+            lambda r: r["closure"]["derivation_output"].append("rfcs/draft/x.md §Q"),
+            "derived location",
+        ),
+        (
+            "a changed swept site that contains no member and is not accounted for",
+            lambda r: r["sweep"].append(
+                {
+                    "site": "rfcs/draft/x.md §Q",
+                    "object": "X.y",
+                    "asserts": "q is H(D || x)",
+                    "rule_subject": "the rule that q is H(D || x)",
+                    "qualifiers_present": "yes",
+                    "method": "read §Q in full",
+                    "status": "changed",
+                    "note": "",
+                }
+            ),
+            "contains no member of the closure",
+        ),
+    ],
+    "location": [
+        (
+            "a non-member entry that names no location",
+            lambda r: r["closure"]["non_members"].append({"reason": "outside the claimed set"}),
+            "missing required key 'location'",
+        ),
+        (
+            "a non-member location that is also a member",
+            lambda r: r["closure"]["non_members"].append(
+                {"location": "rfcs/draft/x.md §A", "reason": "outside the claimed set"}
+            ),
+            "is also a member of the closure",
+        ),
+        (
+            "a non-member location the derivation did not yield and no sweep changed",
+            lambda r: r["closure"]["non_members"].append(
+                {"location": "rfcs/draft/nowhere.md §Q", "reason": "outside the claimed set"}
+            ),
+            "neither a location the stated derivation yielded nor a changed swept site",
+        ),
+        (
+            "a non-member location that merely prefixes a changed swept site",
+            lambda r: r["closure"]["non_members"].append(
+                {"location": "rfcs", "reason": "outside the claimed set"}
+            ),
+            "accounts for nothing",
+        ),
     ],
     "predicates_note": [
         ( "a case with no predicate symbol says nothing about it", lambda r: ( r["cases"][1].__setitem__("symbols", [s for s in r["cases"][1]["symbols"] if s["kind"] != "predicate"]), r["cases"][1].pop("predicates_note", None), ), "no symbol of kind 'predicate'", ),
@@ -2237,6 +2440,47 @@ PASSING_CASES: list[tuple[str, object]] = [
                 {
                     "rule_subject": "the rule that z is also H(D || x)",
                     "qualifiers_present": "yes",
+                }
+            ),
+            r["closure"]["non_members"].append(
+                {
+                    "location": "rfcs/draft/x.md §Y",
+                    "reason": "this site asserts z, which the closure does not claim over",
+                }
+            ),
+        ),
+    ),
+    (
+        "a derivation output that is not a member, accounted for",
+        lambda r: (
+            r["closure"]["derivation_output"].append("rfcs/draft/x.md §Q"),
+            r["closure"]["non_members"].append(
+                {
+                    "location": "rfcs/draft/x.md §Q",
+                    "reason": "reachable by the search but outside the claimed set",
+                }
+            ),
+        ),
+    ),
+    (
+        "a non-member location that accounts for a changed swept site up to a boundary",
+        lambda r: (
+            r["sweep"].append(
+                {
+                    "site": "rfcs/draft/x.md §Y, the qualifier",
+                    "object": "X.y",
+                    "asserts": "y is H(D || x)",
+                    "rule_subject": "the rule that y is H(D || x)",
+                    "qualifiers_present": "yes",
+                    "method": "read §Y in full",
+                    "status": "changed",
+                    "note": "",
+                }
+            ),
+            r["closure"]["non_members"].append(
+                {
+                    "location": "rfcs/draft/x.md §Y",
+                    "reason": "outside the claimed set",
                 }
             ),
         ),
@@ -2462,6 +2706,28 @@ KNOWN_LIMITS: list[tuple[str, object]] = [
         "members and not from the members to the layers, so a member outside every layer passes "
         "the gate",
         lambda r: _add_unlayered_member(r),
+    ),
+    (
+        "a non-member location accounts for a changed swept site when the two strings name the "
+        "same place up to a separator - the check does not judge that the location is really the "
+        "site, so a neighbouring place sharing the prefix passes",
+        lambda r: (
+            r["sweep"].append(
+                {
+                    "site": "rfcs/draft/x.md §Y, the qualifier",
+                    "object": "X.y",
+                    "asserts": "y is H(D || x)",
+                    "rule_subject": "the rule that y is H(D || x)",
+                    "qualifiers_present": "yes",
+                    "method": "read §Y in full",
+                    "status": "changed",
+                    "note": "",
+                }
+            ),
+            r["closure"]["non_members"].append(
+                {"location": "rfcs/draft/x.md §Y", "reason": "outside the claimed set"}
+            ),
+        ),
     ),
 ]
 
@@ -3178,7 +3444,9 @@ EXPECTED_FIXTURE_GROUPS: list[tuple[str, int, str]] = [
     ("objects_touched", 3, "ddbc49247bbe"),
     ("divergence", 3, "7cd446acc658"),
     ("out_of_scope", 3, "0d9f6f9ccce9"),
-    ("reason", 1, "771643ca372c"),
+    ("reason", 2, "ee6a4be56de0"),
+    ("non_members", 5, "f69d9d2a2155"),
+    ("location", 4, "bb4a51d775fe"),
     ("predicates_note", 1, "a98cb29a6303"),
     ("symbols_note", 1, "0c1ec5e220b7"),
     ("single_case_justification", 1, "d1c3f49a3452"),
@@ -3272,6 +3540,9 @@ _EXTRA_ENFORCED_KEYS = {
     "divergence",
     "out_of_scope",
     "reason",
+    # An empty non-member list is legal and `_req` refuses an empty list, so
+    # its presence is checked by hand and the source scan cannot see it.
+    "non_members",
     # The alternatives a record may take instead of a symbol, a case or a
     # class sweep. Each is a rule with a proposition of its own.
     "predicates_note",
@@ -4075,6 +4346,7 @@ def cmd_new(record_id: str) -> int:
             "members": [],
             "count": 0,
             "derivation_output": [],
+            "non_members": [],
             "layers": [],
             "layers_note": "",
         },

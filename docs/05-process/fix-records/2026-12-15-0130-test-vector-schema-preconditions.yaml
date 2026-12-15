@@ -1,0 +1,104 @@
+# Fix record: the DCS field-identifier test vectors state their schema and field type.
+#
+# Editorial. No rule, byte encoding, refusal or vector outcome changed. Round 1
+# of the adversarial review found that TV-0130-4, TV-0130-5, TV-0130-6 and
+# TV-0130-9 omitted the schema and field type, so their expected outcomes were
+# defined only under an unstated assumption: TV-0130-6 called a four-byte
+# identifier-only body accepted, which no conformant full decoder accepts for a
+# value-bearing field, and TV-0130-4 relied on a schema with at least one field
+# without stating it. Each row now states the schema and the field type.
+id: 2026-12-15-0130-test-vector-schema-preconditions
+kind: editorial
+
+object: >
+  The schema and field-type precondition of the RFC-0130 test vectors for a DCS
+  struct field identifier, and the decoded value the identifier-zero vector
+  accepts.
+
+acceptance: >
+  Every RFC-0130 test vector whose outcome depends on the schema or the field's
+  value bytes states the schema and the field type in its Input cell, and
+  TV-0130-6 carries the complete eight-byte body so a conformant full decoder
+  decodes a defined value. No rule, encoding, refusal or vector outcome changes.
+
+acceptance_test: >
+  Read the four amended rows against determin/src/dcs.rs's dcs_deserialize_struct
+  and dcs_serialize_struct and against the unit tests
+  test_deserialize_accepts_zero_identifier, test_field_identifier_zero_is_valid
+  and test_deserialize_refuses_out_of_range_wire_identifier: the bytes named in
+  TV-0130-4, TV-0130-6 and TV-0130-9 are the four-byte big-endian identifiers the
+  codec reads, and TV-0130-6's eight bytes are exactly the encoding
+  test_field_identifier_zero_is_valid produces for identifier 0 and value
+  u32(42). No other row in the table depends on an unstated schema or field type.
+
+documents:
+  - rfcs/draft/numeric/0130-dcs-field-identifier-range.md
+
+sweep_method: >
+  Read the whole Test Vectors table and classified each row by whether its
+  expected outcome depends on the schema or on the field's value bytes, then
+  read the two decoders (determin/src/dcs.rs dcs_deserialize_struct and its unit
+  tests) to see what each row actually exercises. The rows were found by reading
+  the table, not by searching for the phrase the fix wrote.
+
+objects_touched:
+  - the schema and field-type precondition of a DCS field-identifier test vector
+
+sweep:
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Test Vectors
+    asserts: >
+      TV-0130-4, TV-0130-5, TV-0130-6 and TV-0130-9 state an expected outcome
+      whose input is the identifier and the wire bytes only
+    method: >
+      read each row and compared its Input cell with the codec's decode order
+      in determin/src/dcs.rs dcs_deserialize_struct
+    object: the schema and field-type precondition of a DCS field-identifier test vector
+    status: changed
+    note: >
+      each row now names the schema and the field type; TV-0130-6 gives the
+      field's value bytes and the decoded value u32(42), and TV-0130-4 and
+      TV-0130-9 state that the schema declares field 1 as u32. The intro line
+      now says each vector states the schema and wire input
+  - site: determin/src/dcs.rs test_deserialize_accepts_zero_identifier
+    asserts: >
+      a wire holding only the four-byte identifier 0 is accepted against the
+      schema [0]
+    method: >
+      read the test and confirmed it exercises the simplified decoder that returns
+      no field values, so it still witnesses the identifier rule and states no
+      schema/field-type precondition of its own
+    object: the schema and field-type precondition of a DCS field-identifier test vector
+    status: unchanged
+    note: >
+      unchanged: the codec's simplified decoder consumes identifiers and returns
+      no values, and the test asserts the identifier rule only. The RFC vector now
+      states the conformant full-decoder input, so the two are not in conflict
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Compatibility
+    asserts: >
+      the field-identifier encoding and range change, and no byte sequence changes
+    method: >
+      read the table and compared it with the amended vectors
+    object: the schema and field-type precondition of a DCS field-identifier test vector
+    status: unchanged
+    note: >
+      unchanged: the compatibility claim is about bytes and the range, and no byte
+      or range changed
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Version History
+    asserts: >
+      v0.4.0 is the current revision
+    method: >
+      read the table and checked the new row is present and monotonic
+    object: the schema and field-type precondition of a DCS field-identifier test vector
+    status: changed
+    note: >
+      a v0.5.0 row records the round-1 review response, and the Status line and
+      frontmatter now name v0.5.0
+
+divergence:
+  answer: "no"
+  evidence: >
+    Two implementations reading the amended vectors and the schema they now name
+    reach the same outcome: an identifier in 0..=65535 is encoded and read as a
+    four-byte big-endian key, and the value bytes TV-0130-6 names decode to
+    u32(42). The edit adds preconditions and makes no rule, encoding or outcome
+    depend on an implementation choice.

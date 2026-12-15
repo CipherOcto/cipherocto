@@ -1,0 +1,730 @@
+id: 2026-12-15-0130-round2-normative-amendments
+kind: mechanism
+object:
+  "The DCS struct field-identifier rules after RFC-0130's round-2 review response: the serializer returns a Result carrying the range refusal, the unknown-field and mismatch rules cover identifiers inside the bound only, and the schema-side refusal is assigned once to validate_schema at registration (RFC-0201) or to the decoder where no registration step exists (RFC-0127).
+
+  "
+acceptance:
+  "In RFC-0130's amended text: RFC-0126 §Struct's serialize_struct pseudocode returns Result<Vec<u8>, DcsError> and refuses a field identifier above 65535 with DCS_FIELD_ID_OUT_OF_RANGE before writing it; RFC-0126's unknown-field rule and RFC-0127's mismatch pseudocode and error-code bullet apply only to wire identifiers inside 0..=65535, so an out-of-range identifier is refused as DCS_FIELD_ID_OUT_OF_RANGE before any schema lookup; RFC-0201's validate_schema refuses a schema declaring an identifier above 65535 with DCS_FIELD_ID_OUT_OF_RANGE at registration and its dispatcher assumes a valid schema, while RFC-0127's deserialize_struct refuses such a schema itself; RFC-0201's serialize_struct pseudocode carries the refusal; and the RFC-0201 prose describing validate_schema and the serializer signatures no longer contradicts those duties.\n The RFC-0201 dispatch_struct pseudocode carries the wire-side bound test before the comparison, and the RFC-0127 deserialize_struct pseudocode\
+  \ carries the schema-side check before reading the wire, recursively over nested struct schemas. The recursive schema check covers every container type validate_col_type recurses through (Struct, Enum, Dvec, Dmat, Option); RFC-0201's DcsError enum and RFC-0127's error-notation paragraph name DCS_FIELD_ID_OUT_OF_RANGE; and RFC-0201's serialize_struct range test is stated to precede the schema_id != field_id mismatch check. Round 5 additionally requires: RFC-0127 §Change 2's result-return-type note no longer says serialize_struct returns Vec<u8> or that DCS_BLOB_LENGTH_OVERFLOW is the only serialization error; TV-0130-8 and §Conformance distinguish the revocation record's canonical unsigned bytes (1..=4, signature excluded) from its full signed bytes (1..=5); Amendment 4's schema-side recursion carries a depth bound returning DCS_RECURSION_LIMIT_EXCEEDED at MAX_SCHEMA_DEPTH = 64 and states that its five container arms are every variant RFC-0201's validate_col_type recurses through; and Amendment\
+  \ 6's RFC-0201 validate_schema carries the same depth bound. Amended by round 6: the schema-side depth bounds in Amendments 4 and 6 increment depth on every recursive container arm (Struct, Enum, Dvec, Dmat, Option) and check the bound at entry to each recursive function. Amended by round 7: Amendment 4 states that the schema-side bound measures container nesting, not the dispatcher's struct-frame depth, and RFC-0127 Change 7's DCS_RECURSION_LIMIT_EXCEEDED row and RFC-0201's Dispatcher contract item 3 are amended to name the separate schema-side return site."
+acceptance_test:
+  "Read each of the four round-2 findings against the target texts and after the edit: RFC-0126 §Struct's serializer pseudocode and unknown-field sentence, RFC-0127 §Change 13's pseudocode and MED-2 bullet, RFC-0201's validate_schema pseudocode, serialize_struct pseudocode, Implementation Phases bullets and Schema Validation paragraph. Confirmed every quoted before-text exists verbatim in its target and every replacement removes the contradictory older statement rather than leaving it beside the new one. Ran scripts/fix-protocol.py check and verify-quotes on the pending record.\n Then compared the round-3 findings against RFC-0201's dispatch_struct pseudocode and RFC-0127's deserialize_struct pseudocode, confirmed the amended replacement text now adds the missing branch in each, and confirmed the nested Type::Struct(inner_schema) recursion matches RFC-0201's validate_col_type. Then compared RFC-0201's DcsError enum block and serialize_struct loop, RFC-0127's error-notation\
+  \ paragraph, and the container recursion of RFC-0201's validate_col_type against the amended text. Then read RFC-0127 Change 2's note and RFC-0201's validate_schema/validate_col_type against the round-5 amendments, re-derived TV-0130-8 from crates/octo-protocol/src/revocation.rs canonical_unsigned_bytes and to_bytes and RFC-0957-A2 Rule R6, and re-read the recursive schema-validation pseudocode against RFC-0127's Type recursion section; ran fix-protocol.py check and verify-quotes. Re-read both depth-bound pseudocode blocks after round 6 and confirmed every container arm passes depth + 1 and both entry points check depth >= 64, and recounted closure.members per file against closure.result. Re-read the depth-limit definitions in RFC-0127 Change 7 and RFC-0201's Dispatcher contract item 3 after round 7 and confirmed the amended prose distinguishes container nesting from struct-frame depth and gives the Option^64 and 63-Struct-plus-Option cases."
+documents:
+  - rfcs/draft/numeric/0130-dcs-field-identifier-range.md
+cases:
+  - id: serializer refuses an out-of-range identifier
+    trigger: a caller hands the DCS struct serializer a field identifier above 65535
+    rule: serialize_struct returns Result<Vec<u8>, DcsError> and Err(DCS_FIELD_ID_OUT_OF_RANGE) before writing any byte for that identifier
+    scope: applies to the RFC-0126 §Struct serializer pseudocode and every implementation of the serializer duty
+    symbols:
+      - symbol: the serializer's return type
+        kind: construction
+        resolves_to: decision
+        resolution: Result<Vec<u8>, DcsError> carrying the refusal
+        authority: RFC-0130 §Amendment 2
+        authority_quote: "serialize_struct(fields: &[Field]) -> Result<Vec<u8>, DcsError> {"
+      - symbol: a field identifier above 65535 handed to the serializer
+        kind: predicate
+        resolves_to: value
+        resolution: field.id > 65535 is refused with DCS_FIELD_ID_OUT_OF_RANGE
+        authority: RFC-0130 §Amendment 2
+        authority_quote: A **serializer** MUST refuse to emit a field identifier above `65535`.
+      - symbol: the order of the serializer's range test
+        kind: construction
+        resolves_to: decision
+        resolution: the range test precedes the schema_id != field_id mismatch check
+        authority: RFC-0130 §Amendment 6
+        authority_quote: The range test precedes the `schema_id != field_id` mismatch check in the loop
+      - symbol: RFC-0127 Change 2 note states the serialization error set
+        kind: predicate
+        resolves_to: value
+        resolution: "the serialization path has two possible errors: DCS_BLOB_LENGTH_OVERFLOW for Blob and DCS_FIELD_ID_OUT_OF_RANGE for Struct"
+        authority: RFC-0130 §Amendment 2
+        authority_quote: the possible errors on the serialization path are `DCS_BLOB_LENGTH_OVERFLOW` for Blob and `DCS_FIELD_ID_OUT_OF_RANGE` for Struct.
+  - id: out-of-range wire identifier is not unknown or mismatched
+    trigger: a decoder reads a wire field identifier above 65535
+    rule:
+      "the decoder refuses it with DCS_FIELD_ID_OUT_OF_RANGE before the schema comparison, and the unknown-field and mismatch rules apply only to identifiers inside 0..=65535
+
+      "
+    scope: applies to RFC-0126's unknown-field rule and RFC-0127's dispatcher pseudocode and MED-2 error-code bullet; also RFC-0201's dispatch_struct pseudocode
+    symbols:
+      - symbol: a wire field identifier above 65535
+        kind: predicate
+        resolves_to: value
+        resolution: wire field_id > 65535 is refused with DCS_FIELD_ID_OUT_OF_RANGE before any schema lookup
+        authority: RFC-0130 §Amendment 7
+        authority_quote: A wire field_id above `65535` MUST be refused as `DCS_FIELD_ID_OUT_OF_RANGE` before any schema lookup (Amendment 2).
+      - symbol: the order of the refusal
+        kind: construction
+        resolves_to: decision
+        resolution: the range test precedes the comparison with the schema's identifier
+        authority: RFC-0130 §Amendment 4
+        authority_quote: An identifier above `65535` is refused as out of range, and never as a mismatch.
+      - symbol: RFC-0201 dispatch_struct mismatch pseudocode
+        kind: construction
+        resolves_to: decision
+        resolution: the wire bound test precedes the equality comparison
+        authority: RFC-0130 §Amendment 6
+        authority_quote: if wire_field_id > 65535 {
+  - id: schema declaring an out-of-range identifier
+    trigger: a schema declares a field identifier above 65535
+    rule:
+      "validate_schema refuses it at registration for RFC-0201 and the valid-schema dispatcher never receives it; RFC-0127's deserialize_struct has no registration step and refuses it before reading any wire byte
+
+      "
+    scope: applies to RFC-0201's validate_schema and dispatch_struct, and to RFC-0127's deserialize_struct; nested struct schemas included
+    symbols:
+      - symbol: a schema declaring an identifier above 65535
+        kind: predicate
+        resolves_to: decision
+        resolution: a schema with such an identifier is invalid and is refused before any wire byte is read
+        authority: RFC-0130 §Amendment 2
+        authority_quote: A **schema** that declares an identifier above `65535` — including every nested struct schema it contains — is invalid.
+      - symbol: where the schema refusal happens
+        kind: construction
+        resolves_to: decision
+        resolution: at registration via validate_schema in RFC-0201, and in the decoder itself where no registration step exists
+        authority: RFC-0130 §Amendment 6
+        authority_quote: a schema that declares a field identifier above `65535` MUST be refused at registration time, with `DCS_FIELD_ID_OUT_OF_RANGE`, before any schema is stored.
+      - symbol: a nested struct schema declaring an identifier above 65535
+        kind: predicate
+        resolves_to: decision
+        resolution: the schema check recurses into Type::Struct(inner_schema) and refuses before any wire byte is read
+        authority: RFC-0130 §Amendment 4
+        authority_quote: "a nested struct schema reached through any of them that declares an identifier above `65535` is refused the same way, before any byte of the wire is read:"
+      - symbol: a container type carrying a nested struct schema above 65535
+        kind: predicate
+        resolves_to: decision
+        resolution: the schema check recurses through Struct, Enum, Dvec, Dmat and Option like validate_col_type
+        authority: RFC-0130 §Amendment 4
+        authority_quote: The check recurses through every container type RFC-0201's `validate_col_type` recurses through — `Struct`, `Enum`, `Dvec`, `Dmat` and `Option`
+      - symbol: the schema-side recursion depth bound
+        kind: predicate
+        resolves_to: decision
+        resolution: the schema-side walk increments depth on every container arm and refuses at MAX_SCHEMA_DEPTH = 64 with DCS_RECURSION_LIMIT_EXCEEDED
+        authority: RFC-0130 §Amendment 4
+        authority_quote: carries its own depth argument on every recursive container step
+      - symbol: the leaf-only fallback arm of validate_type_ids
+        kind: construction
+        resolves_to: decision
+        resolution: the five container arms are every variant RFC-0201 validate_col_type recurses through, so the fallback holds only primitive leaf types
+        authority: RFC-0130 §Amendment 4
+        authority_quote: the five container arms above are every variant its `validate_col_type` recurses through
+      - symbol: RFC-0201 validate_schema depth bound
+        kind: predicate
+        resolves_to: decision
+        resolution: validate_schema refuses a schema nested 64 container levels deep with DCS_RECURSION_LIMIT_EXCEEDED before storing it
+        authority: RFC-0130 §Amendment 6
+        authority_quote: a schema nested 64 container levels deep is refused with `DCS_RECURSION_LIMIT_EXCEEDED`
+      - symbol: the schema-side depth measure versus the dispatcher struct-frame depth
+        kind: predicate
+        resolves_to: decision
+        resolution: the schema-side bound counts container nesting (Struct, Enum, Dvec, Dmat, Option); the dispatcher counts only nested Struct frames, so the schema-side bound is stricter for container-nested schemas
+        authority: RFC-0130 §Amendment 4
+        authority_quote: The schema-side bound measures container nesting, not the dispatcher's struct-frame depth.
+      - symbol: RFC-0127 Change 7's DCS_RECURSION_LIMIT_EXCEEDED row
+        kind: construction
+        resolves_to: decision
+        resolution: the row gains a second condition naming schema-side container nesting of 64 or more as a return site
+        authority: RFC-0130 §Amendment 4
+        authority_quote: "It is amended to add the schema-side return site as a second condition, separate from the dispatcher's frame count:"
+      - symbol: RFC-0201 Dispatcher contract item 3
+        kind: construction
+        resolves_to: decision
+        resolution: the item states its depth is struct-frame depth and is counted separately from validate_schema container nesting
+        authority: RFC-0130 §Amendment 6
+        authority_quote: a dispatcher MUST NOT treat the struct-frame maximum as admitting a schema that validation refuses.
+  - id: the error enum and error-notation list carry the new variant
+    trigger: an implementation matches on DcsError or reads RFC-0127's enumerated error codes
+    rule: RFC-0201's DcsError enum has thirteen variants including DCS_FIELD_ID_OUT_OF_RANGE, and RFC-0127's error-notation list includes it
+    scope: applies to RFC-0201's DcsError enum and its doc-comment and RFC-0127 Change 13's error-notation paragraph
+    symbols:
+      - symbol: the DcsError enum's variant set
+        kind: construction
+        resolves_to: value
+        resolution: thirteen variants including DCS_FIELD_ID_OUT_OF_RANGE
+        authority: RFC-0130 §Amendment 6
+        authority_quote: "and is amended to thirteen variants by adding `DCS_FIELD_ID_OUT_OF_RANGE`:"
+      - symbol: the enumerated dispatcher error codes
+        kind: predicate
+        resolves_to: value
+        resolution: RFC-0127's error-notation list includes DCS_FIELD_ID_OUT_OF_RANGE
+        authority: RFC-0130 §Amendment 5
+        authority_quote: It is amended to add `DCS_FIELD_ID_OUT_OF_RANGE` to that list, so the codes the amended dispatcher pseudocode returns are the codes the paragraph enumerates.
+  - id: the revocation record canonical bytes use identifiers 1..=4
+    trigger: a reader encodes or checks the revocation record's canonical unsigned bytes or its full signed bytes
+    rule: canonical unsigned bytes use identifiers 1..=4 because signature is excluded (RFC-0957-A2 Rule R6), and the full signed record adds signature as identifier 5
+    scope: applies to TV-0130-8, §Conformance, RFC-0957-A2 Rule R6 and crates/octo-protocol/src/revocation.rs
+    symbols:
+      - symbol: the identifier set of the revocation record's canonical unsigned bytes
+        kind: predicate
+        resolves_to: value
+        resolution: 1..=4; the full signed record uses 1..=5
+        authority: RFC-0130 §Test Vectors
+        authority_quote: unsigned canonical encoding uses identifiers `1..=4`; the full signed record adds `signature` as identifier `5`
+      - symbol: the revocation record identifier set in §Conformance
+        kind: predicate
+        resolves_to: value
+        resolution: 1..=4 unsigned, 1..=5 signed
+        authority: RFC-0130 §Conformance
+        authority_quote: Its canonical unsigned bytes use identifiers `1..=4`
+sweep_method:
+  "Started from the four round-2 findings and read each target site in full; then searched the three target RFCs for TRAP(UNKNOWN_FIELD), DCS_INVALID_STRUCT, serialize_struct, validate_schema, All other DCS serializers and strictly ascending, and read every hit in its enclosing section. The RFC-0130 sites were found by reading its own specification, summary and history.
+
+  "
+closure:
+  universe:
+    "Every location this round changes or that states the field-identifier rule the round changes: the amended sections of RFC-0130, the target statements and pseudocode in RFC-0126, RFC-0127 and RFC-0201 that the amendments quote and replace, and no other site.
+
+    "
+  derivation: Read the findings and their named targets in full; then searched the three Accepted target RFCs for the identifier-error, serializer return-type, schema-validation and dispatch terms; searched RFC-0130 for every statement naming the revocation record's identifiers, and read RFC-0957-A2's rule on the signed bytes and the revocation implementation's encoding functions; read the recursive schema-validation pseudocode against RFC-0127's type recursion and RFC-0201's type-walk recursion. Read RFC-0130 from its Summary through its Version History. Also searched RFC-0127 and RFC-0201 for every definition of the recursion-limit error and its depth counting, and read the matching error-table row and dispatcher-contract item.
+  result: "Twenty-seven locations: nine in RFC-0130, two in RFC-0126, six in RFC-0127, eight in RFC-0201, one in RFC-0957-A2 and one in crates/octo-protocol/src/revocation.rs."
+  members:
+    - rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Summary
+    - rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 2
+    - rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 4
+    - rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 6
+    - rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 7
+    - rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Version History
+    - rfcs/accepted/numeric/0126-deterministic-serialization.md §Struct serializer pseudocode
+    - rfcs/accepted/numeric/0126-deterministic-serialization.md §Struct unknown-field rule
+    - rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 13 mismatch pseudocode
+    - rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 13 error-code bullet
+    - rfcs/accepted/storage/0201-binary-blob-type-support.md §validate_schema pseudocode
+    - rfcs/accepted/storage/0201-binary-blob-type-support.md §serialize_struct pseudocode
+    - rfcs/accepted/storage/0201-binary-blob-type-support.md §Implementation Phases validate_schema bullet
+    - rfcs/accepted/storage/0201-binary-blob-type-support.md §Implementation Phases 4GB bullet
+    - rfcs/accepted/storage/0201-binary-blob-type-support.md §Schema Validation for Dynamic Schemas
+    - rfcs/accepted/storage/0201-binary-blob-type-support.md §dispatch_struct pseudocode
+    - rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 13 deserialize_struct schema check
+    - rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 5
+    - rfcs/accepted/storage/0201-binary-blob-type-support.md §DcsError enum
+    - rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 13 error-notation paragraph
+    - rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 2 result return type note
+    - rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Conformance
+    - rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Test Vectors
+    - rfcs/accepted/economics/0957-a2-revocation-authority-and-convergence.md §Rule R6 (the canonical bytes)
+    - crates/octo-protocol/src/revocation.rs §canonical_unsigned_bytes
+    - rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 7 DCS_RECURSION_LIMIT_EXCEEDED row
+    - rfcs/accepted/storage/0201-binary-blob-type-support.md §Dispatcher contract item 3
+  count: 27
+  derivation_output:
+    - rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Summary
+    - rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 2
+    - rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 4
+    - rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 6
+    - rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 7
+    - rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Version History
+    - rfcs/accepted/numeric/0126-deterministic-serialization.md §Struct serializer pseudocode
+    - rfcs/accepted/numeric/0126-deterministic-serialization.md §Struct unknown-field rule
+    - rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 13 mismatch pseudocode
+    - rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 13 error-code bullet
+    - rfcs/accepted/storage/0201-binary-blob-type-support.md §validate_schema pseudocode
+    - rfcs/accepted/storage/0201-binary-blob-type-support.md §serialize_struct pseudocode
+    - rfcs/accepted/storage/0201-binary-blob-type-support.md §Implementation Phases validate_schema bullet
+    - rfcs/accepted/storage/0201-binary-blob-type-support.md §Implementation Phases 4GB bullet
+    - rfcs/accepted/storage/0201-binary-blob-type-support.md §Schema Validation for Dynamic Schemas
+    - rfcs/accepted/storage/0201-binary-blob-type-support.md §dispatch_struct pseudocode
+    - rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 13 deserialize_struct schema check
+    - rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 5
+    - rfcs/accepted/storage/0201-binary-blob-type-support.md §DcsError enum
+    - rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 13 error-notation paragraph
+    - rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 2 result return type note
+    - rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Conformance
+    - rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Test Vectors
+    - rfcs/accepted/economics/0957-a2-revocation-authority-and-convergence.md §Rule R6 (the canonical bytes)
+    - crates/octo-protocol/src/revocation.rs §canonical_unsigned_bytes
+    - rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 7 DCS_RECURSION_LIMIT_EXCEEDED row
+    - rfcs/accepted/storage/0201-binary-blob-type-support.md §Dispatcher contract item 3
+  non_members: []
+  layers:
+    - layer: the serializer's refusal duty
+      binds: the serializer signature change reaches both serializer definitions and the implementations that follow them
+      shared_mechanism: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 2
+    - layer: the decoder's refusal and the unknown/mismatch rules
+      binds: the refusal order reaches every decoder that reads a struct body's field identifier
+      shared_mechanism: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 7
+    - layer: the schema-side refusal
+      binds: registration-time validation reaches RFC-0201's schema path and the decoder-only path of RFC-0127
+      shared_mechanism: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 6
+falsification:
+  - case: serializer refuses an out-of-range identifier
+    check: compared RFC-0126 §Struct's serializer pseudocode with Amendment 2's replacement
+    witness: the old pseudocode returns Vec<u8> with no refusal branch and cannot express the MUST; the replacement returns Result and checks field.id > 65535 before writing
+    outcome: the old pseudocode contradicts the serializer MUST and the Compatibility table's Result signature; the replacement makes the refusal the return type a caller must handle
+  - case: out-of-range wire identifier is not unknown or mismatched
+    check: compared RFC-0126's unknown-field sentence and RFC-0127's mismatch pseudocode and MED-2 bullet with Amendment 7's replacements
+    witness: the old wording applies to any field_id not in the schema and any mismatch, which an out-of-range identifier is under the old text
+    outcome: the old statements direct a decoder to TRAP(UNKNOWN_FIELD) or DCS_INVALID_STRUCT for 65536; Amendment 7 narrows them to 0..=65535 and names DCS_FIELD_ID_OUT_OF_RANGE before the comparison
+  - case: schema declaring an out-of-range identifier
+    check: compared Amendment 4's dispatcher bullet, Amendment 6's validate_schema paragraph and RFC-0201's dispatch_struct assumption
+    witness: Amendment 4 placed the schema check on the dispatcher while Amendment 6 said the dispatcher assumes a valid schema; RFC-0201 calls dispatch_struct and RFC-0127's deserialize_struct the same function
+    outcome: two contradictory duties existed for one function; the replacement assigns registration-time validation to validate_schema, keeps the valid-schema dispatcher, and requires the schema check in RFC-0127's decoder where no registration step exists
+  - case: serializer refuses an out-of-range identifier
+    check: read RFC-0201's Implementation Phases and Dynamic Schemas prose after Amendment 6
+    witness: the prose stated all other serializers return Vec<u8> and validate_schema checks only ascending identifiers and column types
+    outcome: those statements contradicted Amendment 6's serializer and validation duties; Amendment 6 now amends each of them explicitly
+  - case: out-of-range wire identifier is not unknown or mismatched
+    check: compared RFC-0201 dispatch_struct's mismatch pseudocode with Amendment 6's replacement
+    witness: the old pseudocode tests wire_field_id != *expected_id and returns DCS_INVALID_STRUCT with no range test
+    outcome: for wire id 65536 against expected id 1 the old pseudocode returns DCS_INVALID_STRUCT; Amendment 6 places the bound test before the comparison so it returns DCS_FIELD_ID_OUT_OF_RANGE
+  - case: schema declaring an out-of-range identifier
+    check: compared RFC-0127 deserialize_struct's pseudocode with Amendment 4's replacement and checked nested Type::Struct(inner_schema) scope
+    witness: the old pseudocode has no schema scan and accepts nested struct schemas via Type::Struct(inner)
+    outcome: a decoder following the old pseudocode could read wire bytes or accept a nested out-of-range schema; Amendment 4 adds validate_schema_ids recursing into nested schemas before the field loop
+  - case: schema declaring an out-of-range identifier
+    check: checked the validate_schema_ids recursion against RFC-0201's validate_col_type container arms
+    witness: the round-3 pseudocode recursed only on Type::Struct, so a struct wrapped in Option, Enum, Dvec or Dmat passed the check
+    outcome: a schema such as Option<Struct{65536}> was accepted; the round-4 pseudocode recurses through all five container types before any wire byte is read
+  - case: the error enum and error-notation list carry the new variant
+    check: compared RFC-0201's DcsError enum block and RFC-0127's error-notation list with Amendments 5 and 6
+    witness: the enum block listed twelve variants and called variant names the conformance interface; the error-notation list named eight codes
+    outcome: both omitted DCS_FIELD_ID_OUT_OF_RANGE while the amended pseudocode returned it; Amendments 5 and 6 now add it to each
+  - case: serializer refuses an out-of-range identifier
+    check: checked RFC-0201 serialize_struct's loop against Amendment 6's ordering sentence and pseudocode
+    witness: field_id 65536 with a differing schema_id hits the schema_id != field_id check first and returned DCS_INVALID_STRUCT
+    outcome: Amendment 6 states and shows the range test before the mismatch check, so the out-of-range identifier returns DCS_FIELD_ID_OUT_OF_RANGE
+  - case: serializer refuses an out-of-range identifier
+    check: read RFC-0127 Change 2's result-return-type note against Amendment 2's serializer signature and Amendment 5's error table
+    witness: the note says serialize_blob is the first DCS serialization function to return Result and that the only possible error on the serialization path is DCS_BLOB_LENGTH_OVERFLOW
+    outcome: an implementer reading RFC-0127 Change 2 alone was told serialize_struct is infallible and cannot return DCS_FIELD_ID_OUT_OF_RANGE; Amendment 2 now quotes the note and amends it to state serialize_struct returns Result and the serialization path has two possible errors
+  - case: schema declaring an out-of-range identifier
+    check: re-read Amendment 4's validate_schema_ids/validate_type_ids pseudocode and Amendment 6's validate_schema against RFC-0127's type recursion and RFC-0201's validate_col_type
+    witness: the round-4 pseudocode recursed over schema values with no depth argument and a bare _ => Ok(()) arm, and RFC-0201's validate_schema called validate_col_type with no depth bound
+    outcome: a deeply nested or recursive schema could exhaust the stack before the dispatcher's wire-progress guard ran, and the _ arm did not say it was leaf-only; Amendment 4 now bounds the walk at MAX_SCHEMA_DEPTH = 64 returning DCS_RECURSION_LIMIT_EXCEEDED and states the five container arms exhaust the schema-carrying variants, and Amendment 6 bounds RFC-0201's validate_schema the same way
+  - case: the revocation record canonical bytes use identifiers 1..=4
+    check: re-derived TV-0130-8 from crates/octo-protocol/src/revocation.rs canonical_unsigned_bytes, to_bytes and RFC-0957-A2 Rule R6
+    witness: TV-0130-8 paired identifier set 1..=5 with the canonical bytes, while canonical_unsigned_bytes encodes only fields 1..=4 and its expect message says 1..=4
+    outcome: the row named one body with another body's identifier set; it now states 1..=4 for the canonical unsigned bytes and 1..=5 for the full signed record, and §Conformance matches
+  - case: schema declaring an out-of-range identifier
+    check: re-read both depth-bound pseudocode blocks after round 6 and traced an Option<Option<...>> schema 100 levels deep through them
+    witness: the round-5 pseudocode checked depth only at validate_schema_ids/validate_schema_depth entry and passed depth unchanged in the Enum, Dvec, Dmat and Option arms, so a 100-deep Option chain never reached the check
+    outcome: the bound never fired for non-Struct container nesting; every container arm now passes depth + 1 and validate_type_ids/validate_col_type_depth check depth >= 64 at entry, so the 100-deep chain is refused before any wire byte is read
+  - case: schema declaring an out-of-range identifier
+    check: compared RFC-0127's dispatcher depth definition and RFC-0201's dispatch_field arms against Amendment 4's claim that MAX_SCHEMA_DEPTH is the same limit RFC-0127 sets
+    witness: a single field of type Option^64<u32> has dispatcher struct-frame depth 0 because only the Type::Struct arm increments depth, yet the amended validator refuses it at depth 64; a 63-nested-Struct schema with an Option leaf is at struct-frame depth 63 yet container depth 64 and is refused
+    outcome: the prose claimed the schema-side bound was the same limit and that validation only refused schemas the dispatcher could not deserialize; Amendment 4 now states the two measures differ, gives both examples, and RFC-0127 Change 7 and RFC-0201 contract item 3 are amended to name the separate schema-side return site
+objects_touched:
+  - the DCS struct field identifier
+  - the revocation record identifier set
+claims:
+  - claim: RFC-0126 §Struct states that a field_id not present in the schema causes TRAP(UNKNOWN_FIELD) without a bound
+    document: rfcs/draft/numeric/0130-dcs-field-identifier-range.md
+    authority: RFC-0126 §Struct
+    authority_quote: A field_id not present in the schema MUST cause a TRAP(UNKNOWN_FIELD).
+    document_quote: A field_id not present in the schema MUST cause a TRAP(UNKNOWN_FIELD).
+    measurement: read RFC-0126 §Struct and located the sentence verbatim
+  - claim: RFC-0127 §Change 13 returns DCS_INVALID_STRUCT for a field-id mismatch with no range test
+    document: rfcs/draft/numeric/0130-dcs-field-identifier-range.md
+    authority: rfcs/accepted/numeric/0127-dcs-blob-amendment.md
+    authority_quote: if wire_field_id != field.id { return Err(DCS_INVALID_STRUCT); }  // field ID mismatch
+    document_quote: if wire_field_id != field.id { return Err(DCS_INVALID_STRUCT); }  // field ID mismatch
+    measurement: read RFC-0127 §Change 13's dispatcher pseudocode and located the line verbatim
+  - claim: RFC-0201's Schema Validation paragraph lists column types and ascending identifiers as what validate_schema checks
+    document: rfcs/draft/numeric/0130-dcs-field-identifier-range.md
+    authority: rfcs/accepted/storage/0201-binary-blob-type-support.md
+    authority_quote: Validation checks that all column types are known DCS types and that field_ids are strictly ascending.
+    document_quote: that all column types are known DCS types and that field_ids are strictly ascending
+    measurement: read RFC-0201's Schema Validation for Dynamic Schemas section and located the sentence verbatim
+  - claim: RFC-0201's serialize_struct returns Result<Vec<u8>, DcsError> and writes a field identifier without a range test
+    document: rfcs/draft/numeric/0130-dcs-field-identifier-range.md
+    authority: rfcs/accepted/storage/0201-binary-blob-type-support.md
+    authority_quote: "fn serialize_struct(fields: &[(u32, Value)], schema: &[(u32, ColumnType)]) -> Result<Vec<u8>, DcsError> {"
+    document_quote: RFC-0201's `serialize_struct` writes a field identifier without a range test.
+    measurement: read RFC-0201's serialize_struct pseudocode and located the signature and loop verbatim
+  - claim: RFC-0127 Change 7 defines DCS_RECURSION_LIMIT_EXCEEDED only for dispatcher struct-frame depth, and RFC-0201's Dispatcher contract item 3 does the same
+    document: rfcs/draft/numeric/0130-dcs-field-identifier-range.md
+    authority: rfcs/accepted/numeric/0127-dcs-blob-amendment.md
+    authority_quote: Returned when `depth >= 64` in `deserialize_struct` (top-level call = depth 0).
+    document_quote: Its `DCS_RECURSION_LIMIT_EXCEEDED` row defines the condition solely as dispatcher struct-frame depth
+    measurement: read RFC-0127 Change 7's row and RFC-0201's Dispatcher contract item 3 and located both definitions verbatim
+sweep:
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Summary
+    asserts: the amendment also changes the serializer pseudocode, narrows the unknown/mismatch rules, and amends RFC-0201 prose
+    method: read the Summary after the edit
+    object: the DCS struct field identifier
+    rule_subject: the round-2 amendment set
+    qualifiers_present: "yes"
+    status: changed
+    note: names the new amendments and the serializer signature change
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 2
+    asserts: the serializer MUST, decoder MUST, schema rule and RFC-0126 serializer pseudocode change
+    method: read Amendment 2 and its new pseudocode block
+    object: the DCS struct field identifier
+    rule_subject: the round-2 amendment set
+    qualifiers_present: "yes"
+    status: changed
+    note: schema bullet now points at validate_schema/decoder, the serializer pseudocode returns Result with the range refusal, and the RFC-0127 Change 2 result-return-type note is quoted and amended to name two serialization errors
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 4
+    asserts: the dispatcher's wire-side test and the recursive schema-side refusal duty
+    method: read Amendment 4 against Amendment 6
+    object: the DCS struct field identifier
+    rule_subject: the round-2 amendment set
+    qualifiers_present: "yes"
+    status: changed
+    note: schema bullet assigns the refusal to validate_schema and the no-registration decoder path; the RFC-0127 pseudocode replacement adds the recursive schema check before the field loop; the validate_schema_ids pseudocode recurses through Struct, Enum, Dvec, Dmat and Option, carries a depth argument bounded at MAX_SCHEMA_DEPTH = 64, and its _ arm is stated to hold only primitive leaf types
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 6
+    asserts: RFC-0201 error enumeration, validate_schema, serialize_struct and their describing prose
+    method: read Amendment 6 in full
+    object: the DCS struct field identifier
+    rule_subject: the round-2 amendment set
+    qualifiers_present: "yes"
+    status: changed
+    note: adds validate_schema and serialize_struct pseudocode amendments and the three stale prose amendments; adds the RFC-0201 dispatch_struct pseudocode replacement with the wire bound test; adds the DcsError enum block replacement and the serializer range-test ordering; validate_schema now carries the same depth bound as Amendment 4
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 7
+    asserts: the unknown-field rule and the mismatch pseudocode and MED-2 bullet
+    method: read Amendment 7 in full
+    object: the DCS struct field identifier
+    rule_subject: the round-2 amendment set
+    qualifiers_present: "yes"
+    status: changed
+    note: new amendment narrowing both rules to identifiers inside 0..=65535
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Version History
+    asserts: v0.6.0 records the round-2 response
+    method: read the Version History table
+    object: the DCS struct field identifier
+    rule_subject: the round-2 amendment set
+    qualifiers_present: "yes"
+    status: changed
+    note: new 0.9.0 row added above 0.8.0
+  - site: rfcs/accepted/numeric/0126-deterministic-serialization.md §Struct serializer pseudocode
+    asserts: serialize_struct returns Vec<u8> with no refusal branch
+    method: read RFC-0126 §Struct's post-amendment expected text
+    object: the DCS struct field identifier
+    rule_subject: RFC-0130 Amendment 2's serializer refusal
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted file is not edited here; RFC-0130 Amendment 2 replaces this pseudocode normatively
+  - site: rfcs/accepted/numeric/0126-deterministic-serialization.md §Struct unknown-field rule
+    asserts: a field_id not present in the schema MUST cause TRAP(UNKNOWN_FIELD)
+    method: read RFC-0126 §Struct
+    object: the DCS struct field identifier
+    rule_subject: RFC-0130 Amendment 7's unknown-field rule
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted file is not edited here; RFC-0130 Amendment 7 narrows this rule to identifiers inside 0..=65535
+  - site: rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 13 mismatch pseudocode
+    asserts: wire_field_id != field.id returns DCS_INVALID_STRUCT with no range test
+    method: read RFC-0127 §Change 13
+    object: the DCS struct field identifier
+    rule_subject: RFC-0130 Amendment 7's mismatch rule
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted file is not edited here; RFC-0130 Amendment 7 adds the range test before the comparison
+  - site: rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 13 error-code bullet
+    asserts: a field ID mismatch returns DCS_INVALID_STRUCT
+    method: read RFC-0127 §Change 13's MED-2 bullet
+    object: the DCS struct field identifier
+    rule_subject: RFC-0130 Amendment 7's mismatch rule
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted file is not edited here; RFC-0130 Amendment 7 narrows it to identifiers inside the bound
+  - site: rfcs/accepted/storage/0201-binary-blob-type-support.md §validate_schema pseudocode
+    asserts: validate_schema checks ascending field_ids and column types only
+    method: read RFC-0201's validate_schema pseudocode
+    object: the DCS struct field identifier
+    rule_subject: RFC-0130 Amendment 6's schema validation duty
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted file is not edited here; RFC-0130 Amendment 6 adds the range refusal before the ascending check
+  - site: rfcs/accepted/storage/0201-binary-blob-type-support.md §serialize_struct pseudocode
+    asserts: serialize_struct returns Result and writes each field_id without a range test
+    method: read RFC-0201's serialize_struct pseudocode
+    object: the DCS struct field identifier
+    rule_subject: RFC-0130 Amendment 6's serializer duty
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted file is not edited here; RFC-0130 Amendment 6 adds the range refusal before the write
+  - site: rfcs/accepted/storage/0201-binary-blob-type-support.md §Implementation Phases validate_schema bullet
+    asserts: validate_schema returns DCS_INVALID_STRUCT for non-ascending field_ids
+    method: read the Implementation Phases bullet
+    object: the DCS struct field identifier
+    rule_subject: RFC-0130 Amendment 6's schema validation duty
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted file is not edited here; RFC-0130 Amendment 6 amends the bullet to add the out-of-range refusal
+  - site: rfcs/accepted/storage/0201-binary-blob-type-support.md §Implementation Phases 4GB bullet
+    asserts: all other DCS serializers return Vec<u8> directly; Blob is the first to return Result
+    method: read the bullet
+    object: the DCS struct field identifier
+    rule_subject: RFC-0130 Amendment 6's serializer duty
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted file is not edited here; RFC-0130 Amendment 6 amends this sentence for the struct serializer's Result
+  - site: rfcs/accepted/storage/0201-binary-blob-type-support.md §Schema Validation for Dynamic Schemas
+    asserts: validation checks column types and strictly ascending field_ids
+    method: read the Schema Validation for Dynamic Schemas paragraph
+    object: the DCS struct field identifier
+    rule_subject: RFC-0130 Amendment 6's schema validation duty
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted file is not edited here; RFC-0130 Amendment 6 adds the 0..=65535 bound to the list
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Test Vectors
+    asserts: TV-0130-8 states 1..=4 unsigned canonical bytes and 1..=5 full signed bytes
+    method: read the Test Vectors table and re-derived the revocation record identifier sets from revocation.rs
+    object: the DCS struct field identifier
+    rule_subject: the round-1 vector preconditions
+    qualifiers_present: "yes"
+    status: changed
+    note: round 5 corrects TV-0130-8 to distinguish the canonical unsigned bytes (1..=4) from the full signed record (1..=5)
+  - site: rfcs/accepted/storage/0201-binary-blob-type-support.md §dispatch_struct pseudocode
+    asserts: dispatch_struct compares wire_field_id with expected_id and returns DCS_INVALID_STRUCT with no range test
+    method: read RFC-0201's dispatch_struct pseudocode
+    object: the DCS struct field identifier
+    rule_subject: RFC-0130 Amendment 4/6 dispatcher range test
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted file is not edited here; RFC-0130 Amendment 6 replaces the comparison with the wire bound test before it
+  - site: rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 13 deserialize_struct schema check
+    asserts: deserialize_struct has no pre-read schema-identifier scan
+    method: read RFC-0127 §Change 13's deserialize_struct pseudocode
+    object: the DCS struct field identifier
+    rule_subject: RFC-0130 Amendment 4 schema-side refusal
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted file is not edited here; RFC-0130 Amendment 4 adds the recursive schema check before the field loop
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 5
+    asserts: two error-code tables gain DCS_FIELD_ID_OUT_OF_RANGE
+    method: read Amendment 5 in full
+    object: the DCS struct field identifier
+    rule_subject: the round-4 amendment set
+    qualifiers_present: "yes"
+    status: changed
+    note: adds the RFC-0127 error-notation paragraph amendment naming DCS_FIELD_ID_OUT_OF_RANGE
+  - site: rfcs/accepted/storage/0201-binary-blob-type-support.md §DcsError enum
+    asserts: DcsError enum lists twelve variants and the doc-comment requires all twelve
+    method: read RFC-0201's DcsError enum block and doc-comment
+    object: the DCS struct field identifier
+    rule_subject: RFC-0130 Amendment 6's error enum amendment
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted file is not edited here; RFC-0130 Amendment 6 replaces the enum block with thirteen variants including DCS_FIELD_ID_OUT_OF_RANGE
+  - site: rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 13 error-notation paragraph
+    asserts: enumerates eight dispatcher error codes and omits DCS_FIELD_ID_OUT_OF_RANGE
+    method: read RFC-0127 §Change 13's error-notation paragraph
+    object: the DCS struct field identifier
+    rule_subject: RFC-0130 Amendment 5's error-notation amendment
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted file is not edited here; RFC-0130 Amendment 5 adds DCS_FIELD_ID_OUT_OF_RANGE to the list
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Conformance
+    asserts: the revocation record is conformant with canonical unsigned identifiers 1..=4 and full signed identifiers 1..=5
+    method: read the Conformance list against TV-0130-8 and revocation.rs
+    object: the DCS struct field identifier
+    rule_subject: RFC-0130 §Amendment 2's identifier range
+    qualifiers_present: "yes"
+    status: changed
+    note: round 5 splits the revocation sentence into the unsigned and signed identifier sets
+  - site: rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 2 result return type note
+    asserts: serialize_blob is the first DCS serialization function to return Result and the only serialization error is DCS_BLOB_LENGTH_OVERFLOW
+    method: read RFC-0127's Change 2 note against Amendment 2's serializer signature
+    object: the DCS struct field identifier
+    rule_subject: RFC-0130 Amendment 2's serializer refusal
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted file is not edited here; RFC-0130 Amendment 2 quotes and amends this note
+  - site: rfcs/accepted/economics/0957-a2-revocation-authority-and-convergence.md §Rule R6 (the canonical bytes)
+    asserts: the canonical bytes are canonical_ser(record_unsigned) with the signature field excluded
+    method: read RFC-0957-A2 Rule R6 and located the record_unsigned definition
+    object: the revocation record identifier set
+    rule_subject: RFC-0130 §Test Vectors' canonical-bytes row
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted file is not edited here; it establishes that canonical bytes exclude signature, so identifiers are 1..=4
+  - site: crates/octo-protocol/src/revocation.rs §canonical_unsigned_bytes
+    asserts: canonical_unsigned_bytes encodes fields 1..=4 and to_bytes adds signature as field 5
+    method: read RevocationRecord::canonical_unsigned_bytes and to_bytes
+    object: the revocation record identifier set
+    rule_subject: RFC-0130 §Test Vectors' canonical-bytes row
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the implementation is not edited here; its expect messages and field constants match the corrected vector
+  - site: rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 7 DCS_RECURSION_LIMIT_EXCEEDED row
+    asserts: DCS_RECURSION_LIMIT_EXCEEDED is returned when depth >= 64 in deserialize_struct, counting struct frames only
+    method: read the error-table row / dispatcher-contract item in its Accepted file
+    object: the DCS struct field identifier
+    rule_subject: RFC-0130 Amendment 4's schema-side recursion limit
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted file is not edited here; RFC-0130 Amendment 4 quotes this row and amends it to add the schema-side container-nesting return site
+  - site: rfcs/accepted/storage/0201-binary-blob-type-support.md §Dispatcher contract item 3
+    asserts: the recursion depth limit counts one depth per dispatch_struct (Struct nesting) call, 64 total frames
+    method: read the error-table row / dispatcher-contract item in its Accepted file
+    object: the DCS struct field identifier
+    rule_subject: RFC-0130 Amendment 6's schema-side recursion limit
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted file is not edited here; RFC-0130 Amendment 6 quotes this item and amends it to state the dispatcher frame depth is separate from validate_schema container nesting
+defect_class: "A rule narrowed or added in one section while a sibling statement of the same fact keeps the old outcome, and a recursive pre-pass over schema values that carries no termination bound: the same defect class as a fix that leaves the contradiction standing in a second clause, extended to a new walk that does not inherit the wire-progress termination the dispatcher relies on. Round 6 adds a third shape of the same class: a bound that exists syntactically but is enforced at only one recursion entry and incremented on only one arm, so the paths it does not measure escape it. Round 7 adds a fourth shape: equating two bounds that count different things (container nesting versus struct frames), so the prose claims a limit admits what the pseudocode actually refuses."
+class_sweep:
+  - site: rfcs/accepted/numeric/0126-deterministic-serialization.md §Struct serializer pseudocode
+    method: read RFC-0126 §Struct's serializer definition against Amendment 2's serializer MUST and the Compatibility table
+    finding: the pseudocode is infallible while the MUST requires a refusal and the Compatibility table claims a Result signature
+    class: Substantive
+    disposition: superseded
+    disposition_note: Amendment 2 replaces the pseudocode with a Result-returning version.
+  - site: rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 13 error-code bullet
+    method: read RFC-0127 §Change 13's error rules against Amendment 2 and Amendment 5
+    finding: the mismatch rule and the MED-2 error bullet name no bound, so they still cover an out-of-range identifier
+    class: Substantive
+    disposition: superseded
+    disposition_note: Amendment 7 narrows both the pseudocode and the MED-2 bullet to in-bound identifiers.
+  - site: rfcs/accepted/storage/0201-binary-blob-type-support.md §Schema Validation for Dynamic Schemas
+    method: read RFC-0201's serializer and validation prose against Amendment 6
+    finding: the paragraph's validation list omits the upper bound and the serializer-signature sentence is left stale
+    class: Substantive
+    disposition: superseded
+    disposition_note: Amendment 6 amends the paragraph, the Implementation Phases bullets, and the serializer sentence.
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Compatibility
+    method: read the Compatibility table against the amended serializer text
+    finding: the serializer signature row already reads Result<Vec<u8>, DcsError>, matching the amended pseudocode
+    class: Substantive
+    disposition: not_an_instance
+    disposition_note: the table states the same Result signature the amended pseudocode now carries; no defect remains there
+  - site: rfcs/accepted/storage/0201-binary-blob-type-support.md §dispatch_struct pseudocode
+    method: read RFC-0201's dispatch_struct pseudocode against Amendment 4/6's MUST
+    finding: the pseudocode returns DCS_INVALID_STRUCT for an out-of-range wire identifier, with no bound test
+    class: Substantive
+    disposition: superseded
+    disposition_note: Amendment 6 quotes the comparison and replaces it with the bound test before it.
+  - site: rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 13 deserialize_struct schema check
+    method: read RFC-0127's deserialize_struct pseudocode against Amendment 4's schema-side MUST
+    finding: the pseudocode has no schema-side refusal and does not state nested schema scope
+    class: Substantive
+    disposition: superseded
+    disposition_note: Amendment 4 adds the recursive validate_schema_ids pseudocode before the field loop.
+  - site: rfcs/accepted/storage/0201-binary-blob-type-support.md §DcsError enum
+    method: read the enum block against Amendment 6's thirteen-code claim
+    finding: the normative enum listed twelve variants and omitted DCS_FIELD_ID_OUT_OF_RANGE
+    class: Substantive
+    disposition: superseded
+    disposition_note: Amendment 6 quotes the enum block and replaces it with thirteen variants.
+  - site: rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 13 error-notation paragraph
+    method: read the error-notation paragraph against the amended dispatcher pseudocode
+    finding: the enumerated codes omitted DCS_FIELD_ID_OUT_OF_RANGE
+    class: Substantive
+    disposition: superseded
+    disposition_note: Amendment 5 quotes the paragraph and adds DCS_FIELD_ID_OUT_OF_RANGE to the list.
+  - site: rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 2 result return type note
+    method: read RFC-0127 Change 2's serializer-return prose against Amendment 2's amended serialize_struct signature
+    finding: the note still says serialize_blob is the first Result-returning serializer and the only serialization error is DCS_BLOB_LENGTH_OVERFLOW
+    class: Substantive
+    disposition: superseded
+    disposition_note: Amendment 2 quotes the note and amends it to match serialize_struct and the second serialization error.
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Test Vectors
+    method: re-derived TV-0130-8 from RFC-0957-A2 Rule R6 and revocation.rs canonical_unsigned_bytes
+    finding: TV-0130-8 pairs identifier set 1..=5 with the revocation record's canonical bytes, which RFC-0957-A2 Rule R6 defines with signature excluded (1..=4)
+    class: Substantive
+    disposition: superseded
+    disposition_note: TV-0130-8 now states 1..=4 for the canonical unsigned bytes and 1..=5 for the full signed record, and §Conformance matches.
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 4
+    method: read validate_schema_ids/validate_type_ids against RFC-0127 type recursion and RFC-0201 validate_col_type
+    finding: the schema-side pre-pass recursed over schema values with no effective depth bound (initially none; then in round 5 only the Struct arm incremented depth) and an unexplained _ fallback arm
+    class: Substantive
+    disposition: superseded
+    disposition_note: Amendment 4 now bounds the walk at MAX_SCHEMA_DEPTH = 64 returning DCS_RECURSION_LIMIT_EXCEEDED, checks the bound at entry to both recursive functions, increments depth on every container arm, and states the five container arms exhaust the schema-carrying variants.
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Amendment 6
+    method: read the amended RFC-0201 validate_schema pseudocode against the recursive schema-walk it performs
+    finding: RFC-0201 validate_schema called validate_col_type recursively with no depth bound while Amendment 4 bounded its twin pre-pass; the round-5 bound also incremented depth only on the Struct arm
+    class: Substantive
+    disposition: superseded
+    disposition_note: Amendment 6 now carries the same depth bound via validate_schema_depth and validate_col_type_depth, incrementing depth on every container arm and checking it at entry.
+  - site: rfcs/draft/numeric/0130-dcs-field-identifier-range.md §Compatibility
+    method: read the Compatibility table against the round-5 corrected vector wording
+    finding: the row names identifiers 1..=5 for the revocation record bytes, which matches the full signed record the table row describes
+    class: Substantive
+    disposition: not_an_instance
+    disposition_note: the Compatibility row is titled "Revocation record bytes" and refers to the full record; only TV-0130-8 said "canonical bytes" with 1..=5, and that row is corrected
+  - site: rfcs/accepted/numeric/0127-dcs-blob-amendment.md §Change 7 DCS_RECURSION_LIMIT_EXCEEDED row
+    method: read RFC-0127 Change 7's recursion-limit row against the new schema-side return site in Amendment 4
+    finding: the error row defines DCS_RECURSION_LIMIT_EXCEEDED solely as dispatcher struct-frame depth >= 64 and names no schema-side return site
+    class: Substantive
+    disposition: superseded
+    disposition_note: Amendment 4 quotes the row and amends it to add the schema-side container-nesting condition.
+  - site: rfcs/accepted/storage/0201-binary-blob-type-support.md §Dispatcher contract item 3
+    method: read RFC-0201's dispatcher depth contract against validate_schema's new depth bound
+    finding: the contract item equates the depth limit with dispatch_struct frames and does not distinguish schema-side container nesting
+    class: Substantive
+    disposition: superseded
+    disposition_note: Amendment 6 quotes the item and amends it to state the dispatcher frame depth is separate and validation refuses container nesting 64 or more.
+surface_added:
+  - surface: RFC-0126 §Struct's serializer signature changes from Vec<u8> to Result<Vec<u8>, DcsError>
+    purpose: the serializer has a way to carry the range refusal as part of its return type, so a caller cannot ignore it
+    kind: other
+    bypass_attempted: tried leaving the infallible signature and stating the refusal only in prose; an implementer following the pseudocode would have no return channel for the refusal, and the Compatibility table would contradict the signature, so the pseudocode now returns Result
+  - surface: RFC-0126's unknown-field rule and RFC-0127's mismatch pseudocode and error-code bullet apply only to identifiers inside 0..=65535
+    purpose: an out-of-range wire identifier is refused as DCS_FIELD_ID_OUT_OF_RANGE and never reported as unknown or mismatched
+    kind: must
+    party: every conforming DCS decoder
+    party_holds: the wire field identifier and the schema's expected identifier
+    party_holds_object: the DCS struct field identifier
+    bypass_attempted: tried reading the old unknown-field rule as still covering 65536; Amendment 7 narrows it to an identifier inside 0..=65535 and places DCS_FIELD_ID_OUT_OF_RANGE before the comparison, so the older outcomes no longer apply
+  - surface: validate_schema refuses a schema declaring an identifier above 65535 at registration, and RFC-0127's decoder refuses one before reading the wire
+    purpose: the schema-side range refusal happens before any wire byte is read, with one consistent duty for both dispatchers
+    kind: must
+    party: every schema registry and decoder that accepts a struct schema
+    party_holds: the schema's declared field identifiers
+    party_holds_object: the DCS struct field identifier
+    bypass_attempted: tried assigning the schema check to dispatch_struct while it assumes a valid schema; the contradiction was resolved by registration-time validate_schema and the no-registration decoder path in RFC-0127, so no schema with an out-of-range identifier reaches a field comparison
+  - surface: RFC-0127 deserialize_struct checks the schema identifiers recursively before reading the wire
+    purpose: an out-of-range identifier declared at the top level or inside a nested struct schema is refused before any wire byte is read
+    kind: must
+    party: every conforming RFC-0127 dispatcher
+    party_holds: the struct schema including its nested struct schemas
+    party_holds_object: the DCS struct field identifier
+    bypass_attempted: tried declaring an out-of-range identifier only in a nested Type::Struct(inner_schema); validate_schema_ids recurses into inner schemas, so the nested case is refused before the field loop reads a byte
+  - surface: RFC-0127 deserialize_struct's schema check recurses through Struct, Enum, Dvec, Dmat and Option
+    purpose: a nested struct schema declaring an out-of-range identifier is refused before any wire byte is read through every container path validate_col_type recurses through
+    kind: must
+    party: every conforming RFC-0127 dispatcher
+    party_holds: the struct schema including its container-wrapped nested schemas
+    party_holds_object: the DCS struct field identifier
+    bypass_attempted: tried wrapping an out-of-range nested struct in Option::None so the inner schema is never reached at decode time; the recursive schema check inspects the declared schema before the wire is read, so the wrapped schema is refused
+  - surface: RFC-0201's DcsError enum gains DCS_FIELD_ID_OUT_OF_RANGE as a variant
+    purpose: the error code the amended pseudocode returns is a declared variant of the conformance-interface enum
+    kind: error_variant
+    bypass_attempted: tried matching only the enum's doc-comment list while leaving the variant set at twelve; Amendment 6 replaces the enum block itself, so the variant is part of the conformance interface
+  - surface: RFC-0127 §Change 2's result-return-type note states serialize_struct also returns Result and names two serialization errors
+    purpose: the RFC-0127 serializer note agrees with the amended RFC-0126 serializer signature and error table
+    kind: other
+    bypass_attempted: tried reading the note's "only possible error on the serialization path" as covering serialize_blob alone; the note speaks of the serialization path and of other serialization functions in RFC-0126, so it would contradict serialize_struct; Amendment 2 now amends it explicitly
+  - surface: Amendment 4's schema-side recursion stops at MAX_SCHEMA_DEPTH = 64 container levels with DCS_RECURSION_LIMIT_EXCEEDED, counts every container arm, and is stated to be stricter than the dispatcher's struct-frame limit
+    purpose: the pre-pass over schema values terminates even when the schema nests or recurses through any container, and its refusal is defined independently of the dispatcher frame count
+    kind: must
+    party: every conforming RFC-0127 dispatcher and every schema validator
+    party_holds: the declared schema tree, its nesting depth and its container variants
+    party_holds_object: the DCS struct field identifier
+    bypass_attempted: tried Option^64<u32> (dispatcher frame depth 0) and 63 nested Structs plus an Option leaf (frame depth 63); the amended pre-pass refuses both at container depth 64 before any wire byte is read, so a caller cannot rely on the dispatcher frame limit to admit them
+  - surface: Amendment 6's RFC-0201 validate_schema carries the same container-nesting depth bound via validate_schema_depth and validate_col_type_depth, and Dispatcher contract item 3 states it is separate from struct-frame depth
+    purpose: the registration-time schema walk also terminates on deeply nested or recursive schemas
+    kind: must
+    party: every schema registry that accepts a struct schema
+    party_holds: the declared schema tree and its nesting depth
+    party_holds_object: the DCS struct field identifier
+    bypass_attempted: tried registering Option^64<u32> or 63 nested Structs plus an Option leaf, and tried reading the dispatcher contract item 3 limit as admitting them; validate_col_type_depth increments depth on every container arm and checks it at entry, so validate_schema refuses both before storing the schema
+  - surface: TV-0130-8 and §Conformance state 1..=4 for the revocation record's canonical unsigned bytes and 1..=5 for its full signed bytes
+    purpose: the vector names the body whose identifier set it states
+    kind: other
+    bypass_attempted: tried reading the row as describing the full signed record; the row says canonical bytes and RFC-0957-A2 Rule R6 defines canonical bytes with signature excluded, so the row now names both encodings with their identifier sets
+conflicts_checked:
+  - rule: RFC-0126 §Struct's unknown-field TRAP(UNKNOWN_FIELD) rule
+    verdict: compatible
+    note: narrowed by Amendment 7 to identifiers inside the bound
+    counterexample: tried presenting a wire identifier of 65536 to a schema expecting 1 and reading the result as UNKNOWN_FIELD; Amendment 7 requires DCS_FIELD_ID_OUT_OF_RANGE before any schema lookup, and the old rule now covers identifiers inside 0..=65535 only, so the two do not both apply
+  - rule: RFC-0201's dispatch_struct assumption of a valid schema
+    verdict: compatible
+    note: registration-time validate_schema supplies the valid schema
+    counterexample: tried calling dispatch_struct with an unvalidated out-of-range schema; RFC-0201 requires validate_schema at registration, and RFC-0127's deserialize_struct has no registration step so it refuses such a schema itself before reading the wire; after the amendment no path both assumes a valid schema and accepts an out-of-range one
+  - rule: RFC-0957-A2 Rule R6's canonical-bytes definition (signature excluded)
+    verdict: compatible
+    note: TV-0130-8 now distinguishes the unsigned canonical bytes (1..=4) from the full signed record (1..=5)
+    counterexample: tried reading TV-0130-8's canonical bytes as the full record (1..=5); Rule R6 excludes signature and revocation.rs canonical_unsigned_bytes encodes 1..=4, so the row would name the wrong body; it now names both
+divergence:
+  answer: "no"
+  evidence: "Two implementations reading the amended RFC-0130 reach the same outcome for every identifier: 0..=65535 is admitted and encoded as u32_be; above 65535 is refused with DCS_FIELD_ID_OUT_OF_RANGE by the serializer and by every decoder, before any schema lookup, and never as unknown or mismatched. Where the schema-side refusal is described, both RFC-0201's registration-time validate_schema and RFC-0127's decoder refuse the same schema before any wire byte is read, and both stop at depth 64 with DCS_RECURSION_LIMIT_EXCEEDED. The revocation record's identifier set is fixed by RFC-0957-A2 Rule R6 and revocation.rs: 1..=4 in the canonical unsigned bytes, 1..=5 with signature."
+out_of_scope:
+  - site: rfcs/accepted/numeric/0126-deterministic-serialization.md §DCS Serialization Errors
+    reason: this round adds no error row; DCS_FIELD_ID_OUT_OF_RANGE was added by Amendment 5 in v0.4.0

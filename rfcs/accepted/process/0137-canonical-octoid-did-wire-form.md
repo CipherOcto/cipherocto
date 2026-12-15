@@ -1,6 +1,6 @@
 ---
 title: "RFC-0137: The Canonical OctoID DID Wire Form (Amendment)"
-status: Draft
+status: Accepted
 version: 0.3.0
 created: 2026-12-11
 updated: 2026-12-15
@@ -21,7 +21,7 @@ related:
 
 ## Status
 
-Draft (2026-12-11), v0.3.0. The document has never been published; its
+Accepted (2026-12-15), v0.3.0. The document has never been published; its
 Version History records the revisions of it.
 
 > **Note:** This is an **in-place amendment** to RFC-0009

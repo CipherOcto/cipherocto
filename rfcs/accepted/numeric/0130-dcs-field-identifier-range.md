@@ -1,6 +1,6 @@
 ---
 title: "RFC-0130: DCS Field Identifier Range (Amendment)"
-status: Draft
+status: Accepted
 version: 0.11.0
 created: 2026-12-11
 updated: 2026-12-15
@@ -19,7 +19,7 @@ related:
 
 ## Status
 
-Draft (2026-12-11), v0.11.0.
+Accepted (2026-12-15), v0.11.0.
 
 > **Note:** This is an **in-place amendment** to RFC-0126. It does NOT renumber.
 > It proposes to widen RFC-0126 §Struct's field-identifier range from

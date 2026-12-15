@@ -573,8 +573,8 @@ review step in four places — the list above, and three inside the fenced
 template region below: its RFC Process list, its RFC Author Flow and §RFC
 Acceptance Process — and none of the four states a duration of its own. Only
 the list above is prose a reader can follow to a section; the other three sit
-inside the fenced template region, which stays open past all three of them and
-closes 400 lines later, so a pointer added there would render as code. That
+inside the fenced template region, which opens at the template and stays open
+past all three of them, so a pointer added there would render as code. That
 over-long fence is a defect of this document and not of this edit.
 
 **Template:**

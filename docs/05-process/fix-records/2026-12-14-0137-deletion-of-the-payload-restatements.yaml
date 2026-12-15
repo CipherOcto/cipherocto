@@ -4,15 +4,16 @@
 # ELECTED a payload, and it was right about which payload the tree produces. It
 # did not reach the defect underneath: the payload is stated in a dozen places
 # and defined in one. This record states the mechanism that removes the twelve
-# statements the corpus does not need, and keeps the one it does.
+# restatements the corpus does not need, and keeps the one it does.
 id: 2026-12-14-0137-deletion-of-the-payload-restatements
 kind: mechanism
 
 object: >
-  Every statement of an OctoID identity DID's payload outside RFC-0010
-  §Algorithms `mint` — eight in RFC-0009, one in RFC-0011 and three in
+  Every restatement of an OctoID identity DID's payload outside RFC-0010
+  §Algorithms `mint` — seven statements and one row that rejects an alternative
+  in RFC-0009, one statement in RFC-0011 and three in
   RFC-0985 — and the citation that replaces each of them: RFC-0010 §Algorithms
-  `mint` at eight of the nine, RFC-0010's vectors at one, RFC-0873 Rule F5 with
+  `mint` at six of the nine, RFC-0010's vectors at one, RFC-0873 Rule F5 with
   RFC-0976 Rule G2 at one, and nothing at the ninth, which is deleted outright.
   Two documents stating one fact
   are two copies, and a copy drifts: the eleven Accepted documents RFC-0137
@@ -24,7 +25,7 @@ acceptance: >
   statement of its own — with one named exception, RFC-0137 §Amendment 8, whose
   site is a rejected alternative rather than a statement of where the payload
   lives: it is deleted and nothing replaces it, because the election it rejects
-  is RFC-0976's and the amendment names that elsewhere. The population is the twelve statements, of which
+  is RFC-0976's and the amendment names that elsewhere. The population is the twelve sites, of which
   three are applied in this batch — RFC-0985 is a Draft this batch owns — and
   nine are applied by RFC-0137 when a human promotes it, which is what
   BLUEPRINT §What requires an RFC requires of an amendment to an Accepted
@@ -77,11 +78,11 @@ closure:
     end to end rather than searched, because its statements are not all
     spellings of one string — one is an expected value, one is a table cell,
     one is a comment, one is a rejected alternative — and a search for the
-    payload's text finds its eight statements only if it is told every spelling
+    payload's text finds its eight sites only if it is told every spelling
     they use. Second, the payload's three spellings were searched over `rfcs/`
     — the multibase form, the base58btc form and the phrase naming the
-    domain-separated hash — which yields RFC-0009's eight, RFC-0011's one and
-    RFC-0985's three, and RFC-0137's quotations of the texts it deletes.
+    domain-separated hash — which yields eight sites in RFC-0009, one in RFC-0011 and three in
+    RFC-0985, and RFC-0137's quotations of the texts it deletes.
     Third, the documents RFC-0009 and RFC-0010 name as their neighbours were
     read for a second statement of the same payload in other words, the
     documents that name a spelling as canonical were followed to the document
@@ -96,9 +97,9 @@ closure:
     where the payload lives, and it is false once the document it names stops
     stating it.
   result: >
-    Eighteen places. Twelve are the statements themselves: eight in RFC-0009,
-    one in RFC-0011 and three in RFC-0985, and those twelve are this closure's
-    members. Six more are reached by the derivation and are not members:
+    Eighteen places. Twelve are the restatements themselves: seven statements
+    and one rejected row in RFC-0009, one in RFC-0011 and three in RFC-0985,
+    and those twelve are this closure's members. Six more are reached by the derivation and are not members:
     RFC-0009's phase checklist item, which names the form and no payload;
     RFC-0137's own evidence measurements, which measure the deleted text rather
     than restate the payload; the two length-range sentences, in RFC-0985 and in
@@ -149,16 +150,17 @@ closure:
     - rfcs/draft/networking/0985-the-configuration-carrier.md §C7.1, the length-range sentence and its RFC-0873 citation
     - rfcs/draft/networking/0985-the-configuration-carrier.md §Dependencies, the RFC-0137 row
   layers:
-    - layer: the eight RFC-0009 statements, applied by RFC-0137 §Amendments 1 to 4 and 7 to 8
+    - layer: RFC-0009's seven statements and its rejected row, applied by RFC-0137 §Amendments 1 to 4, 7 and 8
       binds: >
-        each statement is deleted, and eight of the nine are replaced by a
+        each site is deleted, and eight of the nine are replaced by a
         citation of RFC-0010 §Algorithms `mint` and, where the site's subject is
-        the form a boundary stores, RFC-0976 Rule G2 — except the two whose
-        subject is elsewhere, which cite RFC-0010's vectors and RFC-0873 Rule F5
-        respectively. The section that carries it keeps its subject and loses its
-        payload.
-        A human applies the amendment, so the statements stand until then, which
-        is the state BLUEPRINT §What requires an RFC requires.
+        the form a boundary stores, RFC-0976 Rule G2 — except two: the TV-1 line
+        is replaced by a pointer to RFC-0010's own vectors, and the Note is
+        replaced by RFC-0873 Rule F5 with RFC-0976 Rule G2. The rejected row is
+        deleted and nothing replaces it. The section that carries each site keeps
+        its subject and loses its payload.
+        A human applies the amendment, so the restatements stand until then,
+        which is the state BLUEPRINT §What requires an RFC requires.
       implementations:
         - rfcs/accepted/process/0009-identity-management.md §Identity Key Format
         - rfcs/accepted/process/0009-identity-management.md §Key Generation
@@ -618,18 +620,19 @@ class_sweep:
       amendment
     class: a second statement of the payload, in a document this batch does not edit
     disposition: out_of_scope
-  - site: rfcs/accepted/networking/0873-did-string-forms-and-migration.md:133 §One key, four strings
+  - site: rfcs/accepted/networking/0873-did-string-forms-and-migration.md:133, :142, :261, :284, :436 and :990
     method: >
       read RFC-0873's motivation, because a document that compares forms has to
       say what each carries
     finding: >
       an instance of this class, and out of scope: the table states each of four
       producers' payloads and the section says all four are live, while RFC-0976
-      Rule G2 retires two of them; RFC-0137 §Statements records it as corrected by
-      its own in-place amendment
+      Rule G2 retires two of them, and the diagram, the forms table, the algorithm
+      block and the vector each repeat the canonical payload; RFC-0137
+      §Statements records it as corrected by its own in-place amendment
     class: a second statement of the payload, in a document this batch does not edit
     disposition: out_of_scope
-  - site: rfcs/accepted/process/0010-canonical-did-codec.md:9 §Status
+  - site: rfcs/accepted/process/0010-canonical-did-codec.md:9 and :27
     method: >
       read RFC-0010 for a statement about where the wire form's definition lives,
       because the document this batch cites must not itself defer
@@ -641,7 +644,7 @@ class_sweep:
       amendment
     class: a deferral to a document this batch empties, in a document this batch does not edit
     disposition: out_of_scope
-  - site: rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md:127 §The two forms are syntactically identical
+  - site: rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md:35, :115, :127, :262, :319 and :383
     method: >
       searched every Accepted Networking RFC that states the canonical form for
       a second statement of the payload, which is how a document this batch does
@@ -649,20 +652,23 @@ class_sweep:
     finding: >
       an instance of this class, and out of scope: the section states the
       `mint` formula beside the signature form's and says both payloads are 32
-      bytes, and the enum comment at :319 spells the formula again; RFC-0137
-      §Statements records it as corrected by its own in-place amendment
+      bytes, its §Summary and §Motivation state it too at :35 and :115, the
+      diagram at :262 and the code block at :383 spell the formula again, and the
+      enum comment at :319 does too; RFC-0137 §Statements records it as corrected
+      by its own in-place amendment
     class: a second statement of the payload, in a document this batch does not edit
     disposition: out_of_scope
-  - site: rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md:295
+  - site: rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md:295, :393, :628, :677 and :709
     method: >
       read the Accepted Networking RFCs that write a DID out in full, because an
       argument about a recipient recovers the DID's form and therefore its
       payload
     finding: >
       an instance of this class, and out of scope: the sentence writes the
-      canonical DID as base58btc of a hash of a key, and the same rendering
-      appears again at :393; RFC-0137 §Statements records it as corrected by its
-      own in-place amendment
+      canonical DID as base58btc of a hash of a key at :295, the rendering
+      appears again at :393, and the derivation is described in prose at :628,
+      :677 and :709; RFC-0137 §Statements records it as corrected by its own
+      in-place amendment
     class: a second statement of the payload, in a document this batch does not edit
     disposition: out_of_scope
   - site: rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md:543
@@ -750,10 +756,12 @@ class_sweep:
       a hash of the key, which is the payload stated in prose rather than as a
       formula, and read each hit for whether it says WHICH bytes
     finding: >
-      no instance: each says the DID is one BLAKE3 hash of the key rendered one
-      base58btc way, and none states the domain-separation label or the
-      truncation, so the bytes they describe are not the payload's and nothing
-      can be minted from them; two implementations cannot differ on them either,
+      no instance: nine sites in two shapes. Five — 0975:145, 0975:432, 0976:146,
+      0976:555 and 0976:773 — say the derivation is one BLAKE3 hash of the key plus
+      one base58btc encode; the other four — 0871:209, 0871:264, 0957-a2:344 and
+      0975:459 — say only that the DID is a hash of the key. None of the nine
+      states the domain-separation label or the truncation, so the bytes they
+      describe are not the payload's and nothing can be minted from them; two implementations cannot differ on them either,
       because a reader who applies them literally gets a different hash from the
       one RFC-0010 derives. Rule G3 states the
       derivation, and RFC-0137 §Statements states the line and why the count
@@ -843,11 +851,11 @@ class_sweep:
       codec's requirement and points at the section for the range
 
 surface_added:
-  - surface: a citation in each of the eight RFC-0009 and RFC-0011 sites it replaces — RFC-0010 §Algorithms `mint` at six of them, RFC-0010's vectors at one, RFC-0873 Rule F5 with RFC-0976 Rule G2 at one
+  - surface: a citation in each of the eight sites it replaces — RFC-0010 §Algorithms `mint` at six of them, RFC-0010's vectors at one, RFC-0873 Rule F5 with RFC-0976 Rule G2 at one
     purpose: >
       every site that used to state the payload now names the one definition
       instead, which is the whole of the amendment's effect on them. What it adds
-      is a dependency: twelve sites across three documents now point at a
+      is a dependency: eleven sites across three documents now point at a
       document none of them restates, so a change there reaches them and
       a reader who cannot open it cannot learn the payload from the site
     kind: other
@@ -922,10 +930,10 @@ sweep_method: >
   LIVES was read, because the payload can be moved by a sentence that states no
   bytes at all. A site found by one route was then looked for by the others, and
   the eleven Accepted sites appear in no spelling search at all: three routes were
-  needed to enumerate twelve statements and six near-misses.
+  needed to enumerate twelve sites and six near-misses.
 
 objects_touched:
-  - the identity DID's payload as stated in eight places in RFC-0009, one in RFC-0011 and three in RFC-0985
+  - the identity DID's payload as stated in seven places in RFC-0009, one in RFC-0011 and three in RFC-0985
   - the citation each removed statement is replaced by
   - RFC-0985's identity-string sentence, which the genesis preimage's input bytes are fixed by
   - the tree's one mint, which no edit in this batch touches
@@ -933,9 +941,9 @@ objects_touched:
 
 sweep:
   - site: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md §Summary
-    asserts: the amendment deletes nine statements and cites one definition, and the defect is that RFC-0009 states the payload at all
-    method: read the section and counted its statements against the twelve the closure holds
-    object: the identity DID's payload as stated in eight places in RFC-0009, one in RFC-0011 and three in RFC-0985
+    asserts: the amendment deletes nine sites and cites one definition, and the defect is that RFC-0009 states the payload at all
+    method: read the section and counted its sites against the twelve the closure holds
+    object: the identity DID's payload as stated in seven places in RFC-0009, one in RFC-0011 and three in RFC-0985
     rule_subject: the rule that one fact has one home
     qualifiers_present: "yes"
     status: changed
@@ -963,7 +971,7 @@ sweep:
       the table is new in this revision. It is the record of the residual and the
       reason the amendment's acceptance ranges over its own population
   - site: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md §Amendments
-    asserts: nine amendments delete the eight RFC-0009 statements and RFC-0011's one, each replaced by a citation, and the section quotes the text it deletes
+    asserts: "nine amendments delete RFC-0009's seven statements and its rejected row and RFC-0011's one: eight of the nine sites are replaced by a citation -- six of them RFC-0010 §Algorithms mint, one RFC-0010's vectors, one RFC-0873 Rule F5 with RFC-0976 Rule G2 -- and the ninth is deleted outright, and the section quotes the text it deletes"
     method: read the nine against the members of the closure and confirmed each member is reached by exactly one
     object: the citation each removed statement is replaced by
     rule_subject: the rule that one fact has one home
@@ -993,7 +1001,7 @@ sweep:
   - site: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md §Evidence
     asserts: four measurements of the deleted text, none of them a vector for the payload
     method: read each measurement and confirmed it measures a string the deleted statement produces
-    object: the identity DID's payload as stated in eight places in RFC-0009, one in RFC-0011 and three in RFC-0985
+    object: the identity DID's payload as stated in seven places in RFC-0009, one in RFC-0011 and three in RFC-0985
     rule_subject: the rule that one fact has one home
     qualifiers_present: "yes"
     status: changed
@@ -1003,7 +1011,7 @@ sweep:
   - site: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md §Compatibility
     asserts: the payload moves from RFC-0009 to RFC-0010 §Algorithms `mint` and the stored form is RFC-0976's
     method: read the table row by row against the closure's members
-    object: the identity DID's payload as stated in eight places in RFC-0009, one in RFC-0011 and three in RFC-0985
+    object: the identity DID's payload as stated in seven places in RFC-0009, one in RFC-0011 and three in RFC-0985
     rule_subject: the rule that one fact has one home
     qualifiers_present: "yes"
     status: changed
@@ -1014,7 +1022,7 @@ sweep:
   - site: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md §Status
     asserts: the amendment deletes and cites and writes no statement of its own, and it changes no byte sequence
     method: read the note and compared its three claims with the nine amendments and with the tree
-    object: the identity DID's payload as stated in eight places in RFC-0009, one in RFC-0011 and three in RFC-0985
+    object: the identity DID's payload as stated in seven places in RFC-0009, one in RFC-0011 and three in RFC-0985
     rule_subject: the rule that one fact has one home
     qualifiers_present: "yes"
     status: changed
@@ -1056,7 +1064,7 @@ sweep:
   - site: rfcs/accepted/process/0009-identity-management.md §Identity Key Format
     asserts: the DID's format is the prefix plus multibase(z) of the raw 32 bytes, with an example
     method: read the bullet and measured the example's payload
-    object: the identity DID's payload as stated in eight places in RFC-0009, one in RFC-0011 and three in RFC-0985
+    object: the identity DID's payload as stated in seven places in RFC-0009, one in RFC-0011 and three in RFC-0985
     rule_subject: the rule that one fact has one home
     qualifiers_present: "yes"
     status: changed
@@ -1067,7 +1075,7 @@ sweep:
   - site: rfcs/accepted/process/0009-identity-management.md §Key Generation
     asserts: step 3 computes the DID as the prefix plus multibase(z)
     method: read the step in the list and its neighbours
-    object: the identity DID's payload as stated in eight places in RFC-0009, one in RFC-0011 and three in RFC-0985
+    object: the identity DID's payload as stated in seven places in RFC-0009, one in RFC-0011 and three in RFC-0985
     rule_subject: the rule that one fact has one home
     qualifiers_present: "yes"
     status: changed
@@ -1078,7 +1086,7 @@ sweep:
   - site: rfcs/accepted/process/0009-identity-management.md §Verification
     asserts: the Note under the steps argues that the comparison between the DID's bytes and the key is implicit
     method: read the Note and the step it is about
-    object: the identity DID's payload as stated in eight places in RFC-0009, one in RFC-0011 and three in RFC-0985
+    object: the identity DID's payload as stated in seven places in RFC-0009, one in RFC-0011 and three in RFC-0985
     rule_subject: the rule that one fact has one home
     qualifiers_present: "yes"
     status: changed
@@ -1090,7 +1098,7 @@ sweep:
   - site: rfcs/accepted/process/0009-identity-management.md TV-1
     asserts: the expected value is a DID built from the raw key and the round trip returns the raw key
     method: read the vector's expected lines and its input stanza
-    object: the identity DID's payload as stated in eight places in RFC-0009, one in RFC-0011 and three in RFC-0985
+    object: the identity DID's payload as stated in seven places in RFC-0009, one in RFC-0011 and three in RFC-0985
     rule_subject: the rule that one fact has one home
     qualifiers_present: "yes"
     status: changed
@@ -1100,7 +1108,7 @@ sweep:
   - site: rfcs/accepted/process/0009-identity-management.md §Identity Struct
     asserts: the id field's comment states the payload
     method: read the struct's field comments
-    object: the identity DID's payload as stated in eight places in RFC-0009, one in RFC-0011 and three in RFC-0985
+    object: the identity DID's payload as stated in seven places in RFC-0009, one in RFC-0011 and three in RFC-0985
     rule_subject: the rule that one fact has one home
     qualifiers_present: "yes"
     status: changed
@@ -1110,7 +1118,7 @@ sweep:
   - site: rfcs/accepted/process/0009-identity-management.md TV-3
     asserts: the audience_did input line states the payload and the expected root is derived from it
     method: read the vector's input line and its expected line
-    object: the identity DID's payload as stated in eight places in RFC-0009, one in RFC-0011 and three in RFC-0985
+    object: the identity DID's payload as stated in seven places in RFC-0009, one in RFC-0011 and three in RFC-0985
     rule_subject: the rule that one fact has one home
     qualifiers_present: "yes"
     status: changed
@@ -1123,7 +1131,7 @@ sweep:
   - site: rfcs/accepted/process/0009-identity-management.md §Role/Authority Coverage Table
     asserts: the Node Identity row's cell states the payload
     method: read the row and compared it with the table's other rows
-    object: the identity DID's payload as stated in eight places in RFC-0009, one in RFC-0011 and three in RFC-0985
+    object: the identity DID's payload as stated in seven places in RFC-0009, one in RFC-0011 and three in RFC-0985
     rule_subject: the rule that one fact has one home
     qualifiers_present: "yes"
     status: changed
@@ -1133,7 +1141,7 @@ sweep:
   - site: rfcs/accepted/process/0009-identity-management.md §Alternatives Considered
     asserts: the Hash(public_key) as ID row rejects the hash form as violating pairwise unlinkability
     method: read the row and RFC-0009 §Capability Keys, which derives a capability key per audience and channel
-    object: the identity DID's payload as stated in eight places in RFC-0009, one in RFC-0011 and three in RFC-0985
+    object: the identity DID's payload as stated in seven places in RFC-0009, one in RFC-0011 and three in RFC-0985
     rule_subject: the rule that one fact has one home
     qualifiers_present: "yes"
     status: changed
@@ -1144,7 +1152,7 @@ sweep:
   - site: rfcs/accepted/process/0009-identity-management.md §Implementation Phases
     asserts: the phase item names the canonical wire form and a companion line names the fixture directory
     method: read the item and the directory it names
-    object: the identity DID's payload as stated in eight places in RFC-0009, one in RFC-0011 and three in RFC-0985
+    object: the identity DID's payload as stated in seven places in RFC-0009, one in RFC-0011 and three in RFC-0985
     rule_subject: the rule that one fact has one home
     qualifiers_present: "yes"
     status: changed
@@ -1155,7 +1163,7 @@ sweep:
   - site: rfcs/accepted/process/0011-octo-cli-substrate.md §Subcommand Taxonomy
     asserts: item 2 constructs the CLI's Did as the prefix plus base32 of the key's public bytes
     method: read the ADD surface's items and the newtype it declares
-    object: the identity DID's payload as stated in eight places in RFC-0009, one in RFC-0011 and three in RFC-0985
+    object: the identity DID's payload as stated in seven places in RFC-0009, one in RFC-0011 and three in RFC-0985
     rule_subject: the rule that one fact has one home
     qualifiers_present: "yes"
     status: changed
@@ -1305,7 +1313,7 @@ sweep:
       unchanged by this batch and recorded as a residual. Its own amendment
       deletes the formula and keeps the field-to-form rule, which is the part of
       the section this batch cites
-  - site: rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md §the recipient argument
+  - site: rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md, the recipient argument
     asserts: the canonical DID written out as base58btc of a hash of a key, to show a recipient cannot be recovered from it
     method: read the sentence and its repetition at :393, at the line RFC-0137 records
     object: the eleven Accepted documents that restate the payload and are corrected by their own amendments
@@ -1449,24 +1457,27 @@ out_of_scope:
       out of scope for the same reason. The holder DID comment states the payload
       and attributes it to RFC-0009; its own amendment deletes it and cites
       RFC-0010 §Algorithms `mint`
-  - site: rfcs/accepted/networking/0873-did-string-forms-and-migration.md:133
+  - site: rfcs/accepted/networking/0873-did-string-forms-and-migration.md:133, :142, :261, :284, :436 and :990
     reason: >
       out of scope for the same reason, and it carries a second defect its own
       amendment has to reach: the four-producer table's statement that all four
       are live contradicts RFC-0976 Rule G2, so the correction there is not only a
       citation
-  - site: rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md:127
+  - site: rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md:35, :115, :127, :262, :319 and :383
     reason: >
       out of scope for the same reason. The section states the mint formula beside
-      the signature form's and says both payloads are 32 bytes, and the enum
-      comment at :319 spells the formula again; its own amendment deletes both and
-      cites RFC-0010 §Algorithms `mint`
-  - site: rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md:295
+      the signature form's and says both payloads are 32 bytes, its §Summary and
+      §Motivation state it too at :35 and :115, the diagram at :262 and the code
+      block at :383 spell the formula again, and the enum comment at :319 does
+      too; its own amendment deletes the formula at each site and cites RFC-0010
+      §Algorithms `mint`
+  - site: rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md:295, :393, :628, :677 and :709
     reason: >
       out of scope for the same reason. The sentence writes the canonical DID out
-      in full, as base58btc of a hash of a key, and the rendering appears again at
-      :393; its own amendment replaces the rendering with the name and the
-      citation
+      in full at :295, as base58btc of a hash of a key, the rendering appears
+      again at :393, and the derivation is described in prose at :628, :677 and
+      :709; its own amendment replaces each rendering with the name and each
+      prose derivation with a citation
   - site: rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md:543
     reason: >
       out of scope for the same reason, and the sharpest of the eleven. The vector's
@@ -1498,7 +1509,7 @@ out_of_scope:
       corpus does not produce; its own amendment deletes the payload and the
       arithmetic and cites RFC-0010 §Algorithms `mint` for the bytes and RFC-0873 for
       the spellings
-  - site: rfcs/accepted/process/0010-canonical-did-codec.md:9
+  - site: rfcs/accepted/process/0010-canonical-did-codec.md:9 and :27
     reason: >
       out of scope for the same reason, and it is the clearest deferral among them: the
       document the batch cites as the definition says RFC-0009 supplies the

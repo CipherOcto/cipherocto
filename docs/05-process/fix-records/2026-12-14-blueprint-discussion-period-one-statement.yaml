@@ -6,7 +6,8 @@
 # all three before this edit. What this edit removes is four echoes of one of
 # those numbers — three in `docs/BLUEPRINT.md` and one in
 # `docs/07-developers/rfc-0011-pr-description.md` — and what it adds is a
-# pointer from each of those sites to where the rule lives.
+# pointer from each of the two sites a reader can follow to where the rule
+# lives.
 id: 2026-12-14-blueprint-discussion-period-one-statement
 kind: editorial
 
@@ -17,16 +18,20 @@ object: >
 
 acceptance: >
   After this edit the rule has one home, `rfcs/README.md` §3. Discussion Period,
-  and no governing process document states a duration of its own.
+  and no governing process document states the review period's duration of its
+  own.
   `docs/BLUEPRINT.md` names the review step in four places — the process list
   above, and, inside the fenced template region, its RFC Process list, its RFC
   Author Flow and §RFC Acceptance Process — and none of the four states a
   duration. The process list carries a pointer to that section, and the
   acceptance criteria in `docs/07-developers/rfc-0011-pr-description.md` point
   there and state no number. The other three are inside the fenced template
-  region, which stays open past all three and closes 400 lines later, so a
-  pointer added to any of them would render as code; they are recorded below as
-  unreachable until that defect is fixed, and this edit does not fix it. The property is therefore: no two governing process documents
+  region, which opens at `docs/BLUEPRINT.md:582` and closes at `:1587` — the last
+  of the three is the RFC Author Flow at `:1562`-`:1568`, whose review step is at
+  `:1565`, 22 lines before the close — so a pointer added to any of them would
+  render as code; they are
+  recorded below as unreachable until that defect is fixed, and this edit does
+  not fix it. The property is therefore: no two governing process documents
   give different durations for one review, and every pointer this edit leaves
   where a reader can follow it resolves to the section that states the rule.
   Accepted RFCs that record the window a review they ran took are outside the
@@ -83,10 +88,10 @@ sweep:
     status: changed
     note: >
       the parenthetical is removed and no pointer is added: the block is the
-      second of the four places this document names the review step, it sits
-      inside the fenced template region, which stays open past all three template
-      sites and closes 400 lines later, so a line added there renders as code
-      rather than as a pointer. The block is also
+      second of the four places this document names the review step, it sits at
+      `docs/BLUEPRINT.md:919`-`:925`, inside the fenced region that opens at `:582`
+      and closes at `:1587`, so a line added there renders as code rather than as a
+      pointer. The block is also
       a second copy of the process list, and this edit does not merge the two
       copies — that is BLUEPRINT's own defect and a separate question
   - site: docs/BLUEPRINT.md, the RFC Author Flow list
@@ -145,7 +150,7 @@ sweep:
       followed up or closed, not the minimum a review has to run for. The two
       numbers happen to be equal and they mean different things, so this one stays
       where it is
-  - site: "rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:484, 0012-audit-substrate.md:481, 0206-v34-value-transfer-canonicalization.md:9, 0011-caveat-form-amendment.md:103 and :129, 0958-zk-capability-subclass.md:50 and :63, 0853-overlay-cryptography.md:785, 0957-capability-token-format.md:1136, 0959-ask-settlement-chain.md:926 and :999, 0960-v37-vault-balance-projection-substrate.md:876, 0960-v36-burn-event-dqa-migration.md:577, 0965-v21-payment-caveat-asset-binding.md:590, 0959-v28-settlement-cost-dqa-migration.md:575, 0105-v35-payment-caveat-asset-generality.md:762, 0009-identity-management.md:721"
+  - site: "rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:484, 0012-audit-substrate.md:481, 0206-v34-value-transfer-canonicalization.md:9, 0011-caveat-form-amendment.md:103 and :129, 0958-zk-capability-subclass.md:50, :63 and :1402, 0853-overlay-cryptography.md:785, 0957-capability-token-format.md:1136, 0959-ask-settlement-chain.md:844, :926 and :999, 0960-v37-vault-balance-projection-substrate.md:25 and :876, 0960-v36-burn-event-dqa-migration.md:577, 0965-v21-payment-caveat-asset-binding.md:590, 0959-v28-settlement-cost-dqa-migration.md:575, 0105-v35-payment-caveat-asset-generality.md:762, 0009-identity-management.md:721"
     asserts: >-
       the window a review ran for, or was required to run — a checklist item, a
       promotion trail, a maintainer approval note, a document's own promotion
@@ -160,13 +165,21 @@ sweep:
       most record a review that happened — "promoted to Accepted, 7-day review",
       "acceptance promotion (7-day minimum per BLUEPRINT.md)" — which is evidence
       about a past review; 0206:9 restates the window as a promotion criterion of
-      its own; and 0011-caveat:103 records that the window was NOT held and was
-      waived, which is the same two documents disagreeing about their own review
-      rather than a statement of the rule. None of them fixes the period for
+      its own; and 0011-caveat:103 records that the window was NOT held, with the
+      waiver stated at :129 — a record that no window ran rather than a statement
+      of the rule. None of them fixes the period for
       another document, which is what the property forbids. They are Accepted documents this
-      edit does not reach, and several cite a section whose number this edit
-      removed, so after it they cite a section that points at the README: the
-      chain resolves, one hop longer than each said. Whether a record should cite
+      edit does not reach. Four of them — 0008:484, 0206:9, 0011-caveat:103 and
+      0960-v37:25 — cite `BLUEPRINT.md`'s RFC Process section (three with
+      `§RFC Process`, and 0960-v37:25 as "BLUEPRINT.md RFC process") and now land
+      on the section whose paragraph points at the README, so their chain resolves
+      one hop longer than it said.
+      Four others — 0012:481, 0958:50, 0958:63 and 0958:1402 — cite `§RFC
+      Acceptance Process`, which is inside the fenced region and carries neither
+      the number nor a pointer, so after this edit their chain resolves to nothing
+      at all. That is a consequence of this edit for those four, and it is
+      recorded rather than repaired, because the repair is either closing BLUEPRINT's fence
+      or amending those Accepted RFCs, and this edit does neither. Whether a record should cite
       the rule it relied on or the section that states it is a question for those
       documents' own amendments, not for this one
   - site: "rfcs/accepted/process/0011-octo-cli-substrate.md:1203 and 0011-b-reputation-subcommands.md:587"
@@ -189,7 +202,7 @@ sweep:
       defect of those documents and of BLUEPRINT's own §RFC list, and the fix is
       their own amendments' and a separate one; it is flagged here rather than
       edited, because neither document is one this edit touches
-  - site: "rfcs/accepted/storage/0205-stoolap-fork-stability.md:122, economics/0949-enterprise-sso.md:312 and :593, economics/0968-reputation-registry.md:285 and :930, economics/0955-model-liquidity-layer.md:927, economics/0960-grand-design-vaults-capabilities-reservations.md:198, economics/0963-resource-shard-routing.md:221 and :417"
+  - site: "rfcs/accepted/storage/0205-stoolap-fork-stability.md:122, proof-systems/0958-zk-capability-subclass.md:770, :1117 and :1403, process/0009-identity-management.md:750, process/0011-a-audit-subcommands.md:645, economics/0949-enterprise-sso.md:312 and :593, economics/0968-reputation-registry.md:285, :930, :2580 and :2639, economics/0955-model-liquidity-layer.md:927, economics/0960-grand-design-vaults-capabilities-reservations.md:198, economics/0963-resource-shard-routing.md:221 and :417, economics/0965-capability-extension-format.md:457 and :475"
     asserts: a seven-day period that is not a review — a CVE bypass window, a refresh-token lifetime, a suspension grace period, a governance latency, a drain timeout
     method: the same sweep read each hit; these are the ones whose seven days are a different mechanism, and each was read to confirm it
     object: the discussion period a review has to run for
@@ -199,7 +212,25 @@ sweep:
     note: >
       unchanged: the token matches and the object does not. They are recorded
       because a search for the number returns them and a reader of this record
-      should not have to run it again to find out why they are not echoes
+      should not have to run it again to find out why they are not echoes.
+      Three Draft RFCs hold the token as an unrelated period too —
+      `0001-mission-lifecycle.md:99` (an IN_REVIEW status update),
+      `0740-sharded-consensus-protocol.md:235` (a fraud-proof window) and
+      `0415-alignment-control-mechanisms.md:214` (a model-upgrade cadence). The
+      `docs/` trees hold it in eight top-level directories — 95 lines over 44
+      files, outside `docs/05-process/fix-records/`, `docs/reviews/` and
+      `docs/BLUEPRINT.md`: chapter docs in
+      `01-foundation`, `03-technology`, `04-tokenomics`, `07-developers` and
+      `use-cases`, and working records in `audits`, `plans` and `research`. The
+      chapter docs are not process statements, and the governance chapter is the
+      one that needs saying: its Proposal Parameters table sets a 7-day minimum
+      discussion period for governance proposals, which is a different process
+      from the RFC review this record is about. Some plans and audits restate the
+      RFC review window as a reminder or a record, and none of them is the rule's
+      home: a non-normative document stating the window fixes no period for
+      another document, which is what the property forbids. The Draft class is
+      named here by file and line because there are three of them; the `docs/`
+      hits are recorded by directory rather than site by site
 
 # The pointer was verified by reading the heading it names rather than by a gate:
 # `rfcs/README.md:154` is titled "3. Discussion Period", and the repository's

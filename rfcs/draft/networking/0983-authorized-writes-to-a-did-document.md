@@ -1,9 +1,9 @@
 ---
 title: "RFC-0983: Authorized Writes to a DID Document"
 status: Draft
-version: 0.2.2
+version: 0.8.0
 created: 2026-12-10
-updated: 2026-12-11
+updated: 2026-12-15
 authors:
   - CipherOcto Core Team
 related:
@@ -19,7 +19,7 @@ related:
 
 ## Status
 
-Draft (2026-12-11), v0.2.1.
+Draft (2026-12-15), v0.8.0.
 
 ## Authors
 
@@ -31,7 +31,7 @@ Draft (2026-12-11), v0.2.1.
 
 ## Summary
 
-Specify the authorization every write to a DID document carries, so that an
+Specify the authorization every document-content write to a DID document carries, so that an
 identity's **root key** decides what its document may contain, and so that a
 **derived operational key** can be published as a verification method and
 subsequently admitted by a dispatcher.
@@ -42,22 +42,29 @@ document carries no artifact that could carry an authorization. This RFC
 specifies the missing surface. It adds a key-holder proof to the write path,
 makes the **storage boundary** the enforcement point, gives a verification
 method the provenance that RFC-0979's epoch discipline needs in order to be
-checkable at all, and closes the two ways an unauthorized write currently
-succeeds.
+checkable at all, and closes the two unauthenticated document-content write
+paths, `register` and `register_in_chain`. The third write to a document row,
+the identity-level `DidRegistry::revoke`, is recorded as a scoped exclusion
+(§W4, Q7).
 
-The proof reuses RFC-0975's existing construction — `IdentityProof`,
-`ProofPurpose`, `request_context`, `resolve_actor` — with **no new
-cryptography and no parallel abstraction**. What is new is the write contract
-and the checks that contract obliges.
+The proof reuses the existing construction — RFC-0976's `IdentityProof`,
+`ProofPurpose` and `identity_proof_body`, RFC-0975's `resolve_actor` boundary,
+and the landed `request_context` helper — with **no new cryptography and no
+parallel abstraction**. What is new is the write contract and the checks that
+contract obliges.
 
 ## Dependencies
 
 **Requires:**
 
-- RFC-0975 — the key-holder proof construction this RFC applies unchanged.
-- RFC-0976 — the derived-identity rules the proof is verified under.
-- RFC-0010 — `DidDocument` and `VerificationMethod`, both of which this RFC
-  extends.
+- RFC-0975 — the key-holder proof boundary and Rules P1, P2 and P3; its
+  §Data Structures and §Algorithms delegate the proof's construction and
+  verification to RFC-0976.
+- RFC-0976 — the derived-identity rules and the proof's construction:
+  `IdentityProof`, `ProofPurpose`, `identity_proof_body`, and B1, B2 and B3.
+- RFC-0010 — the DID codec, the `DidDocument` and `VerificationMethod`
+  definitions, and the `DidRegistry` and `DidRegistryError` definitions this RFC
+  amends to the landed shapes (§Algorithms).
 - RFC-0009 — the algorithm registry a proof's algorithm is dispatched through.
 
 **Optional:**
@@ -73,29 +80,29 @@ and the checks that contract obliges.
 
 ## Design Goals
 
-| Goal | Target                                                                                | Metric                                                                                                                     |
-| ---- | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| G1   | No document write succeeds without the identity's root key                            | Zero successful unauthorized writes in a test that forges one                                                              |
-| G2   | The enforcement point is the boundary that stores, not only the handler above it      | A direct `DidRegistry::register` call without a proof is refused, and so is a direct `DidRegistry::register_in_chain` call |
-| G3   | RFC-0979's epoch monotonicity is checkable from the document for every retained epoch | A write that regresses or resurrects an epoch is refused                                                                   |
-| G4   | No write can persist a document that cannot subsequently be read                      | An over-bound write is refused rather than persisted                                                                       |
-| G5   | No new cryptographic construction                                                     | Zero new primitives; `IdentityProof` and `request_context` reused                                                          |
+| Goal | Target                                                                                | Metric                                                                                                                               |
+| ---- | ------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| G1   | No document-content write succeeds without the identity's root key                    | Zero successful unauthorized document-content writes in a test that forges one; `revoke` is a scoped exclusion (§W4, Q7)             |
+| G2   | The enforcement point is the boundary that stores, not only the handler above it      | A direct `DidRegistry::register` call with `None` authorization is refused, and so is a direct `DidRegistry::register_in_chain` call |
+| G3   | RFC-0979's epoch monotonicity is checkable from the document for every retained epoch | A write that regresses or resurrects an epoch is refused                                                                             |
+| G4   | No write can persist a document that cannot subsequently be read                      | An over-bound write is refused rather than persisted                                                                                 |
+| G5   | No new cryptographic construction                                                     | Zero new primitives; `IdentityProof` and `request_context` reused                                                                    |
 
 ## Motivation
 
 ### What is missing, measured
 
-Four facts, each read from source rather than from RFC-0979's account of them.
+Seven facts, each read from source rather than from RFC-0979's account of them.
 
-| #   | Fact                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Where                                                                                                                                              |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| F1  | `RegisterRequest` carries `canonical_did`, `public_key` and `revoked`, and **no key-holder proof**. `RevokeRequest` in the same module carries `revoker_public_key` and `revoker_proof: IdentityProof`                                                                                                                                                                                                                                                                                   | `crates/octo-identity-resolver-node/src/handlers/registration.rs` §Request payload for `IDENTITY_REGISTER`, §Request payload for `IDENTITY_REVOKE` |
-| F2  | `RegisterRequest::document()` builds its document with `..Default::default()`, so `verification_methods` is **always empty**. It is the only `DidDocument` producer inside the workspace                                                                                                                                                                                                                                                                                                 | same module, §Construct the `DidDocument`                                                                                                          |
-| F3  | `DidDocument` carries `public_key`, `revoked`, `service_endpoints`, `controllers`, `verification_methods` and `capability_delegations`. It has **no authorization, signature or proof field**                                                                                                                                                                                                                                                                                            | `crates/octo-ident/src/registry.rs` §DID document                                                                                                  |
-| F4  | `StoolapDidRegistry::register` checks only that `doc.public_key` equals the key passed, then rewrites all four rich columns **wholesale**. It calls no method-set validation                                                                                                                                                                                                                                                                                                             | `crates/octo-ident-storage/src/did_registry.rs` §`impl DidRegistry for StoolapDidRegistry`                                                         |
-| F5  | `check_key_binding` admits a signing key only when it is an **unrevoked verification method** of `from_did`'s document, and it runs only inside `if let Some(registry)`                                                                                                                                                                                                                                                                                                                  | `crates/octo-protocol/src/dispatch.rs` §`check_key_binding`, §`verify_all`                                                                         |
-| F6  | **No node crate attaches a registry.** The only two callers of `with_key_registry` are an integration-test target and the dispatcher's own test module                                                                                                                                                                                                                                                                                                                                   | `crates/octo-protocol/src/dispatch.rs`, `crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs`                                           |
-| F7  | **`DidRegistry` has two write methods, and the shipped storage overrides both independently.** `register` and `register_in_chain` are separate trait items with separate bodies in `StoolapDidRegistry`: each re-derives the hash, re-encodes all four rich columns, re-runs the `SELECT` and re-checks `revoked`. The trait's **default** `register_in_chain` forwards to `register`, so an implementation that overrides only `register` has one write path — the shipped one does not | `crates/octo-ident/src/registry.rs` §`DidRegistry`, `crates/octo-ident-storage/src/did_registry.rs` §`impl DidRegistry for StoolapDidRegistry`     |
+| #   | Fact                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Where                                                                                                                                              |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| F1  | `RegisterRequest` carries `canonical_did`, `public_key` and `revoked`, and **no key-holder proof**. `RevokeRequest` in the same module carries `revoker_public_key` and `revoker_proof: IdentityProof`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `crates/octo-identity-resolver-node/src/handlers/registration.rs` §Request payload for `IDENTITY_REGISTER`, §Request payload for `IDENTITY_REVOKE` |
+| F2  | `RegisterRequest::document()` builds its document with `..Default::default()`, so `verification_methods` is **always empty**. It is the only non-test producer of a `DidDocument` for registration inside the workspace                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | same module, §Construct the `DidDocument`                                                                                                          |
+| F3  | `DidDocument` carries `public_key`, `revoked`, `service_endpoints`, `controllers`, `verification_methods` and `capability_delegations`. It has **no authorization, signature or proof field**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `crates/octo-ident/src/registry.rs` §DID document                                                                                                  |
+| F4  | `StoolapDidRegistry::register` checks only that `doc.public_key` equals the key passed, then rewrites all four rich columns **wholesale**. It calls no method-set validation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `crates/octo-ident-storage/src/did_registry.rs` §`impl DidRegistry for StoolapDidRegistry`                                                         |
+| F5  | `check_key_binding` admits a signing key only when it is an **unrevoked verification method** of `from_did`'s document, and it runs only inside `if let Some(registry)`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `crates/octo-protocol/src/dispatch.rs` §`check_key_binding`, §`verify_all`                                                                         |
+| F6  | **No node crate attaches a registry.** The only two callers of `with_key_registry` are an integration-test target and the dispatcher's own test module                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `crates/octo-protocol/src/dispatch.rs`, `crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs`                                           |
+| F7  | **`DidRegistry` has three methods that write a document row, and the shipped storage overrides the two document-content write methods independently.** `register` and `register_in_chain` are separate trait items with separate bodies in `StoolapDidRegistry`: each re-derives the hash, re-encodes all four rich columns, re-runs the `SELECT` and re-checks `revoked`. The third, `revoke`, writes the identity-level `revoked` flag with no proof parameter and is outside this RFC's write contract (Q7). The trait's **default** `register_in_chain` forwards to `register`, so an implementation that overrides only `register` has one content write path — the shipped one does not | `crates/octo-ident/src/registry.rs` §`DidRegistry`, `crates/octo-ident-storage/src/did_registry.rs` §`impl DidRegistry for StoolapDidRegistry`     |
 
 F7 is the fact this RFC's first revision missed, and it changes the shape of the
 fix. A specification that names `register` as _the_ enforcement point leaves
@@ -103,6 +110,14 @@ fix. A specification that names `register` as _the_ enforcement point leaves
 that invokes it directly bypasses W1, W4, W5 and W7 entirely, because the
 authorization parameter would be attached to the other method. **§W4.1 closes it
 by requiring one enforcement body rather than two.**
+
+`DidRegistry::revoke` is a third write to the row, but not a document-content
+write: it sets the identity-level `revoked` flag from the key alone and carries
+no proof. It is governed by the revocation proof path (`RevokeRequest`'s proof
+under `cipherocto/identity-revoke/v1`), and a direct call to `DidRegistry::revoke`
+bypasses that handler check. This RFC does not change `revoke`'s signature and
+does not close that storage-boundary gap; Q7 records it as a scoped exclusion,
+and neither W4 nor G1 is a claim about it.
 
 F1 and F4 compose into the exposure: an identity's root public key is public, so
 a caller who learns it satisfies `register`'s only check. RFC-0979 records that
@@ -136,16 +151,15 @@ a verifier holding the id cannot recover the name, so an epoch encoded in the
 name cannot be read back out. A method's id is therefore not a place to put an
 epoch.
 
-The consequence is sharper than RFC-0979 records. RFC-0979's R3 says a retired
-epoch is retained as a verification method carrying `revoked_at`, and says
-"MUST NOT reuse a retired epoch" is "checkable against the epochs still
-retained and unverifiable for the ones evicted". That understates it. **A method
-whose `derivation` is `None` leaves the rule unverifiable even for retained
-epochs**, because nothing in the document says which epoch that method belongs
-to: a verifier holding `{current, retired}` cannot order the two, and cannot
-tell whether the current key is epoch 3 or epoch 9. That is exactly the state
+RFC-0979's R3 now records the same consequence: a `VerificationMethod` whose
+`derivation` is `None` leaves the rule unverifiable for retained epochs too,
+because nothing in the document says which epoch that method belongs to — a
+verifier holding `{current, retired}` cannot order the two, and cannot tell
+whether the current key is epoch 3 or epoch 9. That is exactly the state
 `VerificationMethod::signature_validity()` reports as
-`SignatureValidity::Undecidable` rather than guessing.
+`SignatureValidity::Undecidable` rather than guessing. RFC-0979 identifies the
+provenance field as the missing carrier and records that no path populates it
+(RFC-0979's Q5).
 
 So publishing a method is not sufficient to make R3 satisfiable. The method has
 to carry its provenance — which the type now carries — and this RFC specifies
@@ -175,7 +189,7 @@ RFC-0979's Q5 already got wrong once by naming a mission as its carrier.
 ### Roles
 
 1. **Identity holder** — the party holding an identity's root private key. The
-   only actor that may authorize a write to that identity's document. Stable
+   only actor that may authorize a document-content write to that identity's document. Stable
    identifier: the canonical DID derived from the root public key. Assumed by
    whoever holds the key; not revocable by any other role in this RFC.
 2. **Publisher** — the party that submits a write request. Carries the holder's
@@ -188,9 +202,10 @@ RFC-0979's Q5 already got wrong once by naming a mission as its carrier.
    verifies the proof, derives the identity, refuses a mismatch, and mediates
    through the write coordinator.
 4. **Storage boundary** — the write path of `DidRegistry`. The enforcement
-   point. `DidRegistry` exposes **two** write methods (F7), and §W4.1 requires
-   them to share **one** enforcement body: it re-verifies the proof, validates the
-   method set, enforces the epoch rules and persists.
+   point. `DidRegistry` exposes **two document-content** write methods (F7), and
+   §W4.1 requires them to share **one** enforcement body: it re-verifies the
+   proof, validates the method set, enforces the epoch rules and persists. The
+   identity-level `DidRegistry::revoke` is outside this contract (§W4, Q7).
 5. **Dispatcher** — `check_key_binding`. Reads a stored document and decides
    admission. Does **not** re-verify authorization; §W8 states why, and what it
    costs.
@@ -199,24 +214,26 @@ RFC-0979's Q5 already got wrong once by naming a mission as its carrier.
 
 ### Authorities
 
-| Action                                      | Granting role     | Scope               | Expiry               | Audit trail                                         |
-| ------------------------------------------- | ----------------- | ------------------- | -------------------- | --------------------------------------------------- |
-| Authorize a write to an identity's document | Identity holder   | write, own document | permanent, key-bound | the proof itself, plus the persisted document       |
-| Verify a write's authorization              | Storage boundary  | none — it verifies  | stateless            | the refusal, which names the identity and the check |
-| Admit a signer                              | Dispatcher        | none — it reads     | stateless            | the `SignerBinding` variant returned                |
-| Mediate a write across instances            | Write coordinator | write, one shard    | election-bounded     | the WAL append                                      |
+| Action                                                       | Granting role     | Scope               | Expiry               | Audit trail                                         |
+| ------------------------------------------------------------ | ----------------- | ------------------- | -------------------- | --------------------------------------------------- |
+| Authorize a document-content write to an identity's document | Identity holder   | write, own document | permanent, key-bound | the proof itself, plus the persisted document       |
+| Verify a write's authorization                               | Storage boundary  | none — it verifies  | stateless            | the refusal, which names the identity and the check |
+| Admit a signer                                               | Dispatcher        | none — it reads     | stateless            | the `SignerBinding` variant returned                |
+| Mediate a write across instances                             | Write coordinator | write, one shard    | election-bounded     | the WAL append                                      |
 
 ### Role transitions
 
-| Transition                | Trigger                           | Deterministic? | Side effects                        | Signing requirement         |
-| ------------------------- | --------------------------------- | -------------- | ----------------------------------- | --------------------------- |
-| Holder authorizes a write | a document state is chosen        | yes            | none until the write lands          | root key, over the document |
-| Document is persisted     | either write method accepts       | yes            | the four rich columns are rewritten | already discharged          |
-| Method is retired         | a write marks `revoked_at`        | yes            | the method stops being admitted     | root key, over the document |
-| Epoch is retired          | a write omits or revokes a method | yes            | the epoch leaves the document       | root key, over the document |
+| Transition                | Trigger                             | Deterministic? | Side effects                        | Signing requirement         |
+| ------------------------- | ----------------------------------- | -------------- | ----------------------------------- | --------------------------- |
+| Holder authorizes a write | a document state is chosen          | yes            | none until the write lands          | root key, over the document |
+| Document is persisted     | either content write method accepts | yes            | the four rich columns are rewritten | already discharged          |
+| Method is retired         | a write marks `revoked_at`          | yes            | the method stops being admitted     | root key, over the document |
+| Epoch is retired          | a write omits or revokes a method   | yes            | the epoch leaves the document       | root key, over the document |
 
 There is no transition that grants a second party authority over an identity's
-document, and no role that may write one without the root key's proof.
+document content, and no role that may write document content without the root
+key's proof. The identity-level revocation transition (`DidRegistry::revoke`) is
+outside this contract; §W4 and Q7 record its storage-boundary gap.
 
 ### Out-of-scope roles
 
@@ -229,17 +246,23 @@ document, and no role that may write one without the root key's proof.
   §W3's single-purpose choice would have to change if one is added.
 - **Key custody** — `CustodyPosture` describes where a key lives. RFC-0009 owns
   it; this RFC neither reads nor enforces it.
+- **The identity-level revocation transition (`DidRegistry::revoke`)** — it
+  writes the identity-level `revoked` flag under the revocation proof path
+  (`RevokeRequest`, `cipherocto/identity-revoke/v1`), and a direct call to
+  `DidRegistry::revoke` is not authenticated at the storage boundary. This RFC
+  does not change `revoke`'s signature and does not close that gap; Q7 records
+  it as a scoped exclusion.
 
 ### Role/Authority Coverage Table
 
-| Role              | Identifier                                      | Authority Scope     | Lifecycle                                           | Source/Ref           |
-| ----------------- | ----------------------------------------------- | ------------------- | --------------------------------------------------- | -------------------- |
-| Identity holder   | canonical DID from the root key                 | write, own document | key-bound; a rotated root is a different identity   | RFC-0976 B1, Rule G1 |
-| Publisher         | the request's carried root key                  | submit only         | stateless — it holds no authority of its own        | RFC-0975 Rule P1     |
-| Resolver boundary | `RegisterHandler`                               | none — it verifies  | stateless with justification: a validating function | this RFC §W4         |
-| Storage boundary  | `DidRegistry::register` and `register_in_chain` | none — it verifies  | stateless with justification: a validating function | this RFC §W4, §W4.1  |
-| Dispatcher        | `check_key_binding`                             | none — it reads     | stateless with justification: a lookup              | this RFC §W8         |
-| Write coordinator | RFC-0862's elected writer                       | write, one shard    | election-bounded                                    | RFC-0862             |
+| Role              | Identifier                                                                              | Authority Scope     | Lifecycle                                           | Source/Ref           |
+| ----------------- | --------------------------------------------------------------------------------------- | ------------------- | --------------------------------------------------- | -------------------- |
+| Identity holder   | canonical DID from the root key                                                         | write, own document | key-bound; a rotated root is a different identity   | RFC-0976 B1, Rule G1 |
+| Publisher         | the request's carried root key                                                          | submit only         | stateless — it holds no authority of its own        | RFC-0975 Rule P1     |
+| Resolver boundary | `RegisterHandler`                                                                       | none — it verifies  | stateless with justification: a validating function | this RFC §W4         |
+| Storage boundary  | `DidRegistry::register` and `register_in_chain` (content writes; `revoke` excluded, Q7) | none — it verifies  | stateless with justification: a validating function | this RFC §W4, §W4.1  |
+| Dispatcher        | `check_key_binding`                                                                     | none — it reads     | stateless with justification: a lookup              | this RFC §W8         |
+| Write coordinator | RFC-0862's elected writer                                                               | write, one shard    | election-bounded                                    | RFC-0862             |
 
 ## Specification
 
@@ -273,18 +296,21 @@ one of them becomes a bypass through the other.
 
 ### Data Structures
 
-**The write authorization.** A new type in `octo-ident`, carrying the purpose
-and the proof. It is not stored in the document (§W2 explains why it cannot be).
+**The write authorization.** A new type in `octo-ident`, carrying the proof. It
+is not stored in the document (§W2 explains why it cannot be).
 
 ```rust
 /// The authorization a write to a DID document carries.
 pub struct DocumentWriteAuthorization {
-    /// The registered purpose this write is made under.
-    pub purpose: ProofPurpose,
     /// The root key's proof over the document being written.
     pub proof: IdentityProof,
 }
 ```
+
+The purpose is **not** a field of this type. `write_document` supplies the
+constant `document_write_purpose()` itself, so a caller cannot hand in a
+different registered purpose and have the proof accepted under it; a proof made
+under any other purpose fails verification under the mandated constant (W3).
 
 **The domain and the purpose.** Both are constants, and both are new:
 
@@ -299,9 +325,11 @@ pub fn document_write_purpose() -> ProofPurpose {
 }
 ```
 
-**The method's provenance.** `VerificationMethod` gains one field. It is a
-single `Option` rather than two independent ones so that a purpose without an
-epoch, or an epoch without a purpose, is unrepresentable:
+**The method's provenance.** `VerificationMethod` already carries the
+`derivation: Option<OperationalKeyProvenance>` field in the landed type; this
+RFC specifies what a writer populates in it and adds no field. It is a single
+`Option` rather than two independent ones so that a purpose without an epoch,
+or an epoch without a purpose, is unrepresentable:
 
 ```rust
 pub struct VerificationMethod {
@@ -341,8 +369,9 @@ document_write_context(doc) = request_context(DOCUMENT_WRITE_DOMAIN, document_bo
 where `document_body` is the **DCS** encoding of the document — never borsh.
 DCS is the substrate's canonicalizer for signed bytes and RFC-0126 forbids JSON
 in cryptographic proofs; borsh is the _storage_ encoding, and putting a storage
-encoding inside a signed body would invert the layering. `request_context` is
-RFC-0975's, unchanged.
+encoding inside a signed body would invert the layering. `request_context` is the
+landed helper in `crates/octo-ident/src/derived_identity.rs`; no Accepted RFC
+defines it (RFC-0985 records the same gap), and this RFC uses it unchanged.
 
 **`document_body` covers every field.** A field the body omits is a field an
 attacker may alter without invalidating the proof, so the encoding is a DCS
@@ -368,21 +397,58 @@ landed type's declared order, because §`document_body` assigns each field its i
 at its declaration index.
 
 > **The exact byte layout of `document_body` is not pinned by this revision.**
+> The encodings of `collection`, of the `derivation` present-or-absent pair
+> (`purpose` and `key_epoch`) and of the method fields are not byte-fixed here,
+> so two implementations are **not** yet guaranteed to produce one byte string.
 > §Test Vectors states what is pinned and what is outstanding, and this RFC
-> does not claim a document-level vector it has not computed.
+> does not claim a document-level vector it has not computed. Pinning the layout
+> is Q1 and a condition on leaving Draft.
+
+**Relationship to RFC-0010's data structures and trait.** RFC-0010 (v1.7)
+defines `DidDocument` with `public_key`, `revoked`, `chain_depth`,
+`chain_parent`, `verification_method`, `authentication` and `assertion_method`,
+and defines `VerificationMethod` as an enum (`Ed25519 { public_key: [u8; 32] }`,
+`Bls12381 { public_key: [u8; 48] }`). The landed document type in
+`crates/octo-ident/src/registry.rs` has `public_key`, `revoked`,
+`service_endpoints`, `controllers`, `verification_methods` and
+`capability_delegations`, and its `VerificationMethod` is the six-field struct
+in `crates/octo-ident/src/rich_document.rs` that the `document_body` above
+encodes. The two definitions differ. RFC-0010 also defines a `DidRegistry`
+trait (`register(&self, canonical_did: &WireDid, document: &DidDocument)`,
+`resolve`, `revoke(&self, canonical_did: &WireDid)`, `list`) and a
+`DidRegistryError` enum (`AlreadyRevoked(String)`, `UnknownDid(String)`,
+`Storage(String)`), while the landed trait takes the `public_key` and
+chain-scoped form and its error enum carries the unit `AlreadyRevoked`,
+`UnknownDid`, `HashMismatch` and `Storage(String)` variants. **This RFC amends
+RFC-0010's `DidDocument`, `VerificationMethod`, `DidRegistry` and
+`DidRegistryError` definitions to the landed shapes and to the signatures,
+error variants and enums this RFC adds**: RFC-0010's seven fields,
+`VerificationMethod` enum, trait methods and error enum are not what the tree
+implements or what `document_body` signs, and an implementation MUST NOT
+construct `document_body` from RFC-0010's structures. RFC-0862 (Accepted)
+reproduces RFC-0010's v1.5 `DidDocument` shape in its §Specification; the
+amendment to the document structures extends to that reproduction, and RFC-0862
+is not otherwise edited here. Until this RFC is accepted the divergence stands,
+and an implementer following RFC-0010 alone cannot produce the `document_body`
+bytes this RFC's proof signs or the `DidRegistry` surface it calls.
 
 **Verification.** The storage boundary recomputes the context from the document
-it was handed and calls RFC-0975's `resolve_actor`. There is **one** such body,
+it was handed and calls RFC-0975's `resolve_actor` boundary. There is **one** such body,
 reached through both write methods (§W4.1):
 
 ```text
-write_document(chain_id, public_key, doc, authorization):
+write_document(chain_id, public_key, doc, authorization: Option<&DocumentWriteAuthorization>):
+    if authorization is None:
+        refuse Authorization { public_key, cause: NoProofSupplied }
     if doc.public_key != public_key:            refuse HashMismatch
     context = document_write_context(doc)
-    resolve_actor(doc.public_key, &authorization.purpose, &context, &authorization.proof)?
-                                                refuse on any error
-    validate_methods(doc.verification_methods)? refuse on any error
-    enforce_epoch_rules(stored(chain_id), doc)? refuse on any error
+    purpose = document_write_purpose()          // the constant, never caller-supplied
+    resolve_actor(doc.public_key, &purpose, &context, &authorization.proof)
+        .map_err(|cause| Authorization { public_key, cause })?
+    validate_methods(doc.public_key, &doc.verification_methods)
+        .map_err(|violation| InvalidMethodSet { public_key, violation })?
+    enforce_epoch_rules(stored(chain_id), doc)
+        .map_err(|rule| EpochViolation { public_key, rule })?
     persist(chain_id, doc)
 
 register(public_key, doc, authorization) = write_document(DEFAULT_CHAIN, public_key, doc, authorization)
@@ -407,11 +473,15 @@ unregistered purpose is refused rather than assumed to be the default.
 
 ### Requirements
 
-**W1 — every document write carries the root key's proof.** A write to an
-identity's DID document MUST carry a key-holder proof made by that identity's
-**root** key, over the document being written. An implementation MUST NOT
-accept a write whose proof is absent, invalid, made under an unregistered
-purpose, or made by a key other than the document's root key.
+**W1 — every document-content write carries the root key's proof.** A write to
+an identity's DID document content MUST carry a key-holder proof made by that
+identity's **root** key, over the document being written. An implementation
+MUST NOT accept a write whose proof is absent, invalid, made by a key other
+than the document's root key, or made under any purpose other than the
+mandated constant. An absent authorization is refused as `NoProofSupplied`,
+which is a different fact from a proof that failed verification
+(`ProofInvalid`); an unregistered mandated purpose is refused as
+`PurposeNotRegistered`.
 
 A proof made by the **operational** key would not do. An operational key is
 derived from the root, and RFC-0979's R2 exists so that the root stays cold —
@@ -432,8 +502,10 @@ per-write proof has no such window: it authorizes one document state, once.
 
 **W3 — one purpose, one domain, and the purpose is registered.** A document
 write's proof MUST be made under `identity-document-write/v1` and its context
-MUST be taken under `cipherocto/did-document-write/v1`. An implementation MUST
-refuse a proof made under any other purpose.
+MUST be taken under `cipherocto/did-document-write/v1`. The write path MUST
+supply the constant `document_write_purpose()` to `resolve_actor`; the purpose
+is **not** a caller-supplied field. A proof made under any other purpose fails
+verification under that constant and is refused as `ProofInvalid`.
 
 **Why one purpose rather than one per message kind.** A purpose separates
 _authorities_ and _effects_. Here there is exactly one authority — the root —
@@ -449,8 +521,10 @@ closes that.** `request_context(domain, body)` hashes `domain ‖ body` with no
 length prefix between them, so two different splits of one byte string collide.
 Measured: `request_context("ab", "c")` and `request_context("a", "bc")` produce
 the same digest — `6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85`
-for both. With two fixed domains of different lengths, a crafted body could
-therefore make one concatenation equal another. **The purpose is in the signed
+for both. When one fixed domain is a prefix of the other, a crafted body could
+therefore make one concatenation equal another; the domain strings this RFC relies
+on are not prefix-comparable, and the purpose binding below is what closes the
+cross-protocol case regardless. **The purpose is in the signed
 body** — `identity_proof_body` binds the purpose, the context and the identity
 — so a proof made for one protocol's domain does not verify under another's
 purpose. That is the property, and it is why W3's single purpose must be
@@ -458,19 +532,31 @@ registered rather than assumed: an unregistered purpose is the only way to
 reach a default, and a default would be a second spelling of the same write.
 
 **W4 — the storage boundary is the enforcement point.** Every method on
-`DidRegistry` that **writes a document** MUST verify the authorization itself.
-An implementation MUST NOT rely on a handler above it having verified, because a
-direct call to the registry is a path that bypasses every handler, and RFC-0979
-records that this is the exposure that actually exists today.
+`DidRegistry` that **writes document content** MUST verify the authorization
+itself. An implementation MUST NOT rely on a handler above it having verified,
+because a direct call to the registry is a path that bypasses every handler, and
+RFC-0979 records that this is the exposure that actually exists today.
 
-`DidRegistry` has two such methods (F7): `register` and `register_in_chain`.
-**Both** MUST carry the `&DocumentWriteAuthorization` parameter and **both**
-MUST enforce W1, W3, W5 and W7. An implementation that enforces on one and not
-the other has not implemented this RFC — it has implemented a door and a wall.
+`DidRegistry` has two document-content write methods (F7): `register` and
+`register_in_chain`. **Both** MUST carry the
+`authorization: Option<&DocumentWriteAuthorization>` parameter and **both** MUST
+enforce W1, W3, W5 and W7. Passing `None` is the expressible absence of a proof
+and MUST be refused as `NoProofSupplied`; it is not an acceptable write. An
+implementation that enforces on one and not the other has not implemented this
+RFC — it has implemented a door and a wall.
 
-This changes the trait's signature. Both methods gain the parameter, and every
-implementation of `DidRegistry` — including the in-memory one — MUST verify. The
-tree is pre-production, so the old signatures are deleted in the same change.
+This changes the trait's signature. Both methods gain the
+`Option<&DocumentWriteAuthorization>` parameter, and every implementation of
+`DidRegistry` — including the in-memory one — MUST verify. The tree is
+pre-production, so the old signatures are deleted in the same change.
+
+**`DidRegistry::revoke` is outside this contract.** `revoke(public_key)` writes
+the identity-level `revoked` flag and takes no proof. It is governed by the
+revocation proof path (`RevokeRequest`, `cipherocto/identity-revoke/v1`), and a
+direct call to `DidRegistry::revoke` bypasses that handler check at the storage
+boundary. This RFC does not change `revoke`'s signature and does not close that
+gap; Q7 records it as a scoped exclusion. A reader MUST NOT read G1, W4 or
+§Roles as saying every write to a DID row is authenticated by this RFC.
 
 **W4.1 — one enforcement body, reached through both write methods.** An
 implementation that overrides both write methods MUST NOT carry two independent
@@ -497,12 +583,12 @@ pair already demonstrates the drift: `register` and `register_in_chain` are
 separate bodies today, and the authorization parameter specified by this RFC
 would have been attached to one of them. A caller holding the root public key
 would then write through the other. A rule that cannot be checked is not a rule,
-so G2's metric names the check, and it is two tests rather than one:
+so G2's metric names the check, and it is three tests rather than one:
 
 | Test                                      | What it does                                                            | Refuses if                                                           |
 | ----------------------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `register_refuses_without_proof`          | calls `register` directly, with no authorization                        | W1 — no proof at all                                                 |
-| `register_in_chain_refuses_without_proof` | calls `register_in_chain` directly, with no authorization               | W4 — the second door is closed                                       |
+| `register_refuses_without_proof`          | calls `register` directly with `None` authorization                     | W1 — no proof at all                                                 |
+| `register_in_chain_refuses_without_proof` | calls `register_in_chain` directly with `None` authorization            | W4 — the second door is closed                                       |
 | `both_write_methods_refuse_identically`   | feeds one document through both methods against equivalent stored state | W4.1 — the two methods disagree, which is the drift the rule forbids |
 
 The third is the one that catches a partial implementation. The first two can
@@ -514,16 +600,27 @@ other is not.
 MUST refuse a document whose `verification_methods` fails validation, rather than
 persisting it. Validation MUST cover:
 
-| Check                                            | Why                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| count ≤ `MAX_VERIFICATION_METHODS`               | `validate_methods` is called only from the decode and migration paths today, never from the write path. An over-bound write therefore **succeeds**, and every subsequent `resolve` fails — which `check_key_binding` maps to `AuthorizationFailed`, refusing **every** signature from that identity including the current epoch. An identity that exceeds the bound does not get a refusal; it becomes unverifiable |
-| each key non-empty and ≤ `MAX_PUBLIC_KEY_LEN`    | the same validator already checks this on decode; a write path that skips it lets an unbounded blob be persisted                                                                                                                                                                                                                                                                                                    |
-| `id` unique within the document                  | two methods sharing an `id` produce an identical signable prefix, so per-key revocation cannot tell them apart. `VerificationMethod::new` documents uniqueness as the writer's obligation and enforces nothing                                                                                                                                                                                                      |
-| no method carries the document's root public key | `check_key_binding` tests `doc.public_key == signer_key` **first** and maps it to `RootKey`, which is refused. A method duplicating the root key is dead on arrival, and persisting one is a footgun the writer cannot see                                                                                                                                                                                          |
+| Check                                                             | Why                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| count ≤ `MAX_VERIFICATION_METHODS`                                | `validate_methods` is called only from the decode and migration paths today, never from the write path. An over-bound write therefore **succeeds**, and every subsequent `resolve` fails — which `check_key_binding` maps to `AuthorizationFailed`, refusing **every** signature from that identity including the current epoch. An identity that exceeds the bound does not get a refusal; it becomes unverifiable |
+| each key non-empty and ≤ `MAX_PUBLIC_KEY_LEN`                     | the same validator already checks this on decode; a write path that skips it lets an unbounded blob be persisted                                                                                                                                                                                                                                                                                                    |
+| `id` unique within the document                                   | two methods sharing an `id` produce an identical signable prefix, so per-key revocation cannot tell them apart. `VerificationMethod::new` documents uniqueness as the writer's obligation and enforces nothing                                                                                                                                                                                                      |
+| no method carries the document's root public key                  | `check_key_binding` tests `doc.public_key == signer_key` **first** and maps it to `RootKey`, which is refused. A method duplicating the root key is dead on arrival, and persisting one is a footgun the writer cannot see                                                                                                                                                                                          |
+| no `revoked_at` or `derivation.key_epoch` equals `RESERVED_EPOCH` | the landed `validate_methods` calls `VerificationMethod::validate_epochs`, which refuses the reserved zero in either field (RFC-0985 §C8); dropping this check on the write path would persist a method that `resolve` and `list` reject on decode, violating G4                                                                                                                                                    |
 
-Publication is what makes all four reachable: no code outside `#[cfg(test)]`
-writes any verification method today, so none of these can fire. This RFC is
-what makes them reachable, so this RFC is what must close them.
+The root-key duplicate check needs the root key, so the validator takes the
+document's root `public_key` as well as the method list, and it returns the typed
+violation rather than the landed `String`: the landed
+`validate_methods(methods) -> Result<(), String>` signature is extended to
+`validate_methods(public_key, methods) -> Result<(), MethodSetViolation>`.
+Publication is what makes all five reachable: no code outside test targets inside
+the workspace writes any verification method today — the only writers inside the
+workspace are test targets, including integration-test targets that carry no
+`#[cfg(test)]` attribute, and the one workspace-external experiment
+(`experiments/octo-auth-spike/src/bin/ext_wallet.rs`, outside
+`members = ["crates/*"]`) registers into an in-memory registry — so none of these
+can fire. This RFC is what makes them reachable, so this RFC is what must close
+them.
 
 **W6 — a method carries its derivation provenance.** A `VerificationMethod`
 MUST carry `derivation: Some(OperationalKeyProvenance { purpose, key_epoch })`
@@ -553,6 +650,13 @@ refuse a write that violates any of:
 | **E2 — no regression**   | `max(incoming(P)) < max(stored(P))`                                                                                                    | a rotation that goes backwards, which is R3's monotonicity       |
 | **E3 — no resurrection** | an incoming method carries `(P, key_epoch)` that the stored document held **and marked revoked**, and the incoming method is unrevoked | re-deriving a retired key — the silent failure R3 names          |
 
+`max` is defined only over a non-empty set. When `incoming(P)` is empty the
+write publishes no method for `P` — the lifecycle's method-removal transition —
+and when `stored(P)` is empty there is no earlier epoch. In either case E2's
+condition is false and E2 refuses nothing; E1 and E3 are likewise vacuously
+false on an empty `incoming(P)`. A first write has an empty `stored(P)`; a write
+that omits every method has an empty `incoming(P)`.
+
 **E4 — reuse of an evicted epoch is not detectable, and this RFC does not
 claim otherwise.** If the stored document no longer holds a method for `(P, e)`
 at all — because a previous write omitted it, and the bound evicted it — then a
@@ -569,7 +673,10 @@ MUST NOT be written as a MUST on the boundary.
 one.** `check_key_binding` MUST admit an unrevoked verification method of
 `from_did`'s document as the signer for `Authorization::Signature`, and MUST
 refuse an unrevoked method whose `derivation` names a purpose other than
-`envelope-sign`.
+`envelope-sign`, returning `ProtocolError::SignerNotBound` with the new
+`SignerBinding::WrongPurpose` variant. This adds one variant to `SignerBinding`
+in `crates/octo-protocol/src/error.rs`; no existing variant denotes a
+wrong-purpose method.
 
 The second half is new. Without it, a `key-agreement` derived key could be
 published as a method and admitted as a signer — the cross-use RFC-0979's R4
@@ -608,9 +715,16 @@ RFC requires RFC-0979 to admit it.
 The withdrawal history matters here. RFC-0979's R2 withdrew the third use —
 "authorizing the publication of an operational key as a verification method" —
 because no artifact could carry such an authorization, and its R7 was withdrawn
-for the same reason. **This RFC is that artifact.** The third use returns, and
-RFC-0979's R2 and R7 must be amended to say so rather than left asserting a
-withdrawal whose ground has been removed.
+for the same reason. RFC-0979's R2 now records that this RFC specifies the
+artifact, that the withdrawal's ground is contested rather than settled, and
+that if this RFC is accepted, R2 must admit the third use. Its R7 does not yet
+mention this RFC: R7 still states both clauses are withdrawn, and its Q7 says
+this RFC does not restore R7 and that R7 stays withdrawn because the
+authorization artifact does not exist in the tree. **This RFC is that
+artifact.** On acceptance, R2 must be amended to admit the third use and R7
+must be restored; until then the two documents disagree about R7, and this RFC
+records that disagreement rather than claiming RFC-0979 already conditions R7 on
+it.
 
 The use is consistent with the cold-root posture, and the distinction is worth
 stating: the root signs **state transitions**, never traffic. A document write
@@ -622,22 +736,26 @@ that signs envelopes is not, and remains forbidden.
 
 The stateful actor is the **document**, and its states are:
 
-| State                  | Entered by                                     | Exited by                                            | Deterministic? | Signing requirement         |
-| ---------------------- | ---------------------------------------------- | ---------------------------------------------------- | -------------- | --------------------------- |
-| Unregistered           | —                                              | a first write                                        | yes            | root key, over the document |
-| Registered, no methods | a first write                                  | a write that adds a method                           | yes            | root key, over the document |
-| Holding methods        | a write that adds, rotates or revokes a method | a write that omits every method                      | yes            | root key, over the document |
-| Revoked                | `DidRegistry::revoke`                          | nothing — both write methods return `AlreadyRevoked` | yes            | RFC-0010's path, unchanged  |
+| State                  | Entered by                                     | Exited by                                                    | Deterministic? | Signing requirement                                              |
+| ---------------------- | ---------------------------------------------- | ------------------------------------------------------------ | -------------- | ---------------------------------------------------------------- |
+| Unregistered           | —                                              | a first write                                                | yes            | root key, over the document                                      |
+| Registered, no methods | a first write                                  | a write that adds a method                                   | yes            | root key, over the document                                      |
+| Holding methods        | a write that adds, rotates or revokes a method | a write that omits every method                              | yes            | root key, over the document                                      |
+| Revoked                | `DidRegistry::revoke`                          | nothing — both content write methods return `AlreadyRevoked` | yes            | identity-level revocation path, outside this RFC's contract (Q7) |
 
 There is no state in which a document's method set changes without a root-key
 proof, and no state from which a revoked identity returns.
 
 ### Determinism Requirements
 
-`document_body` is a total function of the document's fields, and DCS's struct
-encoding uses declaration order, so two implementations given one document
-produce one byte string. `request_context` is BLAKE3 over a fixed concatenation
-and is deterministic.
+`request_context` is BLAKE3 over a fixed concatenation and is deterministic.
+`document_body` is intended to be a total function of the document's fields,
+but its exact byte layout is **not pinned by this revision** (§Algorithms,
+§Test Vectors): the encodings of collections, of the present-or-absent
+`derivation` pair and of the method fields are unspecified, so two
+implementations given one document are **not** yet guaranteed to produce one
+byte string. That is Q1 and a condition on leaving Draft; until it is pinned,
+interoperability of the signed context is not claimed.
 
 The write path's epoch rules read the **stored** document, so the outcome of a
 write depends on the stored state and not only on the request. That is intended —
@@ -645,42 +763,84 @@ E2 and E3 are meaningless otherwise — and it means a write is not idempotent
 across a changed document. An implementation MUST NOT cache a write's outcome.
 
 **A write's outcome is a function of `(chain_id, public_key, doc,
-authorization)` and the stored row for that namespace.** `register` and
-`register_in_chain` differ only in the namespace argument, so a document written
-through one is not thereby written through the other, and E2's monotonicity is
-checked per namespace. An implementation MUST NOT consult another namespace's
-row to decide a write.
+authorization)` and the stored row for that namespace.** `register` fixes
+the namespace to `DEFAULT_CHAIN` and `register_in_chain` takes the namespace
+argument, so a document written through one is not thereby written through the
+other when the chain ids differ; a `register_in_chain` call naming
+`DEFAULT_CHAIN` addresses the same row as `register`. E2's monotonicity is
+checked per namespace, and an implementation MUST NOT consult another
+namespace's row to decide a write.
 
 ### RFC-0008 Execution Class Mapping
 
-| Path                                         | Class                               | Reason                                                                                                  |
-| -------------------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `document_body`, `document_write_context`    | A — pure                            | no I/O, no clock, no storage; a total function of the document's fields                                 |
-| the write path's verification and validation | A for the checks, B for the read    | the checks are pure; E2 and E3 read the stored document, which is state                                 |
-| the write path's persist                     | B — stateful, single-writer         | it rewrites four columns under the existing row lock                                                    |
-| the second write method's delegation         | A — pure                            | it forwards one argument and returns; §W4.1 requires it to carry no body of its own                     |
-| `check_key_binding`                          | B — reads an identity's key history | it consults a registry; RFC-0977 records that consulting key history reclassifies a path out of class A |
+| Path                                         | Class                                | Reason                                                                                                                                                                                             |
+| -------------------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `document_body`, `document_write_context`    | B — proof-required until Q1          | pure and I/O-free, but the byte layout is not pinned (§Determinism, Q1); Class A's byte-exact replay across independent nodes is not yet claimed, and this becomes Class A when Q1 pins the layout |
+| the write path's verification and validation | A for the checks, B for the read     | the checks are pure; E2 and E3 read the stored document, which is state                                                                                                                            |
+| the write path's persist                     | B — stateful, single-writer          | it rewrites four columns under the existing row lock                                                                                                                                               |
+| the second write method's delegation         | B — stateful, same as the write path | it forwards into the single enforcement body, which reads the stored row and persists; §W4.1 requires it to carry no body of its own                                                               |
+| `check_key_binding`                          | B — reads an identity's key history  | it consults a registry (state); RFC-0957-A2 D8 states that an attribution path consulting identity key history would reclassify out of class A, and this read is classified B                      |
 
 ### Error Handling
 
-| Condition                                  | Refusal                                    | Fail-closed? |
-| ------------------------------------------ | ------------------------------------------ | ------------ |
-| proof absent or invalid                    | `IdentityError::ProofInvalid`              | yes          |
-| proof names an algorithm the process lacks | `IdentityError::UnknownAlgorithm`          | yes          |
-| purpose not registered                     | `IdentityError::PurposeNotRegistered`      | yes          |
-| document's key is not the key passed       | `DidRegistryError::HashMismatch`           | yes          |
-| method set fails validation                | a new `DidRegistryError::InvalidMethodSet` | yes          |
-| epoch rule violated                        | a new `DidRegistryError::EpochViolation`   | yes          |
-| stored record is revoked                   | `DidRegistryError::AlreadyRevoked`         | yes          |
+The write boundary returns `DidRegistryError`; `resolve_actor` returns
+`IdentityError`, which the boundary wraps so every refusal crosses one error
+type. `DidRegistryError` keeps its existing variants and gains three:
 
-The two new variants are additions to `DidRegistryError`, which already requires
-that implementations return only its variants. A refusal MUST name the identity
-and the check that failed — RFC-0975's pattern, because an operator reading it
-has to see which identity was claimed and which was proved.
+```rust
+pub enum DidRegistryError {
+    // existing variants unchanged: AlreadyRevoked, UnknownDid, HashMismatch, Storage
+    /// The write's authorization was refused; `public_key` names the identity
+    /// and `cause` names the proof-side check.
+    Authorization { public_key: [u8; 32], cause: IdentityError },
+    /// The verification-method set failed validation.
+    InvalidMethodSet { public_key: [u8; 32], violation: MethodSetViolation },
+    /// An epoch rule was violated.
+    EpochViolation { public_key: [u8; 32], rule: EpochRule },
+}
 
-**Every row above applies to both write methods.** A refusal that one method
-returns and the other does not is a W4.1 violation, not a difference in policy:
-the two methods are one enforcement body behind two names.
+pub enum MethodSetViolation {
+    TooManyMethods,
+    EmptyOrOversizeKey,
+    DuplicateId,
+    RootKeyDuplicated,
+    ReservedEpoch,
+}
+
+pub enum EpochRule {
+    DuplicateEpoch,
+    Regression,
+    Resurrection,
+}
+```
+
+| Condition                                                                                | Refusal                                                                                         | Fail-closed? |
+| ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------ |
+| authorization absent (`None`)                                                            | `DidRegistryError::Authorization { public_key, cause: IdentityError::NoProofSupplied }`         | yes          |
+| proof invalid                                                                            | `DidRegistryError::Authorization { public_key, cause: IdentityError::ProofInvalid }`            | yes          |
+| proof names an algorithm the process lacks                                               | `DidRegistryError::Authorization { public_key, cause: IdentityError::UnknownAlgorithm(_) }`     | yes          |
+| purpose not registered                                                                   | `DidRegistryError::Authorization { public_key, cause: IdentityError::PurposeNotRegistered(_) }` | yes          |
+| document's key is not the key passed                                                     | `DidRegistryError::HashMismatch`                                                                | yes          |
+| method set fails validation                                                              | `DidRegistryError::InvalidMethodSet { public_key, violation }`                                  | yes          |
+| epoch rule violated                                                                      | `DidRegistryError::EpochViolation { public_key, rule }`                                         | yes          |
+| stored record is revoked                                                                 | `DidRegistryError::AlreadyRevoked`                                                              | yes          |
+| admitted method's provenance names a purpose other than `envelope-sign` (dispatcher, W8) | `ProtocolError::SignerNotBound { binding: SignerBinding::WrongPurpose }`                        | yes          |
+
+The new variants carry both the identity and the check: `public_key` is the root
+key the write named (the canonical DID is derived from it), `cause` names the
+proof-side check, and `violation` and `rule` name the method-set or epoch check
+that refused. `HashMismatch` and `AlreadyRevoked` are pre-existing unit variants:
+they name the check, and the `public_key` argument the caller supplied names the
+identity. A refusal MUST name the identity and the check that failed —
+RFC-0975's pattern, because an operator reading it has to see which identity was
+claimed and which check refused it. An absent proof is `NoProofSupplied`, not
+`ProofInvalid`; the two are different facts, and the landed `IdentityError`
+carries both variants. The dispatcher's refusal is the new
+`SignerBinding::WrongPurpose` variant of `ProtocolError::SignerNotBound`.
+
+**Every write row above applies to both write methods.** A refusal that one
+method returns and the other does not is a W4.1 violation, not a difference in
+policy: the two methods are one enforcement body behind two names.
 
 ## Performance Targets
 
@@ -722,8 +882,8 @@ caps the document, which caps the validation cost.
 
 ## Security Considerations
 
-**Proof forgery.** The proof is an Ed25519 signature over RFC-0975's
-`identity_proof_body`, verified through `resolve_actor`. Forging it requires the
+**Proof forgery.** The proof is an Ed25519 signature over the
+`identity_proof_body` RFC-0976 defines, verified through `resolve_actor`. Forging it requires the
 root private key. No new construction is introduced, so no new forgery surface
 is either.
 
@@ -757,16 +917,17 @@ unverifiable.
 
 ## Adversarial Review
 
-| Threat                                                             | Impact                                                                   | Mitigation                                                                                                         |
-| ------------------------------------------------------------------ | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| A caller with the root **public** key files methods on an identity | methods it chose are admitted as signers                                 | §W1 and §W4: the write requires a proof from the root **private** key, verified at the storage boundary            |
-| A compromised node authorizes its own successor                    | an attacker extends its own access indefinitely                          | §W1: the operational key cannot authorize a write; only the root can                                               |
-| A stored proof is replayed to un-revoke a retired key              | a retired key signs again, silently                                      | §W2: no proof is stored. §W7, rule E3: a revoked epoch cannot be re-published as unrevoked even with a fresh proof |
-| A rotation regresses to an earlier epoch                           | a superseded key becomes current                                         | §W7, rule E2                                                                                                       |
-| An identity publishes three methods and bricks itself              | every signature from that identity is refused, including the current one | §W5: the bound is validated on the write path, not only on decode                                                  |
-| A `key-agreement` key is published and used to sign                | cross-purpose use, which R4 exists to prevent                            | §W8: the admission check refuses a method whose provenance names another purpose                                   |
-| Two methods share an id                                            | per-key revocation cannot tell them apart                                | §W5: id uniqueness is validated on the write path                                                                  |
-| A caller writes through the **other** write method                 | the authorization parameter on `register` is bypassed entirely           | §W4: both methods carry the parameter. §W4.1: one enforcement body behind both names                               |
+| Threat                                                                     | Impact                                                                   | Mitigation                                                                                                               |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| A caller with the root **public** key files methods on an identity         | methods it chose are admitted as signers                                 | §W1 and §W4: the write requires a proof from the root **private** key, verified at the storage boundary                  |
+| A compromised node authorizes its own successor                            | an attacker extends its own access indefinitely                          | §W1: the operational key cannot authorize a write; only the root can                                                     |
+| A stored proof is replayed to un-revoke a retired key                      | a retired key signs again, silently                                      | §W2: no proof is stored. §W7, rule E3: a revoked epoch cannot be re-published as unrevoked even with a fresh proof       |
+| A rotation regresses to an earlier epoch                                   | a superseded key becomes current                                         | §W7, rule E2                                                                                                             |
+| An identity publishes three methods and bricks itself                      | every signature from that identity is refused, including the current one | §W5: the bound is validated on the write path, not only on decode                                                        |
+| A `key-agreement` key is published and used to sign                        | cross-purpose use, which R4 exists to prevent                            | §W8: the admission check refuses a method whose provenance names another purpose                                         |
+| Two methods share an id                                                    | per-key revocation cannot tell them apart                                | §W5: id uniqueness is validated on the write path                                                                        |
+| A caller writes through the **other** write method                         | the authorization parameter on `register` is bypassed entirely           | §W4: both methods carry the parameter. §W4.1: one enforcement body behind both names                                     |
+| A caller with the root **public** key calls `DidRegistry::revoke` directly | the identity becomes revoked without a proof, bypassing `RevokeHandler`  | **Not closed by this RFC.** Recorded as a scoped exclusion (Q7); `revoke` keeps its signature and is not a content write |
 
 ## Adversary Analysis
 
@@ -833,15 +994,24 @@ surface. The dual-stake model is not implicated.
 deployment exists, and nothing is owed a compatibility guarantee. This RFC
 specifies a clean break and no window:
 
-- `DidRegistry::register` **and** `DidRegistry::register_in_chain` gain a
-  parameter. The old signatures are **deleted in the same change**, and every
-  implementation — including the in-memory one — moves with it. The shipped
-  storage's two independent bodies collapse into one plus a delegation (§W4.1).
+- `DidRegistry::register` **and** `DidRegistry::register_in_chain` gain an
+  `Option<&DocumentWriteAuthorization>` parameter. The old signatures are
+  **deleted in the same change**, and every implementation — including the
+  in-memory one — moves with it. The shipped storage's two independent bodies
+  collapse into one plus a delegation (§W4.1). `DidRegistry::revoke` is unchanged
+  and remains outside this RFC's write contract (Q7).
 - `VerificationMethod` already carries `derivation`; this RFC constrains what a
   writer MUST populate in it (§W6) and adds no field, so the type's borsh
-  encoding does not change here. No method has ever been written outside
-  `#[cfg(test)]`, so there is no stored data to migrate.
-- `DidRegistryError` gains two variants.
+  encoding does not change here. No code outside test targets inside the
+  workspace has ever written a method — the only writers inside the workspace are
+  test targets, including integration-test targets that carry no `#[cfg(test)]`
+  attribute, and the workspace-external experiment is outside
+  `members = ["crates/*"]` and registers into an in-memory registry — so there is
+  no stored data to migrate.
+- `DidRegistryError` gains three variants (`Authorization`, `InvalidMethodSet`,
+  `EpochViolation`) and the `MethodSetViolation` and `EpochRule` enums.
+- `SignerBinding` gains the `WrongPurpose` variant for the dispatcher's purpose
+  check (§W8).
 - **No compatibility window, no dual-write period, no dated retirement and no
   rollback analysis** are specified, because there is no fleet to be compatible
   with.
@@ -886,11 +1056,12 @@ without re-deriving that argument against this vector.
 
 **Outstanding, and required before this RFC leaves Draft.** A byte-exact vector
 over `document_body` for a document carrying one method, pinning the DCS layout
-of all six document fields and all six method fields. This revision does **not**
-publish one, and does not claim one: the exact DCS encoding of a
-present-or-absent field and of a nested collection has not been computed
+of all six document fields and all six method fields, including the `collection`
+encoding and the `derivation` present-or-absent pair. This revision does **not**
+publish one, and does not claim one: those encodings have not been computed
 independently, and a vector that pins an encoding nobody has checked is worse
-than no vector.
+than no vector. Until Q1 pins them, §Determinism does not claim two
+implementations agree on `document_body`.
 
 ## Alternatives Considered
 
@@ -911,14 +1082,17 @@ than no vector.
 
 1. `DocumentWriteAuthorization`, `DOCUMENT_WRITE_DOMAIN`, `document_write_purpose`,
    `document_body` and `document_write_context` in `octo-ident`.
-2. `OperationalKeyProvenance` and `VerificationMethod::derivation`.
-3. `register`'s **and** `register_in_chain`'s new signatures, the proof
-   verification, the single enforcement body §W4.1 requires, and the two new
+2. The producer that populates the landed `VerificationMethod::derivation`
+   field (no type change; `OperationalKeyProvenance` and the field have landed).
+3. `register`'s **and** `register_in_chain`'s new `Option<&DocumentWriteAuthorization>`
+   signatures, the proof verification with the `document_write_purpose()`
+   constant, the single enforcement body §W4.1 requires, and the new
    `DidRegistryError` variants.
-4. `validate_methods` on the write path, extended with id uniqueness and the
-   root-key duplicate refusal.
+4. `validate_methods(public_key, methods)` on the write path, extended with id
+   uniqueness and the root-key duplicate refusal.
 5. E1, E2 and E3.
-6. `check_key_binding`'s purpose check.
+6. `check_key_binding`'s purpose check and the new `SignerBinding::WrongPurpose`
+   variant.
 
 ### Phase 2: Wiring
 
@@ -933,11 +1107,12 @@ than no vector.
 | File                                                              | Change                                                                            |
 | ----------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | `crates/octo-ident/src/derived_identity.rs`                       | `document_write_context` and `document_body` beside `request_context`             |
-| `crates/octo-ident/src/rich_document.rs`                          | `OperationalKeyProvenance`, `VerificationMethod::derivation`                      |
-| `crates/octo-ident/src/registry.rs`                               | both write signatures, `DocumentWriteAuthorization`, two error variants           |
+| `crates/octo-ident/src/rich_document.rs`                          | no type change; the landed `derivation` field gains its producer elsewhere        |
+| `crates/octo-ident/src/registry.rs`                               | both write signatures, `DocumentWriteAuthorization`, the new error variants       |
 | `crates/octo-ident/src/in_memory_did_registry.rs`                 | the new signatures                                                                |
 | `crates/octo-ident-storage/src/did_registry.rs`                   | one enforcement body behind both write methods; `register` becomes the delegation |
-| `crates/octo-protocol/src/dispatch.rs`                            | `check_key_binding`'s purpose check                                               |
+| `crates/octo-protocol/src/dispatch.rs`                            | `check_key_binding`'s purpose check, returning `SignerBinding::WrongPurpose`      |
+| `crates/octo-protocol/src/error.rs`                               | the new `SignerBinding::WrongPurpose` variant                                     |
 | `crates/octo-identity-resolver-node/src/handlers/registration.rs` | a proof on the register request; a publication request                            |
 | the announce builder                                              | `signer_did` separate from `from_did`                                             |
 
@@ -963,10 +1138,10 @@ than no vector.
 The derivation RFC-0979 specifies is correct and stable: its label, info string
 and three vectors have been recomputed independently in every review round and
 have never disagreed. What was missing was never the derivation. It was a
-**write path with an authority behind it**, and ten review rounds corrected
-prose about a mechanism that had never been specified.
+**write path with an authority behind it**, and the review rounds recorded in
+§Version History corrected prose about a mechanism that had never been specified.
 
-This RFC specifies the mechanism, and it deliberately reuses RFC-0975's
+This RFC specifies the mechanism, and it deliberately reuses the
 existing proof construction rather than inventing a second one — the substrate
 already derives an identity from a key, already binds a proof to a purpose and a
 context, and already has a registry of purposes. What the tree lacked was a
@@ -978,18 +1153,22 @@ compromised node yields. And the proof is **not stored**, because a stored proof
 is a replayable one, and the one field it would have to exclude to survive a
 revocation is the field whose replay is the failure RFC-0979 calls silent.
 
-The third is the one this RFC found rather than inherited: a verification
-method has nowhere to put an epoch, and an id is not a place to put one. Without
-that field, publishing a method would have made RFC-0979's R3 _look_ satisfiable
-while leaving it unverifiable — which is the same class of defect as RFC-0979's
-Q5 naming a mission that does not carry the work.
+The third is the one this RFC found rather than inherited: the type has a place
+to put an epoch — the landed `derivation: Option<OperationalKeyProvenance>`
+field — but no producer populates it and no authorization artifact admits one.
+Without those, publishing a method would have made RFC-0979's R3 _look_
+satisfiable while leaving it unverifiable — which is the same class of defect as
+RFC-0979's Q5 naming a mission that does not carry the work.
 
 ## Open Questions
 
-**Q1 — the document-body vector.** §Test Vectors publishes the context
-construction and records the document-level vector as outstanding. It must be
-computed by an implementation independent of the tree's before this RFC leaves
-Draft.
+**Q1 — the document-body layout and its vector.** §Test Vectors publishes the
+context construction and records the document-level vector as outstanding. The
+byte layout of `document_body` — the `collection` encoding, the `derivation`
+present-or-absent pair, and the method fields — is not pinned by this revision,
+so two implementations are not yet guaranteed to produce one byte string
+(§Determinism). The layout must be pinned and the vector computed by an
+implementation independent of the tree's before this RFC leaves Draft.
 
 **Q2 — the provenance vocabulary collides with mission 0010's.** Mission
 `0010-verification-relationships-and-key-rotation`'s second scope item proposes
@@ -1027,33 +1206,52 @@ that cannot reach the registry is not a publication path. Wiring a coordinator i
 RFC-0862's business; the interaction is recorded because a reader will otherwise
 assume W1 makes publication reachable today.
 
-**Q6 — RFC-0979's R2 and R7 must be amended.** §W10. RFC-0979 currently asserts
-a two-use limit and a withdrawn R7, both on the ground that no artifact could
-carry the authorization. This RFC is that artifact. Until RFC-0979 is amended,
-the two documents contradict each other, and the contradiction is a Draft
-asserting a withdrawal whose ground is gone.
+**Q6 — RFC-0979's R2 and R7 must be amended on acceptance.** §W10. RFC-0979's
+R2 now records that this RFC specifies the authorization artifact and that if
+this RFC is accepted, R2 must admit the third use. Its R7 still states the
+withdrawal without naming this RFC, and its Q7 says this RFC does not restore R7
+because the authorization artifact does not exist in the tree. The two documents
+therefore disagree about R7 until RFC-0979 is amended; on acceptance, RFC-0979's
+R2 must admit the third use and R7 must be restored.
+
+**Q7 — the identity-level revocation write is unauthenticated at the storage
+boundary.** `DidRegistry::revoke(public_key)` writes the `revoked` flag on the
+row with no proof parameter. `RevokeHandler` verifies a `RevokeRequest` proof
+under `cipherocto/identity-revoke/v1`, but a direct call to
+`DidRegistry::revoke` bypasses that check — the same direct-storage exposure
+this RFC closes for document-content writes. This RFC does not change `revoke`'s
+signature, does not add a proof parameter, and does not close the gap; it
+records the gap as a scoped exclusion rather than claiming G1 or W4 cover it. A
+follow-on RFC must give `revoke` the same boundary enforcement.
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.2.2   | 2026-12-11 | **The method's field order matches the landed type.** §Data Structures declared `custody` before `derivation` and §Algorithms enumerated the six method fields in that order, while the landed type declares `derivation` at index 4 and `custody` at index 5. §`document_body` assigns each field its id at its declaration index, so an implementation reading this RFC and one reading source assigned different ids to `custody` and `derivation` and produced different signed document bodies. Both sites are reordered to the landed declaration order, and §Algorithms now states that the order is the landed type's because the ids are declaration-index based.                                                                    |
-| 0.2.1   | 2026-12-11 | **The claim sweep is completed across the corpus.** §The gap this RFC found while drafting it no longer says `VerificationMethod` has no field that can carry `key_epoch`: the type carries `derivation: Option<OperationalKeyProvenance>` with `key_epoch`, so the gap is restated as a missing producer (RFC-0979's Q5) and a missing authorization artifact (Q7), which this RFC supplies. §W6 no longer says the field is one R3 needs and does not have, and the Compatibility section no longer says `VerificationMethod` gains a field — the shape does not change. The two `revoked_at` sites now state the unit is an epoch index (RFC-0985 §C8) and that a method with `derivation: None` reports `SignatureValidity::Undecidable`. |
-| 0.2.0   | 2026-12-11 | Round-1 fix for the incomplete enforcement point. Names `DidRegistry::register_in_chain` as the second write method (new fact F7), requires the authorization parameter on both, and adds W4.1: one enforcement body reached through both names, with the delegation direction forced by the trait default. E2 and E3 are chain-scoped. G2's metric and three named tests cover the second door                                                                                                                                                                                                                                                                                                                                               |
-| 0.1.0   | 2026-12-10 | Initial draft. Specifies the proof-carrying document write, the storage boundary as enforcement point, method-set validation on the write path, derivation provenance on a verification method, the enforceable epoch rules, the dispatcher's purpose check, and the amendment RFC-0979's R2 and R7 require                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.8.0   | 2026-12-15 | Round-6 review response. §Rationale no longer says a verification method has nowhere to put an epoch and now names the landed `derivation` field; W5 and §Compatibility qualify the test-writer claim to code inside the workspace and name the workspace-external experiment; §RFC-0008 Execution Class Mapping and §Related RFCs state RFC-0957-A2 D8's key-history reclassification as a conditional.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 0.7.0   | 2026-12-15 | Round-5 review response. The Summary, Dependencies, Algorithms, Security Considerations and Related RFCs attribute `IdentityProof`, `ProofPurpose` and `identity_proof_body` to RFC-0976 and `request_context` to the landed helper in `crates/octo-ident/src/derived_identity.rs`; the Error Handling section no longer claims RFC-0975's error handling distinguishes `NoProofSupplied`; W5 and Compatibility name what is outside test targets rather than using prohibited production terminology; and §Rationale replaces the unsupported "ten review rounds" with the review rounds recorded in §Version History.                                                                                                                                                                                                                                                                                                                             |
+| 0.6.0   | 2026-12-15 | Round-4 review response. W5 adds the reserved-epoch check the landed validator already performs and makes `validate_methods` return `Result<(), MethodSetViolation>` with the new `ReservedEpoch` variant; §RFC-0008 Execution Class Mapping classifies `document_body` and `document_write_context` as proof-required pending Q1 and the second write method's delegation as stateful, and attributes the key-history reclassification to RFC-0957-A2 D8; §Related RFCs corrects the RFC-0977 description and adds RFC-0957-A2; F2 is qualified as a registration producer, and the test table is described as three tests.                                                                                                                                                                                                                                                                                                                        |
+| 0.5.0   | 2026-12-15 | Round-3 review response. Wording and tree-state corrections: F2, W5 and §Compatibility say the only verification-method writers are test targets, including integration-test targets that carry no `#[cfg(test)]` attribute; W3 states the domain-prefix condition for the concatenation collision; and §Determinism states that `register_in_chain` with `DEFAULT_CHAIN` addresses the same row as `register`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 0.4.0   | 2026-12-15 | Round-2 review response. Six Substantive findings fixed. The Data Structures lead no longer says the authorization carries a purpose, and W1 no longer lists an unregistered purpose as a proof-side failure. The Summary, Roles and Authorities grant are scoped to document-content writes. W10 and Q6 now state that RFC-0979's R2 conditions the change on acceptance while R7 still states the withdrawal and its Q7 says RFC-0983 does not restore it. `validate_methods` now takes the root public key as well as the method list. The RFC-0010 amendment now covers DidRegistry and DidRegistryError and RFC-0862's reproduced DidDocument shape.                                                                                                                                                                                                                                                                                           |
+| 0.3.0   | 2026-12-15 | Round-1 review response. Ten Substantive findings fixed. `write_document` now supplies the constant `document_write_purpose()` and `DocumentWriteAuthorization` drops its caller-supplied purpose field. `DidRegistry::revoke` is recorded as a scoped exclusion with Q7 and the G1/W4/Summary/F7 claims narrowed to document-content writes. RFC-0010's differing `DidDocument`/`VerificationMethod` definitions are acknowledged and amended to the landed rich shapes. The stale RFC-0979 R3/R7 claims and Q6 are corrected, the VerificationMethod provenance claim no longer says it gains a field, W7 defines `max` on empty sets, W8 names the new `SignerBinding::WrongPurpose` variant, the write methods take `Option<&DocumentWriteAuthorization>`, the error taxonomy is made coherent (`NoProofSupplied`, wrapped `IdentityError`, named new variants), and the document_body determinism claim is retracted until Q1 pins the layout. |
+| 0.2.2   | 2026-12-11 | **The method's field order matches the landed type.** §Data Structures declared `custody` before `derivation` and §Algorithms enumerated the six method fields in that order, while the landed type declares `derivation` at index 4 and `custody` at index 5. §`document_body` assigns each field its id at its declaration index, so an implementation reading this RFC and one reading source assigned different ids to `custody` and `derivation` and produced different signed document bodies. Both sites are reordered to the landed declaration order, and §Algorithms now states that the order is the landed type's because the ids are declaration-index based.                                                                                                                                                                                                                                                                          |
+| 0.2.1   | 2026-12-11 | **The claim sweep is completed across the corpus.** §The gap this RFC found while drafting it no longer says `VerificationMethod` has no field that can carry `key_epoch`: the type carries `derivation: Option<OperationalKeyProvenance>` with `key_epoch`, so the gap is restated as a missing producer (RFC-0979's Q5) and a missing authorization artifact (Q7), which this RFC supplies. §W6 no longer says the field is one R3 needs and does not have, and the Compatibility section no longer says `VerificationMethod` gains a field — the shape does not change. The two `revoked_at` sites now state the unit is an epoch index (RFC-0985 §C8) and that a method with `derivation: None` reports `SignatureValidity::Undecidable`.                                                                                                                                                                                                       |
+| 0.2.0   | 2026-12-11 | Round-1 fix for the incomplete enforcement point. Names `DidRegistry::register_in_chain` as the second write method (new fact F7), requires the authorization parameter on both, and adds W4.1: one enforcement body reached through both names, with the delegation direction forced by the trait default. E2 and E3 are chain-scoped. G2's metric and three named tests cover the second door                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 0.1.0   | 2026-12-10 | Initial draft. Specifies the proof-carrying document write, the storage boundary as enforcement point, method-set validation on the write path, derivation provenance on a verification method, the enforceable epoch rules, the dispatcher's purpose check, and the amendment RFC-0979's R2 and R7 require                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
 ## Related RFCs
 
-| RFC      | Relationship                                                                                                                       |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| RFC-0979 | The derivation this RFC makes publishable. Its R2 and R7 require amendment (§W10, Q6); its Q5, Q7 and Q10 are what this RFC closes |
-| RFC-0975 | The key-holder proof construction, applied unchanged. Rules P1, P2 and P3                                                          |
-| RFC-0976 | The derived-identity rules the proof is verified under: B1, B3, G1, G4, G5                                                         |
-| RFC-0010 | `DidDocument` and `VerificationMethod`, both extended here                                                                         |
-| RFC-0009 | The algorithm registry a proof's algorithm is dispatched through; `CustodyPosture`                                                 |
-| RFC-0872 | Envelope construction; the `signer_did`/`from_did` separation §W9 requires                                                         |
-| RFC-0862 | The write coordinator whose authority is out of scope here                                                                         |
-| RFC-0853 | The overlay-identity rotation shape mission 0010 proposes to reuse                                                                 |
-| RFC-0981 | Its promotion condition 6 requires RFC-0979 to be accepted, or D4b re-specified. This RFC is what makes RFC-0979's output usable   |
-| RFC-0982 | Its promotion condition 8 carries the same requirement on RFC-0979                                                                 |
-| RFC-0977 | Determinism classes; §RFC-0008 Execution Class Mapping records that reading key history reclassifies a path                        |
+| RFC         | Relationship                                                                                                                                       |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RFC-0979    | The derivation this RFC makes publishable. Its R2 and R7 require amendment (§W10, Q6); its Q5, Q7 and Q10 are what this RFC closes                 |
+| RFC-0975    | The key-holder proof boundary, applied unchanged. Rules P1, P2 and P3; its proof types are RFC-0976's                                              |
+| RFC-0976    | The derived-identity rules and the proof's construction and canonical body: B1, B2, B3, G1, G4, G5                                                 |
+| RFC-0010    | `DidDocument`, `VerificationMethod`, `DidRegistry` and `DidRegistryError`; this RFC amends them to the landed shapes (§Algorithms)                 |
+| RFC-0009    | The algorithm registry a proof's algorithm is dispatched through; `CustodyPosture`                                                                 |
+| RFC-0872    | Envelope construction; the `signer_did`/`from_did` separation §W9 requires                                                                         |
+| RFC-0862    | The write coordinator whose authority is out of scope here; its reproduced RFC-0010 `DidDocument` shape is covered by this RFC's amendment         |
+| RFC-0853    | The overlay-identity rotation shape mission 0010 proposes to reuse                                                                                 |
+| RFC-0981    | Its promotion condition 6 requires RFC-0979 to be accepted, or D4b re-specified. This RFC is what makes RFC-0979's output usable                   |
+| RFC-0982    | Its promotion condition 8 carries the same requirement on RFC-0979                                                                                 |
+| RFC-0977    | The Propagation Model; its §RFC-0008 Execution Class Mapping is the class-mapping reference                                                        |
+| RFC-0957-A2 | Revocation authority and convergence; its D8 states that consulting an identity's key history would reclassify the attribution path out of class A |

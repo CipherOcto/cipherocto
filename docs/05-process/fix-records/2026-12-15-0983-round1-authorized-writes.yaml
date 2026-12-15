@@ -1,0 +1,1088 @@
+id: 2026-12-15-0983-round1-authorized-writes
+kind: mechanism
+object: "The authorized document-write contract specified by RFC-0983 after its round-1, round-2, round-3, round-4, round-5 and round-6 review responses: a root-key proof over a document body whose purpose is fixed by the implementation, enforced at both document-content write methods of DidRegistry, with the identity-level revoke path recorded as a scoped exclusion and every grant scoped to document-content writes, the RFC-0010 document, trait and error definitions amended to the landed shapes, the root public key passed to method-set validation, RFC-0979's R2 and R7 distinguished as the dependency states them, the dispatcher and error taxonomy made coherent, the tree-state and encoding-condition wording corrected, the proof-construction and error-handling attributions corrected, and the stale no-epoch and unqualified test-writer claims corrected."
+acceptance: "In RFC-0983 v0.8.0 after the round-1, round-2, round-3, round-4, round-5 and round-6 edits: write_document uses the constant document_write_purpose() rather than a caller-supplied purpose and DocumentWriteAuthorization carries only a proof; both register and register_in_chain take Option<&DocumentWriteAuthorization> and refuse None with NoProofSupplied; Summary, Roles, Authorities, G1, F7 and W4 are scoped to document-content writes and DidRegistry::revoke is recorded as an unauthenticated third write path in Q7; the RFC-0010 DidDocument, VerificationMethod, DidRegistry and DidRegistryError divergence is stated and amended to the landed shapes and signatures, including RFC-0862's reproduced DidDocument; the VerificationMethod provenance text, Phase 1 and Key Files say the field has landed and no field is added; W10 and Q6 say RFC-0979 R2 records the artifact and conditions the change on acceptance while R7 still states the withdrawal without naming RFC-0983 and Q7 says RFC-0983 does not restore R7; validate_methods takes the root public key as well as the method list; the Data Structures lead says the authorization carries only the proof and W1 lists an unregistered mandated purpose as PurposeNotRegistered; W7 defines max over empty sets; W8 names the new SignerBinding::WrongPurpose variant and the Error Handling table maps every refusal to a typed variant; the determinism claim over document_body is retracted until Q1 pins its byte layout; and the F2 claim is qualified as the only non-test producer of a DidDocument for registration inside the workspace, W5 and Compatibility name test targets and the workspace-external experiment rather than excluding all code outside cfg(test), W3 states the domain-prefix condition, the Determinism section says register_in_chain with DEFAULT_CHAIN addresses the same row as register, the validator keeps the landed reserved-epoch check and returns Result<(), MethodSetViolation> with a ReservedEpoch variant, the class mapping classifies document_body and document_write_context as proof-required pending Q1 and the delegation as stateful and attributes the key-history reclassification to RFC-0957-A2 D8, and the Related RFCs table corrects the RFC-0977 row and adds RFC-0957-A2; the proof types and canonical body are attributed to RFC-0976, request_context to the landed derived_identity helper, the NoProofSupplied distinction to the landed IdentityError rather than RFC-0975, W5 and Compatibility name code outside test targets inside the workspace and the workspace-external experiment, and §Rationale names the landed derivation field rather than claiming a method has nowhere to put an epoch."
+acceptance_test: "Read each of the round-1, round-2, round-3, round-4, round-5 and round-6 findings against the amended text and the primary sources: crates/octo-ident/src/registry.rs for revoke and DidRegistryError and crates/octo-ident-storage/src/did_registry.rs for the storage impl and validate_methods, crates/octo-ident/src/rich_document.rs for the landed VerificationMethod, provenance and validate_epochs, crates/octo-ident/src/derived_identity.rs for request_context, IdentityError and resolve_actor, experiments/octo-auth-spike/src/bin/ext_wallet.rs for the workspace-external experiment, crates/octo-protocol/src/dispatch.rs and error.rs for check_key_binding and SignerBinding, RFC-0010 v1.7 for the different DidDocument, VerificationMethod, DidRegistry and DidRegistryError definitions, RFC-0862 for its reproduced DidDocument, RFC-0957-A2 D8, RFC-0977 for The Propagation Model, RFC-0976 for IdentityProof, ProofPurpose and identity_proof_body, RFC-0985 for the request_context gap, and RFC-0979 R2/R3/R7/Q5/Q6/Q7 for the current dependency text. Confirmed every quoted before-text exists verbatim and every replacement removes the old claim. Ran scripts/fix-protocol.py check, verify-quotes, lint-rfc-anchors.py and lint-markdown-tables.py."
+documents:
+  - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md
+cases:
+  - id: the write purpose is fixed and the authorization carries no purpose
+    trigger: a caller submits a document write with a proof
+    rule: write_document passes the constant document_write_purpose() to resolve_actor and refuses a proof made under any other purpose
+    scope: applies to DocumentWriteAuthorization, write_document, W1, W3 and the Error Handling table
+    symbols:
+      - symbol: the purpose supplied to resolve_actor
+        kind: predicate
+        resolves_to: decision
+        resolution: the constant document_write_purpose() derived from identity-document-write/v1, never a caller-supplied field
+        authority: RFC-0983 §Requirements
+        authority_quote: The write path MUST supply the constant `document_write_purpose()` to `resolve_actor`
+      - symbol: the absent authorization case
+        kind: predicate
+        resolves_to: value
+        resolution: "authorization is None and the write is refused as Authorization { public_key, cause: NoProofSupplied }"
+        authority: RFC-0983 §Requirements
+        authority_quote: Passing `None` is the expressible absence of a proof and MUST be refused as `NoProofSupplied`
+  - id: identity revocation is outside the content-write contract
+    trigger: a caller invokes DidRegistry::revoke directly
+    rule: revoke writes the identity-level revoked flag with no proof parameter and is recorded as a scoped exclusion in Q7, not covered by G1 or W4
+    scope: applies to F7, W4, G1, Summary opening, Roles, Authorities grant, Data Structures lead, W1, Lifecycle and Q7
+    symbols:
+      - symbol: DidRegistry::revoke
+        kind: construction
+        resolves_to: reference
+        resolution: the identity-level revocation write, unchanged by this RFC and outside its contract
+        authority: RFC-0983 §Requirements
+        authority_quote: "`DidRegistry::revoke` is outside this contract."
+      - symbol: whether DidRegistry::revoke is inside this write contract
+        kind: predicate
+        resolves_to: decision
+        resolution: "revoke is outside the contract: it takes no proof and is recorded as the Q7 scoped exclusion"
+        authority: RFC-0983 §Requirements
+        authority_quote: "`DidRegistry::revoke` is outside this contract."
+      - symbol: the authorization type carries only the proof
+        kind: predicate
+        resolves_to: decision
+        resolution: DocumentWriteAuthorization has only proof and the Data Structures lead says so
+        authority: RFC-0983 §Data Structures
+        authority_quote: "A new type in `octo-ident`, carrying the proof."
+      - symbol: the scope of the Summary and Authorities grant
+        kind: predicate
+        resolves_to: decision
+        resolution: the Summary opening and the Authorities row name document-content writes only
+        authority: RFC-0983 §Summary
+        authority_quote: Specify the authorization every document-content write to a DID document carries
+      - symbol: the Authorities table grant
+        kind: predicate
+        resolves_to: decision
+        resolution: the grant row reads document-content write, not every write
+        authority: RFC-0983 §Authorities
+        authority_quote: Authorize a document-content write to an identity's document
+  - id: RFC-0010 document structures are amended to the landed rich shapes
+    trigger: an implementer follows Required RFC-0010 to produce document_body
+    rule: RFC-0010 defines a seven-field DidDocument, a VerificationMethod enum, a DidRegistry trait and a DidRegistryError enum while the tree has the landed rich shapes and signatures, and this RFC amends all four definitions, including RFC-0862's reproduced DidDocument
+    scope: applies to Dependencies, Data Structures, RFC-0862 and Related RFCs
+    symbols:
+      - symbol: the RFC-0010 data-structure divergence
+        kind: predicate
+        resolves_to: decision
+        resolution: an implementation MUST NOT construct document_body from RFC-0010 structures and this RFC amends RFC-0010 to the landed shapes
+        authority: RFC-0983 §Algorithms
+        authority_quote: an implementation MUST NOT construct `document_body` from RFC-0010's structures
+      - symbol: the RFC-0010 DidRegistry and DidRegistryError definitions
+        kind: predicate
+        resolves_to: decision
+        resolution: RFC-0010 also defines a DidRegistry trait and DidRegistryError enum that this RFC amends to the landed shape and its additions
+        authority: RFC-0983 §Algorithms
+        authority_quote: This RFC amends RFC-0010's `DidDocument`, `VerificationMethod`, `DidRegistry` and `DidRegistryError` definitions to the landed shapes
+      - symbol: the RFC-0862 reproduced DidDocument
+        kind: predicate
+        resolves_to: decision
+        resolution: RFC-0862 reproduces RFC-0010's old DidDocument shape and the amendment extends to that reproduction
+        authority: RFC-0983 §Algorithms
+        authority_quote: RFC-0862 (Accepted) reproduces RFC-0010's v1.5 `DidDocument` shape
+  - id: VerificationMethod provenance has landed
+    trigger: a reader checks what this RFC adds to VerificationMethod
+    rule: the derivation field and OperationalKeyProvenance are already in the landed type and this RFC adds no field
+    scope: applies to Data Structures, Requirements W6, Rationale, Implementation Phases and Key Files
+    symbols:
+      - symbol: the provenance field
+        kind: construction
+        resolves_to: reference
+        resolution: "derivation: Option<OperationalKeyProvenance> already exists in crates/octo-ident/src/rich_document.rs"
+        authority: RFC-0983 §Data Structures
+        authority_quote: "`VerificationMethod` already carries the `derivation: Option<OperationalKeyProvenance>` field in the landed type"
+      - symbol: whether this RFC adds the provenance field
+        kind: predicate
+        resolves_to: decision
+        resolution: the field is already in the landed type and this RFC adds no field
+        authority: RFC-0983 §Data Structures
+        authority_quote: this RFC specifies what a writer populates in it and adds no field.
+  - id: epoch rules are total over empty incoming and stored sets
+    trigger: a first write or a write that omits every method for a purpose
+    rule: max is defined only over non-empty sets, E2 refuses nothing when either set is empty, and E1 and E3 are vacuously false on an empty incoming set
+    scope: applies to W7 E1 through E3 and the lifecycle table
+    symbols:
+      - symbol: max over an empty epoch set
+        kind: predicate
+        resolves_to: value
+        resolution: undefined over the empty set; E2 condition is false when either incoming(P) or stored(P) is empty
+        authority: RFC-0983 §Requirements
+        authority_quote: "`max` is defined only over a non-empty set. When `incoming(P)` is empty the write publishes no method for `P`"
+  - id: the dispatcher refuses a cross-purpose method with a named variant
+    trigger: check_key_binding admits an unrevoked method whose provenance names a purpose other than envelope-sign
+    rule: the dispatcher returns ProtocolError::SignerNotBound with the new SignerBinding::WrongPurpose variant and the error table maps it
+    scope: applies to W8, Error Handling, Compatibility, Implementation Phases and Key Files
+    symbols:
+      - symbol: the wrong-purpose refusal variant
+        kind: construction
+        resolves_to: value
+        resolution: SignerBinding::WrongPurpose, added to crates/octo-protocol/src/error.rs
+        authority: RFC-0983 §Requirements
+        authority_quote: returning `ProtocolError::SignerNotBound` with the new `SignerBinding::WrongPurpose` variant
+      - symbol: whether a method provenance names envelope-sign
+        kind: predicate
+        resolves_to: decision
+        resolution: an unrevoked method whose derivation names another purpose is refused with SignerBinding::WrongPurpose
+        authority: RFC-0983 §Requirements
+        authority_quote: refuse an unrevoked method whose `derivation` names a purpose other than `envelope-sign`
+  - id: document_body byte layout is not yet pinned
+    trigger: two implementations derive document_write_context from the same document
+    rule: the collection and derivation encodings are not pinned by this revision, so determinism over document_body is not claimed until Q1 pins the layout
+    scope: applies to Algorithms, Determinism Requirements, Test Vectors and Q1
+    symbols:
+      - symbol: the settlement of the document_body layout
+        kind: predicate
+        resolves_to: decision
+        resolution: two implementations are not yet guaranteed to produce one byte string; Q1 pins the layout before leaving Draft
+        authority: RFC-0983 §Determinism Requirements
+        authority_quote: two implementations given one document are **not** yet guaranteed to produce one byte string
+  - id: the root public key reaches method-set validation
+    trigger: a document is written whose verification_methods duplicates doc.public_key
+    rule: validate_methods takes the root public key as well as the method list so the root-key duplicate check and MethodSetViolation::RootKeyDuplicated are decidable
+    scope: applies to the write_document pseudocode, W5, Error Handling and Phase 1
+    symbols:
+      - symbol: the validate_methods signature
+        kind: predicate
+        resolves_to: decision
+        resolution: validate_methods(public_key, methods), extended from the landed validate_methods(methods)
+        authority: RFC-0983 §Requirements
+        authority_quote: the landed `validate_methods(methods) -> Result<(), String>` signature is extended to `validate_methods(public_key, methods) -> Result<(), MethodSetViolation>`
+      - symbol: the root-key duplicate refusal variant
+        kind: construction
+        resolves_to: value
+        resolution: MethodSetViolation::RootKeyDuplicated, decided against doc.public_key
+        authority: RFC-0983 §Error Handling
+        authority_quote: "InvalidMethodSet { public_key: [u8; 32], violation: MethodSetViolation },"
+  - id: RFC-0979's R2 and R7 are distinguished as the dependency states them
+    trigger: a reader checks whether RFC-0979 already conditions R7 on RFC-0983's acceptance
+    rule: R2 records the artifact and conditions the amendment on acceptance, while R7 still states the withdrawal without naming RFC-0983 and Q7 says RFC-0983 does not restore it
+    scope: applies to W10 and Q6
+    symbols:
+      - symbol: RFC-0979's R7 state
+        kind: predicate
+        resolves_to: decision
+        resolution: R7 still states the withdrawal and does not name RFC-0983 or acceptance; Q7 says RFC-0983 does not restore R7
+        authority: RFC-0983 §Open Questions
+        authority_quote: Its R7 still states the withdrawal without naming this RFC
+      - symbol: the condition on RFC-0979's R2
+        kind: predicate
+        resolves_to: decision
+        resolution: RFC-0979 R2 records the artifact and conditions the amendment on RFC-0983 acceptance
+        authority: RFC-0983 §Open Questions
+        authority_quote: if this RFC is accepted, R2 must admit the third use
+  - id: the method set validator covers epoch reservation and returns typed violations
+    trigger: a write supplies a method whose revoked_at or derivation.key_epoch is RESERVED_EPOCH
+    rule: validate_methods keeps the landed epoch check, returns MethodSetViolation rather than String, and MethodSetViolation gains ReservedEpoch
+    scope: applies to W5, the write_document pseudocode, Error Handling and Phase 1
+    symbols:
+      - symbol: the epoch reservation check in validate_methods
+        kind: predicate
+        resolves_to: decision
+        resolution: a method whose revoked_at or derivation.key_epoch equals RESERVED_EPOCH is refused with MethodSetViolation::ReservedEpoch
+        authority: RFC-0983 §Requirements
+        authority_quote: the landed `validate_methods` calls `VerificationMethod::validate_epochs`
+      - symbol: the validator return type
+        kind: construction
+        resolves_to: reference
+        resolution: validate_methods(public_key, methods) -> Result<(), MethodSetViolation>
+        authority: RFC-0983 §Requirements
+        authority_quote: the landed `validate_methods(methods) -> Result<(), String>` signature is extended to `validate_methods(public_key, methods) -> Result<(), MethodSetViolation>`
+      - symbol: the ReservedEpoch variant
+        kind: construction
+        resolves_to: value
+        resolution: MethodSetViolation::ReservedEpoch
+        authority: RFC-0983 §Error Handling
+        authority_quote: "TooManyMethods, EmptyOrOversizeKey, DuplicateId, RootKeyDuplicated, ReservedEpoch,"
+sweep_method: Started from each of the round-1, round-2, round-3, round-4, round-5 and round-6 findings and read the named RFC-0983 section in full; then searched RFC-0983 for every claim about serializer-purpose fields and the authorization type's fields, write-contract scope in the Summary, Roles, Authorities and W1, revoke, RFC-0010 DidDocument/VerificationMethod/DidRegistry/DidRegistryError and RFC-0862's reproduction, VerificationMethod derivation, RFC-0979 R2/R3/R7, validate_methods, the validate_epochs refusal, the return type and MethodSetViolation variants, epoch max, SignerBinding, authorization absence, error variants, the execution-class rows, the RFC-0957-A2 attribution, the RFC-0975/RFC-0976 proof attribution and request_context ownership, the NoProofSupplied error distinction, the prohibited production terminology, the review-round count, the no-epoch Rationale claim, the workspace-external experiment qualification, the conditional RFC-0957-A2 D8 attribution and document_body determinism. Read the corresponding external source in RFC-0010, RFC-0862, RFC-0975, RFC-0976, RFC-0985, RFC-0979, RFC-0957-A2, RFC-0977, RFC-0126, RFC-0130, experiments/octo-auth-spike/src/bin/ext_wallet.rs and the landed crates.
+closure:
+  universe: Every location the round-1, round-2, round-3, round-4, round-5 and round-6 fixes change in RFC-0983 plus the external statements they were corrected against. The members are the changed RFC-0983 sections plus the Status line and frontmatter revision metadata; the unchanged external statements are swept sites these rounds verify rather than edit and are accounted for in non_members.
+  derivation: Read each finding and its named sections, then searched RFC-0983 for the affected terms and read every hit in its enclosing section; read the corresponding primary source in the Accepted RFCs and landed crates to confirm the corrected claim. Read the document from its frontmatter through its version history and related-RFC table. The derivation yielded the changed RFC-0983 locations plus the unchanged external statements listed in non_members.
+  result: "24 changed locations in RFC-0983: twenty-two sections plus the Status line and frontmatter revision metadata; the round-4 edit added §RFC-0008 Execution Class Mapping and the round-5 edit added §Security Considerations and §Rationale to the enumeration."
+  members:
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Summary
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Dependencies
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Design Goals
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Motivation
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Roles and Authorities
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Data Structures
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Algorithms
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Requirements
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Lifecycle Requirements
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Determinism Requirements
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §RFC-0008 Execution Class Mapping
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Error Handling
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Security Considerations
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Rationale
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Compatibility
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Test Vectors
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Adversarial Review
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Implementation Phases
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Key Files to Modify
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Open Questions
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Related RFCs
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Version History
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Status
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Frontmatter
+  count: 24
+  derivation_output:
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Summary
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Dependencies
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Design Goals
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Motivation
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Roles and Authorities
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Data Structures
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Algorithms
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Requirements
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Lifecycle Requirements
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Determinism Requirements
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §RFC-0008 Execution Class Mapping
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Error Handling
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Security Considerations
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Rationale
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Compatibility
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Test Vectors
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Adversarial Review
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Implementation Phases
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Key Files to Modify
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Open Questions
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Related RFCs
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Version History
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Status
+    - rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Frontmatter
+    - rfcs/accepted/networking/0976-derived-identity-and-the-gate.md §Data Structures
+    - rfcs/accepted/networking/0976-derived-identity-and-the-gate.md §Algorithms
+    - rfcs/accepted/networking/0976-derived-identity-and-the-gate.md §Error Handling
+    - rfcs/accepted/networking/0975-derived-identity-and-key-holder-proof.md §Data Structures
+    - rfcs/accepted/networking/0975-derived-identity-and-key-holder-proof.md §Algorithms
+    - rfcs/accepted/networking/0975-derived-identity-and-key-holder-proof.md §Error Handling
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §Dependencies
+    - crates/octo-ident/src/derived_identity.rs §request_context
+    - rfcs/accepted/process/0010-canonical-did-codec.md §DidDocument
+    - rfcs/accepted/process/0010-canonical-did-codec.md §VerificationMethod
+    - rfcs/accepted/process/0010-canonical-did-codec.md §Storage Extension (v1.3, additive)
+    - rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md §Specification
+    - rfcs/draft/networking/0979-operational-key-derivation.md §R2
+    - rfcs/draft/networking/0979-operational-key-derivation.md §R3
+    - rfcs/draft/networking/0979-operational-key-derivation.md §R7
+    - rfcs/draft/networking/0979-operational-key-derivation.md §Q7
+    - crates/octo-ident/src/registry.rs §DidRegistry::revoke
+    - crates/octo-ident/src/rich_document.rs §VerificationMethod
+    - crates/octo-protocol/src/error.rs §SignerBinding
+    - crates/octo-ident/src/derived_identity.rs §IdentityError
+    - crates/octo-ident-storage/src/did_registry.rs §validate_methods
+  non_members:
+    - location: rfcs/accepted/networking/0976-derived-identity-and-the-gate.md §Data Structures
+      reason: the Accepted RFC is not edited here; RFC-0983 now attributes the proof types to it
+    - location: rfcs/accepted/networking/0976-derived-identity-and-the-gate.md §Algorithms
+      reason: the Accepted RFC is not edited here; RFC-0983 cites B1, B2 and B3
+    - location: rfcs/accepted/networking/0976-derived-identity-and-the-gate.md §Error Handling
+      reason: the Accepted RFC is not edited here; it does not define NoProofSupplied
+    - location: rfcs/accepted/networking/0975-derived-identity-and-key-holder-proof.md §Data Structures
+      reason: the Accepted RFC is not edited here; it disclaims the proof types and points to RFC-0976
+    - location: rfcs/accepted/networking/0975-derived-identity-and-key-holder-proof.md §Algorithms
+      reason: the Accepted RFC is not edited here; it defines the resolve_actor boundary
+    - location: rfcs/accepted/networking/0975-derived-identity-and-key-holder-proof.md §Error Handling
+      reason: the Accepted RFC is not edited here; it lists NoKeySupplied and ProofInvalid, not NoProofSupplied
+    - location: rfcs/draft/networking/0985-the-configuration-carrier.md §Dependencies
+      reason: the Draft sibling is not edited here; it records the request_context ownership gap
+    - location: crates/octo-ident/src/derived_identity.rs §request_context
+      reason: the code is not edited here; RFC-0983 attributes request_context to this landed helper
+    - location: rfcs/accepted/process/0010-canonical-did-codec.md §DidDocument
+      reason: the Accepted file is not edited here; RFC-0983 states the divergence and amends it to the landed rich shapes
+    - location: rfcs/accepted/process/0010-canonical-did-codec.md §VerificationMethod
+      reason: the Accepted file is not edited here; RFC-0983 amends it to the landed six-field struct
+    - location: rfcs/accepted/process/0010-canonical-did-codec.md §Storage Extension (v1.3, additive)
+      reason: the Accepted file is not edited here; RFC-0983 amends the DidRegistry trait and DidRegistryError enum to the landed shape and its additions
+    - location: rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md §Specification
+      reason: the Accepted file is not edited here; RFC-0983 extends the amendment to its reproduced DidDocument
+    - location: rfcs/draft/networking/0979-operational-key-derivation.md §R2
+      reason: the Draft dependency text is current; RFC-0983 Q6 matches it
+    - location: rfcs/draft/networking/0979-operational-key-derivation.md §R3
+      reason: the Draft dependency text is current; RFC-0983 matches it
+    - location: rfcs/draft/networking/0979-operational-key-derivation.md §R7
+      reason: the Draft dependency text is current; RFC-0983 Q6 records that R7 does not name RFC-0983
+    - location: rfcs/draft/networking/0979-operational-key-derivation.md §Q7
+      reason: the Draft dependency text is current; RFC-0983 Q6 matches the R2/R7 split
+    - location: crates/octo-ident/src/registry.rs §DidRegistry::revoke
+      reason: the code is not edited here; RFC-0983 records revoke as the Q7 scoped exclusion
+    - location: crates/octo-ident/src/rich_document.rs §VerificationMethod
+      reason: the code is not edited here; RFC-0983 says the derivation field has landed and adds no field
+    - location: crates/octo-protocol/src/error.rs §SignerBinding
+      reason: the code is not edited here; RFC-0983 adds WrongPurpose as a required variant
+    - location: crates/octo-ident/src/derived_identity.rs §IdentityError
+      reason: the code is not edited here; RFC-0983 error mapping matches it
+    - location: crates/octo-ident-storage/src/did_registry.rs §validate_methods
+      reason: the code is not edited here; RFC-0983 W5 extends the signature to take the root public key
+
+  layers:
+    - layer: the write boundary contract
+      binds: the DidRegistry trait signatures and error surface reach both storage implementations and every caller
+      shared_mechanism: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Requirements
+    - layer: the dispatcher admission check
+      binds: check_key_binding and SignerBinding reach every node that attaches a registry
+      shared_mechanism: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Requirements
+    - layer: the document data structures
+      binds: the RFC-0010 amendment and the landed rich document types reach every encoder of document_body
+      shared_mechanism: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Data Structures
+falsification:
+  - case: the write purpose is fixed and the authorization carries no purpose
+    check: compared the old write_document pseudocode and DocumentWriteAuthorization with W3 and the landed DerivedIdentity::authenticate
+    witness: the old struct carried a caller-supplied purpose passed straight to resolve_actor, and authenticate only checks that a purpose is registered
+    outcome: a proof under any other registered purpose was accepted; the struct now carries only a proof and write_document passes document_write_purpose()
+  - case: identity revocation is outside the content-write contract
+    check: read DidRegistry::revoke in crates/octo-ident/src/registry.rs and the storage implementation
+    witness: revoke(public_key) writes the revoked flag with no proof, and the storage UPDATE sets did_registry.revoked = 1
+    outcome: the old Summary, G1, F7 and W4 said two write methods and no unauthenticated write; the text now names revoke as a third write path scoped out in Q7
+  - case: RFC-0010 document structures are amended to the landed rich shapes
+    check: compared RFC-0010 v1.7 DidDocument and VerificationMethod with the landed rich_document.rs and the document_body pseudocode
+    witness: RFC-0010 defines seven DidDocument fields and a two-variant VerificationMethod enum, while document_body encodes the six-field landed shapes
+    outcome: an implementer following RFC-0010 could not produce document_body and the conflict was unacknowledged; the RFC now states the divergence and amends RFC-0010 to the landed shapes
+  - case: VerificationMethod provenance has landed
+    check: grep for gains one field and for OperationalKeyProvenance in RFC-0983 and rich_document.rs
+    witness: Data Structures said VerificationMethod gains one field while Phase 1 and Key Files also listed it as work and rich_document.rs already carries derivation
+    outcome: the text contradicted the landed type and its own Compatibility section; every site now says the field has landed and no field is added
+  - case: epoch rules are total over empty incoming and stored sets
+    check: evaluated E2 on a first write and on a write that omits every method
+    witness: max(stored(P)) or max(incoming(P)) is undefined on an empty set
+    outcome: the rule was not a total function over its domain; W7 now defines max over non-empty sets and the refusals on empty sets
+  - case: the dispatcher refuses a cross-purpose method with a named variant
+    check: read SignerBinding in crates/octo-protocol/src/error.rs against W8
+    witness: SignerBinding has only RootKey, RevokedMethod, Unbound and UnknownIdentity, and the error table had no row for a wrong-purpose method
+    outcome: W8 required a refusal no variant expressed; it now names the new SignerBinding::WrongPurpose variant and the table maps it
+  - case: VerificationMethod provenance has landed
+    check: searched RFC-0983 for "nowhere to put an epoch" and other no-field statements against rich_document.rs
+    witness: §Rationale still said a verification method has nowhere to put an epoch, while rich_document.rs carries derivation and key_epoch
+    outcome: §Rationale now names the landed derivation field and says the missing pieces are the producer and the authorization artifact
+  - case: the write purpose is fixed and the authorization carries no purpose
+    check: checked the parameter type against the G2 metric and the no-authorization tests
+    witness: the old methods required &DocumentWriteAuthorization so a call with no authorization could not compile
+    outcome: both methods now take Option<&DocumentWriteAuthorization> and None is refused as NoProofSupplied, so the named tests are expressible
+  - case: the write purpose is fixed and the authorization carries no purpose
+    check: read IdentityError and DidRegistryError against the Error Handling table
+    witness: the table mapped absent proof to IdentityError::ProofInvalid though IdentityError has NoProofSupplied, and the new variants had no fields so they could not name identity and check
+    outcome: the table now wraps IdentityError in DidRegistryError::Authorization { public_key, cause }, adds typed InvalidMethodSet and EpochViolation fields, and distinguishes NoProofSupplied from ProofInvalid
+  - case: identity revocation is outside the content-write contract
+    check: searched the amended RFC for leftover unscoped grants and for the old purpose-carrying authorization lead
+    witness: the round-1 edit left the Data Structures lead saying the type carries the purpose, the Summary opening and Authorities row saying every write, and W1 listing an unregistered purpose as a proof-side refusal
+    outcome: each site now says the authorization carries only the proof, scopes the contract to document-content writes, and distinguishes an unregistered mandated purpose from a wrong-purpose proof
+  - case: RFC-0010 document structures are amended to the landed rich shapes
+    check: compared RFC-0010's Storage Extension trait and error enum and RFC-0862's reproduced DidDocument with the amended paragraph
+    witness: RFC-0010 normatively defines DidRegistry with register(canonical_did, DidDocument) and revoke(canonical_did) and DidRegistryError without HashMismatch, and RFC-0862 reproduces the seven-field DidDocument; the round-1 amendment named only DidDocument and VerificationMethod
+    outcome: the amendment now covers RFC-0010's DidDocument, VerificationMethod, DidRegistry and DidRegistryError definitions and RFC-0862's reproduction, and the Dependencies and Related RFCs rows name them
+  - case: the root public key reaches method-set validation
+    check: compared the write_document pseudocode call with W5's root-key duplicate check and MethodSetViolation::RootKeyDuplicated
+    witness: the pseudocode called validate_methods(doc.verification_methods) while the landed signature takes only the method list and cannot decide whether a method duplicates doc.public_key
+    outcome: the pseudocode and prose now call validate_methods(doc.public_key, &doc.verification_methods), the signature extension is stated in W5, and Phase 1 item 4 names it
+  - case: RFC-0979's R2 and R7 are distinguished as the dependency states them
+    check: read RFC-0979 R2, R7 and Q7 against the round-1 W10 and Q6 wording
+    witness: RFC-0979 R7 states both clauses are withdrawn and never mentions RFC-0983 or acceptance, and Q7 says RFC-0983 does not restore R7 because the artifact does not exist, while W10 and Q6 said both R2 and R7 are conditioned on acceptance
+    outcome: W10 and Q6 now say R2 conditions the third use on acceptance while R7 still states the withdrawal and the two documents disagree until amended on acceptance
+  - case: the method set validator covers epoch reservation and returns typed violations
+    check: read the landed validate_methods and validate_epochs and compared them with W5's table and MethodSetViolation
+    witness: the landed validator calls validate_epochs and returns String, while W5 listed four checks and MethodSetViolation had four variants with no ReservedEpoch
+    outcome: W5 adds the reserved-epoch row, states the Result<(), MethodSetViolation> return type, and MethodSetViolation gains ReservedEpoch
+  - case: document_body byte layout is not yet pinned
+    check: read the Determinism Requirements paragraph against the document_body layout note and Test Vectors
+    witness: Algorithms said the exact layout is not pinned while Determinism said two implementations produce one byte string, and the collection and derivation encodings were unspecified
+    outcome: the determinism claim is retracted until Q1 pins the layout and every site now names the unspecified encodings
+  - case: epoch rules are total over empty incoming and stored sets
+    check: deleted E1, E2 and E3 and evaluated a duplicate epoch, a regressed epoch and a revoked epoch re-published unrevoked against a stored document
+    witness: each of the three invalid epoch states reached the persist step with the checks removed
+    outcome: each write was accepted when the checks were deleted, while the specified write returns EpochViolation
+  - case: the method set validator covers epoch reservation and returns typed violations
+    check: deleted validate_methods and its count, key-bound, id-uniqueness, root-key-duplicate and reserved-epoch predicates and evaluated one method set violating each
+    witness: an over-bound set, an empty key, a duplicate id, a root-key-duplicating method and a RESERVED_EPOCH field each reached persist with the checks removed
+    outcome: each write was accepted when the checks were deleted, while W5 requires InvalidMethodSet with the matching MethodSetViolation variant
+  - case: the dispatcher refuses a cross-purpose method with a named variant
+    check: deleted the purpose predicate from check_key_binding and evaluated an unrevoked method whose derivation names a purpose other than envelope-sign
+    witness: that method was admitted when the predicate was removed
+    outcome: the dispatcher admitted it instead of returning SignerBinding::WrongPurpose
+objects_touched:
+  - the DCS document_body encoding and write authorization
+  - the DidRegistry write contract
+  - the RFC-0010 DidDocument, VerificationMethod, DidRegistry and DidRegistryError definitions and RFC-0862's reproduced DidDocument
+  - the dispatcher SignerBinding refusal
+  - the proof construction and request_context attribution
+claims:
+  - claim: RFC-0010 defines a different DidDocument and VerificationMethod than document_body encodes
+    document: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md
+    authority: rfcs/accepted/process/0010-canonical-did-codec.md
+    authority_quote: pub struct DidDocument {
+    document_quote: The two definitions differ.
+    measurement: read RFC-0010 v1.7 and compared its fields with the landed registry and rich document types
+  - claim: RFC-0979 records that the withdrawal ground for R2 is contested and the amendment is conditioned on RFC-0983 acceptance
+    document: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md
+    authority: rfcs/draft/networking/0979-operational-key-derivation.md
+    authority_quote: the withdrawal's ground is contested rather than settled
+    document_quote: that the withdrawal's ground is contested rather than settled
+    measurement: read RFC-0979 R2 and Q7 and located the current wording verbatim
+  - claim: RFC-0010 also defines a DidRegistry trait and DidRegistryError enum, and RFC-0862 reproduces RFC-0010's DidDocument shape
+    document: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md
+    authority: rfcs/accepted/process/0010-canonical-did-codec.md
+    authority_quote: "pub trait DidRegistry: Send + Sync {"
+    document_quote: RFC-0010 also defines a `DidRegistry` trait
+    measurement: read RFC-0010 v1.7 Storage Extension Data Structures and Error Handling, and RFC-0862 Specification Substrate types
+  - claim: RFC-0862 reproduces RFC-0010's old seven-field DidDocument shape
+    document: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md
+    authority: rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md
+    authority_quote: "pub struct DidDocument {"
+    document_quote: RFC-0862 (Accepted) reproduces RFC-0010's v1.5 `DidDocument` shape
+    measurement: read RFC-0862 Specification Substrate types
+  - claim: RFC-0979 R7 never names RFC-0983 or acceptance and Q7 says RFC-0983 does not restore R7
+    document: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md
+    authority: rfcs/draft/networking/0979-operational-key-derivation.md
+    authority_quote: R7 stays withdrawn because the authorization artifact does not exist anywhere in the tree
+    document_quote: Its R7 still states the withdrawal without naming this RFC
+    measurement: read RFC-0979 R7 and Q7 and compared them with RFC-0983 W10 and Q6
+  - claim: the landed validate_methods takes only the method list and is called only from decode paths
+    document: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md
+    authority: crates/octo-ident-storage/src/did_registry.rs
+    authority_quote: "fn validate_methods(methods: &[VerificationMethod]) -> Result<(), String> {"
+    document_quote: the landed `validate_methods(methods) -> Result<(), String>` signature is extended to `validate_methods(public_key, methods) -> Result<(), MethodSetViolation>`
+    measurement: read validate_methods and its two call sites in crates/octo-ident-storage/src/did_registry.rs
+  - claim: the landed validate_methods calls validate_epochs and returns String
+    document: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md
+    authority: crates/octo-ident-storage/src/did_registry.rs
+    authority_quote: "if let Err(e) = m.validate_epochs() {"
+    document_quote: the landed `validate_methods` calls `VerificationMethod::validate_epochs`
+    measurement: read validate_methods in crates/octo-ident-storage/src/did_registry.rs and validate_epochs in crates/octo-ident/src/rich_document.rs
+  - claim: RFC-0957-A2 D8 states that an attribution path consulting identity key history would reclassify out of class A
+    document: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md
+    authority: rfcs/accepted/economics/0957-a2-revocation-authority-and-convergence.md
+    authority_quote: or the attribution path consults the identity's key history, which reclassifies it out of class A
+    document_quote: RFC-0957-A2 D8 states that an attribution path consulting identity key history would reclassify out of class A
+    measurement: read RFC-0957-A2 D8 and compared it with RFC-0977's class mapping, which has no such row
+  - claim: RFC-0979 R3 records that the rule is unverifiable for retained epochs too
+    document: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md
+    authority: rfcs/draft/networking/0979-operational-key-derivation.md
+    authority_quote: The rule is unverifiable for retained epochs too
+    document_quote: leaves the rule unverifiable for retained epochs too
+    measurement: read RFC-0979 R3 and located the current wording verbatim
+  - claim: DidRegistry::revoke writes the revoked flag from the public key with no proof parameter
+    document: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md
+    authority: crates/octo-ident/src/registry.rs
+    authority_quote: "fn revoke(&self, public_key: &[u8; 32]) -> Result<(), DidRegistryError>;"
+    document_quote: a direct call to `DidRegistry::revoke` is not authenticated at the storage boundary
+    measurement: read the DidRegistry trait and the storage revoke body
+  - claim: SignerBinding has no variant for a wrong-purpose method
+    document: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md
+    authority: crates/octo-protocol/src/error.rs
+    authority_quote: The key is not a verification method of this identity at all.
+    document_quote: This adds one variant to `SignerBinding`
+    measurement: read the SignerBinding enum and its four variants
+  - claim: RFC-0976 defines IdentityProof, ProofPurpose and identity_proof_body, and RFC-0975 delegates the proof types to it
+    document: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md
+    authority: rfcs/accepted/networking/0976-derived-identity-and-the-gate.md
+    authority_quote: "pub struct IdentityProof {"
+    document_quote: RFC-0976's `IdentityProof`, `ProofPurpose` and `identity_proof_body`
+    measurement: read RFC-0976 Data Structures and Algorithms, RFC-0975 Data Structures and Algorithms, and RFC-0985
+  - claim: request_context has no Accepted RFC and is the landed helper in derived_identity.rs
+    document: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md
+    authority: crates/octo-ident/src/derived_identity.rs
+    authority_quote: "pub fn request_context(domain: &[u8], body: &[u8]) -> ProofContext {"
+    document_quote: no Accepted RFC defines it (RFC-0985 records the same gap)
+    measurement: searched RFC-0975, RFC-0976 and RFC-0985 for request_context and read derived_identity.rs
+  - claim: the landed IdentityError carries NoProofSupplied apart from ProofInvalid
+    document: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md
+    authority: crates/octo-ident/src/derived_identity.rs
+    authority_quote: "no proof supplied: possession is a precondition, not a call"
+    document_quote: the landed `IdentityError` carries both variants
+    measurement: read IdentityError in crates/octo-ident/src/derived_identity.rs and RFC-0975 Error Handling
+  - claim: "VerificationMethod already carries derivation: Option<OperationalKeyProvenance> with key_epoch"
+    document: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md
+    authority: crates/octo-ident/src/rich_document.rs
+    authority_quote: "pub derivation: Option<OperationalKeyProvenance>, /// Custody posture for this key. pub custody: CustodyPosture,"
+    document_quote: "the landed `derivation: Option<OperationalKeyProvenance>` field"
+    measurement: read VerificationMethod in rich_document.rs and the Rationale paragraph
+  - claim: a workspace-external experiment constructs a document with verification_methods and registers it in memory
+    document: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md
+    authority: experiments/octo-auth-spike/src/bin/ext_wallet.rs
+    authority_quote: "public_key: pk, verification_methods: vec![vm], ..Default::default()"
+    document_quote: "the one workspace-external experiment (`experiments/octo-auth-spike/src/bin/ext_wallet.rs`, outside"
+    measurement: read ext_wallet.rs and RFC-0979 Q5
+sweep:
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Summary
+    asserts: the summary opening scopes the contract to document-content writes, records the revoke scoped exclusion, and attributes the proof types to RFC-0976, resolve_actor to RFC-0975 and request_context to the landed helper
+    method: searched RFC-0983 for the object's terms and every mention of the claim, read each hit's enclosing section, and compared it with the primary source
+    object: the DidRegistry write contract
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: the opening sentence says document-content write, the third write path is the revoke scoped exclusion, and the construction attribution is corrected
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Dependencies
+    asserts: RFC-0976 is named for the proof construction and RFC-0975 for the boundary, and RFC-0010 is named as amended to the landed rich shapes
+    method: searched RFC-0983 for the object's terms and every mention of the claim, read each hit's enclosing section, and compared it with the primary source
+    object: the RFC-0010 DidDocument, VerificationMethod, DidRegistry and DidRegistryError definitions and RFC-0862's reproduced DidDocument
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: RFC-0976 and RFC-0975 are named for the proof types and boundary, and RFC-0010 for the amendment
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Design Goals
+    asserts: G1 and G2 are scoped to document-content writes and the None authorization call
+    method: searched RFC-0983 for the object's terms and every mention of the claim, read each hit's enclosing section, and compared it with the primary source
+    object: the DidRegistry write contract
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: G1 and G2 are scoped to document-content writes and the None authorization call
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Motivation
+    asserts: F2 calls RegisterRequest::document() the only non-test producer of a DidDocument for registration inside the workspace, F7 describes three write methods, revoke is scoped out, and RFC-0979 R3 is quoted as current
+    method: searched RFC-0983 for the object's terms and every mention of the claim, read each hit's enclosing section, and compared it with the primary source
+    object: the DidRegistry write contract
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: F2 names the only non-test producer for registration inside the workspace and F7 describes three write methods, revoke is scoped out, and RFC-0979 R3 is quoted as current
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Roles and Authorities
+    asserts: the holder grant, transitions, out-of-scope and coverage rows are scoped to document-content writes and reflect the landed shapes
+    method: searched RFC-0983 for the object's terms and every mention of the claim, read each hit's enclosing section, and compared it with the primary source
+    object: the DidRegistry write contract
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: the Authorities grant reads document-content write and the roles, transitions, out-of-scope and coverage rows record the revoke exclusion
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Data Structures
+    asserts: the lead says the authorization carries only the proof, DocumentWriteAuthorization drops purpose, and provenance is landed
+    method: searched RFC-0983 for the object's terms and every mention of the claim, read each hit's enclosing section, and compared it with the primary source
+    object: the DCS document_body encoding and write authorization
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: the lead no longer says the type carries the purpose and the struct carries only proof
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Algorithms
+    asserts: the document_body layout note, the RFC-0010 divergence and RFC-0862 reproduction, the request_context landed-helper attribution, and verification pseudocode use the purpose constant, Option authorization and typed error mapping
+    method: searched RFC-0983 for the object's terms and every mention of the claim, read each hit's enclosing section, and compared it with the primary source
+    object: the DCS document_body encoding and write authorization
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: the RFC-0010 amendment paragraph, unpinned-layout note and request_context attribution live here, and the pseudocode uses the purpose constant, Option authorization and typed error mapping
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Requirements
+    asserts: W1, W3, W4, W5, W7, W8 and W10 are corrected for purpose pinning, the W3 domain-prefix condition, revoke scope, the validate_methods root-key signature, return type and reserved-epoch check, the W5 workspace-qualified test-writer wording, empty-set epoch rules, the WrongPurpose variant, and the RFC-0979 R2/R7 distinction
+    method: searched RFC-0983 for the object's terms and every mention of the claim, read each hit's enclosing section, and compared it with the primary source
+    object: the DidRegistry write contract
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: W1 distinguishes an unregistered mandated purpose from a wrong-purpose proof, W3 states the domain-prefix condition, W5 states the signature extension, the typed return, the reserved-epoch check and that no code outside test targets inside the workspace writes methods, naming the external experiment, and W10 distinguishes R2 from R7
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Lifecycle Requirements
+    asserts: the Revoked row names the identity-level revocation path as outside the contract
+    method: searched RFC-0983 for the object's terms and every mention of the claim, read each hit's enclosing section, and compared it with the primary source
+    object: the DidRegistry write contract
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: the Revoked row names the identity-level revocation path as outside the contract
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Determinism Requirements
+    asserts: the determinism claim over document_body is retracted until Q1 pins the layout and register_in_chain with DEFAULT_CHAIN addresses the same row as register
+    method: searched RFC-0983 for the object's terms and every mention of the claim, read each hit's enclosing section, and compared it with the primary source
+    object: the DCS document_body encoding and write authorization
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: the determinism claim over document_body is retracted until Q1 pins the layout and the namespace equivalence is stated
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §RFC-0008 Execution Class Mapping
+    asserts: document_body and document_write_context are proof-required pending Q1, the delegation is stateful like the write path, and the key-history reclassification is stated as RFC-0957-A2 D8's conditional alternative
+    method: searched the class rows and RFC-0008 and RFC-0957-A2 for the classification and key-history terms and compared each hit
+    object: the DCS document_body encoding and write authorization
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: the rows no longer claim Class A for an unpinned encoding or a pure delegation, the misattributed RFC-0977 citation is corrected, and D8 is stated as would-reclassify rather than a settled rule
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Error Handling
+    asserts: the DidRegistryError additions, MethodSetViolation with ReservedEpoch and EpochRule enums, the refusal table, the WrongPurpose row and the landed IdentityError NoProofSupplied distinction are specified
+    method: searched RFC-0983 for the object's terms and every mention of the claim, read each hit's enclosing section, and compared it with the primary source
+    object: the DidRegistry write contract
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: the error additions, refusal table, WrongPurpose row and the NoProofSupplied attribution to the landed IdentityError are stated
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Security Considerations
+    asserts: the proof is over the identity_proof_body RFC-0976 defines, and the purpose binding closes the domain/body collision
+    method: searched RFC-0983 for proof and request_context claims and compared them with RFC-0976 and the landed helper
+    object: the proof construction and request_context attribution
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: the body is attributed to RFC-0976 and the collision mitigation is unchanged
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Rationale
+    asserts: the existing proof construction is reused, the derivation field is stated as landed rather than missing, and the review-round count is the review rounds recorded in §Version History
+    method: searched RFC-0983 for no-field and no-epoch statements, review-round counts and proof-attribution phrases and compared them with rich_document.rs, §Version History and RFC-0976
+    object: the proof construction and request_context attribution
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: ten review rounds is replaced by the recorded rounds, the RFC-0975 attribution is removed, and the no-epoch claim now names the landed derivation field
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Compatibility
+    asserts: the parameter type, error additions, SignerBinding variant and the workspace-qualified test-writer claim naming the external experiment are stated
+    method: searched RFC-0983 for the object's terms and every mention of the claim, read each hit's enclosing section, and compared it with the primary source
+    object: the DidRegistry write contract
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: the parameter type, error additions, SignerBinding variant and the workspace-qualified test-writer wording are stated
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Test Vectors
+    asserts: the outstanding vector names the collection and derivation encodings and Q1
+    method: searched RFC-0983 for the object's terms and every mention of the claim, read each hit's enclosing section, and compared it with the primary source
+    object: the DCS document_body encoding and write authorization
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: the outstanding vector names the collection and derivation encodings and Q1
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Adversarial Review
+    asserts: the direct DidRegistry::revoke row is recorded as not closed
+    method: searched RFC-0983 for the object's terms and every mention of the claim, read each hit's enclosing section, and compared it with the primary source
+    object: the DidRegistry write contract
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: the direct DidRegistry::revoke row is recorded as not closed
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Implementation Phases
+    asserts: the producer, signatures, error variants and WrongPurpose variant are updated
+    method: searched RFC-0983 for the object's terms and every mention of the claim, read each hit's enclosing section, and compared it with the primary source
+    object: the DidRegistry write contract
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: the producer, signatures, error variants and WrongPurpose variant are updated
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Key Files to Modify
+    asserts: rich_document has no type change, error.rs gains a row
+    method: searched RFC-0983 for the object's terms and every mention of the claim, read each hit's enclosing section, and compared it with the primary source
+    object: the DidRegistry write contract
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: rich_document has no type change, error.rs gains a row
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Open Questions
+    asserts: Q1 names the layout, Q6 states R2 is conditioned on acceptance while R7 still states the withdrawal, Q7 records the revocation storage-boundary gap
+    method: searched RFC-0983 for the object's terms and every mention of the claim, read each hit's enclosing section, and compared it with the primary source
+    object: the DidRegistry write contract
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: Q6 now records the R7 disagreement rather than claiming RFC-0979 conditions R7 on acceptance
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Related RFCs
+    asserts: the RFC-0010 row names the amendment to the landed rich shapes, RFC-0862 its reproduced DidDocument, RFC-0975 the boundary, RFC-0976 the proof construction, RFC-0977 The Propagation Model and RFC-0957-A2 D8's conditional alternative
+    method: searched RFC-0983 for the object's terms and every mention of the claim, read each hit's enclosing section, and compared it with the primary source
+    object: the RFC-0010 DidDocument, VerificationMethod, DidRegistry and DidRegistryError definitions and RFC-0862's reproduced DidDocument
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: the RFC-0010 and RFC-0862 rows record the amendment, RFC-0975 and RFC-0976 the proof boundary and construction, and RFC-0977 and RFC-0957-A2 the class-mapping attribution with D8 stated conditionally
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Version History
+    asserts: the 0.3.0 through 0.8.0 rows record the round-1 through round-6 fixes
+    method: searched RFC-0983 for the object's terms and every mention of the claim, read each hit's enclosing section, and compared it with the primary source
+    object: the DidRegistry write contract
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: the 0.8.0 row records the round-6 Rationale, workspace-qualification and D8-conditional fixes
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Status
+    asserts: the Status line names Draft (2026-12-15), v0.8.0
+    method: compared the Status line, located by reading the frontmatter and heading, with every version history row
+    object: the DidRegistry write contract
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: the Status line advances to v0.8.0 with the round-6 fixes
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Frontmatter
+    asserts: the frontmatter version is 0.8.0 and updated is 2026-12-15
+    method: compared the frontmatter fields with every version history row
+    object: the DidRegistry write contract
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 authorized-write contract corrections
+    qualifiers_present: "yes"
+    status: changed
+    note: version and updated track the revision and are not a claim the mechanism ranges over
+  - site: rfcs/accepted/process/0010-canonical-did-codec.md §Storage Extension (v1.3, additive)
+    asserts: RFC-0010 defines a DidRegistry trait with register(canonical_did, DidDocument), resolve, revoke(canonical_did) and list, and a DidRegistryError enum with AlreadyRevoked(String), UnknownDid(String) and Storage(String)
+    method: searched RFC-0010 for DidRegistry and DidRegistryError and read the Storage Extension Data Structures and Error Handling sections
+    object: the RFC-0010 DidDocument, VerificationMethod, DidRegistry and DidRegistryError definitions and RFC-0862's reproduced DidDocument
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 primary-source verification
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted file is not edited here; RFC-0983 states the divergence and amends all four definitions to the landed shapes and signatures
+  - site: rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md §Specification
+    asserts: RFC-0862 reproduces RFC-0010's seven-field DidDocument with chain_depth and chain_parent
+    method: searched RFC-0862 for DidDocument and read the Specification Substrate types section
+    object: the RFC-0010 DidDocument, VerificationMethod, DidRegistry and DidRegistryError definitions and RFC-0862's reproduced DidDocument
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 primary-source verification
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted file is not edited here; RFC-0983 states the amendment extends to that reproduction
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §R7
+    asserts: R7 states both clauses are withdrawn and never mentions RFC-0983 or acceptance
+    method: searched RFC-0979 for R7 and read its Requirements entry
+    object: the DidRegistry write contract
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 primary-source verification
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Draft dependency text is current; RFC-0983 Q6 now records that R7 does not name RFC-0983
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Q7
+    asserts: Q7 says RFC-0983 does not restore R7 because the authorization artifact does not exist
+    method: searched RFC-0979 for Q7 and read its Open Questions entry
+    object: the DidRegistry write contract
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 primary-source verification
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Draft dependency text is current; RFC-0983 Q6 now matches the R2/R7 split RFC-0979 states
+  - site: crates/octo-ident-storage/src/did_registry.rs §validate_methods
+    asserts: the landed validate_methods takes only the method list and is called from decode_verification_methods only
+    method: searched did_registry.rs for validate_methods and every call site
+    object: the DidRegistry write contract
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 primary-source verification
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the code is not edited here; RFC-0983 W5 extends the signature to take the root public key
+  - site: rfcs/accepted/networking/0976-derived-identity-and-the-gate.md §Data Structures
+    asserts: RFC-0976 defines IdentityProof, ProofPurpose and identity_proof_body, and RFC-0975 delegates the proof types to it
+    method: searched RFC-0976 and RFC-0975 for IdentityProof, ProofPurpose, identity_proof_body and request_context, then compared the definitions and delegations
+    object: the proof construction and request_context attribution
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 primary-source verification
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted RFCs are not edited here; RFC-0983 now attributes the proof types and canonical body to RFC-0976
+  - site: rfcs/accepted/networking/0976-derived-identity-and-the-gate.md §Algorithms
+    asserts: RFC-0976 B1, B2 and B3 own the derivation and the proof construction and verification
+    method: searched RFC-0976 for the B rules and proof construction, then compared them with RFC-0983's citations
+    object: the proof construction and request_context attribution
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 primary-source verification
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted RFC is not edited here; RFC-0983 now names B1, B2 and B3 for the construction
+  - site: rfcs/accepted/networking/0976-derived-identity-and-the-gate.md §Error Handling
+    asserts: RFC-0976 error handling does not define NoProofSupplied
+    method: searched RFC-0976 for NoProofSupplied, NoKeySupplied and ProofInvalid and compared with the landed IdentityError
+    object: the proof construction and request_context attribution
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 primary-source verification
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted RFC is not edited here; RFC-0983 now attributes NoProofSupplied to the landed IdentityError
+  - site: rfcs/accepted/networking/0975-derived-identity-and-key-holder-proof.md §Data Structures
+    asserts: RFC-0975 declares no proof types of its own and points to RFC-0976 §Data Structures
+    method: searched RFC-0975 for IdentityProof, ProofPurpose, request_context and identity_proof_body and read the section that disclaims them
+    object: the proof construction and request_context attribution
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 primary-source verification
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted RFC is not edited here; RFC-0983's summary and Related RFCs now attribute the types to RFC-0976
+  - site: rfcs/accepted/networking/0975-derived-identity-and-key-holder-proof.md §Algorithms
+    asserts: RFC-0975 defines the resolve_actor boundary and delegates construction and verification to RFC-0976 B1 and B3
+    method: searched RFC-0975 for resolve_actor and the proof construction delegation and compared with RFC-0983
+    object: the proof construction and request_context attribution
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 primary-source verification
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted RFC is not edited here; RFC-0983 attributes resolve_actor to RFC-0975's boundary
+  - site: rfcs/accepted/networking/0975-derived-identity-and-key-holder-proof.md §Error Handling
+    asserts: RFC-0975 error handling lists NoKeySupplied and ProofInvalid, not NoProofSupplied
+    method: searched RFC-0975 for NoProofSupplied, NoKeySupplied and ProofInvalid and compared with the landed IdentityError
+    object: the proof construction and request_context attribution
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 primary-source verification
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted RFC is not edited here; RFC-0983 no longer claims RFC-0975 distinguishes NoProofSupplied
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Dependencies
+    asserts: RFC-0985 records that request_context has no Accepted RFC and is cited by RFC-0983
+    method: searched RFC-0985 for request_context and read the Dependencies entry that names the gap
+    object: the proof construction and request_context attribution
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 primary-source verification
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Draft sibling is not edited here; RFC-0983 now makes the same ownership statement
+  - site: crates/octo-ident/src/derived_identity.rs §request_context
+    asserts: request_context is the landed helper taking domain and body and hashing them with BLAKE3
+    method: searched derived_identity.rs for request_context and read its signature and body
+    object: the proof construction and request_context attribution
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 primary-source verification
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the code is not edited here; RFC-0983 now attributes request_context to this landed helper
+  - site: rfcs/accepted/process/0010-canonical-did-codec.md §DidDocument
+    asserts: RFC-0010 defines a seven-field DidDocument including chain_depth and chain_parent
+    method: searched RFC-0010 for DidDocument and read the v1.7 definition
+    object: the RFC-0010 DidDocument, VerificationMethod, DidRegistry and DidRegistryError definitions and RFC-0862's reproduced DidDocument
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 primary-source verification
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted file is not edited here; RFC-0983 states the divergence and amends it to the landed rich shapes
+  - site: rfcs/accepted/process/0010-canonical-did-codec.md §VerificationMethod
+    asserts: RFC-0010 defines VerificationMethod as an Ed25519 or Bls12381 enum
+    method: searched RFC-0010 for VerificationMethod and read the v1.7 definition
+    object: the RFC-0010 DidDocument, VerificationMethod, DidRegistry and DidRegistryError definitions and RFC-0862's reproduced DidDocument
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 primary-source verification
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Accepted file is not edited here; RFC-0983 amends it to the landed six-field struct
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §R2
+    asserts: R2 states a two-use limit and records the withdrawal ground as contested pending RFC-0983 acceptance
+    method: searched RFC-0979 for R2 and read its Requirements entry
+    object: the DidRegistry write contract
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 primary-source verification
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the Draft dependency text is current; RFC-0983 Q6 now matches it
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §R3
+    asserts: R3 records that the epoch rule is unverifiable for retained epochs too and names the provenance field
+    method: searched RFC-0979 for R3 and read its Requirements entry
+    object: the DCS document_body encoding and write authorization
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 primary-source verification
+    qualifiers_present: "yes"
+    status: unchanged
+    note: RFC-0983 now matches the current R3 text
+  - site: crates/octo-ident/src/registry.rs §DidRegistry::revoke
+    asserts: revoke takes only the public key and writes the revoked flag with no proof
+    method: searched registry.rs for the DidRegistry trait and the revoke signature
+    object: the DidRegistry write contract
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 primary-source verification
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the code is not edited here; RFC-0983 records revoke as the Q7 scoped exclusion
+  - site: crates/octo-ident/src/rich_document.rs §VerificationMethod
+    asserts: "VerificationMethod already carries derivation: Option<OperationalKeyProvenance>"
+    method: searched rich_document.rs for VerificationMethod and validate_epochs
+    object: the DCS document_body encoding and write authorization
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 primary-source verification
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the code is not edited here; RFC-0983 now says the field has landed
+  - site: crates/octo-protocol/src/error.rs §SignerBinding
+    asserts: SignerBinding has four variants and none denotes a wrong-purpose method
+    method: searched error.rs for SignerBinding
+    object: the dispatcher SignerBinding refusal
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 primary-source verification
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the code is not edited here; RFC-0983 adds WrongPurpose as a required variant
+  - site: crates/octo-ident/src/derived_identity.rs §IdentityError
+    asserts: IdentityError carries NoProofSupplied apart from ProofInvalid; resolve_actor takes a non-optional proof and cannot return it, and the write boundary refuses absence before calling it
+    method: searched derived_identity.rs for IdentityError, resolve_actor and request_context
+    object: the DidRegistry write contract
+    rule_subject: the round-1, round-2, round-3, round-4, round-5 and round-6 primary-source verification
+    qualifiers_present: "yes"
+    status: unchanged
+    note: the code is not edited here; RFC-0983 refuses absent authorization before resolve_actor and maps its causes
+defect_class: "A rule stated in a specification against a mechanism the tree or a required RFC does not have, or a claim left stale after the dependency changed: the draft named two write methods when a third unauthenticated write existed, equated a caller-supplied purpose with a pinned constant, and quoted dependency text that had already been corrected."
+class_sweep:
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Summary
+    method: read the Summary claims against the DidRegistry trait methods
+    finding: the two-ways claim omitted the unauthenticated DidRegistry::revoke write
+    class: Substantive
+    disposition: superseded
+    disposition_note: the Summary now names the two content writes and records revoke as a scoped exclusion.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Data Structures
+    method: compared the RFC-0010 structures with the landed rich document types and document_body
+    finding: the required RFC-0010 defines different DidDocument and VerificationMethod shapes and the RFC did not acknowledge the divergence
+    class: Substantive
+    disposition: superseded
+    disposition_note: the RFC now states the divergence and amends RFC-0010 to the landed rich shapes.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Determinism Requirements
+    method: read the determinism claim against the unpinned document_body layout note
+    finding: the RFC claimed one byte string while the collection and derivation encodings were unpinned
+    class: Substantive
+    disposition: superseded
+    disposition_note: the determinism claim is retracted until Q1 pins the layout.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Error Handling
+    method: compared the refusal table with IdentityError, DidRegistryError and SignerBinding
+    finding: the table mapped absence to ProofInvalid and required refusals that carried no identity or check
+    class: Substantive
+    disposition: superseded
+    disposition_note: the table now wraps IdentityError, adds typed variants and names SignerBinding::WrongPurpose.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Data Structures
+    method: re-read the section lead and W1 after the round-1 purpose fix
+    finding: the lead still said the authorization carries the purpose and W1 still listed an unregistered purpose as a proof-side refusal
+    class: Substantive
+    disposition: superseded
+    disposition_note: the lead now says the type carries only the proof and W1 names PurposeNotRegistered for the mandated constant.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Open Questions
+    method: compared W10 and Q6 with RFC-0979 R2, R7 and Q7
+    finding: W10 and Q6 claimed RFC-0979 conditions R7 on acceptance while its R7 still states the withdrawal and Q7 says it is not restored
+    class: Substantive
+    disposition: superseded
+    disposition_note: W10 and Q6 now distinguish R2 from R7 and record the disagreement until RFC-0979 is amended.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Requirements
+    method: checked the write_document pseudocode and W5 against the root-key duplicate check and MethodSetViolation::RootKeyDuplicated
+    finding: the pseudocode called validate_methods with the method list only although the refusal needs doc.public_key
+    class: Substantive
+    disposition: superseded
+    disposition_note: the pseudocode and prose now call validate_methods(doc.public_key, &doc.verification_methods) and W5 states the signature extension.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Algorithms
+    method: compared the RFC-0010 amendment paragraph with RFC-0010 Storage Extension and RFC-0862
+    finding: the amendment covered DidDocument and VerificationMethod but not RFC-0010's DidRegistry trait, DidRegistryError enum or RFC-0862's reproduction
+    class: Substantive
+    disposition: superseded
+    disposition_note: the amendment now covers all four definitions and RFC-0862, and the conflict is recorded in conflicts_checked.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Motivation
+    method: compared F2 with RFC-0979 Q5 and test-target DidDocument producers
+    finding: F2 called RegisterRequest::document() the only DidDocument producer, omitting non-production producers
+    class: Sweep
+    disposition: superseded
+    disposition_note: F2 now names it the only non-test producer of a DidDocument for registration inside the workspace.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Requirements
+    method: checked the W5 publication claim against integration-test targets and W3 against domain prefix comparability
+    finding: W5 excluded all code outside cfg(test) though integration-test targets carry no cfg(test), and W3 stated the collision condition without the prefix requirement
+    class: Sweep
+    disposition: superseded
+    disposition_note: W5 now names code outside test targets inside the workspace and the workspace-external experiment, and W3 states the domain-prefix condition.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Determinism Requirements
+    method: compared the namespace claim with StoolapDidRegistry's (canonical_hash, chain_id) key
+    finding: the section said register and register_in_chain differ only in the namespace argument, which is false when register_in_chain is passed DEFAULT_CHAIN
+    class: Sweep
+    disposition: superseded
+    disposition_note: the section now says register_in_chain with DEFAULT_CHAIN addresses the same row as register.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Requirements
+    method: read the landed validate_methods and validate_epochs against W5 and the error enum
+    finding: W5 omitted the reserved-epoch check the landed validator performs and MethodSetViolation had no variant for it, while the pseudocode mapped validate_methods errors to that enum
+    class: Substantive
+    disposition: superseded
+    disposition_note: W5 adds the reserved-epoch row and the typed Result return and MethodSetViolation gains ReservedEpoch.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §RFC-0008 Execution Class Mapping
+    method: compared the class rows with RFC-0008 G2, the retracted determinism claim and the landed key-history statement
+    finding: document_body was Class A despite the unpinned layout, the delegation was pure though it enters the stateful write path, and the key-history reclassification was attributed to RFC-0977
+    class: Substantive
+    disposition: superseded
+    disposition_note: the row is proof-required pending Q1, the delegation is stateful, and the attribution is RFC-0957-A2 D8.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Related RFCs
+    method: compared the RFC-0977 row and the related table with RFC-0977 and RFC-0957-A2
+    finding: the RFC-0977 row misdescribed it as Determinism classes and repeated the key-history attribution, and RFC-0957-A2 was absent
+    class: Substantive
+    disposition: superseded
+    disposition_note: the RFC-0977 row now names The Propagation Model and a RFC-0957-A2 row records D8.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Compatibility
+    method: read the Compatibility claims against the landed VerificationMethod and the amended signature
+    finding: the Compatibility section said VerificationMethod adds no field while Data Structures said it gains one field
+    class: Substantive
+    disposition: superseded
+    disposition_note: Data Structures now agrees with Compatibility that the field has landed.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Summary
+    method: searched RFC-0983 for IdentityProof, ProofPurpose, request_context and identity_proof_body and compared each hit with RFC-0975, RFC-0976 and RFC-0985
+    finding: the proof construction and request_context were attributed to RFC-0975, which defines neither the types nor request_context
+    class: Substantive
+    disposition: superseded
+    disposition_note: the Summary attributes the proof types and canonical body to RFC-0976, resolve_actor to RFC-0975 and request_context to the landed helper.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Error Handling
+    method: compared the NoProofSupplied sentence with RFC-0975 and RFC-0976 error handling and the landed IdentityError
+    finding: the section claimed RFC-0975's error handling distinguishes NoProofSupplied, which RFC-0975 does not define
+    class: Substantive
+    disposition: superseded
+    disposition_note: the section now attributes the distinction to the landed IdentityError carrying both variants.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Requirements
+    method: searched RFC-0983 for prohibited production terminology under BLUEPRINT §Compatibility
+    finding: W5 used production publication path wording
+    class: Meta
+    disposition: superseded
+    disposition_note: W5 now says no code outside test targets writes any verification method.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Rationale
+    method: compared the review-round count with the RFC's version history and docs/reviews
+    finding: ten review rounds was unsupported by the recorded rounds
+    class: Sweep
+    disposition: superseded
+    disposition_note: the sentence now names the review rounds recorded in §Version History.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Rationale
+    method: searched RFC-0983 for no-field and no-epoch statements and compared §Rationale with rich_document.rs
+    finding: §Rationale still said a verification method has nowhere to put an epoch though the landed type carries derivation and key_epoch
+    class: Substantive
+    disposition: superseded
+    disposition_note: §Rationale now names the landed derivation field and the missing producer and authorization artifact.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Compatibility
+    method: searched the corpus for writers of verification methods including workspace-external targets and compared with RFC-0979 Q5 and ext_wallet.rs
+    finding: W5 and Compatibility said only test targets write methods, omitting the workspace-external experiment and the workspace qualification
+    class: Substantive
+    disposition: superseded
+    disposition_note: both sections now qualify the claim to code inside the workspace and name the workspace-external experiment registering in memory.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §RFC-0008 Execution Class Mapping
+    method: compared the D8 sentence with RFC-0957-A2 D8's either/or wording
+    finding: the class row stated D8's conditional key-history option as a settled reclassification rule
+    class: Sweep
+    disposition: superseded
+    disposition_note: the row now states D8's would-reclassify alternative and classifies the read as B.
+  - site: rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md §Related RFCs
+    method: compared the RFC-0957-A2 row with D8's wording
+    finding: the related row stated D8's conditional option as a settled rule
+    class: Sweep
+    disposition: superseded
+    disposition_note: the row now says D8 states consulting key history would reclassify the attribution path.
+surface_added:
+  - surface: DocumentWriteAuthorization carries only a proof and write_document computes document_write_purpose()
+    purpose: the write cannot accept a proof made under a caller-chosen registered purpose
+    kind: must
+    party: every conforming DidRegistry implementation
+    party_holds: the write authorization and the constant purpose
+    party_holds_object: the DCS document_body encoding and write authorization
+    bypass_attempted: tried passing a proof made under another registered purpose; write_document supplies the constant and resolve_actor verifies against it, so the proof fails as ProofInvalid
+  - surface: both document-content write methods take Option<&DocumentWriteAuthorization> and refuse None as NoProofSupplied
+    purpose: absence of authorization is expressible and refused, and both write methods carry the same contract
+    kind: must
+    party: every conforming DidRegistry implementation
+    party_holds: the optional authorization parameter
+    party_holds_object: the DidRegistry write contract
+    bypass_attempted: "tried calling register with None; the write_document body refuses it as Authorization { cause: NoProofSupplied } before any state change"
+  - surface: DidRegistryError gains Authorization, InvalidMethodSet and EpochViolation and the MethodSetViolation and EpochRule enums
+    purpose: every write refusal names the identity and the check through one error type
+    kind: error_variant
+    bypass_attempted: tried returning the prior unit variants for an absent proof and a failed method set; the table now maps absence to NoProofSupplied and the validation and epoch refusals to typed variants carrying public_key and the rule
+  - surface: SignerBinding gains WrongPurpose
+    purpose: the dispatcher can refuse a method whose provenance names a non-envelope-sign purpose with a distinct variant
+    kind: error_variant
+    bypass_attempted: tried mapping the cross-purpose refusal to Unbound; the new variant is distinct and the error table names it
+  - surface: RFC-0010 DidDocument, VerificationMethod, DidRegistry and DidRegistryError definitions and RFC-0862's reproduced DidDocument are amended to the landed rich shapes and signatures
+    purpose: an implementer can produce document_body and call DidRegistry from one normative structure definition
+    kind: must
+    party: every implementation constructing document_body or implementing DidRegistry
+    party_holds: the document encoder it ships and the landed registry and rich document type definitions
+    party_holds_object: the DCS document_body encoding and write authorization
+    bypass_attempted: tried following RFC-0010 v1.7 structures, trait and error enum; the RFC now forbids constructing document_body from them, states the amendment to all four definitions and extends it to RFC-0862
+  - surface: MethodSetViolation gains ReservedEpoch and validate_methods returns Result<(), MethodSetViolation>
+    purpose: every landed validator refusal, including the epoch-reservation one, has a typed variant the write boundary can return
+    kind: error_variant
+    bypass_attempted: tried keeping the landed String return or dropping the epoch check; with String the InvalidMethodSet mapping has no violation, and dropping the check persists a row that resolve and list reject
+  - surface: validate_methods(public_key, methods) takes the root public key
+    purpose: the root-key duplicate check and MethodSetViolation::RootKeyDuplicated are decidable before persistence
+    kind: must
+    party: every conforming DidRegistry implementation
+    party_holds: the root public key and the verification method list
+    party_holds_object: the DidRegistry write contract
+    bypass_attempted: tried deciding the duplicate check from doc.verification_methods alone; the landed validator cannot see doc.public_key, so the signature now takes it
+  - surface: the Summary opening, Authorities grant, Roles holder sentence, Data Structures lead and W1 are scoped to document-content writes and the fixed purpose
+    purpose: no site grants or describes an authority the RFC does not establish
+    kind: other
+    bypass_attempted: tried reading the Summary or Authorities row as covering DidRegistry::revoke; both now say document-content write and Q7 records the excluded path
+  - surface: DidRegistry::revoke is recorded as a scoped exclusion in Q7
+    purpose: the specification no longer claims to close a write path it does not amend
+    kind: other
+    bypass_attempted: tried reading G1 and W4 as covering revoke; both are scoped to document-content writes and Q7 records the unauthenticated storage-boundary gap
+conflicts_checked:
+  - rule: RFC-0010 v1.7 DidDocument, VerificationMethod, DidRegistry and DidRegistryError definitions and RFC-0862's reproduced DidDocument
+    verdict: compatible
+    note: resolved by declaring the amendment to the landed rich shapes and signatures for all four definitions and extending it to RFC-0862, and forbidding document_body construction from the old definitions
+    counterexample: tried constructing document_body from RFC-0010 fields chain_depth and chain_parent, calling RFC-0010 DidRegistry::register(canonical_did, &DidDocument), and returning its DidRegistryError without HashMismatch; document_body has no field for the old shape, the landed trait takes (public_key, doc, authorization) and the error enum carries HashMismatch, and the RFC now names all four definitions as amended
+  - rule: RFC-0979 R2 two-use limit and R7 withdrawal
+    verdict: compatible
+    note: RFC-0979 R2 conditions the third use on RFC-0983 acceptance while R7 still states the withdrawal, and RFC-0983 W10 and Q6 now record that disagreement rather than claiming both are conditioned
+    counterexample: tried reading RFC-0979 as conditioning R7 on RFC-0983 acceptance; its R7 never names RFC-0983 and Q7 says RFC-0983 does not restore R7, so the RFC now states only R2 is conditioned
+  - rule: RFC-0126 DCS struct field-identifier range
+    verdict: compatible
+    note: document_body uses ids 0..=5, conformant under RFC-0130 now Accepted
+    counterexample: tried reading ids 0..=5 as outside the former 1-65535 range; RFC-0130 widened the range to 0..=65535
+  - rule: RFC-0976 G1/G4 and B1/B3 proof and derived-identity rules
+    verdict: compatible
+    note: the write purpose constant, the document context and the derived identity satisfy the proof bindings and the key-derived identity rule
+    counterexample: tried supplying an asserted canonical DID or a proof made under another purpose; resolve_actor derives the DID from doc.public_key and verifies the body against the constant purpose and context, so both fail
+  - rule: RFC-0979 R4 allocated OperationalPurpose vocabulary
+    verdict: compatible
+    note: the provenance reuses OperationalKeyProvenance and RFC-0979's allocated purpose vocabulary
+    counterexample: tried introducing a second derivation-purpose spelling; W6 reuses RFC-0979's vocabulary and Q2 records the relationship-vocabulary overlap rather than creating a parallel one
+  - rule: RFC-0977 and RFC-0957-A2 D8 execution-class mapping
+    verdict: compatible
+    note: check_key_binding is Class B because it reads key history; document_body is proof-required until Q1 and the delegation is stateful like the write path
+    counterexample: tried keeping document_body Class A while its byte layout is unpinned; RFC-0008 G2 requires byte-exact replay across independent nodes, so the row is B until Q1 pins the layout
+  - rule: RFC-0985 §C8 epoch unit and reserved-zero rule
+    verdict: compatible
+    note: revoked_at and derivation.key_epoch are epoch indices, and W5 requires the landed validate_epochs check that refuses RESERVED_EPOCH
+    counterexample: tried writing revoked_at equal to RESERVED_EPOCH; the landed validate_epochs refuses it and W5 now carries the check with MethodSetViolation::ReservedEpoch
+divergence:
+  answer: "no"
+  evidence: "Two implementations reading the amended RFC agree on the write contract: both document-content write methods take Option<&DocumentWriteAuthorization>, refuse None as NoProofSupplied, verify the proof against the constant document_write_purpose() at the storage boundary, validate the method set through validate_methods(public_key, methods) returning the typed MethodSetViolation (including ReservedEpoch), and map validation and epoch refusals to the same typed variants. Every grant is scoped to document-content writes and DidRegistry::revoke is a recorded scoped exclusion. The dispatcher returns SignerBinding::WrongPurpose for a cross-purpose method. The RFC does not claim document_body byte-level agreement until Q1 pins the layout; that is stated as a Draft condition rather than an unstated assumption."
+out_of_scope:
+  - site: crates/octo-ident/src/registry.rs §DidRegistry::revoke
+    reason: the identity-level revocation write path is left unchanged and recorded as the scoped exclusion Q7; closing it needs its own signature and proof decision.

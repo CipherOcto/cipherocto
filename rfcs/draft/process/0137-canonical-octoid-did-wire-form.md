@@ -1,9 +1,9 @@
 ---
 title: "RFC-0137: The Canonical OctoID DID Wire Form (Amendment)"
 status: Draft
-version: 0.2.0
+version: 0.3.0
 created: 2026-12-11
-updated: 2026-12-14
+updated: 2026-12-15
 authors:
   - CipherOcto Core Team
 related:
@@ -21,8 +21,8 @@ related:
 
 ## Status
 
-Draft (2026-12-11), v0.2.0. The document has never been published, so its
-Version History carries the one row that describes it.
+Draft (2026-12-11), v0.3.0. The document has never been published; its
+Version History records the revisions of it.
 
 > **Note:** This is an **in-place amendment** to RFC-0009
 > (`rfcs/accepted/process/0009-identity-management.md`) and, by §Amendment 9,
@@ -68,11 +68,11 @@ an alternative, and RFC-0011's one statement.
 
 - **RFC-0010 §Algorithms `mint`** defines the canonical DID's payload, and its
   §Algorithms `wire_to_raw` note says the 32-byte value the wire form carries
-  "IS the canonical payload". RFC-0010's own §Dependencies still says RFC-0009
-  supplies that definition, which is the deferral recorded as the sixth site
-  in §Statements this amendment does not touch: the document that defines the
-  payload is the one that still defers it, which is the clearest form of the
-  defect this amendment removes.
+  "IS the canonical payload". RFC-0010's own §Dependencies said RFC-0009
+  supplies that definition — the deferral recorded as the sixth site in
+  §Statements corrected in place: the document that defines the payload was
+  the one that deferred it, which was the clearest form of the defect this
+  correction removed.
 - **RFC-0976 Rule G2** elects the form a boundary must store: "the handle is
   the only identity type. A boundary that stores or compares an identity MUST
   use the derived identity, or the canonical DID derived from it… a third type
@@ -89,8 +89,8 @@ an alternative, and RFC-0011's one statement.
 **So the defect is not only that RFC-0009's payload is wrong. The defect is
 that there is a second statement to be wrong.** Two documents stating one
 subject are two copies, and a copy drifts: RFC-0009's payload and the tree's
-have already drifted apart, which is what the eleven documents in §Statements this
-amendment does not touch show: some of them name a payload the tree does not
+have already drifted apart, which is what the eleven documents in §Statements
+corrected in place showed: some of them named a payload the tree does not
 produce, and the rest a second copy of the one it does — in documents that cite
 RFC-0010, RFC-0009, or nothing at all for it. Correcting RFC-0009's bullet
 would leave two statements that agree today and nothing that keeps them
@@ -115,29 +115,32 @@ That repair is wrong, for three reasons the tree already paid for:
 1. **It adds a tenth statement.** A correction writes the payload into a
    second document again, so the next correction has two places to reach, and
    the one after that has three. A deletion writes nothing.
-2. **It makes Accepted documents depend on a Draft.** Eleven Accepted
-   documents state the payload. A correction makes each of them correct only
-   once a human promotes this Draft, so a Draft becomes the authority the
-   Accepted corpus needs. A citation of RFC-0010 §Algorithms `mint` names an
-   Accepted document, so each of those eleven is correctable today.
-3. **It leaves the copies standing.** The eleven sites in §Statements this
-   amendment does not touch restate the payload in their own words. Correcting
-   RFC-0009 would leave them restating it; deleting it gives each of them one
-   thing to cite and one fix to make.
+2. **It would make Accepted documents depend on a Draft.** A correction would
+   be carried by this Draft, so every Accepted document citing it would be
+   correct only once a human promotes the Draft, and a Draft would become the
+   authority the Accepted corpus needs. A citation of RFC-0010 §Algorithms
+   `mint` names an Accepted document, so the eleven were correctable in place
+   without waiting for this Draft.
+3. **It leaves the copies standing.** The eleven documents recorded in
+   §Statements corrected in place stated the payload in their own words.
+   Correcting RFC-0009 would have left them restating it; deleting it gave each
+   of them one thing to cite.
 
 The mechanism the corpus already uses for this is RFC-0976 Rule G2: retire the
 second spelling, keep one implementation, and let a boundary that needs the
 form obtain it from the one place. This amendment is that rule applied to the
 documents.
 
-## Statements this amendment does not touch
+## Statements corrected in place
 
-Eleven Accepted documents restate the payload outside RFC-0009 and RFC-0011.
-This amendment does not amend them — an Accepted RFC's normative surface is not
-edited by a document under review, and each of them needs its own in-place
-amendment. They are recorded here because a reader of this amendment will meet
-them, and because they are the reason the deletion is the repair rather than a
-tidy-up.
+Eleven Accepted documents stated the payload outside RFC-0009 and RFC-0011.
+Each was corrected in place on 2026-12-15: the sites below were deleted, replaced
+where the section still needs the bytes by a citation of RFC-0010 §Algorithms
+`mint` (RFC-0871's TV1 names the signature-form DID RFC-0872 §Data Structures
+assigns there, and RFC-0011-x keeps the property with no citation), and each
+document's Version History records the in-place amendment. They are recorded here as the
+population this deletion removed; they are also the reason the deletion
+is the repair rather than a tidy-up.
 
 **What counts as a statement.** A statement of the payload is a sentence an
 implementation can be built from, or a sentence that says where the definition
@@ -166,29 +169,29 @@ identity DID's payload and need no citation.
 
 The line is stated because the count depends on it.
 
-Two of the eleven show the drift in its sharpest form. RFC-0968 presents a
-spelling the codec does not emit as the canonical encoding, builds a length
-arithmetic on the rendering, and cites nothing for it; RFC-0873 §The DID string
+Two of the eleven showed the drift in its sharpest form. RFC-0968 presented a
+spelling the codec does not emit as the canonical encoding, built a length
+arithmetic on the rendering, and cited nothing for it; RFC-0873 §The DID string
 forms records that spelling as one the codec does not produce and says its codec
-path is unreachable. RFC-0871 writes out a DID and labels it "RFC-0009
-canonical", and the value is a copy of the example §Amendment 1 deletes — 47
+path is unreachable. RFC-0871 wrote out a DID and labelled it "RFC-0009
+canonical", and the value was a copy of the example §Amendment 1 deletes — 47
 characters decoding to 34 bytes, where the canonical form's suffix decodes to 32
-(TV-0137-7) — so the document that says canonical is the malformed one,
+(TV-0137-7) — so the document that said canonical was the malformed one,
 reproduced.
 
-| Document                                                                                                                         | What it states                                                                                                                                                                               | What its amendment deletes, and what it cites instead                                                                                                                                                                                                               |
-| -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rfcs/accepted/economics/0957-a1-holder-registry.md:82`                                                                          | a working `IdentityKey` stub that constructs the DID from the public key bytes                                                                                                               | the construction; the stub obtains the DID from `IdentityKey::did`, and cites RFC-0010 §Algorithms `mint`                                                                                                                                                           |
-| `rfcs/accepted/process/0011-x-wallet-store-identity-substrate.md:915`                                                            | a rationale sentence asserting what `IdentityKey::did()` returns, and a length arithmetic built on it                                                                                        | the sentence and that arithmetic; the property the requirement is about — the slug is a pure function of the key — is unchanged                                                                                                                                     |
-| `rfcs/accepted/process/0011-a-audit-subcommands.md:168`                                                                          | the `subject_did` field's payload, attributed to RFC-0010's codec section                                                                                                                    | the payload; the line cites RFC-0010 §Algorithms `mint`, which is the section that exists                                                                                                                                                                           |
-| `rfcs/accepted/economics/0957-capability-token-format.md:153`                                                                    | a field comment that states the payload and attributes it to RFC-0009's §Identity Key Format                                                                                                 | the payload; the comment cites RFC-0010 §Algorithms `mint`                                                                                                                                                                                                          |
-| `rfcs/accepted/networking/0873-did-string-forms-and-migration.md:133`, `:142`, `:261`, `:284`, `:436` and `:990`                 | a per-producer payload table with the sentence "All four are live", a mermaid diagram, the §Data Structures forms table, an algorithm block and a vector, each stating the canonical payload | the per-producer payloads, that sentence, the diagram's payload node, the forms table's payload cell, the algorithm's comment and the vector; the sections state that every producer routes through the codec's mint and that the canonical row is the codec's mint |
-| `rfcs/accepted/process/0010-canonical-did-codec.md:9` and `:27`                                                                  | a note and a §Dependencies entry that defer the wire-form definition to RFC-0009                                                                                                             | the deferral; the codec names itself as the definition, which is the section this amendment cites                                                                                                                                                                   |
-| `rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md:35`, `:115`, `:127`, `:262`, `:319` and `:383` | the `mint` formula restated beside the signature form's, again in its §Summary at :35 and §Motivation at :115, a diagram, a code block and an enum comment                                   | the formula at each site; the section names RFC-0010 §Algorithms `mint` and the signature form's own rendering, and states neither payload                                                                                                                          |
-| `rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md:295`, `:393`, `:628`, `:677` and `:709`     | a DID written out in full, formula and all, in an argument about recipients, again at :393, and the derivation described in prose at :628, :677 and :709                                     | the rendering at each site and the prose derivation; the sentences name the canonical DID and cite RFC-0010 §Algorithms `mint`                                                                                                                                      |
-| `rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md:543`                                                        | a test vector's input DID, written out in full and labelled the RFC-0009 canonical form                                                                                                      | the value; the vector obtains its `from_did` from the codec's mint and cites RFC-0010 §Algorithms `mint`                                                                                                                                                            |
-| `rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1227`                                                                | a migration table giving the canonical identity DID of each ZK mint vector's holder, three values written out                                                                                | the values; each fixture's holder DID is obtained from the codec's mint, and the table cites RFC-0010 §Algorithms `mint`                                                                                                                                            |
-| `rfcs/accepted/economics/0968-reputation-registry.md:111`                                                                        | a passage presenting a retired DID spelling as the canonical encoding, with a length arithmetic on the render                                                                                | the payload, the rendering and the arithmetic; the section names the canonical DID and cites RFC-0010 §Algorithms `mint` for its bytes, and RFC-0873 §The DID string forms for the spellings that exist                                                             |
+| Document                                                                                                                                                  | What it stated                                                                                                                                                                                                                                            | What the in-place edit deleted, and what it cites instead                                                                                                                                                                                                                                                                                                                                                                  |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rfcs/accepted/economics/0957-a1-holder-registry.md:82`                                                                                                   | a working `IdentityKey` stub that constructs the DID from the public key bytes                                                                                                                                                                            | the construction; the stub obtains the DID from `IdentityKey::did`, and cites RFC-0010 §Algorithms `mint`                                                                                                                                                                                                                                                                                                                  |
+| `rfcs/accepted/process/0011-x-wallet-store-identity-substrate.md:915`                                                                                     | a rationale sentence asserting what `IdentityKey::did()` returns, and a length arithmetic built on it                                                                                                                                                     | the sentence and that arithmetic; the property the requirement is about — the slug is a pure function of the key — is unchanged                                                                                                                                                                                                                                                                                            |
+| `rfcs/accepted/process/0011-a-audit-subcommands.md:168`                                                                                                   | the `subject_did` field's payload, attributed to RFC-0010's codec section                                                                                                                                                                                 | the payload; the line cites RFC-0010 §Algorithms `mint`, which is the section that exists                                                                                                                                                                                                                                                                                                                                  |
+| `rfcs/accepted/economics/0957-capability-token-format.md:153` and `:639`                                                                                  | a field comment and a roles-table cell that state the payload and attribute it to RFC-0009's §Identity Key Format                                                                                                                                         | the payload; both cite RFC-0010 §Algorithms `mint`                                                                                                                                                                                                                                                                                                                                                                         |
+| `rfcs/accepted/networking/0873-did-string-forms-and-migration.md:138`, `:140`, `:262`, `:285`, `:437` and `:979`, and §A5 at `:508` and Rule F7 at `:610` | a per-producer payload table with the sentence "All four are live", a mermaid diagram, the §Data Structures forms table, an algorithm block and a vector, each stating the canonical payload; §A5 and Rule F7 also accepting the cutover placeholder pair | the per-producer payloads, that sentence, the diagram's payload node, the forms table's payload cell, the algorithm's comments and the vector; each names RFC-0010 §Algorithms `mint` instead, and the sentence is corrected to match the forms table; §A5 and Rule F7 drop the second accepted pair `public_key == stored_hash` and the sentences saying the identity resolver node's registration path still produced it |
+| `rfcs/accepted/process/0010-canonical-did-codec.md:9`, `:27`, `:891` and `:1035`                                                                          | a note and a §Dependencies entry that defer the wire-form definition to RFC-0009, an §Implicit Assumptions Audit row that names the derivation's input, and an §Appendix A paragraph that writes the hash derivation a second time                        | the deferral and both derivations; the codec names itself as the definition, which is the section this amendment cites, and the audit row and §Appendix A cite §Algorithms `mint`                                                                                                                                                                                                                                          |
+| `rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md:35`, `:115`, `:126`, `:261`, `:318` and `:381`                          | the `mint` formula restated beside the signature form's, again in its §Summary at :35 and §Motivation at :115, a diagram, a code block and an enum comment                                                                                                | the formula at each site; the section names RFC-0010 §Algorithms `mint` and the signature form's own rendering, and states neither payload                                                                                                                                                                                                                                                                                 |
+| `rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md:295`, `:393`, `:627`, `:675` and `:707`                              | a DID written out in full, formula and all, in an argument about recipients, again at :393, and the derivation described in prose at :627, :675 and :707                                                                                                  | the rendering at each site and the prose derivation; the sentences name the canonical DID and cite RFC-0010 §Algorithms `mint`                                                                                                                                                                                                                                                                                             |
+| `rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md:543`                                                                                 | a test vector's input DID, written out in full and labelled the RFC-0009 canonical form                                                                                                                                                                   | the literal; the input names the signature-form DID the envelope's own rule assigns (`did:octo:z<base58btc(public_key)>`, RFC-0872 §Data Structures)                                                                                                                                                                                                                                                                       |
+| `rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1228`                                                                                         | a migration table giving the canonical identity DID of each ZK mint vector's holder, three values written out                                                                                                                                             | the values; each fixture's holder DID is obtained from the codec's mint, and the table cites RFC-0010 §Algorithms `mint`                                                                                                                                                                                                                                                                                                   |
+| `rfcs/accepted/economics/0968-reputation-registry.md:113`, `:257`, `:264`, `:1820`, `:1828`, `:1860`, `:2231`, `:2418`, `:3028` and `:3240`               | a passage presenting a retired DID spelling as the canonical encoding, with a length arithmetic on the render, and the rotation, recorder-binding and attestor-binding sentences state the binding as `blake3(pubkey) == did.hash_part`                   | the payload, the rendering, the arithmetic and the binding formula; §2 names the canonical DID and cites RFC-0010 §Algorithms `mint` for its bytes and RFC-0873 §The DID string forms for the spellings, and each binding sentence cites RFC-0010 §Algorithms `mint`                                                                                                                                                       |
 
 This amendment's own authority on the subject is therefore RFC-0010, not this
 document. If RFC-0010 §Algorithms `mint` changes, every citation above follows
@@ -430,11 +433,11 @@ what makes the deletion safe rather than merely tidy.
   twenty-nine and whose own comment says so.
 - **One site still accepts the other reading, and it is named here.**
   `crates/octo-ident/src/registry.rs`'s `hash_key_pair_is_consistent` accepts a
-  `(canonical_hash, public_key)` pair when the hash equals the key, because the
-  registration path still produces RFC-0010's cutover placeholder shape. The
-  tree is therefore conformant in what it mints and not yet conformant in what
-  it accepts. This amendment does not close that site; a mission does, and it
-  is named here rather than left for a reader to find.
+  `(canonical_hash, public_key)` pair when the hash equals the key — the cutover
+  placeholder — and no write path produces that shape. The tree is therefore
+  conformant in what it mints and not yet conformant in what it accepts. This
+  amendment does not close that site; mission `0137-a` does, and it is named
+  here rather than left for a reader to find.
 - **The other reading's rendering can be one the parser refuses.**
   `CanonicalCodec::parse` requires 43 to 44 characters, and a 32-byte payload
   renders shorter when its leading bytes are zero, so for some keys the
@@ -478,25 +481,25 @@ through the definition rather than through a retired table.
 
 | Alternative                                                          | Why it was not chosen                                                                                                                                                                                                                                           |
 | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Correct RFC-0009's bullet instead of deleting it                     | A correction writes the payload into a second document, which is the defect this amendment removes; and it makes eleven Accepted documents correct only once this Draft is promoted. See §Why a deletion rather than a correction.                              |
-| Keep RFC-0009's statement and rely on the reader to find RFC-0010    | The two documents would then state the same fact twice with no rule saying which governs, which is what produced the eleven sites in §Statements this amendment does not touch.                                                                                 |
+| Correct RFC-0009's bullet instead of deleting it                     | A correction writes the payload into a second document, which is the defect this amendment removes; and it would put the definition in a Draft every document citing it has to wait for. See §Why a deletion rather than a correction.                          |
+| Keep RFC-0009's statement and rely on the reader to find RFC-0010    | The two documents would then state the same fact twice with no rule saying which governs, which is what produced the eleven documents in §Statements corrected in place.                                                                                        |
 | Give the forms different prefixes, so a receiver can tell them apart | A wire-format break for a disagreement about a payload. RFC-0872 Rule G1.2 already accepts that the wrong form is undetectable and fixes the separation by field instead. A prefix change would invalidate every stored DID and every signature that names one. |
 | Delete the bullets and add no citation                               | A deletion without a pointer leaves RFC-0009 silent about its own DID format, and a reader of that document alone would have nothing to follow. The citation is what makes the deletion safe.                                                                   |
 | State the definition in this amendment, and cite it from RFC-0009    | That is the tenth statement again, in a Draft, which every document that needs the definition would then have to cite from a document under review. The definition is RFC-0010's and stays there.                                                               |
 
 ## Compatibility
 
-| Surface                                                           | Before                                                            | After                                                                                                                                                                                      |
-| ----------------------------------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| The public key's own encoding                                     | stated by RFC-0009 §Encoding                                      | not decided by this amendment                                                                                                                                                              |
-| The identity DID's payload                                        | stated by RFC-0009, and by eleven others                          | stated by RFC-0010 §Algorithms `mint` only, once those eleven cite it                                                                                                                      |
-| The identity form a boundary stores                               | stated by RFC-0009's bullet                                       | stated by RFC-0976 Rule G2 only                                                                                                                                                            |
-| The wallet's returned DID                                         | the canonical DID                                                 | unchanged                                                                                                                                                                                  |
-| RFC-0872's signature form                                         | as RFC-0872 §Data Structures renders it                           | unchanged, and still not an identity                                                                                                                                                       |
-| RFC-0985's `identity` field                                       | named RFC-0009's DID form                                         | names the RFC-0010 canonical form                                                                                                                                                          |
-| The corpus's own RFC-0009 text                                    | states it in seven places and rejects an alternative in an eighth | states it in none: five of its sites cite RFC-0010 §Algorithms `mint`, one cites RFC-0010's vectors, one cites RFC-0873 Rule F5 with RFC-0976 Rule G2, and one is deleted with no citation |
-| RFC-0011's CLI-side construction                                  | built its own string from the key                                 | constructs nothing; returns `IdentityKey::did`                                                                                                                                             |
-| The eleven documents in §Statements this amendment does not touch | state the payload in their own words                              | each is corrected by its own in-place amendment, recorded there                                                                                                                            |
+| Surface                                                | Before                                                            | After                                                                                                                                                                                              |
+| ------------------------------------------------------ | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The public key's own encoding                          | stated by RFC-0009 §Encoding                                      | not decided by this amendment                                                                                                                                                                      |
+| The identity DID's payload                             | stated by RFC-0009 and eleven others                              | stated by RFC-0010 §Algorithms `mint` only; the eleven were corrected in place on 2026-12-15, and RFC-0009 by this amendment                                                                       |
+| The identity form a boundary stores                    | stated by RFC-0009's bullet                                       | stated by RFC-0976 Rule G2 only                                                                                                                                                                    |
+| The wallet's returned DID                              | the canonical DID                                                 | unchanged                                                                                                                                                                                          |
+| RFC-0872's signature form                              | as RFC-0872 §Data Structures renders it                           | unchanged, and still not an identity                                                                                                                                                               |
+| RFC-0985's `identity` field                            | named RFC-0009's DID form                                         | names the RFC-0010 canonical form                                                                                                                                                                  |
+| The corpus's own RFC-0009 text                         | states it in seven places and rejects an alternative in an eighth | states it in none: five of its sites cite RFC-0010 §Algorithms `mint`, one cites RFC-0010's vectors, one cites RFC-0873 Rule F5 with RFC-0976 Rule G2, and one is deleted with no citation         |
+| RFC-0011's CLI-side construction                       | built its own string from the key                                 | constructs nothing; returns `IdentityKey::did`                                                                                                                                                     |
+| The eleven documents in §Statements corrected in place | stated the payload in their own words                             | each was corrected in place on 2026-12-15; the sites that still need the bytes cite RFC-0010 §Algorithms `mint`, RFC-0871's TV1 cites RFC-0872 §Data Structures, and RFC-0011-x leaves no citation |
 
 ## Dependencies
 
@@ -521,14 +524,15 @@ the dependency is stated here rather than left for a reader to discover.
 
 - RFC-0874 (Accepted; the shape test that tells the retired spellings apart)
 - RFC-0876 (Accepted; §Statements records it as one of the eleven documents that
-  restate the payload, and its row names what its own amendment deletes)
+  stated the payload, and its row names what the in-place edit deleted)
 - RFC-0957, RFC-0957-A1, RFC-0011-a, RFC-0011-x, RFC-0968, RFC-0871 and RFC-0958
-  (Accepted; each restates the
-  payload and each is corrected by its own in-place amendment — see
-  §Statements this amendment does not touch)
+  (Accepted; each restated the
+  payload and was corrected in place on 2026-12-15 — see
+  §Statements corrected in place)
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.2.0   | 2026-12-14 | Initial draft. Deletes RFC-0009's seven statements of the identity DID's payload and the row that rejects an alternative, and RFC-0011's one statement: eight of the nine targets are replaced by a citation — six of RFC-0010 §Algorithms `mint`, one of RFC-0010's vectors, one of RFC-0873 Rule F5 with RFC-0976 Rule G2 — and the ninth is deleted outright. Writes no statement of the payload itself, and records the eleven Accepted documents that restate it and are corrected by their own in-place amendments. |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.2.0   | 2026-12-14 | Initial draft. Deletes RFC-0009's seven statements of the identity DID's payload and the row that rejects an alternative, and RFC-0011's one statement: eight of the nine targets are replaced by a citation — six of RFC-0010 §Algorithms `mint`, one of RFC-0010's vectors, one of RFC-0873 Rule F5 with RFC-0976 Rule G2 — and the ninth is deleted outright. Writes no statement of the payload itself, and records the eleven Accepted documents that restate it and are corrected by their own in-place amendments.                                                                                                                                                        |
+| 0.3.0   | 2026-12-15 | **The eleven documents are corrected in place.** The eleven Accepted documents this document recorded as not touched were edited in place on 2026-12-15: each payload restatement was deleted and replaced where the section still needs the bytes by a citation of RFC-0010 §Algorithms `mint` (RFC-0871's TV1 names the signature-form DID RFC-0872 §Data Structures assigns there, and RFC-0011-x leaves no citation), and each document's Version History records the in-place amendment; RFC-0873's §A5 and Rule F7 also drop the cutover-placeholder pair, and the RFC-0875/RFC-0876 pair pin moves to v1.6 in both headers. §Statements records the population corrected. |

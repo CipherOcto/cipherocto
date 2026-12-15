@@ -165,7 +165,7 @@ The two new subcommands follow the same format verbatim.
 Notes:
 
 - `--limit` defaults to 100, max 10000 (parent bounded-result-set pattern; `has_more: true` signals "narrow the filter and re-invoke" rather than cursor-walk).
-- `subject_did` is the canonical RFC-0010 DID codec form (`did:octo:` + base58btc of 32-byte pubkey, 43-44 chars; RFC-0010 §Canonical DID Codec); rendered via parent's `octo_wallet::Did` newtype.
+- `subject_did` is the canonical RFC-0010 DID codec form (RFC-0010 §Algorithms `mint`); rendered via parent's `octo_wallet::Did` newtype.
 - `--status <ok|partial|reject>` is exclusive (single value). Combining statuses requires two invocations (substrate filter is single-valued; see §Filters).
 
 #### `octo audit show <receipt_id>`
@@ -880,14 +880,15 @@ Audit subcommands are READ-ONLY by construction (per §Security Considerations r
 
 ## Version History
 
-| Version | Date       | Status   | Changes                                                                                                                                                                     |
-| ------- | ---------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1.0     | 2026-08-31 | Draft    | Initial draft (audit subcommand amendment to parent RFC-0011 per Status header amendment chain). Full BLUEPRINT template.                                                   |
-| 1.1     | 2026-08-31 | Draft    | v1.1 — Wave 3.5 cross-mode reject-hiding gate + audit_home helper                                                                                                           |
-| 1.2     | 2026-08-31 | Draft    | v1.2 — Wave 3.5 C1/H/M-series surgical fixes (13 total)<br>13 surgical fixes: 1 CRITICAL (ReceiptStatus re-export), 6 HIGH (H1/H3/H4/H5/H6/H7), 6 MEDIUM (M-series grouped) |
-| 1.3     | 2026-08-31 | Draft    | Wave 4.5: 2 MED + 3 LOW — VH row drift, TV expected-value re-paste, fragment, truncation, severity                                                                          |
-| 1.4     | 2026-08-31 | Accepted | Promoted Draft → Accepted after W1-W6.5 multi-round adversarial review loop + DRY closure (W5+W6 zero-finding) + 28 cite hygiene fixes                                      |
-| 1.5     | 2026-09-10 | Accepted | Layer-model amendment: RFC-0012 + RFC-0014 substrate split.                                                                                                                 |
+| Version | Date       | Status   | Changes                                                                                                                                                                                                  |
+| ------- | ---------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.0     | 2026-08-31 | Draft    | Initial draft (audit subcommand amendment to parent RFC-0011 per Status header amendment chain). Full BLUEPRINT template.                                                                                |
+| 1.1     | 2026-08-31 | Draft    | v1.1 — Wave 3.5 cross-mode reject-hiding gate + audit_home helper                                                                                                                                        |
+| 1.2     | 2026-08-31 | Draft    | v1.2 — Wave 3.5 C1/H/M-series surgical fixes (13 total)<br>13 surgical fixes: 1 CRITICAL (ReceiptStatus re-export), 6 HIGH (H1/H3/H4/H5/H6/H7), 6 MEDIUM (M-series grouped)                              |
+| 1.3     | 2026-08-31 | Draft    | Wave 4.5: 2 MED + 3 LOW — VH row drift, TV expected-value re-paste, fragment, truncation, severity                                                                                                       |
+| 1.4     | 2026-08-31 | Accepted | Promoted Draft → Accepted after W1-W6.5 multi-round adversarial review loop + DRY closure (W5+W6 zero-finding) + 28 cite hygiene fixes                                                                   |
+| 1.5     | 2026-09-10 | Accepted | Layer-model amendment: RFC-0012 + RFC-0014 substrate split.                                                                                                                                              |
+| 1.6     | 2026-12-15 | Accepted | **RFC-0137's amendment set is applied.** The `subject_did` note cites RFC-0010 §Algorithms `mint` instead of spelling out the payload and a section of RFC-0010 that does not exist. In-place amendment. |
 
 ## Related RFCs
 

@@ -32,7 +32,7 @@ RFC-0871's `from_did` and `Authorization::Signature.signer_did` were documented
 to carry the RFC-0010 canonical DID — a form that does not work:
 `verify_authorization_signature` decodes those 32 bytes and uses them **as the
 Ed25519 verifying key**, and the canonical DID's 32 bytes are
-`blake3(BINDING_DOMAIN || pk)`, which is not a key. The working form is the raw
+the mint of that key (RFC-0010 §Algorithms `mint`), which is not a key. The working form is the raw
 public key, which is not the RFC-0010 canonical DID, and which is
 syntactically indistinguishable from it. RFC-0871 version 1.4 corrected its own
 doc comments to match the implementation; this RFC is the normative rule they
@@ -112,8 +112,8 @@ if pk_bytes.len() != 32 { /* reject */ }
 octo_algo_ed25519::verify_dispatch(algorithm, &pk_arr, msg, &sig_bytes.0)
 ```
 
-The RFC-0010 canonical DID's 32 bytes are `blake3(BINDING_DOMAIN || pk)` — a
-hash, not a key. A signature made by a node that followed its own
+The RFC-0010 canonical DID's 32 bytes are the mint of `pk` (RFC-0010 §Algorithms
+`mint`) — a hash, not a key. A signature made by a node that followed its own
 documentation therefore fails to verify, and the reason is not legible from
 the error: the failure is "signature verify: …", not "wrong DID form".
 
@@ -123,11 +123,10 @@ documented backwards.
 
 ### The two forms are syntactically identical
 
-RFC-0010 §Algorithms `mint` derives the canonical DID as
-`base58btc(blake3(BINDING_DOMAIN || pk))`, and `raw_to_wire` renders it as
-`did:octo:z<base58btc>`. The raw public key renders as
+RFC-0010 §Algorithms `mint` derives the canonical DID, and `raw_to_wire`
+renders it as `did:octo:z<base58btc>`. The raw public key renders as
 `did:octo:z<base58btc(pk)>` — the same prefix, and both payloads are 32 bytes,
-so both encode to 43–44 base58btc characters.
+so both encode to 42–44 base58btc characters.
 
 `CanonicalCodec::parse` accepts any `did:octo:z` suffix of 43–44 characters
 and returns it unchanged. A receiver therefore **cannot** tell which form it
@@ -259,7 +258,7 @@ graph TB
         PK["public key (32 bytes)"]
         NID["NodeId — raw public key"]
         SID["signature-form DID<br/>did:octo:z base58btc pk"]
-        CID["canonical DID<br/>did:octo:z base58btc blake3 domain+pk"]
+        CID["canonical DID<br/>RFC-0010 mint"]
         PK --> NID
         PK --> SID
         PK --> CID
@@ -316,8 +315,7 @@ pub enum IdentityForm {
     /// Carried by every field whose meaning is "who signed this", because
     /// the verifying key is recovered from these bytes directly.
     SignatureDid,
-    /// `did:octo:z<base58btc(blake3(BINDING_DOMAIN || public_key))>`,
-    /// the RFC-0010 canonical DID.
+    /// The RFC-0010 canonical DID (RFC-0010 §Algorithms `mint`).
     ///
     /// Carried by every field whose meaning is "which domain", and by the
     /// operator-facing identity a CLI or log renders.
@@ -355,7 +353,7 @@ this RFC is explicit about both:
   carry the `did:octo:z` prefix, or whose payload does not decode to exactly
   32 bytes, MUST be rejected with `ProtocolError::InvalidDid`.
 - **What is not detectable.** A canonical DID presented where a signature form
-  is required is a well-formed 43–44 character `did:octo:z` payload, exactly
+  is required is a well-formed 42–44 character `did:octo:z` payload, exactly
   like a signature-form DID. **No implementation can distinguish the two from
   the bytes**, so the failure surfaces as a signature-verification failure,
   not as a form diagnostic. This RFC does not require a diagnostic that
@@ -380,13 +378,13 @@ caches a node id can verify that node's signatures without a second round trip.
 **A2 — Canonical DID from a public key** (`IdentityForm::CanonicalDid`).
 
 ```
-canonical_did = "did:octo:z" || base58btc(blake3(BINDING_DOMAIN_HASH || public_key))
+canonical_did = CanonicalCodec::raw_to_wire(CanonicalCodec::mint(public_key))
 ```
 
 RFC-0010 §Algorithms `mint` followed by §Algorithms `raw_to_wire`. `raw_to_wire`
 encodes the 32-byte hash only — the 20-byte version discriminator is not on
 the wire — so the canonical DID's payload is 32 bytes and its encoding is
-43–44 base58btc characters, the same as A3.
+42–44 base58btc characters, the same as A3.
 
 **A3 — Signature-form DID from a public key** (`IdentityForm::SignatureDid`).
 
@@ -1178,6 +1176,7 @@ envelope and its own identity to produce a verifiable answer.
 | 1.3     | 2026-11-14 | **Round-4 and round-5 adversarial review fixes, and the multi-round review summary.** RFC-0870's retired announce sketch is corrected: the `handle_router_announce` sketch decoded the body with serde, gated admission on a model-overlap test, and read `supported_models` / `capacities` fields that no longer exist on the shared payload (RFC-0870 version 2.3). RFC-0872's execution-class rationale for the response nonce is brought up to date; the error table stops promising an `UnknownPayloadKind` the substrate cannot raise for a response that carries a request's kind, and the adversary table's domain defence is restated as resolution (a domain DID is a hash and yields no key, so the domain is resolved to a node id and the envelope is verified against that node's key). The implementation phases list the served-kind extension and the role check, and the Rationale and Key Files tables name the current state of RFC-0871.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | 1.4     | 2026-11-14 | **Accepted.** Promoted from Draft after 7-round adversarial review per BLUEPRINT §RFC Process (R7 = DRY), 51 findings across rounds 1–6 all closed and the round-7 re-read clean. Cross-RFC Consistency Checklist verified (shared types, execution class mapping, dependency graph, prerequisite alignment, section references, roles and authorities, implicit assumptions, adversary analysis, lifecycle requirements; token economics not applicable — this RFC grants no authority and consumes no stake). Implementation mission `0872a` moved from `missions/deferred/` to `missions/open/`. On promotion, RFC-0871's identity-form Future Work row was closed (RFC-0871 version 1.7).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | 1.5     | 2026-11-14 | **Implementation landed.** Mission `0872a` (claimed 2026-11-14) implemented the rules as code: the identity-form helpers (A1–A4) and the two-phase response-envelope construction (A5) in `crates/octo-protocol/src/node.rs`, `DOMAIN_RESPONSE_NONCE` and the response-nonce derivation in `crates/octo-protocol/src/signing.rs`, the response payload kinds and their pairing (`response_kind_for`, `RESPONSE_PAYLOAD_KINDS`) in the payload-kind registry, the `InvalidRecipient` variant and the dispatcher's recipient check, the empty-authorization rule for response kinds (Rule G5.4), `SpecializedNode` implemented by the wallet node, the capability issuer, the reputation anchor and the identity resolver, and the quota router's peer-cache join helper. §Implementation Phases is updated: Phase 1 and Phase 2 are landed, and Phase 3's domain-form check in the router's forward path stays open because the router has no domain-addressed forward path yet.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| 1.6     | 2026-12-15 | **RFC-0137's amendment set is applied.** §Motivation and §Data Structures no longer state the canonical payload: the formula, the diagram node, the enum comment and algorithm A2 name RFC-0010 §Algorithms `mint` (A2 calls the codec's mint and raw_to_wire); the 32-byte base58btc length range is corrected from 43–44 to 42–44 to match RFC-0873. In-place amendment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 **Multi-round review summary.** This RFC went through six adversarial review rounds and a seventh dry round (21 + 7 + 8 + 6 + 6 + 3 = 51 findings, all closed; round files recorded under `docs/reviews/rfc-0872-adversarial-review-r1.md` … `r7.md`). The findings fell into four classes: (1) rules that demanded what the substrate cannot do — a wrong-DID-form diagnostic, a one-pass envelope id, a nonce that two distinct answers could share (rounds 1–2); (2) statements about the substrate that the substrate does not honour — the error table, the replay argument, the correlation key, the served-kind lists (rounds 2–4); (3) documents describing a world that no longer exists — RFC-0871's `from_did` doc comment, its `nonce` derivation, and RFC-0870's announce sketch (rounds 1–5); (4) the RFC's own sections drifting from its own rules as the fixes landed — the Motivation, the Goals, the Rationale, the phase list, the adversary table (rounds 2–6). No finding required a wire-format change; the one that would have — making the two DID forms distinguishable from the bytes — is Future Work F1, with the reason recorded. |
 

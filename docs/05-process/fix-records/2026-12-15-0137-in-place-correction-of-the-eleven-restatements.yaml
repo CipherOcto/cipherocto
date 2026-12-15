@@ -1,0 +1,946 @@
+# Fix record: the eleven restatements are corrected in place.
+#
+# The landed 2026-12-14-0137-deletion-of-the-payload-restatements record states
+# the deletion mechanism and recorded eleven Accepted documents as not touched.
+# This record is the correction of those eleven, done in place on 2026-12-15:
+# each payload restatement is deleted and replaced by a citation of RFC-0010
+# §Algorithms `mint`, and each document's Version History records the in-place
+# amendment. The earlier record is landed and is left unmodified; its
+# statements that the eleven are not edited are superseded by this record.
+id: 2026-12-15-0137-in-place-correction-of-the-eleven-restatements
+kind: mechanism
+
+object: >
+  The eleven Accepted documents that restated the identity DID's payload
+  outside RFC-0009 and RFC-0011 — or deferred its definition to RFC-0009 —
+  and the in-place correction of each: every payload restatement deleted, a
+  citation of RFC-0010 §Algorithms `mint` replacing it where the sentence
+  needs the bytes, and a Version History row recording the in-place amendment
+  in each document. RFC-0137 §Statements corrected in place is the record of
+  the population, the sites and what each edit deleted.
+
+acceptance: >
+  Across the eleven documents, every site RFC-0137 §Statements corrected in
+  place names states no payload of its own, and every such site whose section
+  still needs the bytes carries a citation of RFC-0010 §Algorithms `mint`
+  (RFC-0871's TV1 names the signature-form DID RFC-0872 §Data Structures
+  assigns there, and RFC-0011-x leaves no citation); no
+  edit changes a byte of any key, signature, fixture or stored identity; and
+  each of the eleven documents records the in-place amendment in its own
+  Version History. A site that names a rendering and a
+  length without naming the derivation is a shape statement and is left
+  unchanged, because RFC-0137's own rule excludes it. The property is stated
+  over the sites the table names and not over the eleven as a whole, because
+  shape statements and historical review rows remain in those documents and
+  are recorded below rather than counted.
+
+acceptance_test: >
+  Measured, not asserted. First, every site RFC-0137 §Statements corrected in
+  place names was read before the edit and after it, and its new text was read
+  back: no site carries the payload's formula, its rendering or a deferral of
+  the definition to RFC-0009, and each sentence that needs the canonical DID's
+  bytes names RFC-0010 §Algorithms `mint` (RFC-0871's TV1 names the
+  signature-form DID RFC-0872 §Data Structures assigns there, and RFC-0011-x
+  leaves no citation). Second, the eleven documents were searched for the
+  payload's tokens after the edit: `multibase(z)` returns 0 hits (2 before, the
+  field comment and the Token Issuer identifier cell that were corrected); `BINDING_DOMAIN_HASH`
+  returns 1 hit, RFC-0873's Recorder DID row, which describes the 52-byte
+  recorder structure and not the identity DID; `blake3(pubkey)` and `hash_part`
+  each return one hit, RFC-0968's version row quoting the formula it deleted;
+  `base58btc` returns 51 hits and `base32` 36, each hit read and each one a
+  legacy or signature form, a shape-only rendering, or a base32 canonical
+  spelling recorded below as out of scope. Third, each of the eleven documents was checked for the version row
+  that records the amendment: one row in each, eleven of eleven. Fourth, the
+  gates were run: `fix-protocol.py check`, `verify-quotes`, the document lints
+  the tree carries and Prettier, and every authority quote in this record was
+  read back from its source by `verify-quotes` rather than trusted.
+
+documents:
+  - rfcs/draft/process/0137-canonical-octoid-did-wire-form.md
+  - rfcs/accepted/economics/0957-a1-holder-registry.md
+  - rfcs/accepted/economics/0957-capability-token-format.md
+  - rfcs/accepted/economics/0968-reputation-registry.md
+  - rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md
+  - rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md
+  - rfcs/accepted/networking/0873-did-string-forms-and-migration.md
+  - rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md
+  - rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md
+  - rfcs/accepted/process/0010-canonical-did-codec.md
+  - rfcs/accepted/process/0011-a-audit-subcommands.md
+  - rfcs/accepted/process/0011-x-wallet-store-identity-substrate.md
+  - rfcs/accepted/proof-systems/0958-zk-capability-subclass.md
+
+closure:
+  universe: >
+    Every site in the eleven Accepted documents that states the identity DID's
+    payload, gives its value by example, or defers its definition to RFC-0009.
+    A site that gives only a rendering and a length without naming the
+    derivation is a shape statement and is outside this universe, as RFC-0137
+    §Statements states. The universe excludes the definition itself in
+    RFC-0010 §Algorithms `mint`, which is the one place the payload lives.
+  derivation: >
+    The eleven documents were read at the sites RFC-0137's table named, then
+    each document was read around each site for a second payload statement in
+    the same words: the producer table and the forms table, the algorithm
+    block, the diagram, the enum comment, the field comment, the roles table,
+    the working stub, the test vector and the migration table. The eleven were
+    then searched for the payload's tokens — the hash constant, the multibase
+    spelling, base58btc, base32, the binding formula and the hash-part term —
+    and every remaining hit was read and classified as a legacy or signature
+    form, a recorder structure, a shape-only rendering, or a base32 canonical
+    spelling outside the universe. A fifth route followed the sentences that
+    describe the current text
+    elsewhere in a document, because a review-closure row that says a section
+    now states the derivation becomes false when the derivation is deleted.
+  result: >
+    Eleven documents, and the sites within them are the table's rows. The
+    derivation yielded eleven documents as the population and, inside them,
+    three further statements beyond the sites the earlier table named:
+    RFC-0957's Token Issuer identifier cell, which repeated the multibase
+    spelling the field comment carried; RFC-0968's rotation, recorder-binding
+    and attestor-binding sentences and their doc comments, which stated the
+    binding as a plain hash of the key; and RFC-0010 §Appendix A's second
+    written derivation of the 32-byte value and the §Implicit Assumptions
+    Audit row that named the derivation's input. It also yielded RFC-0873's §A5
+    and Rule F7, which still accepted the cutover-placeholder pair the
+    canonical definition no longer produces, and one sentence that described
+    the deleted derivation in the present tense — RFC-0876's R2-12 closure
+    row — which was corrected with the deletion. RFC-0876's version moved to
+    v1.6, so the shared version pin of the RFC-0875/RFC-0876 pair moved to
+    v1.6 in both headers. The remaining token
+    hits were read and classified as non-instances or as out of scope; the
+    base32 canonical spellings in RFC-0968 are a different defect and are
+    recorded below.
+  members:
+    - rfcs/accepted/economics/0957-a1-holder-registry.md §Dependencies
+    - rfcs/accepted/economics/0957-capability-token-format.md §Data Structures and §Roles and Authorities
+    - rfcs/accepted/economics/0968-reputation-registry.md §2
+    - rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md §Test Vectors TV1
+    - rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md §Motivation and §Data Structures
+    - rfcs/accepted/networking/0873-did-string-forms-and-migration.md §One key, four strings and §The DID string forms
+    - rfcs/accepted/networking/0873-did-string-forms-and-migration.md §A5 and Rule F7
+    - rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md §The recipient argument
+    - rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md §Adversarial Review (Round 2 — finding closure), the R2-12 closure row
+    - rfcs/accepted/process/0010-canonical-did-codec.md §Status and §Dependencies
+    - rfcs/accepted/process/0010-canonical-did-codec.md §Appendix A, the binding-domain paragraph
+    - rfcs/accepted/process/0010-canonical-did-codec.md §Implicit Assumptions Audit
+    - rfcs/accepted/process/0011-a-audit-subcommands.md §octo audit list
+    - rfcs/accepted/process/0011-x-wallet-store-identity-substrate.md §Determinism Requirements
+    - rfcs/accepted/proof-systems/0958-zk-capability-subclass.md §Test Vectors
+  count: 15
+  derivation_output:
+    - rfcs/accepted/economics/0957-a1-holder-registry.md §Dependencies
+    - rfcs/accepted/economics/0957-capability-token-format.md §Data Structures and §Roles and Authorities
+    - rfcs/accepted/economics/0968-reputation-registry.md §2
+    - rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md §Test Vectors TV1
+    - rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md §Motivation and §Data Structures
+    - rfcs/accepted/networking/0873-did-string-forms-and-migration.md §One key, four strings and §The DID string forms
+    - rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md §The recipient argument
+    - rfcs/accepted/process/0010-canonical-did-codec.md §Status and §Dependencies
+    - rfcs/accepted/process/0011-a-audit-subcommands.md §octo audit list
+    - rfcs/accepted/process/0011-x-wallet-store-identity-substrate.md §Determinism Requirements
+    - rfcs/accepted/proof-systems/0958-zk-capability-subclass.md §Test Vectors
+    - rfcs/accepted/economics/0957-capability-token-format.md §Roles and Authorities, the Token Issuer identifier cell
+    - rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md §Adversarial Review (Round 2 — finding closure), the R2-12 closure row
+    - rfcs/accepted/economics/0968-reputation-registry.md §2, the base32 canonical spellings
+    - rfcs/accepted/economics/0968-reputation-registry.md §2, the rotation, recorder-binding and attestor-binding sentences
+    - rfcs/accepted/process/0010-canonical-did-codec.md §Appendix A, the binding-domain paragraph
+    - rfcs/accepted/process/0010-canonical-did-codec.md §Implicit Assumptions Audit
+    - rfcs/accepted/networking/0873-did-string-forms-and-migration.md §A5 and Rule F7
+    - rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md §2-Cycle Atomic Promotion Tag and §Version History
+    - rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md §2-Cycle Atomic Promotion Tag
+    - rfcs/draft/process/0137-canonical-octoid-did-wire-form.md §Statements corrected in place
+  layers:
+    - layer: the eleven Accepted documents, corrected in place on 2026-12-15
+      binds: >
+        each document's payload restatement is deleted and replaced by a
+        citation of RFC-0010 §Algorithms `mint` where the sentence needs the
+        bytes (RFC-0871's TV1 names the signature-form DID RFC-0872 §Data
+        Structures assigns there, and RFC-0011-x leaves no citation), and each
+        document gains a Version History row that records the
+        in-place amendment. The documents are edited directly rather than by
+        a separate amendment RFC, because in-place means in the same document.
+      implementations:
+        - rfcs/accepted/economics/0957-a1-holder-registry.md §Dependencies
+        - rfcs/accepted/economics/0957-capability-token-format.md §Data Structures and §Roles and Authorities
+        - rfcs/accepted/economics/0968-reputation-registry.md §2
+        - rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md §Test Vectors TV1
+        - rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md §Motivation and §Data Structures
+        - rfcs/accepted/networking/0873-did-string-forms-and-migration.md §One key, four strings and §The DID string forms
+        - rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md §The recipient argument
+        - rfcs/accepted/process/0010-canonical-did-codec.md §Status and §Dependencies
+        - rfcs/accepted/process/0011-a-audit-subcommands.md §octo audit list
+        - rfcs/accepted/process/0011-x-wallet-store-identity-substrate.md §Determinism Requirements
+        - rfcs/accepted/proof-systems/0958-zk-capability-subclass.md §Test Vectors
+    - layer: the amendment record in RFC-0137
+      binds: >
+        RFC-0137 §Statements corrected in place states the population, each
+        document's sites and what its edit deleted and cited, and its own
+        Version History records the in-place correction of the eleven.
+      shared_mechanism: >
+        the one table and the one version row, stated once in RFC-0137 for
+        all eleven documents
+
+cases:
+  - id: a payload restatement deleted and replaced by a citation
+    trigger: >
+      a sentence in one of the eleven documents states the identity DID's
+      payload and the sentence has a subject left after the payload is removed
+    rule: >
+      the sentence MUST name RFC-0010 §Algorithms `mint` so the reader can
+      obtain the bytes, and MUST state no payload of its own
+    scope: the sites RFC-0137 §Statements corrected in place names
+    symbols:
+      - symbol: the citation that replaces the statement
+        kind: construction
+        resolves_to: source
+        resolution: >
+          the document and section that define the payload, RFC-0010
+          §Algorithms `mint`
+        authority: rfcs/accepted/process/0010-canonical-did-codec.md
+        authority_quote: The 32-byte hash IS the canonical payload
+      - symbol: a reader who needs the payload
+        kind: predicate
+        resolves_to: decision
+        resolution: >
+          a reader of the amended sentence who must obtain the bytes and has
+          only the citation to follow
+        authority: rfcs/accepted/process/0010-canonical-did-codec.md
+        authority_quote: 'hash = BLAKE3("cipherocto/octoid/v1" || pubkey); truncate to 32 bytes'
+  - id: a sentence whose claim was false, not only its payload
+    trigger: >
+      a sentence states the payload and also asserts that a set of producers
+      is live, which RFC-0976 Rule G2 contradicts
+    rule: >
+      the deletion MUST correct the false claim as well as remove the payload,
+      so the sentence agrees with the forms table it belongs beside
+    scope: RFC-0873's per-producer table sentence "All four are live"
+    symbols:
+      - symbol: the false claim
+        kind: predicate
+        resolves_to: decision
+        resolution: that all four producers are live, when Rule G2 retires two
+        authority: rfcs/accepted/networking/0976-derived-identity-and-the-gate.md
+        authority_quote: a third type is a third spelling
+      - symbol: the corrected sentence
+        kind: construction
+        resolves_to: reference
+        resolution: the sentence corrected to match the forms table in §Data Structures
+        authority: rfcs/accepted/networking/0873-did-string-forms-and-migration.md
+        authority_quote: is corrected to match the forms table in §Data Structures
+  - id: a shape statement beside the payload statement
+    trigger: >
+      a document names a rendering and a length without naming the derivation
+    rule: >
+      the site MUST be left unchanged, because a shape is not a statement of
+      the bytes and RFC-0137's own rule excludes it
+    scope: >
+      RFC-0876's retired-spelling row, RFC-0873's legacy rows and RFC-0968's
+      base32 canonical spellings
+    symbols:
+      - symbol: a shape-only rendering
+        kind: predicate
+        resolves_to: value
+        resolution: a rendering and a length with no derivation named
+        authority: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md
+        authority_quote: states the form's shape rather than its bytes
+      - symbol: the derivation a shape statement does not name
+        kind: construction
+        resolves_to: bytes
+        resolution: the hash `mint` derives from a 32-byte key
+        authority: rfcs/accepted/process/0010-canonical-did-codec.md
+        authority_quote: The 32-byte hash IS the canonical payload
+  - id: a sentence elsewhere in the document that describes the deleted statement
+    trigger: >
+      a review-closure row or note says a section now states the derivation,
+      and the edit deletes that derivation from the section
+    rule: >
+      the sentence MUST be corrected so the document does not describe text
+      the edit removed
+    scope: RFC-0876's R2-12 closure row
+    symbols:
+      - symbol: the description of the current section
+        kind: predicate
+        resolves_to: reference
+        resolution: a sentence asserting what a section now states
+        authority: rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md
+        authority_quote: each now cites RFC-0010 §Algorithms `mint` instead, so the derivation has one home
+      - symbol: the removed description
+        kind: construction
+        resolves_to: source
+        resolution: the derivation sentence the closure row described
+        authority: rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md
+        authority_quote: two BLAKE3 hashes over a domain-separation string and 32 bytes each, plus one base58btc encoding
+
+claims:
+  - claim: >
+      eleven Accepted documents restated the payload and each was corrected
+      in place on 2026-12-15, with the sites and the replacement recorded in
+      RFC-0137 §Statements corrected in place
+    document: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md
+    authority: rfcs/accepted/economics/0957-capability-token-format.md
+    authority_quote: "DID (the canonical DID, RFC-0010 §Algorithms mint)"
+    document_quote: Each was corrected in place on 2026-12-15
+    measurement: >
+      read each row of the table against the edited document it names, and
+      confirmed each site states no payload and each that needs the bytes
+      carries the citation
+  - claim: >
+      each of the eleven documents records the in-place amendment in its own
+      Version History
+    document: rfcs/accepted/economics/0957-capability-token-format.md
+    authority: rfcs/accepted/process/0010-canonical-did-codec.md
+    authority_quote: The 32-byte hash IS the canonical payload
+    document_quote: RFC-0137's amendment set is applied
+    measurement: >
+      searched the eleven documents for the version row and found one in each,
+      eleven of eleven
+  - claim: >
+      RFC-0957's Token Issuer identifier cell cites RFC-0010 §Algorithms
+      `mint` rather than stating the payload
+    document: rfcs/accepted/economics/0957-capability-token-format.md
+    authority: rfcs/accepted/process/0010-canonical-did-codec.md
+    authority_quote: The 32-byte hash IS the canonical payload
+    document_quote: "The holder_did field comment in §Data Structures and the Token Issuer row's DID identifier in §Roles and Authorities cite RFC-0010 §Algorithms mint"
+    measurement: >
+      read the roles table row and searched the document for `multibase(z)`,
+      which returns no hit after the edit and returned two before (the field
+      comment and the roles cell)
+  - claim: >
+      RFC-0968 §2 no longer presents the retired base32 spelling as the
+      canonical encoding and its `Did` delegates to the canonical codec
+    document: rfcs/accepted/economics/0968-reputation-registry.md
+    authority: rfcs/accepted/process/0010-canonical-did-codec.md
+    authority_quote: The 32-byte hash IS the canonical payload
+    document_quote: §2 no longer presents the retired base32 spelling as the canonical encoding
+    measurement: >
+      read §2 before and after the edit and searched the eleven documents for
+      `base32`, whose remaining hits are recorded below as out of scope
+  - claim: >
+      RFC-0876's R2-12 closure row describes the corrected text of the three
+      sections it names
+    document: rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md
+    authority: rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md
+    authority_quote: each now cites RFC-0010 §Algorithms `mint` instead, so the derivation has one home
+    document_quote: two BLAKE3 hashes over a domain-separation string and 32 bytes each, plus one base58btc encoding
+    measurement: >
+      read the closure row and the three sections it names after the edit and
+      confirmed the row now states what those sections say
+  - claim: >
+      RFC-0968's rotation, recorder-binding and attestor-binding sentences and
+      doc comments cite RFC-0010 §Algorithms `mint` rather than stating the
+      binding as a plain hash of the key
+    document: rfcs/accepted/economics/0968-reputation-registry.md
+    authority: rfcs/accepted/process/0010-canonical-did-codec.md
+    authority_quote: The 32-byte hash IS the canonical payload
+    document_quote: The rotation, recorder-binding and attestor-binding sentences and their doc comments no longer state the binding
+    measurement: >
+      searched the eleven documents for `blake3(pubkey)` and `hash_part`; after
+      the edit each returns one hit, RFC-0968's own version row quoting the
+      formula it deleted
+  - claim: >
+      RFC-0010 §Appendix A cites §Algorithms `mint` for the 32-byte value
+      rather than writing the derivation a second time
+    document: rfcs/accepted/process/0010-canonical-did-codec.md
+    authority: rfcs/accepted/process/0010-canonical-did-codec.md
+    authority_quote: The 32-byte hash IS the canonical payload
+    document_quote: The §Appendix A binding-domain paragraph cites §Algorithms `mint` for the 32-byte value
+    measurement: >
+      read §Appendix A before and after the edit; the `BLAKE3(canonical_binding_domain
+      || pubkey)` formula is gone and the paragraph cites `mint`
+  - claim: >
+      RFC-0010 §Implicit Assumptions Audit cites §Algorithms `mint` for the
+      32-byte hash the codec expects rather than naming the derivation's input
+    document: rfcs/accepted/process/0010-canonical-did-codec.md
+    authority: rfcs/accepted/process/0010-canonical-did-codec.md
+    authority_quote: The 32-byte hash IS the canonical payload
+    document_quote: The 32-byte hash the codec expects is the one §Algorithms `mint` derives for the subject pubkey
+    measurement: >
+      read the audit table before and after the edit; the derivation input is
+      gone and the row cites `mint`
+  - claim: >
+      RFC-0873 §A5 and Rule F7 require only the canonical check and no longer
+      accept the cutover-placeholder pair
+    document: rfcs/accepted/networking/0873-did-string-forms-and-migration.md
+    authority: rfcs/accepted/networking/0873-did-string-forms-and-migration.md
+    authority_quote: A DID whose hash is not the mint of the stored key is rejected
+    document_quote: A DID whose hash is not the mint of the stored key is rejected
+    measurement: >
+      read §A5 and Rule F7 before and after the edit and confirmed the
+      `public_key == stored_hash` arm and the sentences saying the identity
+      resolver node's registration path produced it are gone
+  - claim: >
+      the RFC-0875 and RFC-0876 headers carry the same version pin, v1.6,
+      and RFC-0875 records the pair alignment in its Version History
+    document: rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md
+    authority: rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md
+    authority_quote: the 2-cycle's shared version pin has to stay in agreement
+    document_quote: the pair's pre-commit cite validation compares the same pin on both sides
+    measurement: >
+      read both headers and both Version History tables after the edit; both
+      show v1.6 and each has a 1.6 row
+
+falsification:
+  - case: a payload restatement deleted and replaced by a citation
+    check: >
+      read each edited site and asked which document a reader of that sentence
+      must open to learn the payload
+    witness: >
+      RFC-0957's Token Issuer identifier cell names RFC-0010 §Algorithms
+      `mint`, so the witness reaches the citation and not the deleted spelling
+    outcome: >
+      every edited site names a document and a section a reader can open, and
+      none states the payload. A replacement naming only the RFC number would
+      leave the reader at §Algorithms `parse`, which validates a shape rather
+      than deriving the bytes, so the section is named at every site
+  - case: a sentence whose claim was false, not only its payload
+    check: >
+      compared RFC-0873's producer table with its forms table and with RFC-0976
+      Rule G2, which retires the hex forms
+    witness: >
+      the sentence "All four are live" stands directly above the forms table
+      that marks two forms retired, so the witness reaches the false claim
+    outcome: >
+      the sentence is corrected to match the forms table, so the document no
+      longer contradicts itself or Rule G2
+  - case: a shape statement beside the payload statement
+    check: >
+      read each remaining base58btc and base32 hit in the eleven documents and
+      asked whether it names a derivation or only a rendering and a length
+    witness: >
+      RFC-0876's retired-spelling row and RFC-0873's legacy rows give a
+      rendering and a length with no derivation named, so the witness reaches
+      a shape statement
+    outcome: >
+      they are left unchanged. Deleting them would remove shape tests the
+      corpus needs; RFC-0137's own definition of a statement excludes them
+  - case: a sentence elsewhere in the document that describes the deleted statement
+    check: >
+      searched the eleven documents for sentences that describe the deleted
+      derivation in the present tense
+    witness: >
+      RFC-0876's R2-12 closure row says the three sections now state the
+      derivation, so the witness reaches a sentence the deletion made false
+    outcome: >
+      the row is corrected to say the sections cited the derivation and that
+      RFC-0137 replaced the citation with a reference to RFC-0010 §Algorithms
+      `mint`, so it no longer describes text that is gone
+
+defect_class: >
+  A statement of a fact is maintained in a second document in its own words.
+  The copy is not a mistake when it is written; it becomes wrong silently when
+  the canonical home moves, and the document cannot tell which of the two
+  governs. Its second shape is a sentence elsewhere in the same document that
+  describes the deleted statement, which the repair makes false without
+  reaching it, and its third is a site the repair missed because the same
+  statement is written a second time in another table of the same document.
+
+class_sweep:
+  - site: rfcs/accepted/economics/0957-capability-token-format.md §Roles and Authorities, the Token Issuer identifier cell
+    method: >
+      searched the edited document for the multibase spelling the field
+      comment carried, which found the same statement in the roles table
+    finding: >
+      an instance of this class that the earlier table did not name: the
+      Token Issuer identifier cell states `did:octo:<multibase(z)-32-bytes>`
+      and attributes it to RFC-0009 §Identity Key Format
+    class: a second statement of the payload in another table of the same document
+    disposition: superseded
+  - site: rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md §Adversarial Review (Round 2 — finding closure), the R2-12 closure row
+    method: >
+      searched the edited documents for sentences that describe the deleted
+      derivation in the present tense
+    finding: >
+      an instance of this class: the R2-12 closure row says three sections now
+      state the derivation, which the deletion made false
+    class: a sentence describing the deleted statement in the present tense
+    disposition: superseded
+  - site: rfcs/accepted/economics/0968-reputation-registry.md §2, the rotation, recorder-binding and attestor-binding sentences
+    method: >
+      searched the edited documents for the binding formula the earlier table
+      did not look for (`blake3(pubkey)` and `hash_part`)
+    finding: >
+      an instance of this class the earlier round missed: the rotation binding,
+      the recorder registration binding and six attestor-binding doc comments
+      state the binding as `blake3(pubkey) == did.hash_part`, a plain hash that
+      the canonical form does not derive
+    class: a plain-hash binding formula stated beside the canonical derivation
+    disposition: superseded
+  - site: rfcs/accepted/process/0010-canonical-did-codec.md §Appendix A, the binding-domain paragraph
+    method: >
+      read the definition document's appendices for a second written derivation
+    finding: >
+      an instance of this class: Appendix A states `BLAKE3(canonical_binding_domain
+      || pubkey)` as the 32-byte value outside §Algorithms `mint`
+    class: a second written derivation inside the definition document
+    disposition: superseded
+  - site: rfcs/accepted/process/0010-canonical-did-codec.md §Implicit Assumptions Audit, the hash-derivation row
+    method: >
+      read every table in the definition document for a sentence naming the
+      derivation's input, not only the tokens the earlier sweep searched for
+    finding: >
+      an instance of this class: the audit row states the codec expects
+      BLAKE3-256 of the canonical binding domain and the subject pubkey
+    class: a second written derivation inside the definition document
+    disposition: superseded
+  - site: rfcs/accepted/economics/0968-reputation-registry.md:76, :1011, :1096, :1123, :1213, :1698, :2736, :2799, :3167, :3218 and :3480
+    method: >
+      searched the edited document for the base32 rendering and read each hit
+    finding: >
+      no instance of this record's class: these cite or assume `did:octo:b<52>`
+      as the canonical spelling, which is a stale spelling claim contradicted
+      by RFC-0873, not a statement of the payload's bytes
+    class: a retired spelling asserted canonical, which is a different defect
+    disposition: not_an_instance
+    disposition_note: >
+      recorded because the §2 edit cites RFC-0873 for the spellings while the
+      rest of the document still assumes the base32 spelling; fixing it is a
+      spelling migration and not a payload restatement
+  - site: rfcs/accepted/economics/0957-a1-holder-registry.md:180
+    method: >
+      read the `HolderRecord` field comments for a payload statement
+    finding: >
+      no instance: the comment names RFC-0009 §Identity Key Format as the
+      owner of the DID format and states no bytes and no rendering
+    class: a pointer to a section, which is not a statement of the payload
+    disposition: not_an_instance
+    disposition_note: >
+      the pointer resolves to the section RFC-0137 amends, which after
+      promotion cites RFC-0010 §Algorithms `mint`
+  - site: rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md:206, :209, :263 and :264
+    method: >
+      read the doc comments and the prose that name the signature form
+    finding: >
+      no instance: the lines describe the signature form and say the canonical
+      DID is a hash of the key, neither of which states the payload's bytes
+    class: a statement of the derivation's nature, which names no bytes
+    disposition: not_an_instance
+    disposition_note: >
+      the signature form is the raw public key and is not a payload statement;
+      the hash sentence names the nature and not the bytes
+  - site: rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md §The two forms are syntactically identical, the sentence "both payloads are 32 bytes"
+    method: >
+      read the edited section for a remaining length or payload claim
+    finding: >
+      no instance: the sentence states the lengths of both forms and names no
+      derivation
+    class: a statement of the shape, which this rule does not reach
+    disposition: not_an_instance
+    disposition_note: >
+      the comparison the sentence supports needs the length and not the bytes
+  - site: rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md §Adversarial Review Process, R1-14 rows
+    method: >
+      searched the document for the derivation's description after the edit
+    finding: >
+      no instance: the R1-14 rows record what revision 1.1's closure said and
+      the table states it is a historical statement
+    class: a historical record of a review, which is not a current statement
+    disposition: not_an_instance
+    disposition_note: >
+      the R1-14 rows are superseded by the R2-12 row, which is corrected
+
+surface_added:
+  - surface: a citation of RFC-0010 §Algorithms `mint` in each edited site
+    purpose: >
+      every site that stated the payload now names the one definition instead,
+      so a change there reaches the document and the document states no copy
+    kind: other
+    bypass_attempted: >
+      the bypass attempted was to delete the payload and leave the sentence
+      without a pointer, so the document would be silent about its own subject.
+      It fails because a reader sent elsewhere by the sentence still needs the
+      place the bytes are defined, and silence would send them to RFC-0009,
+      which the amendment empties
+  - surface: a Version History row in each of the eleven documents
+    purpose: >
+      the row records that the document was amended in place, when, and by
+      which RFC-0137 amendment set, so a reader of the document sees that the
+      statement was removed rather than never present
+    kind: other
+    bypass_attempted: >
+      the bypass attempted was to amend the Accepted documents without a
+      version row, since the change is a deletion. It fails because the
+      corpus's in-place amendments are recorded in the document's own Version
+      History, and an unrecorded edit leaves a reader unable to date the text
+  - surface: RFC-0873's producer-table sentence, now "corrected to match the forms table"
+    purpose: >
+      the sentence and the forms table disagreed with each other and with
+      Rule G2; the deletion corrects the sentence rather than only removing
+      the payload beside it
+    kind: other
+    bypass_attempted: >
+      the bypass attempted was to delete only the payload cell of the row and
+      leave the sentence "All four are live" standing, since the sentence
+      states no payload of its own. It fails because the sentence is false
+      against the same table the edit cites, and a reader would meet the
+      contradiction one line under the citation
+  - surface: RFC-0957's Token Issuer identifier cell, now citing the canonical DID
+    purpose: >
+      the roles table was a second statement of the spelling in the same
+      document as the field comment, so one edit left the other standing
+    kind: other
+    bypass_attempted: >
+      the bypass attempted was to edit only the field comment the earlier
+      table named, since the table is a roles table and not a data-structure
+      table. It fails because the token search over the eleven returns the
+      roles cell as the last `multibase(z)` spelling in the document
+  - surface: RFC-0968 §2's `Did` delegating to the canonical codec
+    purpose: >
+      the example type is now the codec's own form rather than a hand-rolled
+      base32 constructor, so the type in the document matches the type the
+      tree ships
+    kind: precondition
+    bypass_attempted: >
+      the bypass attempted was to keep the hand-rolled constructor inside the
+      code block and delete only the prose payload above it. It fails because
+      the code is the payload written in code, and a reader copying it would
+      mint the base32 form
+  - surface: RFC-0876's R2-12 closure row, now describing the corrected text
+    purpose: >
+      the row asserted what three sections say; after the edit it names the
+      correction, so the closure record matches the document
+    kind: other
+    bypass_attempted: >
+      the bypass attempted was to leave the closure row as history, since the
+      table records past review rounds. It fails because the row is written in
+      the present tense about what the sections now say, and it would assert
+      a sentence the edit deleted
+
+sweep_method: >
+  The sites were enumerated independently of where the edit was made, by three
+  routes. First, every document named in RFC-0137's table was read at the site
+  the row names and in the surrounding section, because a copy of a fact sits
+  near the sentence that points at it. Second, the eleven were searched for the
+  payload's tokens — the hash constant, the multibase spelling, base58btc and
+  base32 — and every hit was read and classified as an instance or a
+  non-instance, which is how RFC-0957's roles cell and RFC-0968's base32
+  spellings were found. Third, the eleven were searched for sentences that
+  describe the deleted text in the present tense, which is how the R2-12
+  closure row was found. A fourth route read each document's Version History to
+  confirm the amendment row.
+
+objects_touched:
+  - the identity DID's payload as stated in the eleven Accepted documents
+  - the citation each removed statement is replaced by
+  - the Version History row each of the eleven documents gains
+  - RFC-0873's four-producer sentence
+  - RFC-0957's Token Issuer identifier cell
+  - RFC-0876's R2-12 closure row
+  - RFC-0968 §2's `Did` type and its codec delegation
+  - RFC-0873's §A5 and Rule F7
+  - the RFC-0875/RFC-0876 shared version pin
+
+sweep:
+  - site: rfcs/accepted/economics/0957-a1-holder-registry.md §Dependencies
+    asserts: the working stub constructs the DID from the public key's bytes with multibase
+    method: read the stub at the line RFC-0137 records and after the edit
+    object: the identity DID's payload as stated in the eleven Accepted documents
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the stub now obtains the DID from `IdentityKey::did` and cites RFC-0010
+      §Algorithms `mint`; the row records the in-place amendment
+  - site: rfcs/accepted/economics/0957-capability-token-format.md §Data Structures and §Roles and Authorities
+    asserts: the holder's DID field comment and the Token Issuer identifier cell state RFC-0009's multibase form
+    method: read the field comment and the roles table cell at the lines RFC-0137 records, and searched the document for `multibase(z)`
+    object: RFC-0957's Token Issuer identifier cell
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the field comment and the roles cell cite RFC-0010 §Algorithms `mint`
+      and state no payload; `multibase(z)` returns no hit in the document
+  - site: rfcs/accepted/economics/0968-reputation-registry.md §2
+    asserts: the section presents the base32 spelling as the canonical encoding, with a payload and a length arithmetic
+    method: read §2 before and after the edit and searched the document for `base32`
+    object: RFC-0968 §2's `Did` type and its codec delegation
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      §2 cites RFC-0010 §Algorithms `mint` for the bytes and RFC-0873 §The DID
+      string forms for the spellings, and `Did` delegates to the codec; the
+      remaining base32 spellings are recorded as out of scope
+  - site: rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md §Test Vectors TV1
+    asserts: the vector's input DID is written out and labelled the RFC-0009 canonical form
+    method: read the vector's input line and after the edit
+    object: the identity DID's payload as stated in the eleven Accepted documents
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the input line now names the signature-form DID, the form the vector's
+      rule assigns there, and cites RFC-0872 §Data Structures for that form
+  - site: rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md §Motivation and §Data Structures
+    asserts: the mint formula is restated in prose, a diagram, a code block and an enum comment
+    method: read each of the sites RFC-0137 records and after the edit
+    object: the identity DID's payload as stated in the eleven Accepted documents
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      each site names RFC-0010 §Algorithms `mint`; the section states the
+      signature form's own rendering and no payload; the 32-byte base58btc
+      length range is also corrected from 43–44 to 42–44 to match RFC-0873
+  - site: rfcs/accepted/networking/0873-did-string-forms-and-migration.md §One key, four strings and §The DID string forms
+    asserts: the per-producer table, the diagram, the forms table, the algorithm block and the vector state the canonical payload, and the sentence says all four are live
+    method: read each site RFC-0137 records and searched the document for "All four are live"
+    object: RFC-0873's four-producer sentence
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the payload cells and comments name RFC-0010 §Algorithms `mint`, and the
+      sentence is corrected to match the forms table; §A5 and Rule F7 drop the
+      placeholder pair
+  - site: rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md §The recipient argument
+    asserts: the canonical DID is written out and the derivation is described in prose
+    method: read each site RFC-0137 records, and the R2-12 closure row
+    object: RFC-0876's R2-12 closure row
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the sentences name RFC-0010 §Algorithms `mint`, and the R2-12 closure row
+      now records the citation instead of the deleted description
+  - site: rfcs/accepted/process/0010-canonical-did-codec.md §Status and §Dependencies
+    asserts: the sibling note says RFC-0009 supplies the wire-form definition and §Dependencies Requires repeats it
+    method: read the status note and the Requires row before and after the edit
+    object: the identity DID's payload as stated in the eleven Accepted documents
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the deferral is removed; §Status names the document as the codec and
+      §Dependencies names RFC-0009 as the identity-management sibling
+  - site: rfcs/accepted/process/0010-canonical-did-codec.md §Appendix A, the binding-domain paragraph
+    asserts: a second derivation writes the payload as `BLAKE3(canonical_binding_domain || pubkey)`
+    method: read §Appendix A before and after the edit and searched the document for `BLAKE3`
+    object: the identity DID's payload as stated in the eleven Accepted documents
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the paragraph now cites §Algorithms `mint` instead of writing the hash
+  - site: rfcs/accepted/process/0010-canonical-did-codec.md §Implicit Assumptions Audit, the hash-derivation row
+    asserts: the audit row says the codec expects BLAKE3-256 of the canonical binding domain and the subject pubkey
+    method: read every table of the definition document for a sentence naming the derivation's input
+    object: the identity DID's payload as stated in the eleven Accepted documents
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the row now says the hash the codec expects is the one §Algorithms `mint` derives
+  - site: rfcs/accepted/economics/0968-reputation-registry.md §2, the rotation, recorder-binding and attestor-binding sentences
+    asserts: nine sentences bind a key to the DID as `blake3(pubkey) == did.hash_part`
+    method: searched the document for `blake3(pubkey)` and `hash_part` and read each hit
+    object: the identity DID's payload as stated in the eleven Accepted documents
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      each sentence now checks against the DID RFC-0010 §Algorithms `mint`
+      produces; the only remaining copy of the formula is the Version History
+      row that records the deletion
+  - site: rfcs/accepted/process/0011-a-audit-subcommands.md §octo audit list
+    asserts: the subject DID is base58btc of the 32-byte pubkey, cited to a section of RFC-0010 that does not exist
+    method: read the field note at the line RFC-0137 records and after the edit
+    object: the identity DID's payload as stated in the eleven Accepted documents
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the line cites RFC-0010 §Algorithms `mint`, the section that exists
+  - site: rfcs/accepted/process/0011-x-wallet-store-identity-substrate.md §Determinism Requirements
+    asserts: the slot slug is a pure function of the DID because `IdentityKey::did()` is the prefix plus hex of the key
+    method: read item 4 before and after the edit
+    object: the identity DID's payload as stated in the eleven Accepted documents
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the rationale sentence and the length arithmetic are removed; the slug
+      stays a pure function of the key
+  - site: rfcs/accepted/proof-systems/0958-zk-capability-subclass.md §Test Vectors
+    asserts: the migration table gives the canonical identity DID of each ZK mint vector's holder as three literal values
+    method: read the holder-DID mapping table and after the edit
+    object: the identity DID's payload as stated in the eleven Accepted documents
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      each row names the canonical DID of the vector's holder key and cites
+      RFC-0010 §Algorithms `mint`
+  - site: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md §Statements corrected in place
+    asserts: eleven Accepted documents restated the payload, each was corrected in place on 2026-12-15, and each document's Version History records it
+    method: read the table and each row's site after the edit, and the version row the section names
+    object: the citation each removed statement is replaced by
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: changed
+    note: >
+      the section records the population, the sites and the replacement, and
+      the document's Version History records the in-place correction
+  - site: rfcs/accepted/economics/0957-capability-token-format.md §Roles and Authorities
+    asserts: the roles table states no payload after the edit
+    method: searched the document for `multibase(z)` after the edit
+    object: RFC-0957's Token Issuer identifier cell
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: changed
+    note: the Token Issuer identifier cell is corrected and the search returns no hit
+  - site: rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md §Adversarial Review (Round 2 — finding closure), the R2-12 closure row
+    asserts: the R2-12 closure row described three sections as stating the derivation
+    method: read the closure row after the edit
+    object: RFC-0876's R2-12 closure row
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: changed
+    note: the row now says the three sections cite RFC-0010 §Algorithms `mint`
+  - site: rfcs/draft/process/0137-canonical-octoid-did-wire-form.md §Version History
+    asserts: a 0.3.0 row records that the eleven documents were corrected in place on 2026-12-15
+    method: read the row and compared it with the section it describes
+    object: the Version History row each of the eleven documents gains
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: changed
+    note: the row records the in-place correction and names the section that lists the population
+  - site: rfcs/accepted/networking/0873-did-string-forms-and-migration.md §A5 and Rule F7
+    asserts: the registry check accepts the mint of the stored key or the stored key itself, and the text says the identity resolver node's registration path produces the placeholder shape
+    method: read §A5 and Rule F7 before and after the edit and searched the document for the placeholder sentence
+    object: RFC-0873's §A5 and Rule F7
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: changed
+    note: the second accepted pair and the producing sentences are removed; the amended rule matches what the tree already does
+  - site: rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md §2-Cycle Atomic Promotion Tag and §Version History
+    asserts: the pair's shared version pin is the same on both headers
+    method: compared both headers and their Version History rows after RFC-0876 moved to v1.6
+    object: the RFC-0875/RFC-0876 shared version pin
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: changed
+    note: RFC-0875 moves to v1.6 with its own Version History row so the pair pin agrees with RFC-0876
+  - site: rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md §2-Cycle Atomic Promotion Tag
+    asserts: the shared version pin paragraph said both headers carried v1.5 at promotion and that the pair pin remains v1.5
+    method: read the paragraph against both headers and both Version History tables
+    object: the RFC-0875/RFC-0876 shared version pin
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: changed
+    note: the paragraph now states both carried v1.3 at promotion and both moved to v1.6
+  - site: rfcs/accepted/economics/0968-reputation-registry.md:76, :1011, :1096, :1123, :1213, :1698, :2736, :2799, :3167, :3218 and :3480
+    asserts: the canonical encoding is `did:octo:b<52>`
+    method: searched the document for the base32 rendering and read each hit
+    object: the identity DID's payload as stated in the eleven Accepted documents
+    rule_subject: the rule that one fact has one home
+    qualifiers_present: "yes"
+    status: unchanged
+    note: >
+      unchanged and out of scope: these are shape statements about the retired
+      spelling, contradicted by RFC-0873, not statements of the payload's bytes
+
+conflicts_checked:
+  - rule: BLUEPRINT §What requires an RFC, which lists an amendment to an Accepted RFC among the surfaces a mission does not edit
+    verdict: compatible
+    counterexample: >
+      the bypass attempted was to leave the eleven as a table of future
+      amendment RFCs, as the earlier landed record described, so that no
+      Accepted document is edited here. It fails because the correction is a
+      deletion-and-citation that the corpus already performs as an in-place
+      amendment recorded in the document's own Version History, and the user's
+      direction is that in-place means in the same document; each edit is
+      recorded in the document's Version History and in RFC-0137
+  - rule: RFC-0010 §Algorithms `mint`, the one definition of the canonical DID's payload
+    verdict: compatible
+    note: >
+      the definition is unchanged and every citation points at it
+    counterexample: >
+      the bypass attempted was to keep a rendering of the payload in a site
+      beside the citation, so the site would be readable alone. It fails
+      because a rendering of a hash is a copy of the payload's value and would
+      drift with RFC-0010 exactly as the deleted text did
+  - rule: RFC-0976 Rule G2, that a boundary stores or compares the derived identity or the canonical DID derived from it
+    verdict: compatible
+    note: >
+      the deletion removes the spellings Rule G2 retires and leaves the form
+      it elects, so the documents and the rule agree on one form
+    counterexample: >
+      the bypass attempted was to cite RFC-0976 beside the payload in the
+      sites this batch edits. It fails because two authorities with no rule
+      saying which governs is the state that produced the eleven
+  - rule: RFC-0873 Rule F7, whose amended text is `mint(public_key).hash == stored_hash` and no longer accepts the cutover placeholder pair
+    verdict: compatible
+    counterexample: >
+      the bypass attempted was to find a write path that produces the
+      placeholder pair the deleted clause allowed, so the amendment would
+      narrow nothing. It fails because no write path produces it: the
+      registration path derives the hash and refuses a mismatch, the in-memory
+      registry and the storage registry derive their row keys, and the
+      predicate that still accepts the pair has no caller in the crate. The
+      open mission `0137-a` records the predicate, because the code is not
+      edited here
+  - rule: RFC-0171 Rule F1, that the canonical DID is the identity form in the fields that name one
+    verdict: compatible
+    note: >
+      every edited sentence still names the canonical DID as the identity form
+      and cites the codec that produces it
+    counterexample: >
+      the bypass attempted was to replace the form's name in a sentence with
+      the citation alone, so the sentence would not say which form it means.
+      It fails because a reader would not know whether the sentence names the
+      identity form or the signature form, which are syntactically identical
+
+divergence:
+  answer: "no"
+  evidence: >
+    Two implementations holding these documents reach the same outcome. Every
+    edit either deletes a statement of bytes that RFC-0010 §Algorithms `mint`
+    defines or replaces it with a citation of that definition, so both read
+    the same bytes; no constructor, fixture, test vector or stored string is
+    changed. The one sentence corrected beyond a citation, RFC-0873's "All four
+    are live", was false against the forms table and Rule G2 before the edit
+    and now agrees with them, so the edit removes a divergence rather than
+    introducing one. The RFC-0968 base32 spellings and the RFC-0873
+    placeholder pair are recorded as out of scope or as an open mission and
+    their own amendments own them.
+
+out_of_scope:
+  - site: rfcs/accepted/economics/0968-reputation-registry.md:76, :1011, :1096, :1123, :1213, :1698, :2736, :2799, :3167, :3218 and :3480
+    reason: >
+      these state or assume that the canonical spelling is `did:octo:b<52>`,
+      which RFC-0873 §The DID string forms records as legacy and unreachable.
+      That is a stale spelling claim, a different defect from a statement of
+      the payload's bytes, and fixing it is a spelling migration with fixture
+      values this batch does not hold
+  - site: rfcs/accepted/networking/0873-did-string-forms-and-migration.md:290, the Recorder DID row
+    reason: >
+      the row states the 52-byte recorder structure, which is a different
+      artifact from the identity DID; RFC-0873 marks it unchanged and points
+      at mission `0873d` (FW-2)
+  - site: rfcs/accepted/economics/0957-a1-holder-registry.md:180
+    reason: >
+      the comment is a pointer to RFC-0009 §Identity Key Format and states no
+      bytes; it resolves to the section RFC-0137 amends
+  - site: rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md §Adversarial Review Process, R1-14 rows
+    reason: >
+      the rows record what revision 1.1's closure said and the table states it
+      is a historical statement; the present-tense R2-12 row is corrected
+  - site: missions/open/0137-a-the-registry-accepts-a-placeholder-pair-no-write-path-produces.md
+    reason: >
+      the registry predicate `hash_key_pair_is_consistent` still accepts the
+      placeholder pair and its comments repeat the stale claim; the code is
+      not edited here because RFC-0137 §Conformance says a mission does, and
+      the mission is filed
+  - site: docs/05-process/fix-records/2026-12-14-0137-deletion-of-the-payload-restatements.yaml
+    reason: >
+      the landed record states that the eleven are not edited; its statements
+      are superseded by this record and it is left unmodified because it is
+      landed and its one drifted quote is reported by `verify-quotes` rather
+      than repaired
+  - site: rfcs/accepted/process/0009-identity-management.md and rfcs/accepted/process/0011-octo-cli-substrate.md
+    reason: >
+      the nine sites those two documents state are RFC-0137's own amendments
+      and are applied when a human promotes RFC-0137; this batch edits only
+      the eleven documents outside them

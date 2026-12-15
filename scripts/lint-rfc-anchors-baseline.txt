@@ -20,13 +20,13 @@ adapter extensions	rfcs/accepted/networking/0851p-b-dotdomain-bootstrap-mode.md:
 adapter extensions	rfcs/accepted/networking/0851p-b-dotdomain-bootstrap-mode.md:325
 adversary a2	rfcs/accepted/process/0009-identity-management.md:473
 adversary a2	rfcs/accepted/process/0009-identity-management.md:724
-adversary a2	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1334
+adversary a2	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1337
 adversary a3	rfcs/accepted/economics/0973-pluggable-proof-attestation-for-capabilities.md:2015
-adversary a3	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1101
-adversary a4	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1098
+adversary a3	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1102
+adversary a4	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1099
 adversary a5	rfcs/accepted/economics/0957-capability-token-format.md:1134
-adversary a5	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1404
-adversary a5; §lifecycle requirements	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1100
+adversary a5	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1407
+adversary a5; §lifecycle requirements	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1101
 adversary analysis's decision 2	rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md:1185
 adversary analysis; rfc-0855p-b §"adversary analysis" (sister	rfcs/accepted/networking/0850p-a-whatsapp-auth-onboarding.md:931
 agentmanifest +	rfcs/accepted/process/0015-a-wallet-agent-write-path.md:345
@@ -57,7 +57,7 @@ alreadyintransition (cli	rfcs/accepted/process/0015-wallet-agent-operations.md:1
 api version	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1180
 append-only contract	rfcs/accepted/process/0011-a-audit-subcommands.md:597
 append-only contract	rfcs/accepted/process/0011-a-audit-subcommands.md:654
-appendices b	rfcs/accepted/process/0011-a-audit-subcommands.md:999
+appendices b	rfcs/accepted/process/0011-a-audit-subcommands.md:1000
 appendices b	rfcs/accepted/process/0011-x-wallet-store-identity-substrate.md:9
 appendix a + mermaid	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:443
 appendix a) = a's whatsapp	rfcs/accepted/networking/0855p-c-domain-coordinator-role.md:751
@@ -113,7 +113,6 @@ budget identity	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compat
 budget identity	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:4523
 bump acceptance criteria 30-day sla +	rfcs/accepted/storage/0205-stoolap-fork-stability.md:40
 canonical codec	rfcs/accepted/process/0011-f-mesh-operations.md:1012
-canonical did codec	rfcs/accepted/process/0011-a-audit-subcommands.md:168
 canonical did codec	rfcs/accepted/process/0011-a-audit-subcommands.md:175
 canonical did codec	rfcs/accepted/process/0011-f-mesh-operations.md:1451
 canonical did codec	rfcs/accepted/process/0011-g-governance-subcommands.md:560
@@ -121,7 +120,7 @@ canonical domain separators table (new section	rfcs/accepted/process/0206-v34-va
 canonical serialization	rfcs/accepted/economics/0967-a1-a1-workflowkind-trait-sig-amendment.md:21
 canonical serialization	rfcs/accepted/economics/0967-a1-a1-workflowkind-trait-sig-amendment.md:33
 canonical serialization	rfcs/accepted/economics/0967-a1-a1-workflowkind-trait-sig-amendment.md:66
-capability extension	rfcs/accepted/process/0011-a-audit-subcommands.md:1114
+capability extension	rfcs/accepted/process/0011-a-audit-subcommands.md:1115
 capability extension	rfcs/accepted/process/0011-a-audit-subcommands.md:35
 capability extension	rfcs/accepted/process/0011-a-audit-subcommands.md:593
 capability keys; hkdf-blake3	rfcs/accepted/economics/0957-capability-token-format.md:64
@@ -162,7 +161,7 @@ coverage table	rfcs/accepted/economics/0959-ask-settlement-chain.md:745
 cross-domain aggregation	rfcs/accepted/process/0013-governance-substrate.md:603
 cross-layer aggregation	rfcs/accepted/process/0011-b-reputation-subcommands.md:166
 cross-layer aggregation	rfcs/accepted/process/0011-b-reputation-subcommands.md:172
-cross-repo coordination; §implementation phases phase g cross-repo coordination	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1104
+cross-repo coordination; §implementation phases phase g cross-repo coordination	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1105
 cross-rfc harmonization	rfcs/accepted/economics/0959-v27-burn-event-wire-form.md:21
 cross-rfc harmonization	rfcs/accepted/process/0206-v34-value-transfer-canonicalization.md:3
 cross-rfc harmonization (2026-08-24	rfcs/accepted/economics/0959-v27-burn-event-wire-form.md:199
@@ -180,8 +179,8 @@ data structures; cli	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md
 databasesyncadapter durability	rfcs/accepted/networking/0862-stoolap-data-sync.md:338
 databasesyncadapter lsn advancement	rfcs/accepted/networking/0862-stoolap-data-sync.md:339
 dependencies +	rfcs/accepted/process/0011-u-oct-cli-network-phase-13.md:296
-dependencies optional	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:95
-dependencies optional (rfc-0959	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1103
+dependencies optional	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:96
+dependencies optional (rfc-0959	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1104
 dependencies rfc-0009-b1	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:91
 design goal 3	rfcs/accepted/process/0011-u-oct-cli-network-phase-13.md:296
 design goal 3	rfcs/accepted/process/0011-u-oct-cli-network-phase-13.md:297
@@ -197,7 +196,7 @@ deterministic encoding (big-endian	rfcs/accepted/process/0011-w-oct-cli-network-
 deterministic encoding (big-endian	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:451
 domain separators	rfcs/accepted/economics/0967-a1-policy-registry.md:338
 domain separators	rfcs/accepted/economics/0967-a1-policy-registry.md:357
-dual-stake; rfc-0909	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1139
+dual-stake; rfc-0909	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1140
 dual-stake; rfc-0909 §economic analysis	rfcs/accepted/economics/0959-ask-settlement-chain.md:710
 dynamic registration	rfcs/accepted/economics/0904-real-time-cost-tracking.md:198
 election algorithm) landed	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:164
@@ -241,7 +240,7 @@ f1): ml-dsa + slh-dsa	rfcs/accepted/process/0009-identity-management.md:477
 f3 holderregistry	rfcs/accepted/process/0012-audit-substrate.md:152
 feature gate architecture):                         ║	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:87
 feature-gated provider initialization	rfcs/accepted/economics/0927-router-config-extension.md:418
-fiat-shamir "internal	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1404
+fiat-shamir "internal	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1407
 follow-on §f	rfcs/accepted/process/0011-c-agent-lifecycle.md:1130
 follow-on §f	rfcs/accepted/process/0011-c-agent-lifecycle.md:258
 follow-on §f	rfcs/accepted/process/0011-c-agent-lifecycle.md:392
@@ -270,8 +269,8 @@ holderregistry unique	rfcs/accepted/economics/0959-a1-market-delivery.md:981
 ia #6	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:475
 ia #6	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:494
 ia #7	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:475
-ia-2 (monotonic + ntp-synced	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1099
-ia-7 + rfc-0009 §vault	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1102
+ia-2 (monotonic + ntp-synced	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1100
+ia-7 + rfc-0009 §vault	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1103
 identity management	rfcs/accepted/process/0011-e-vault-operations.md:133
 identity stability	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:412
 identitykey +	rfcs/accepted/process/0015-wallet-agent-operations.md:272
@@ -283,14 +282,14 @@ implementation phases; §compatibility	rfcs/accepted/process/0011-d-role-provisi
 implementation reference → §implementation phases	rfcs/accepted/process/0009-identity-management.md:719
 implicit assumptions audit's	rfcs/draft/networking/0985-the-configuration-carrier.md:2121
 implicit assumptions audit; rfc-0855p-b §"implicit assumptions audit" (sister	rfcs/accepted/networking/0850p-a-whatsapp-auth-onboarding.md:800
-implicit assumptions ia-6	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:74
+implicit assumptions ia-6	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:75
 implicit assumptions); §4 cross-references: "rfc-0957 §capability" → "rfc-0957 §capabilitytoken state machine"; "rfc-0964 §0	rfcs/accepted/economics/0967-a1-policy-registry.md:17
 inbound path	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1740
-inference pipeline	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:959
+inference pipeline	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:960
 invalidstatetransition (cli	rfcs/accepted/process/0015-wallet-agent-operations.md:122
 json schema validation	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1186
 key files; §6	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:482
-key handling rules); §key handling rules	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1102
+key handling rules); §key handling rules	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1103
 kind uuid registry	rfcs/accepted/process/0206-v30-value-transfer-surface.md:143
 kind uuid registry (private	rfcs/accepted/economics/0105-v34-private-asset-namespace.md:112
 layer a/b/c/d/e	rfcs/accepted/process/0011-e-vault-operations.md:1297
@@ -327,9 +326,9 @@ nodeenvelope adoption (atomicity	rfcs/accepted/process/0009-identity-evolution-v
 nodeenvelope adoption uuid	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1292
 nodetype gating matrix	rfcs/accepted/process/0009-identity-management.md:168
 nodetype gating matrix	rfcs/accepted/process/0009-identity-management.md:519
-nodetype gating matrix	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1407
+nodetype gating matrix	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1410
 nodetype gating matrix); (b) provider-key	rfcs/accepted/process/0009-identity-management.md:534
-nodetype gating matrix; §nodetype gating rule; §algorithms	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1101
+nodetype gating matrix; §nodetype gating rule; §algorithms	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1102
 nonce store	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:834
 nonce store	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:990
 nonce store gc	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:1048
@@ -358,12 +357,12 @@ platform-mediated handover	rfcs/accepted/networking/0862-writer-election-bootstr
 platformadapter receiver	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1740
 primary key	rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md:55
 primary key	rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md:90
-principle 12	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1106
-principle 12	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:279
+principle 12	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1107
+principle 12	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:280
 prompt cache	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1197
 prompt cache	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1198
 provider sdk type registry	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1487
-public inputs	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:230
+public inputs	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:231
 quorum recording (forward	rfcs/accepted/process/0011-g-governance-subcommands.md:1224
 quorum recording (forward	rfcs/accepted/process/0011-g-governance-subcommands.md:773
 quorum recording (forward	rfcs/accepted/process/0011-g-governance-subcommands.md:862
@@ -371,7 +370,7 @@ quota api key (per r41	rfcs/accepted/process/0009-identity-evolution-v12.md:1828
 raftlike writer election	rfcs/draft/networking/0862p-a-writer-election-bootstrap.md:16
 rationale "why	rfcs/accepted/process/0011-f-mesh-operations.md:1272
 rationale "why	rfcs/accepted/process/0011-f-mesh-operations.md:1417
-rationale stwo	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1404
+rationale stwo	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1407
 re-export block cap	rfcs/accepted/process/0206-v40-pubsub-extension.md:32
 reasoncontainscontrolchars + §reasontoolong	rfcs/accepted/process/0015-wallet-agent-operations.md:104
 receipt shape	rfcs/accepted/process/0011-a-audit-subcommands.md:294
@@ -397,12 +396,12 @@ rfc-0105 §sql column scale semantics	rfcs/accepted/economics/0959-v27-burn-even
 rfc-0962 §4	rfcs/accepted/economics/0960-grand-design-vaults-capabilities-reservations.md:1439
 role token economics	rfcs/accepted/process/0011-d-role-provisioning.md:1662
 role/authority egress module	rfcs/accepted/economics/0957-capability-token-format.md:1134
-roles + rfc-0957-a1 §holderregistry	rfcs/accepted/economics/0957-a1-holder-registry.md:1477
+roles + rfc-0957-a1 §holderregistry	rfcs/accepted/economics/0957-a1-holder-registry.md:1478
 roles + §specification	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:163
 roles /	rfcs/accepted/process/0011-d-role-provisioning.md:1673
 roles marketplace index	rfcs/accepted/economics/0959-ask-settlement-chain.md:997
-roles token issuer	rfcs/accepted/economics/0957-a1-holder-registry.md:1473
-roles token issuer update	rfcs/accepted/economics/0957-a1-holder-registry.md:1471
+roles token issuer	rfcs/accepted/economics/0957-a1-holder-registry.md:1474
+roles token issuer update	rfcs/accepted/economics/0957-a1-holder-registry.md:1472
 roles update	rfcs/accepted/economics/0959-a1-market-delivery.md:1256
 roles update	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:630
 roles update	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:634
@@ -517,7 +516,7 @@ stable abstractions principle: layer b (substrate	rfcs/accepted/process/0011-m-o
 stable abstractions principle: layer b (substrate	rfcs/accepted/process/0011-n-oct-cli-network-phase-6.md:247
 stable abstractions principle: layer b (substrate	rfcs/accepted/process/0011-o-oct-cli-network-phase-7.md:334
 stark curve	rfcs/accepted/process/0009-identity-management.md:82
-subcommand taxonomy)"	rfcs/accepted/process/0011-a-audit-subcommands.md:1078
+subcommand taxonomy)"	rfcs/accepted/process/0011-a-audit-subcommands.md:1079
 subdcdelegationpolicy (no	rfcs/accepted/networking/0855p-d3-routing-aggregation-teardown.md:379
 substrate discipline	rfcs/accepted/process/0011-r-oct-cli-network-phase-10.md:164
 substrate discipline	rfcs/accepted/process/0011-r-oct-cli-network-phase-10.md:179
@@ -588,7 +587,7 @@ unit system	rfcs/accepted/economics/0904-real-time-cost-tracking.md:1459
 user extensions (forward	rfcs/accepted/process/0011-g-governance-subcommands.md:1266
 user extensions (forward	rfcs/accepted/process/0011-g-governance-subcommands.md:577
 value-preserving conversion	rfcs/draft/numeric/0131-bigint-to-dqa.md:500
-vault +	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:922
+vault +	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:923
 vault substrate	rfcs/accepted/economics/0960-grand-design-vaults-capabilities-reservations.md:32
 vault substrate	rfcs/accepted/economics/0960-grand-design-vaults-capabilities-reservations.md:734
 vault substrate	rfcs/accepted/economics/0961-ciphero-sql-language-spec.md:633

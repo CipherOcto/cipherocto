@@ -110,7 +110,9 @@ graph TB
 
 ### 2. Identity: Canonical `did:octo:` Encoding
 
-DIDs are **strings** of the form `did:octo:b<method-specific>`. The method-specific component is the BLAKE3-256 hash of the public key, encoded as `base32-lowercase-no-padding`, prefixed with `b` (multibase `base32` per the multibase standard) to disambiguate from other DID methods. Round 2 finding C1: "did:octo:" is exactly 9 chars; `b` is 1 char; BLAKE3-256 produces 32 bytes → base32-nopad-lower is 52 chars. Total: `9 + 1 + 52 = 62` chars. Round 2 finding M15: the multibase prefix is `b` (the standard multibase base32 prefix), not `z` (which is base58btc).
+DIDs are **strings** in the canonical `did:octo:` form. The canonical DID's bytes
+are those RFC-0010 §Algorithms `mint` derives, and RFC-0873 §The DID string forms
+records the spellings that exist and which of them is the identity form.
 
 ```rust
 /// Canonical DID. The ONLY acceptable form. Raw 32-byte keys are rejected
@@ -118,37 +120,30 @@ DIDs are **strings** of the form `did:octo:b<method-specific>`. The method-speci
 pub struct Did(String);
 
 pub const DID_PREFIX: &str = "did:octo:";
-pub const DID_MULTIBASE: &str = "b"; // multibase base32 (RFC-XXXX Round 2 M15)
-pub const DID_HASH_LEN: usize = 52; // base32(32 bytes) no-pad lowercase
-pub const DID_TOTAL_LEN: usize = 62; // 9 (DID_PREFIX) + 1 (MULTIBASE) + 52 (HASH)
 
 impl Did {
     pub fn from_pubkey(pk: &[u8; 32]) -> Self {
-        let hash = blake3::hash(pk);
-        let b32 = data_encoding::BASE32_NOPAD_LOWER.encode(hash.as_bytes());
-        Did(format!("{DID_PREFIX}{DID_MULTIBASE}{b32}"))
+        // RFC-0010 §Algorithms `mint`, rendered by RFC-0873 §Algorithms `A1`
+        // `canonical_did_from_key`.
+        Did(octo_ident::did_forms::canonical_did_from_key(pk).as_str().to_owned())
     }
 
     pub fn parse(s: &str) -> Result<Self, ReputationError> {
-        // Round 2 C1: length is 62, not 63. Round 2 M15: prefix is "b" (base32),
-        // not "z" (base58btc).
-        if s.len() != DID_TOTAL_LEN || !s.starts_with(&format!("{DID_PREFIX}{DID_MULTIBASE}")) {
-            return Err(ReputationError::SubjectInvalid);
-        }
+        // The canonical form is the codec's: this type accepts only what
+        // `CanonicalCodec::parse` accepts.
+        octo_ident::CanonicalCodec::parse(s, false)
+            .map_err(|_| ReputationError::SubjectInvalid)?;
         Ok(Did(s.to_owned()))
     }
 
     /// DID rotation: produces a new DID bound to the old DID via proof.
     /// Reputation transfers with decay factor `0.9` (Round 1 finding C3).
     /// Round 2 C3: BOTH old_pubkey AND new_pubkey are required; the function
-    /// verifies that blake3(old_pubkey) == old.hash_part AND
-    /// blake3(new_pubkey) == new.hash_part. The signature is over
+    /// verifies that `old_pubkey` derives `old` and `new_pubkey` derives `new`
+    /// (RFC-0010 §Algorithms `mint`). The signature is over
     /// BLAKE3("cipherocto/reputation/rotation/v1" || old.0 || new.0) by old_pubkey.
     /// Round 4 H1: `now_unix` is caller-supplied; rotation never reads the
     /// process wall clock.
-    /// Round 3 L4: validate `Did::parse(old)` and `Did::parse(new)` at function
-    /// start so the per-byte index slice below (`old.0[DID_PREFIX.len() + ...]`)
-    /// cannot panic on a noncanonical DID.
     pub fn rotate(
         old: &Did,
         new: &Did,
@@ -157,23 +152,22 @@ impl Did {
         new_pubkey: &[u8; 32],
         now_unix: u64,
     ) -> Result<RotationReceipt, ReputationError> {
-        // Round 3 L4: validate both inputs through `Did::parse` (the only
-        // path that produces a `Did`) before any indexing. Rejects raw
-        // 32-byte keys and legacy `did:octo:z...` strings.
-        Did::parse(&old.0).map_err(|_| ReputationError::SubjectInvalid)?;
-        Did::parse(&new.0).map_err(|_| ReputationError::SubjectInvalid)?;
         // 1. Verify old_pubkey actually derives old.
-        let old_hash = blake3::hash(old_pubkey);
-        if &data_encoding::BASE32_NOPAD_LOWER.encode(old_hash.as_bytes())
-            != &old.0[DID_PREFIX.len() + DID_MULTIBASE.len()..]
-        {
+        let old_raw = octo_ident::CanonicalCodec::wire_to_raw(
+            &octo_ident::CanonicalCodec::parse(&old.0, false)
+                .map_err(|_| ReputationError::SubjectInvalid)?,
+        )
+        .map_err(|_| ReputationError::SubjectInvalid)?;
+        if octo_ident::CanonicalCodec::mint(old_pubkey).hash != old_raw.hash {
             return Err(ReputationError::SubjectInvalid);
         }
         // 2. Verify new_pubkey actually derives new.
-        let new_hash = blake3::hash(new_pubkey);
-        if &data_encoding::BASE32_NOPAD_LOWER.encode(new_hash.as_bytes())
-            != &new.0[DID_PREFIX.len() + DID_MULTIBASE.len()..]
-        {
+        let new_raw = octo_ident::CanonicalCodec::wire_to_raw(
+            &octo_ident::CanonicalCodec::parse(&new.0, false)
+                .map_err(|_| ReputationError::SubjectInvalid)?,
+        )
+        .map_err(|_| ReputationError::SubjectInvalid)?;
+        if octo_ident::CanonicalCodec::mint(new_pubkey).hash != new_raw.hash {
             return Err(ReputationError::SubjectInvalid);
         }
         // 3. Verify signature over the canonical rotation message by old_pubkey.
@@ -203,7 +197,7 @@ pub const BLAKE3_REPUTATION_ROTATION_DOMAIN: &[u8] =
 
 Note: `BLAKE3_REPUTATION_ROTATION_DOMAIN` is also declared in §10 alongside the other domain constants — the canonical declaration lives in §10. The §2 reference is a forward pointer; the §10 declaration is authoritative. Round 6 M12 brings the type-coverage table (Mission §"Type Coverage") into alignment with this single authoritative declaration.
 
-`Did::parse` rejects any input that is not a syntactically valid `did:octo:b<52-chars>` string (exactly 62 chars). Raw 32-byte keys MUST NOT be accepted. This eliminates the previous two-noncanonical-encoding attack where reputation could be split across `did:octo:` (string) and 32-byte raw representations of the same identity. Round 2 C1: the previous code rejected every generated DID (`s.len() != 11 + 52`); the corrected length is `62`. Round 2 M15: the multibase prefix is `b` (base32 standard) per Round 2 finding.
+`Did::parse` accepts only what the canonical codec accepts (RFC-0010 §Algorithms `parse`). Raw 32-byte keys MUST NOT be accepted. This eliminates the previous two-noncanonical-encoding attack where reputation could be split across `did:octo:` (string) and 32-byte raw representations of the same identity.
 
 #### 2.1 Rotation State (Round 2 C3)
 
@@ -213,8 +207,8 @@ Note: `BLAKE3_REPUTATION_ROTATION_DOMAIN` is also declared in §10 alongside the
 -- File: crates/quota-router-storage/migrations/v005__reputation_rotations.sql
 CREATE TABLE reputation_rotations (
   rotation_id BLOB PRIMARY KEY,           -- BLAKE3(BLAKE3_REPUTATION_ROTATION_DOMAIN || old || new)
-  old_did TEXT NOT NULL,                  -- canonical did:octo:b...
-  new_did TEXT NOT NULL,                  -- canonical did:octo:b...
+  old_did TEXT NOT NULL,                  -- canonical DID (RFC-0010 §Algorithms mint)
+  new_did TEXT NOT NULL,                  -- canonical DID (RFC-0010 §Algorithms mint)
   decay_factor INTEGER NOT NULL,          -- Q32.32 fixed-point (0.9 = 0xE6666666)
   consumed_at_unix INTEGER,               -- NULL until consume_rotation_receipt
   source_signature BLOB NOT NULL,         -- ed25519 proof (64 bytes)
@@ -260,14 +254,14 @@ The destination checks, destination INSERTs, source DELETEs, rotation-event INSE
 
 Round 2 C3: the previous design returned an inert `RotationReceipt` with no store method, no one-time consumption, and no per-DID state machine. The new design:
 
-- Binds `old_pubkey` to `old` and `new_pubkey` to `new` via `blake3(pubkey) == did.hash_part`.
+- Binds `old_pubkey` to `old` and `new_pubkey` to `new`: each key derives its DID (RFC-0010 §Algorithms `mint`).
 - Verifies the signature over `BLAKE3("cipherocto/reputation/rotation/v1" || old.0 || new.0)` by `old_pubkey`.
 - Rejects re-use via the `consume_rotation_receipt` state machine.
 - Prevents reputation launder by `rotate` infinitely (the same `(old, new)` pair can only be consumed once) and by splitting reputation across multiple "new" DIDs (each `new_did` requires a separate proof over `(old, new)` and a separate migration transaction).
 
 ### 3. Recorder Authorization
 
-Recorders register before they may write. The `RecorderRegistration` row holds the recorder's DID, public key, stake, lifecycle timestamps, and (per RFC-0968-A1, 2026-07-26) per-recorder `severity_emitted_total` counter + on-chain stake lock reference. `record_signal` rejects events whose `RecorderId` is revoked, suspended, or under-staked. Registration requires a cryptographic stake proof over `BLAKE3(BLAKE3_REPUTATION_STAKE_DOMAIN || recorder_id || stake_amount || requested_at_unix)`. The proof carries a `GovernanceSnapshot`; `register_recorder` first validates that snapshot against `now_unix`, returning `GovernanceSnapshotStale` when it is older than `MAX_GOVERNANCE_SNAPSHOT_AGE_SECS`, and accepts the signer only when `GovernanceRegistry::lookup_at_snapshot(pubkey, snapshot)` returns true. Registration also binds `pubkey` to `recorder_did` via `blake3(pubkey) == recorder_did.hash_part`, rejects an existing registration row, and uses INSERT rather than UPSERT.
+Recorders register before they may write. The `RecorderRegistration` row holds the recorder's DID, public key, stake, lifecycle timestamps, and (per RFC-0968-A1, 2026-07-26) per-recorder `severity_emitted_total` counter + on-chain stake lock reference. `record_signal` rejects events whose `RecorderId` is revoked, suspended, or under-staked. Registration requires a cryptographic stake proof over `BLAKE3(BLAKE3_REPUTATION_STAKE_DOMAIN || recorder_id || stake_amount || requested_at_unix)`. The proof carries a `GovernanceSnapshot`; `register_recorder` first validates that snapshot against `now_unix`, returning `GovernanceSnapshotStale` when it is older than `MAX_GOVERNANCE_SNAPSHOT_AGE_SECS`, and accepts the signer only when `GovernanceRegistry::lookup_at_snapshot(pubkey, snapshot)` returns true. Registration also binds `pubkey` to `recorder_did` — the key derives the DID (RFC-0010 §Algorithms `mint`) — rejects an existing registration row, and uses INSERT rather than UPSERT.
 
 **Per-subject admission (RFC-0968-A1):** Non-Slash signals (`Outcome`, `Latency`, `Capacity`, `Discovery`) recorded for a `subject_did` require either (a) a co-signature from the subject's recorder key over the canonical event envelope, or (b) a per-subject stake bond recorded in `reputation_subject_bonds` (default 100 OCTO role-token per subject). Slash signals are governance-issued and exempt from per-subject admission. This closes the subject-pool reputation-manufacturing attack (Session 1 C-A1; Session 4 C-Z1) where a single recorder could mint `Outcome { success: true }` events for unbounded fresh subject DIDs.
 
@@ -1823,7 +1817,7 @@ pub struct AttestorId(Did);
 impl AttestorId {
     /// Round 7 M1: store-gated factory. The function performs a runtime row
     /// lookup via `ReputationStore::attestor_lookup_did(did)` and validates
-    /// the DID binding (`blake3(reg.pubkey) == reg.attestor_did.hash_part`).
+    /// the DID binding (the key derives the DID, RFC-0010 §Algorithms `mint`).
     /// The previous `AttestorId::registered(&AttestorRegistration)` factory
     /// was a syntactic wrapper that constructed the identifier without
     /// confirming the row was actually persisted; the runtime lookup is the
@@ -1831,8 +1825,8 @@ impl AttestorId {
     /// MUST route through this factory.
     ///
     /// Round 7 C2: also validates
-    /// `blake3(reg.pubkey) == reg.attestor_did.hash_part` and rejects any
-    /// duplicate DID with `AttestorAlreadyRegistered`.
+    /// that `reg.pubkey` derives `reg.attestor_did` (RFC-0010 §Algorithms `mint`)
+    /// and rejects any duplicate DID with `AttestorAlreadyRegistered`.
     pub fn registered(
         store: &dyn ReputationStore,
         did: Did,
@@ -1863,7 +1857,7 @@ impl AttestorId {
 // defines the stored shape and the trait method that consumes it.
 //
 // Round 7 C2: the attestor's pubkey MUST satisfy
-// `blake3(reg.pubkey) == reg.attestor_did.hash_part`. The store validates
+// the key derives the DID (RFC-0010 §Algorithms `mint`). The store validates
 // this on INSERT and on every `AttestorId::registered` lookup. The
 // `requested_at_unix` MUST be within `MAX_REGISTRATION_DRIFT_SECS` of the
 // caller-supplied `now_unix` to `register_attestor`; otherwise
@@ -2009,7 +2003,7 @@ pub enum ReputationError {
     // use of `0x29..=0xFF` is reserved for future variants. The naïve
     // ordering of the variants in the source (Source order) does NOT match
     // the table — the discriminant is the source of truth, not the source order.
-    #[error("subject DID invalid: must be did:octo:b<52>")]
+    #[error("subject DID invalid: not the canonical DID")]
     SubjectInvalid = 0x01,
     #[error("event_id does not match canonical digest")]
     EventIdMismatch = 0x02,
@@ -2234,7 +2228,7 @@ pub trait ReputationStore {
     ///   registration.pubkey || registration.requested_at_unix)` by
     ///   `auth.governance_pubkey`. A signature mismatch returns
     ///   `ReputationError::AttestorAuthInvalid` (Round 9 H1).
-    /// - `blake3(registration.pubkey) == registration.attestor_did.hash_part`.
+    /// - `registration.pubkey` derives `registration.attestor_did` (RFC-0010 §Algorithms `mint`).
     /// - `registration.requested_at_unix.abs_diff(now_unix) <= MAX_REGISTRATION_DRIFT_SECS`.
     /// - No existing `recorder_registration` row (or equivalent attestor row)
     ///   at the same DID (`AttestorAlreadyRegistered`).
@@ -2421,7 +2415,7 @@ pub struct ResumeProof {
 /// (a) validate `snapshot` freshness against `now_unix`, (b) resolve the signer
 /// through `GovernanceRegistry::lookup_at_snapshot`, (c) reject duplicate DIDs
 /// with `AttestorAlreadyRegistered`, (d) bind
-/// `blake3(reg.pubkey) == reg.attestor_did.hash_part`, and (e) reject any
+/// that `reg.pubkey` derives `reg.attestor_did` (RFC-0010 §Algorithms `mint`), and (e) reject any
 /// `requested_at_unix` outside `MAX_REGISTRATION_DRIFT_SECS` of `now_unix`.
 ///
 /// Round 9 M3: `AttestorAuth` does not carry the attestor's `attestor_did`,
@@ -2862,7 +2856,7 @@ Round 2 H7: `update_ewma` returns `Result<octo_determin::Dfp, ReputationError>` 
 - Rotation consume: second `consume_rotation_receipt(receipt, now_unix)` for the same `(old, new)` pair → `Err(ReputationError::RotationAlreadyConsumed)`.
 - Rotation collision: if any `(new_did, kind, layer)` aggregate exists, the full rotation transaction rolls back with `Err(ReputationError::RotationDestinationNotEmpty { new_did, kind, layer })`; source aggregates and receipt remain unchanged.
 - Rotation replay: after consumption, `replay_rotation_history(recorder_id)` returns the canonical `RotationReceipt` with its caller-supplied creation/consumption times.
-- DID parse: `Did::parse("did:octo:b" + &base32)` (62 chars) → `Ok`. `Did::parse("did:octo:b" + &"x".repeat(52))` (extra char) → `Err(ReputationError::SubjectInvalid)`. `Did::parse("did:octo:z...")` (legacy `z` prefix) → `Err(ReputationError::SubjectInvalid)`. Round 2 C1: previous expected `63` chars; the corrected length is `62`.
+- DID parse: `Did::parse(canonical_did_from_key(&pk).as_str())` → `Ok`. `Did::parse("did:octo:b" + &base32)` (retired base32 spelling, 62 chars) → `Err(ReputationError::SubjectInvalid)`. `Did::parse("did:octo:z...")` (legacy `z` prefix) → `Err(ReputationError::SubjectInvalid)`. Raw 32-byte keys are not accepted.
 - Timestamp drift: `ReputationStore::record_signal` with `received_at_unix > now + 60s` → `Err(ReputationError::TimestampDrift)`.
 - Reader auth: `read_aggregate(reader, did, ...)` with `reader.signature` not over `(did || kind || layer || current_unix)` → `Err(ReputationError::ReaderSignatureInvalid)`.
 - Federated event: gossip event with `AttestorId` signature but no recorder signature → `Err(ReputationError::RecorderSignatureMissing)`.
@@ -3031,7 +3025,7 @@ Round 7 closes seven additional open questions:
 1. **`PublicKeyLookup` trait** is now declared canonically in §10: `lookup_public_key(&Did, u64) -> Result<[u8;32], PublicKeyLookupError>`, with `PublicKeyLookupError { NotFound, Ambiguous, StorageError(_) }`. The trait is implemented by `ReputationStore` (for recorder/reader/auditor/attestor pubkeys) and by `GovernanceRegistry` (for governance signer pubkeys). `record_signal`, `ReaderId::authenticated`, and `AuditorId::authenticated` route through this trait. The previous `ed25519::PublicKeyLookup` forward reference (Round 6 H1's loose end) is now closed.
 2. **`GovernanceSnapshot` structured snapshot identity** is defined in §3. Every authoritative signature or registration carries its `GovernanceSnapshot`, including `GovernanceProof`, `ResumeProof`, and `AttestorAuth`, with no exceptions. `MAX_GOVERNANCE_SNAPSHOT_AGE_SECS = 600` (10 minutes). Receiving APIs reject a stale carried snapshot with `ReputationError::GovernanceSnapshotStale` before calling `GovernanceRegistry::lookup_at_snapshot`. Cross-replica determinism requires snapshot equality—both replicas bind to the same `(block_height, epoch, finalized_at_unix)` when validating the same signature or registration.
 3. **`ReputationError::GovernanceRegistryError(_)` variant** wraps `GovernanceError` (enum: `Unavailable`, `ContractReverted`, `LookupFailed`). All three registry call sites (`register_recorder`, `resume_recorder`, `register_attestor`) propagate `GovernanceError` instead of collapsing it into `GovernanceKeyInactive`. Carried-snapshot age is validated locally and returns the distinct `ReputationError::GovernanceSnapshotStale`. The use case + mission distinguish "registry unavailable" from "key definitively inactive" and "snapshot stale" explicitly.
-4. **`AttestorId::registered` is now store-gated.** Signature: `AttestorId::registered(store: &dyn ReputationStore, did: Did) -> Result<Self, ReputationError>`. The factory performs a runtime `attestor_lookup_did(did)` lookup, validates `blake3(reg.pubkey) == reg.attestor_did.hash_part`, and rejects any duplicate DID. The module-private `AttestorId::new(did)` is the path used exclusively by `register_attestor` after a successful INSERT.
+4. **`AttestorId::registered` is now store-gated.** Signature: `AttestorId::registered(store: &dyn ReputationStore, did: Did) -> Result<Self, ReputationError>`. The factory performs a runtime `attestor_lookup_did(did)` lookup, validates that `reg.pubkey` derives `reg.attestor_did` (RFC-0010 §Algorithms `mint`), and rejects any duplicate DID. The module-private `AttestorId::new(did)` is the path used exclusively by `register_attestor` after a successful INSERT.
 5. **`RetentionAuth` signature scheme** is explicit: ed25519 over `BLAKE3(BLAKE3_REPUTATION_RETENTION_DOMAIN || recorder.0 || now_unix || older_than_unix)`. The signature field is `[u8; 64]` (fixed-size), `recorder` carries the `RecorderId`, and both receiving APIs reconstruct the digest—including `older_than_unix`—before storage work, then verify it against the recorder's stored pubkey via `PublicKeyLookup` and enforce the `RETENTION_ROLE` bit on `RecorderRegistration.roles`.
 6. **`ResumeMalformedGrace` vs `RecorderLifecycleCorrupted`** are now distinct error classes. `ResumeMalformedGrace` (0x19) is returned ONLY when the request's `proof.current_unix` is malformed (e.g., negative, in the future by >`MAX_DRIFT`). `RecorderLifecycleCorrupted` (0x22) is returned for server-internal state corruption (e.g., `suspended_at_unix < registered_at_unix`). Mission Phase 1 acceptance criteria reflect this distinction.
 7. **`ROTATION_DECAY_Q32_32 = 0xE6666666`**, decimal interpretation `0.89999998` (NOT exactly 0.9). The previous `0xE66_6666_6` formatter produced an unreadable literal; the new `0xE666_6666` form (Rust underscore digit grouping, four groups of two) is unambiguous and matches the actual decimal value `0.9 * 2^32 = 3865470566.4` rounded.
@@ -3213,6 +3207,7 @@ Backward compat via shadow-write (Phase 1-2) preserves existing API surface whil
 | 4.0     | 2026-07-25 | RFC-0968 promoted Draft → Accepted per BLUEPRINT.md RFC lifecycle (22 rounds of adversarial review completed; 130+ findings closed).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | 5.0     | 2026-07-25 | Layout alignment: reputation core moved from `crates/quota-router-storage/src/reputation/` to dedicated `crates/oct-reputation/` workspace member with kind-gated features (mon, dc, marketplace, wallet) and dedicated storage + kinds subdirs.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 5.1     | 2026-07-25 | DFP operator surface closure: `octo-determin` lands `dfp_abs` / `dfp_neg` / `dfp_lt` / `dfp_le` / `dfp_gt` / `dfp_ge` / `dfp_eq` / `dfp_min` / `dfp_max` / `dfp_clamp` and `Dfp::abs` / `Dfp::min` / `Dfp::max` / `Dfp::clamp` / `Dfp::is_nan` / `Dfp::is_infinite` / `Dfp::is_finite` / `Dfp::is_zero` / `Dfp::is_valid` and `PartialOrd` + `Ord` impls on `Dfp`. §6 `update_ewma` doc updated to record both forms equivalent. §6 stale "Dfp has no abs/lt methods" claim retired. **Known precision gap:** `arithmetic::align_mantissa` lacks sticky-bit tracking on wide-exponent subtraction; RFC-0968 §23 EWMA test vectors reproduce as `1.0` for all four events. Reproduction baseline at `determin/tests/ewma_vectors.rs`. Precision fix tracked separately — once landing, swap baseline for the asserting variant.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| 5.2     | 2026-12-15 | **RFC-0137's amendment set is applied.** §2 no longer presents the retired base32 spelling as the canonical encoding, nor its length arithmetic; the section cites RFC-0010 §Algorithms `mint` for the canonical DID's bytes and RFC-0873 §The DID string forms for the spellings that exist, and `Did` delegates to the codec. The rotation, recorder-binding and attestor-binding sentences and their doc comments no longer state the binding as `blake3(pubkey) == did.hash_part`; each names RFC-0010 §Algorithms `mint`. In-place amendment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 ### Round 1 Notes
 
@@ -3242,7 +3237,7 @@ Resolved seven Round 6 Open Questions enumerated in §27. Cross-file changes: `r
 
 Resolved seven Round 7 Open Questions enumerated in §27. Cross-file changes:
 
-- `register_attestor` now takes `governance_registry: &dyn GovernanceRegistry`, `attestor_auth: &AttestorAuth`, `registration: &AttestorRegistration`, and `now_unix: u64`. The store validates the proof signature over `BLAKE3(BLAKE3_REPUTATION_ATTESTOR_DOMAIN || attestor_did || pubkey || requested_at_unix)`, the binding `blake3(reg.pubkey) == reg.attestor_did.hash_part`, the drift against `now_unix` (`MAX_REGISTRATION_DRIFT_SECS`), and rejects duplicates with `AttestorAlreadyRegistered`. Server-side `registered_at_unix` is stamped at INSERT.
+- `register_attestor` now takes `governance_registry: &dyn GovernanceRegistry`, `attestor_auth: &AttestorAuth`, `registration: &AttestorRegistration`, and `now_unix: u64`. The store validates the proof signature over `BLAKE3(BLAKE3_REPUTATION_ATTESTOR_DOMAIN || attestor_did || pubkey || requested_at_unix)`, the binding that `reg.pubkey` derives `reg.attestor_did` (RFC-0010 §Algorithms `mint`), the drift against `now_unix` (`MAX_REGISTRATION_DRIFT_SECS`), and rejects duplicates with `AttestorAlreadyRegistered`. Server-side `registered_at_unix` is stamped at INSERT.
 - `AttestorId::registered(store, did)` is store-gated. It performs a runtime `attestor_lookup_did(did)` lookup, validates the binding, and is the only external minting path. `AttestorId::new(did)` is module-private (`pub(crate)`).
 - `PublicKeyLookup` trait is declared in §10; `record_signal` and the `ReaderId::authenticated` / `AuditorId::authenticated` factories route through it. `PublicKeyLookupError` distinguishes `NotFound` / `Ambiguous` / `StorageError(_)`.
 - `EventId` and `AttestationId` fields are private. `from_bytes([u8;32])` is the validated constructor; `AsRef<[u8;32]>` and `Deref<Target=[u8;32]>` provide transparent access.

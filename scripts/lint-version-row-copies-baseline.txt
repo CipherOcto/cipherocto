@@ -45,6 +45,6 @@ rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1.3	0.1|v0.1 row
 rfcs/accepted/storage/0201-binary-blob-type-support.md:5.17	5.15|v5.15 row
 rfcs/accepted/storage/0201-binary-blob-type-support.md:5.23	5.22|v5.22 row
 rfcs/draft/networking/0856-deterministic-route-selection.md:1.5.1	1.1.0|1.1.0 row's
-rfcs/draft/networking/0979-operational-key-derivation.md:0.10.0	0.9.0|0.9.0 row's
-rfcs/draft/networking/0979-operational-key-derivation.md:0.19.0	0.17.0|v0.17.0 row
+rfcs/accepted/networking/0979-operational-key-derivation.md:0.10.0	0.9.0|0.9.0 row's
+rfcs/accepted/networking/0979-operational-key-derivation.md:0.19.0	0.17.0|v0.17.0 row
 rfcs/final/economics/0909-deterministic-quota-accounting.md:46	45|v45 row

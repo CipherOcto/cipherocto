@@ -1,9 +1,9 @@
 ---
 title: "RFC-0979: Operational Key Derivation From a Root Identity Key"
-status: Draft
+status: Accepted
 version: 0.20.0
 created: 2026-12-05
-updated: 2026-12-15
+updated: 2026-12-16
 authors:
   - CipherOcto Core Team
 related:
@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Draft (2026-12-15), v0.20.0.
+Accepted (2026-12-16), v0.20.0.
 
 ## Authors
 

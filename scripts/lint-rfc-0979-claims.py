@@ -104,7 +104,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-RFC = ROOT / "rfcs/draft/networking/0979-operational-key-derivation.md"
+RFC = ROOT / "rfcs/accepted/networking/0979-operational-key-derivation.md"
 PRIMITIVE = ROOT / "crates/cipherocto-hkdf-blake3/src/lib.rs"
 PRIMITIVE_MANIFEST = ROOT / "crates/cipherocto-hkdf-blake3/Cargo.toml"
 DERIVATION = ROOT / "crates/octo-ident/src/operational_key.rs"

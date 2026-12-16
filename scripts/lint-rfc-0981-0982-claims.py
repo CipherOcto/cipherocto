@@ -55,7 +55,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 RFC_0981 = ROOT / (
-    "rfcs/draft/networking/"
+    "rfcs/accepted/networking/"
     "0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md"
 )
 RFC_0982 = ROOT / (

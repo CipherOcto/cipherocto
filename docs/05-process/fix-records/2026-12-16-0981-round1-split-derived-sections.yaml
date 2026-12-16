@@ -6,7 +6,7 @@ acceptance:
   rules; and the LOW findings of all three lenses are fixed."
 acceptance_test: Read each round-1, round-2 and round-3 finding against the edited draft and the primary sources (crates/quota-router-core/src/node/{handler,envelope_v2,mod,ratelimit}.rs, crates/octo-protocol/src/{dispatch,node,error}.rs, octo-transport/src/sender.rs, the four specialized-node crates' DispatcherConfig literal sites and handle_envelope paths, and the two protocol tests) plus RFC-0982 and accepted RFCs 0870, 0871, 0872, 0875, 0876. Re-ran scripts/fix-protocol.py check, verify-quotes and self-test, the claim gate, table, version-row-copy, claim-sweep and anchor lints, and prettier.
 documents:
-  - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+  - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
   - scripts/fix-protocol.py
   - CLAUDE.md
 cases:
@@ -187,83 +187,83 @@ closure:
   result: "36 members — 32 changed RFC sections (including the Round-2 and Round-3 findings tables and Maintainers) and the three unchanged rule sections §Rule D5, §Rule D6 and §Rule D9 — plus four derived non-member locations: the fix-protocol script, CLAUDE.md, and the two sibling-document sections read for the split accounting."
   count: 36
   members:
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Status
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Summary
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Motivation
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §System Architecture
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Data Structures
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Algorithms
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D3
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D4
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D10
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D11
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D12
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Roles and Authorities
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Dependencies
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Design Goals
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §RFC-0008 Execution Class Mapping
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Lifecycle
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Security Considerations
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Adversary Analysis
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implicit Assumptions Audit
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Test Vectors
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Key Files to Modify
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implementation
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Impact
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Compatibility
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Promotion Path
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Future Work
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Related RFCs
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §References
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-1 (Post-Split) Findings and Disposition
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Version History
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D5
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D6
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D9
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-2 (Post-Split) Findings and Disposition
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Maintainers
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-3 (Post-Split) Findings and Disposition
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Status
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Summary
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Motivation
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §System Architecture
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Data Structures
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Algorithms
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D3
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D4
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D10
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D11
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D12
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Roles and Authorities
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Dependencies
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Design Goals
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §RFC-0008 Execution Class Mapping
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Lifecycle
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Security Considerations
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Adversary Analysis
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implicit Assumptions Audit
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Test Vectors
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Key Files to Modify
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implementation
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Impact
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Compatibility
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Promotion Path
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Future Work
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Related RFCs
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §References
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-1 (Post-Split) Findings and Disposition
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Version History
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D5
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D6
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D9
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-2 (Post-Split) Findings and Disposition
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Maintainers
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-3 (Post-Split) Findings and Disposition
   derivation_output:
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Status
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Summary
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Motivation
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §System Architecture
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Data Structures
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Algorithms
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D3
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D4
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D10
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D11
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D12
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Roles and Authorities
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Dependencies
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Design Goals
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §RFC-0008 Execution Class Mapping
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Lifecycle
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Security Considerations
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Adversary Analysis
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implicit Assumptions Audit
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Test Vectors
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Key Files to Modify
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implementation
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Impact
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Compatibility
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Promotion Path
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Future Work
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Related RFCs
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §References
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-1 (Post-Split) Findings and Disposition
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Version History
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Status
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Summary
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Motivation
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §System Architecture
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Data Structures
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Algorithms
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D3
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D4
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D10
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D11
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D12
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Roles and Authorities
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Dependencies
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Design Goals
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §RFC-0008 Execution Class Mapping
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Lifecycle
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Security Considerations
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Adversary Analysis
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implicit Assumptions Audit
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Test Vectors
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Key Files to Modify
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implementation
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Impact
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Compatibility
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Promotion Path
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Future Work
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Related RFCs
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §References
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-1 (Post-Split) Findings and Disposition
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Version History
     - scripts/fix-protocol.py KNOWN_LIMITS
     - CLAUDE.md fix protocol rules
     - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D3
     - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Dependencies
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D5
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D6
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D9
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-2 (Post-Split) Findings and Disposition
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Maintainers
-    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-3 (Post-Split) Findings and Disposition
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D5
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D6
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D9
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-2 (Post-Split) Findings and Disposition
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Maintainers
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-3 (Post-Split) Findings and Disposition
   non_members:
     - location: scripts/fix-protocol.py KNOWN_LIMITS
       reason: changed outside the RFC-0981 document; it adds the documented limit for an unswept listed document
@@ -276,10 +276,10 @@ closure:
   layers:
     - layer: the quota router receive path
       binds: every implementer of QuotaRouterHandler::on_receive and the outbound envelope builder
-      shared_mechanism: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D11
+      shared_mechanism: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D11
     - layer: the octo-protocol dispatcher
       binds: every implementer of ReferenceDispatcher::admit and DispatcherConfig
-      shared_mechanism: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D3
+      shared_mechanism: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D3
 falsification:
   - case: d11-new-branch-admission-wiring
     check: read handler.rs on_receive and looked for any admit call in crates/quota-router-core
@@ -319,32 +319,32 @@ falsification:
     outcome: D11 scoped to the router and quota-router-core, and both budget counts say three
 claims:
   - claim: on_receive's New branch calls no admit and dispatches straight to handlers
-    document: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    document: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
     authority: crates/quota-router-core/src/node/handler.rs
     authority_quote: let envelope = match NodeEnvelope::try_from_slice(bytes) {
     document_quote: there is no `admit` call
     measurement: read handler.rs lines 94-196 and searched crates/quota-router-core for admit
   - claim: D3's kind set is supplied at construction and is not hardcoded in octo-protocol
-    document: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    document: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
     authority: crates/octo-protocol/src/dispatch.rs
     authority_quote: pub struct DispatcherConfig {
     document_quote: D3's kind set is supplied at construction and is not hardcoded.
     measurement: read DispatcherConfig and compared its construction-supplied served_kinds with D3's new field
   - claim: build_node_envelope_to derives the envelope nonce from blake3(payload_body)
-    document: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    document: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
     authority: crates/quota-router-core/src/node/envelope_v2.rs
     authority_quote: let h = blake3::hash(&payload_body);
     document_quote: derives the envelope `nonce`
     measurement: read envelope_v2.rs build_node_envelope_to and the nonce block
   - claim: a reused (from_did, nonce) pair is refused ProtocolError::NonceReuse
-    document: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    document: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
     authority: crates/octo-protocol/src/dispatch.rs
     authority_quote: if cache.has_nonce(envelope.from_did.as_str(), &envelope.nonce) {
     document_quote: reused `(from_did, nonce)` pair
     measurement: read dispatch.rs check 9 and error.rs NonceReuse
   - claim: TV-0981-29 restores v0.12's TV-0981-22 and TV-0981-30 covers D11
-    document: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
-    authority: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    document: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    authority: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
     authority_quote: TV-0981-29 restores v0.12's TV-0981-22
     document_quote: "**TV-0981-30 is new** and covers D11"
     measurement: compared v0.12's vector table, RFC-0982's TV-0982-1 through -15 and the new rows
@@ -361,25 +361,25 @@ claims:
     document_quote: A split carries its derived sections with the rules it moves.
     measurement: read the RFC-0981 round-one paragraph added to CLAUDE.md
   - claim: D11 adds a ReferenceDispatcher field and its construction site rather than only one call site
-    document: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    document: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
     authority: crates/quota-router-core/src/node/mod.rs
     authority_quote: pub struct QuotaRouterNode {
     document_quote: D11 adds state, and the tree holds none of it
     measurement: read mod.rs and handler.rs and grepped quota-router-core for ReferenceDispatcher, admit and ValidationCache
   - claim: six external DispatcherConfig struct-literal sites break when the field is added
-    document: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    document: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
     authority: crates/octo-wallet-node/src/node.rs
     authority_quote: let dispatcher_config = octo_protocol::dispatch::DispatcherConfig {
     document_quote: The six external `DispatcherConfig` struct-literal sites
     measurement: grepped the tree for DispatcherConfig { excluding dispatch.rs and found the four specialized-node crates and two protocol tests
   - claim: D9a changes no refusal and retains the existing RateLimited rejections
-    document: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    document: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
     authority: crates/quota-router-core/src/node/handler.rs
     authority_quote: if !node.rate_limiter.lock().unwrap().check_peer(&sender) { self.send_forward_reject(req.request_id, ForwardRejectReason::RateLimited)
     document_quote: the existing refusal is retained
     measurement: read handler.rs check_peer and check_consumer refusal branches and the Lifecycle error table
   - claim: the four specialized-node receivers call dispatcher.admit on their inbound paths, so only the router's quota-router-core path lacks the check set
-    document: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    document: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
     authority: crates/octo-wallet-node/src/node.rs
     authority_quote: The acceptance check set (RFC-0875 Rule G5.9). self.dispatcher.admit(envelope)?;
     document_quote: the check the four specialized nodes already pay
@@ -425,79 +425,79 @@ surface_added:
     bypass_attempted: attempted to leave a literal site without the field; an exhaustively-literal struct fails to compile and Key Files names all six sites
 defect_class: "A document split moves rules to a sibling document and leaves the source document's derived sections describing the moved rule, its carrier or its owner as still present, and leaves a present-tense claim about the tree that no rule in the document requires. A fix that adds a rule or a field also leaves its own blast radius and state unstated: the new struct-literal sites and the state the new call needs are a second copy of the rule's cost."
 class_sweep:
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Summary
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Summary
     class: Substantive
     method: compared Summary's three bypasses with handler.rs on_receive and the rules
     finding: Summary said the New form reaches the check set and omitted D11 and D12
     disposition: superseded
     disposition_note: Summary is a closure member changed this round
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implementation
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implementation
     class: Substantive
     method: enumerated every rule against the mission graph and each mission's vectors
     finding: D4b had no mission and the D4b gate was dropped; D9/D9a were duplicated
     disposition: superseded
     disposition_note: Implementation is a closure member changed this round
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Test Vectors
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Test Vectors
     class: Substantive
     method: diffed the vector table against v0.12 and RFC-0982's vectors
     finding: v0.12 vectors were lost and the moved list named TV-0981-27
     disposition: superseded
     disposition_note: Test Vectors is a closure member changed this round
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Impact
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Impact
     class: Substantive
     method: compared Impact's tree-change enumeration with Key Files and the rules
     finding: Impact said five changes and omitted the D3 arm and the D4/D5/D6 handler names
     disposition: superseded
     disposition_note: Impact is a closure member changed this round
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Dependencies
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Dependencies
     class: Substantive
     method: read every Amends and Not-amended sentence against RFC-0982's Amends list
     finding: Dependencies attributed the announce-nonce displacement to RFC-0982 and named no sender nonce rule
     disposition: superseded
     disposition_note: Dependencies is a closure member changed this round
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Lifecycle
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Lifecycle
     class: LOW
     method: read Lifecycle against BLUEPRINT's lifecycle requirement and TransportError
     finding: no determinism statement, no state machine, no transition table, and D9 refused with no variant
     disposition: superseded
     disposition_note: Lifecycle is a closure member changed this round
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D10
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D10
     class: Substantive
     method: compared the D10 residual paragraph with the rewritten error table row
     finding: the paragraph still said the table names InvalidRecipient for D10
     disposition: superseded
     disposition_note: Rule D10 is a closure member changed this round
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Key Files to Modify
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Key Files to Modify
     class: Substantive
     method: grepped the tree for DispatcherConfig struct literals after adding the field
     finding: six external literal sites were not named in Key Files or Impact
     disposition: superseded
     disposition_note: Key Files and Impact are closure members changed this round
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D11
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D11
     class: Substantive
     method: read dispatch.rs for the owner of admit and grepped quota-router-core for ReferenceDispatcher
     finding: D11 claimed no new state while admit lives on ReferenceDispatcher holding the ValidationCache
     disposition: superseded
     disposition_note: Rule D11, Data Structures, the class mapping, Key Files and Impact are closure members changed this round
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Lifecycle
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Lifecycle
     class: Substantive
     method: checked determinism against admit's replay cache writes and the actor list against ValidationCache's fields
     finding: D11 was called pure, seen_nonces was omitted, and seen_envelope_ids was called not an actor after being listed as one
     disposition: superseded
     disposition_note: Lifecycle is a closure member changed this round
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D11
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D11
     class: Substantive
     method: read D11's present-tense claim against the four specialized-node receivers
     finding: "'no committed path runs the check set' was false tree-wide"
     disposition: superseded
     disposition_note: Rule D11 is a closure member changed this round
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Lifecycle
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Lifecycle
     class: Substantive
     method: compared every budget count against the Lifecycle actor list
     finding: Recovery and FW-0981-11 said four budgets while the machine covers three
     disposition: superseded
     disposition_note: Lifecycle is a closure member changed this round
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Maintainers
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Maintainers
     class: LOW
     method: read Maintainers against the Amends list
     finding: "'both rules' was stale after four amendments were declared"
@@ -540,7 +540,7 @@ objects_touched:
   - D3 field blast radius
   - D5 D6 D9 unchanged rule sections
 sweep:
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Status
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Status
     object: Status and version metadata
     asserts: Draft v0.14 and AC3 says D7 does not deliver it
     rule_subject: the document's version and its split preamble
@@ -548,7 +548,7 @@ sweep:
     method: read Status against the version history and RFC-0982's D7 text
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Summary
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Summary
     object: D11 New-branch admit wiring
     asserts: three gaps bypass the check set and the legacy branch is one of them
     rule_subject: Summary's statement of what bypasses the check set
@@ -556,7 +556,7 @@ sweep:
     method: compared Summary with on_receive and the rules
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Motivation
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Motivation
     object: D11 New-branch admit wiring
     asserts: the router's inbound path reaches the check set for NodeEnvelope-form frames and bypasses it for seven legacy discriminators
     rule_subject: Motivation's account of the bypass
@@ -564,7 +564,7 @@ sweep:
     method: read Motivation against handler.rs on_receive
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §System Architecture
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §System Architecture
     object: D11 New-branch admit wiring
     asserts: the diagram labels check 9 as ttl and the admit node as D11
     rule_subject: the architecture diagram's admit node
@@ -572,7 +572,7 @@ sweep:
     method: read the diagram against dispatch.rs checks 3, 4, 8, 9 and 10
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Data Structures
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Data Structures
     object: D3 kind-set carrier
     asserts: the state table has the D3 carrier and D12 nonce but no D11 dispatcher state
     rule_subject: Data Structures' enumeration of added state
@@ -580,7 +580,7 @@ sweep:
     method: enumerated every added field against the rules
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Algorithms
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Algorithms
     object: D11 New-branch admit wiring
     asserts: item 1 states the D3 predicate without the kind-set scope
     rule_subject: Algorithms' step list
@@ -588,7 +588,7 @@ sweep:
     method: compared each algorithm step with its rule text
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D3
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D3
     object: D3 scope predicate
     asserts: D3's set is construction-supplied and says RFC-0982 does not define this set
     rule_subject: Rule D3's scope and carrier
@@ -596,7 +596,7 @@ sweep:
     method: read D3 against RFC-0982's D3 and DispatcherConfig's fields
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D4
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D4
     object: D4 signer binding and D4b mission gate
     asserts: node_id_from_signature_did derives the node id from the verified signing key
     rule_subject: Rule D4's derivation sentence and D4a's plumbing
@@ -604,7 +604,7 @@ sweep:
     method: read node.rs node_id_from_signature_did's signature
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D10
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D10
     object: Error variant mapping table
     asserts: the paragraph says the error table names InvalidRecipient for D10 and the gap list includes D9a
     rule_subject: D10's residual-details paragraph
@@ -612,7 +612,7 @@ sweep:
     method: compared the paragraph with the error table and TransportError
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D11
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D11
     object: D11 dispatcher state
     asserts: this rule is not satisfied today and no committed path runs the check set
     rule_subject: Rule D11
@@ -620,7 +620,7 @@ sweep:
     method: read handler.rs, mod.rs, the four specialized-node receivers and dispatch.rs ReferenceDispatcher
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D12
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D12
     object: D12 sender nonce rule
     asserts: no rule requires a sender nonce for the router's dispatched kinds
     rule_subject: Rule D12
@@ -628,7 +628,7 @@ sweep:
     method: read the outbound builder and the response rules
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Roles and Authorities
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Roles and Authorities
     object: D3 scope predicate
     asserts: the operator cannot widen the check set and octo-protocol must not hardcode the table
     rule_subject: Roles and Authorities' configuration-scope sentences
@@ -636,7 +636,7 @@ sweep:
     method: compared the role rows with D3's construction-supplied set
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Dependencies
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Dependencies
     object: Dependencies amendments
     asserts: the Amends list declares G5.2 and the announce nonce here and says nothing about RFC-0982's Amends list
     rule_subject: Dependencies' Amends and Not-amended paragraphs
@@ -644,7 +644,7 @@ sweep:
     method: read every displaced rule against the rules that state it
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Design Goals
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Design Goals
     object: D11 New-branch admit wiring
     asserts: D10 deletes the legacy branch is the sole route to the check set running
     rule_subject: Design Goals' check-set goal and configuration goal
@@ -652,7 +652,7 @@ sweep:
     method: compared each goal with the rules
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §RFC-0008 Execution Class Mapping
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §RFC-0008 Execution Class Mapping
     object: D4 signer binding and D4b mission gate
     asserts: D11 is class A with no new state
     rule_subject: the RFC-0008 Execution Class Mapping rows
@@ -660,7 +660,7 @@ sweep:
     method: compared each rule's class with its mechanism and state
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Lifecycle
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Lifecycle
     object: Lifecycle state machine
     asserts: the three budget actors share a machine but Recovery says four budgets
     rule_subject: Lifecycle's determinism, machine, error table and liveness
@@ -668,7 +668,7 @@ sweep:
     method: read the section against BLUEPRINT's lifecycle requirement, dispatch.rs checks and TransportError
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Security Considerations
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Security Considerations
     object: D11 New-branch admit wiring
     asserts: D10 alone removes the largest bypass
     rule_subject: Security Considerations' bypass paragraph
@@ -676,7 +676,7 @@ sweep:
     method: compared the paragraph with on_receive
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Adversary Analysis
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Adversary Analysis
     object: Error variant mapping table
     asserts: the residual cell lists D9a in the mapping gap
     rule_subject: the 5-Question Adversary Test's residual cell
@@ -684,7 +684,7 @@ sweep:
     method: read each cell against the error table
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implicit Assumptions Audit
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implicit Assumptions Audit
     object: D11 New-branch admit wiring
     asserts: the legacy branch is the only admit bypass and the check set has no configuration surface through D10
     rule_subject: the Implicit Assumptions Audit rows
@@ -692,7 +692,7 @@ sweep:
     method: compared each row with handler.rs and D3
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Test Vectors
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Test Vectors
     object: Test vector accounting
     asserts: the table carries TV-0981-9 for an announce id and the moved list includes TV-0981-27
     rule_subject: the Test Vectors table and its moved and withdrawn notes
@@ -700,7 +700,7 @@ sweep:
     method: compared every vector id with RFC-0982's vectors and v0.12's table
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Key Files to Modify
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Key Files to Modify
     object: D3 field blast radius
     asserts: five files and no D11 dispatcher construction or external DispatcherConfig literal sites
     rule_subject: Key Files to Modify
@@ -708,7 +708,7 @@ sweep:
     method: compared each file's rules with the rules' carriers and grepped DispatcherConfig literals
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implementation
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implementation
     object: D11 New-branch admit wiring
     asserts: Mission 2 lists D10 and D11 without the dispatcher field and construction site
     rule_subject: Implementation's mission graph
@@ -716,7 +716,7 @@ sweep:
     method: checked every rule has a mission and every mission names its rule's state
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Impact
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Impact
     object: Impact tree-change enumeration
     asserts: "tree changes: six"
     rule_subject: Impact's tree-change enumeration
@@ -724,7 +724,7 @@ sweep:
     method: compared the enumeration with Key Files and the rules
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Compatibility
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Compatibility
     object: D12 sender nonce rule
     asserts: the RFC-0872 displacements are split and G5.2 belongs to RFC-0982
     rule_subject: Compatibility's displacement paragraph
@@ -732,7 +732,7 @@ sweep:
     method: read Compatibility against Dependencies
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Promotion Path
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Promotion Path
     object: Dependencies amendments
     asserts: promotion re-certifies RFC-0875, RFC-0876, RFC-0870 and RFC-0979 only
     rule_subject: Promotion Path conditions
@@ -740,7 +740,7 @@ sweep:
     method: compared the conditions with the Amends list
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Future Work
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Future Work
     object: Error variant mapping table
     asserts: FW-0981-10 lists D9a and FW-0981-11 says four budgets
     rule_subject: Future Work FW-0981-10
@@ -748,7 +748,7 @@ sweep:
     method: read Future Work against the error table and Lifecycle
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Related RFCs
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Related RFCs
     object: Dependencies amendments
     asserts: the announce nonce and G5.2 are displaced by RFC-0982
     rule_subject: Related RFCs rows
@@ -756,7 +756,7 @@ sweep:
     method: compared Related RFCs with Dependencies
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §References
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §References
     object: D4 signer binding and D4b mission gate
     asserts: DispatcherConfig enumerates served_kinds and node_id only
     rule_subject: References' file list
@@ -764,7 +764,7 @@ sweep:
     method: read each cited path and symbol in the tree
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-1 (Post-Split) Findings and Disposition
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-1 (Post-Split) Findings and Disposition
     object: Round-1 findings table
     asserts: no round-1 post-split findings table exists
     rule_subject: the round findings history
@@ -772,7 +772,7 @@ sweep:
     method: read the review history section before the version table
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Version History
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Version History
     object: Status and version metadata
     asserts: the latest version row is v0.15
     rule_subject: the Version History table
@@ -780,7 +780,7 @@ sweep:
     method: appended the v0.16 row and read the table head
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D5
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D5
     object: D5 D6 D9 unchanged rule sections
     asserts: an id read from a payload other than a D4-bound field is not authenticated and must not become Verified
     rule_subject: Rule D5
@@ -788,7 +788,7 @@ sweep:
     method: read D5 against D4's table and the announce and gossip paths
     status: unchanged
     note: "unchanged this round: the rule section already carries its qualifiers and its rules are not edited by the round-2 fixes"
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D6
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D6
     object: D5 D6 D9 unchanged rule sections
     asserts: withdraw.node_id must equal the signer-derived node id
     rule_subject: Rule D6
@@ -796,7 +796,7 @@ sweep:
     method: read D6 against handle_router_withdraw
     status: unchanged
     note: "unchanged this round: the rule section already carries its qualifiers and its rules are not edited by the round-2 fixes"
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D9
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D9
     object: D5 D6 D9 unchanged rule sections
     asserts: the budget charge is the first statement of on_receive and is unconditional
     rule_subject: Rule D9
@@ -804,7 +804,7 @@ sweep:
     method: read D9 against handler.rs on_receive and the error table
     status: unchanged
     note: "unchanged this round: the rule section already carries its qualifiers and its rules are not edited by the round-2 fixes"
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-2 (Post-Split) Findings and Disposition
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-2 (Post-Split) Findings and Disposition
     object: Round-2 findings table
     asserts: no round-2 findings table existed
     rule_subject: the round findings history
@@ -812,7 +812,7 @@ sweep:
     method: read the review history section before the version table
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Maintainers
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Maintainers
     object: Status and version metadata
     asserts: the pair's board owns both rules this document amends
     rule_subject: the maintainer ownership sentence
@@ -820,7 +820,7 @@ sweep:
     method: read Maintainers against the Amends list and Promotion Path conditions
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-3 (Post-Split) Findings and Disposition
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-3 (Post-Split) Findings and Disposition
     object: Round-3 findings table
     asserts: no round-3 findings table existed
     rule_subject: the round findings history

@@ -2,8 +2,7 @@
 
 ## Status
 
-Draft, v0.16. Not Accepted. Nothing here may be implemented until it is
-promoted; per `docs/BLUEPRINT.md` a mission requires an approved RFC.
+Accepted (2026-12-16), v0.16.
 
 **This document was split in v0.13.** Rounds 1 through 10 reviewed a combined
 document whose central rule — admitting the router's served kinds under a

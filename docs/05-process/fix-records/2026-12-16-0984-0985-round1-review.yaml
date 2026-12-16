@@ -1,0 +1,1045 @@
+id: 2026-12-16-0984-0985-round1-review
+kind: mechanism
+object:
+  RFC-0984 and RFC-0985 after rounds 1 and 2 of their joint adversarial review, plus the fix-protocol
+  documented-limits updates.
+acceptance:
+  "In RFC-0984 v0.3.12 and RFC-0985 v0.3.5 after rounds 1 and 2: ChainParams' DCS field-id table pins
+  every declared field including retention_scope_policy, with a canonical map encoding; BindingRegime's
+  discriminants are RFC-0984's allocation in both documents; ChainParams::validate takes a declared
+  context with genesis epoch, authority and a frozen registry snapshot, reads only the receiver self and
+  that context, and the unevaluable RegimePolicyMismatch refusal is removed; the chain floor has an
+  enforcement point, input and BelowChainFloor refusal on every write; UnknownPayloadKind and execute
+  ordering are specified; RetentionAnchor's five-field signed preimage is pinned and its domain length is
+  30 bytes; RFC-0984's admit contract is satisfiable for both EnforcementClass values because Indeterminate
+  binds both classes while ReportsOnly never refuses an evaluated write, its registration refuses the
+  reserved band, its document body carries two pinned fields and a mark carrier, resolve_for_document
+  takes regime and chain-floor inputs, an extension selection under DocumentNamed or ScopeMapped is
+  refused with ExtensionPolicyNotSelectable whether or not a stored predecessor exists, retention_high_water
+  follows DOCUMENT_HIGH_WATER in every regime, and G5 states the unrepresentable-omission rule; and the
+  fix protocol documents four new limits with its self-test passing all 20."
+acceptance_test:
+  "Read each round-1 and round-2 substantive finding against both amended drafts and the primary sources
+  (crates/octo-scope/src/lib.rs, crates/octo-time/src/epoch.rs, crates/octo-governance-core/src/proposal.rs,
+  crates/octo-governance-core/src/policy.rs, crates/octo-network/src/mon/governance.rs,
+  crates/octo-ident/src/registry.rs, crates/octo-ident/src/operational_key.rs) and RFC-0126's DCS
+  primitive, Option, Struct, Enum, DVEC and DMAT rules. Re-ran scripts/fix-protocol.py check,
+  verify-quotes and self-test, plus the table, anchor, version-row-copy and claim-sweep lints."
+documents:
+  - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md
+  - rfcs/draft/networking/0985-the-configuration-carrier.md
+  - scripts/fix-protocol.py
+  - CLAUDE.md
+cases:
+  - id: chain-params-field-table-and-regime-discriminants
+    trigger: an implementation encodes ChainParams or BindingRegime for the amendment-context preimage
+    rule:
+      every ChainParams field has a pinned field id and encoding, and BindingRegime's tags are RFC-0984's
+      1-based repr(u8) allocation restated identically in RFC-0985
+    scope: the C4.1.3.2 and C4.1.3.2.1 tables and the BindingRegime declaration in §C1
+    symbols:
+      - symbol: ChainParams.retention_scope_policy encoding
+        kind: construction
+        resolves_to: bytes
+        resolution:
+          field id 3 is a DVEC of ScopePolicyEntry structs sorted ascending by encoded ScopeId key;
+          each entry has field 1 ScopeId (kind u16, subject 32 bytes) and field 2 policy u16
+        authority: RFC-0985 §C4.1.3.2.1
+        authority_quote:
+          "with entries in ascending lexicographic order of their encoded ScopeId key so the byte
+          string is canonical"
+      - symbol: BindingRegime discriminants
+        kind: construction
+        resolves_to: bytes
+        resolution: repr(u8) ChainFixed=1, DocumentNamed=2, ScopeMapped=3 allocated by RFC-0984 §Selection
+        authority: RFC-0985 §C4
+        authority_quote: BindingRegime has no landed declaration in crates/ today, but RFC-0984
+      - symbol: RFC-0985's C1 restatement of BindingRegime
+        kind: predicate
+        resolves_to: decision
+        resolution: the two declarations are identical and the tags are RFC-0984's allocation
+        authority: RFC-0985 §C1
+        authority_quote: The closed set of regimes, as RFC-0984 allocates them.
+    predicates_note: the shape symbols above are constructions; the cross-document equality is a predicate
+  - id: validate-context-floor-and-regime-refusal
+    trigger: a params value is validated, or a document resolves its policy under DocumentNamed or ScopeMapped
+    rule:
+      ChainParams::validate reads only its declared context; the chain floor is enforced with BelowChainFloor
+      on every write; the unevaluable RegimePolicyMismatch refusal is deleted
+    scope: §C1.2, §C1.3, §C1.5, §R4 and §R5
+    symbols:
+      - symbol: ParamsValidationContext
+        kind: construction
+        resolves_to: reference
+        resolution: carries genesis_epoch, authority and a frozen EpochRetentionPolicySnapshot
+        authority: RFC-0985 §C1
+        authority_quote: "validates the receiver self against the ParamsValidationContext declared in §C1, and reads no ambient state beyond those two values"
+      - symbol: chain floor enforcement
+        kind: predicate
+        resolves_to: decision
+        resolution:
+          incoming resolved policy below ChainParams.retention_policy is refused with BelowChainFloor,
+          registry under DocumentNamed and boundary under ScopeMapped, including a first write
+        authority: RFC-0985 §C1
+        authority_quote: The floor is enforced on every write, including a first write
+      - symbol: RegimePolicyMismatch removal
+        kind: predicate
+        resolves_to: decision
+        resolution: the refusal with no evaluable condition is removed from the table and ParamsViolation
+        authority: RFC-0985 §Version History
+        authority_quote: the unevaluable RegimePolicyMismatch refusal is removed
+  - id: unknown-payload-kind-and-execute-order
+    trigger: an executor executes a proposal whose payload kind has no applier, or whose applier succeeds
+    rule:
+      an unregistered payload kind is refused with UnknownPayloadKind and execute calls the applier before
+      transitioning the proposal to Executed
+    scope: §C5.1 and §C5.4
+    symbols:
+      - symbol: UnknownPayloadKind
+        kind: construction
+        resolves_to: reference
+        resolution: ChainConfigError variant carrying the unregistered PayloadKind
+        authority: RFC-0985 §C5.1
+        authority_quote:
+          a payload whose kind has no registered applier MUST be refused with ChainConfigError::UnknownPayloadKind
+          { kind } rather than ignored
+      - symbol: execute ordering
+        kind: predicate
+        resolves_to: decision
+        resolution: applier runs while the proposal is Approved; Approved to Executed happens only on Ok
+        authority: RFC-0985 §C5
+        authority_quote: and transitions the proposal to Executed only after the applier returns Ok
+  - id: retention-anchor-signed-message
+    trigger: a witness signs or a verifier checks a RetentionAnchor
+    rule:
+      witness_signature verifies over RETENTION_ANCHOR_DOMAIN prefixed to the DCS struct of five pinned
+      fields with field ids 1..5
+    scope: §C7.1.1 and §C7.1.2
+    symbols:
+      - symbol: RetentionAnchor signed preimage
+        kind: construction
+        resolves_to: bytes
+        resolution: RETENTION_ANCHOR_DOMAIN (30 bytes) concatenated with dcs of five fields using ids 1..5
+        authority: RFC-0985 §C7
+        authority_quote: is the DCS struct over the five fields below
+      - symbol: RETENTION_ANCHOR_DOMAIN
+        kind: construction
+        resolves_to: bytes
+        resolution: cipherocto/retention-anchor/v1, 30 bytes, added to the §C7.1.2 domain table
+        authority: RFC-0985 §C7
+        authority_quote:
+          "witness_signature MUST verify over RETENTION_ANCHOR_DOMAIN ‖ dcs(anchor_fields), where
+          the domain is the table entry in §C7.1.2"
+    predicates_note: the signed message is a byte construction only; there is no condition to evaluate
+  - id: 0984-admit-reserved-band-fields-and-floor-params
+    trigger: a policy admits a write, a policy is registered, a document is written, or resolve_for_document is called
+    rule:
+      admit MUST matches both EnforcementClass values; reserved-band registration is refused; R6 pins two
+      document fields and a mark carrier; resolve_for_document takes regime and chain floor and checks shape
+    scope: §R2, §R4, §R5, §R6 and the registration truth table
+    symbols:
+      - symbol: Refuses and ReportsOnly admit behaviour
+        kind: predicate
+        resolves_to: decision
+        resolution: Refuses returns Err; ReportsOnly returns AdmittedWithMark on a detected reuse; no counter exists
+        authority: RFC-0984 §R2
+        authority_quote: A policy that declares EnforcementClass::Refuses MUST return Err
+      - symbol: resolve_for_document inputs
+        kind: construction
+        resolves_to: reference
+        resolution: takes regime, stored, incoming, stored_policy_id, incoming_policy_id and chain_floor_policy_id
+        authority: RFC-0984 §R4
+        authority_quote: The regime and the chain floor are explicit inputs.
+      - symbol: document_body field indices 6 and 7
+        kind: construction
+        resolves_to: bytes
+        resolution: index 6 retention_selection Option<RetentionSelection>; index 7 retention_high_water DVEC
+        authority: RFC-0984 §R6
+        authority_quote: "Field index 6 is retention_selection: Option<RetentionSelection> and field index 7 is"
+      - symbol: reserved-band refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: any id in 0x0005..=0x00FF is refused with ReservedPolicyId
+        authority: RFC-0984 §R4
+        authority_quote: A reserved-band id — any id in 0x0005..=0x00FF.
+  - id: unconfigured-chain-g5
+    trigger: a reader checks what an unconfigured chain refuses with
+    rule:
+      a chain with no ChainGenesis record refuses with UnconfiguredChain; a genesis omitting a regime is
+      unrepresentable under RFC-0985 §C11.3
+    scope: Design Goal G5
+    symbols:
+      - symbol: G5 unconfigured-chain refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: no genesis record refuses UnconfiguredChain; omitting a regime is unrepresentable
+        authority: RFC-0984 §Design Goals
+        authority_quote: a chain with no ChainGenesis record refuses with RFC-0985's UnconfiguredChain
+  - id: admit-indeterminate-both-classes
+    trigger: a policy's input cannot decide, under either EnforcementClass
+    rule:
+      Indeterminate is returned by both EnforcementClass values when the input cannot decide, and a
+      ReportsOnly policy never refuses an evaluated write
+    scope: §R2's admit contract and EnforcementClass declaration
+    symbols:
+      - symbol: Indeterminate binding
+        kind: predicate
+        resolves_to: decision
+        resolution: both Refuses and ReportsOnly return Indeterminate on undecidable input; ReportsOnly adds only on evaluated reuse
+        authority: RFC-0984 §R2
+        authority_quote: "That last rule binds both classes: Indeterminate is a"
+      - symbol: ReportsOnly class boundary
+        kind: predicate
+        resolves_to: decision
+        resolution: ReportsOnly never refuses an evaluated write; an undecidable input is Indeterminate
+        authority: RFC-0984 §R2
+        authority_quote: "This policy never refuses a write it can evaluate"
+  - id: extension-selection-refusal-variant
+    trigger: a document's selection under DocumentNamed or ScopeMapped resolves to an extension id, with or without a stored predecessor
+    rule: the refusal is ExtensionPolicyNotSelectable carrying only the policy id, raised on every write including a first write
+    scope: §R4's RetentionSelectionError and RFC-0985 §C9.2
+    symbols:
+      - symbol: ExtensionPolicyNotSelectable
+        kind: construction
+        resolves_to: reference
+        resolution: carries policy EpochRetentionPolicyId only, with no from id and no strengths; raised with stored None or Some
+        authority: RFC-0984 §R4
+        authority_quote: "can evaluate it. Raised on every write,"
+      - symbol: C9.2 extension refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: names ExtensionPolicyNotSelectable, not RetentionDowngrade, which requires two canonical ids and strengths
+        authority: RFC-0985 §C9.2
+        authority_quote: "No canonical strength exists for either side of a comparison, so the refusal is not RetentionDowngrade"
+  - id: anchor-domain-length
+    trigger: an implementation encodes RETENTION_ANCHOR_DOMAIN or verifies a witness signature
+    rule: the domain literal is 30 bytes and the table's Length column states 30
+    scope: RFC-0985 §C7.1.2 domain table
+    symbols:
+      - symbol: RETENTION_ANCHOR_DOMAIN length
+        kind: predicate
+        resolves_to: decision
+        resolution: "len(cipherocto/retention-anchor/v1) is 30 and the table row states 30 bytes"
+        authority: RFC-0985 §C7.1.2
+        authority_quote: "cipherocto/retention-anchor/v1 | 30 bytes"
+  - id: validate-reads-self-and-context
+    trigger: ChainParams::validate evaluates the §C1.2 table
+    rule: validate reads the receiver self and ParamsValidationContext and no ambient state beyond them
+    scope: RFC-0985 §C1.2
+    symbols:
+      - symbol: validate input set
+        kind: predicate
+        resolves_to: decision
+        resolution: the table's params fields come from self and the extra inputs from the context; nothing else is read
+        authority: RFC-0985 §C1.2
+        authority_quote: "validates the receiver self against the ParamsValidationContext declared in §C1, and reads no ambient state beyond those two values"
+  - id: chain-fixed-high-water
+    trigger: a document carries retention_high_water under ChainFixed with DOCUMENT_HIGH_WATER as the chain policy
+    rule: retention_high_water is read and written by DOCUMENT_HIGH_WATER under every regime including ChainFixed
+    scope: RFC-0984 §R6 regime table and high-water paragraph
+    symbols:
+      - symbol: ChainFixed high-water rule
+        kind: predicate
+        resolves_to: decision
+        resolution: the field is not forced empty under ChainFixed when DOCUMENT_HIGH_WATER is the chain policy; empty only when the policy does not read or write it
+        authority: RFC-0984 §R6
+        authority_quote: "DOCUMENT_HIGH_WATER reads and writes retention_high_water under every regime, including ChainFixed when that is the chain's policy"
+closure:
+  universe:
+    The changed sections of RFC-0984 and RFC-0985 across review rounds 1 and 2 plus the fix-protocol files
+    the rounds touched, derived by reading both documents from frontmatter through version history and
+    grep-checking every restatement of each corrected claim, every declared struct field against its
+    encoding table, and every error variant against its constructibility.
+  derivation:
+    Read both RFCs section by section and the heading list of each; for each round-1 and round-2 finding
+    grepped its symbol, table, refusal name and restatement phrases across both documents; compared every
+    ChainParams field against its DCS field-id row; compared every corrected claim against Rationale,
+    Error Handling, Dependencies, Open Questions and version rows; checked every new refusal variant for a
+    constructible value with only the declared inputs; read the anchor domain literal and counted its
+    bytes; and read the cited source files and RFC-0126. Yielded the 30 changed sections below plus the
+    scripts and CLAUDE.md non-members.
+  result:
+    "30 changed RFC sections (15 in RFC-0984 and 15 in RFC-0985) plus the fix-protocol and CLAUDE.md
+    updates as external non-members."
+  count: 30
+  members:
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Status
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Frontmatter
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Design Goals
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R1
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R2
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R4
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R5
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R6
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Error Handling
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Test Vectors
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Key Files to Modify
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Implementation Phases
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Open Questions
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Version History
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Related RFCs
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §Status
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §Frontmatter
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §Dependencies
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §C1
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §C2
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §C4
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §C5
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §C6
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §C7
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §C9
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §Determinism Requirements
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §Error Handling
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §Adversarial Review
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §Rationale
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §Version History
+  derivation_output:
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Status
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Frontmatter
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Design Goals
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R1
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R2
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R4
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R5
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R6
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Error Handling
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Test Vectors
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Key Files to Modify
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Implementation Phases
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Open Questions
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Version History
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Related RFCs
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §Status
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §Frontmatter
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §Dependencies
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §C1
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §C2
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §C4
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §C5
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §C6
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §C7
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §C9
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §Determinism Requirements
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §Error Handling
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §Adversarial Review
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §Rationale
+    - rfcs/draft/networking/0985-the-configuration-carrier.md §Version History
+    - scripts/fix-protocol.py
+    - scripts/lint-rfc-anchors-baseline.txt
+    - CLAUDE.md
+    - docs/reviews/2026-12-11-new-drafts-adversarial-review-r2.md
+  non_members:
+    - location: scripts/fix-protocol.py
+      reason: changed outside the RFCs; it carries the documented KNOWN_LIMITS list extended by the rounds
+    - location: scripts/lint-rfc-anchors-baseline.txt
+      reason: changed outside the RFCs; line-keyed baseline refreshed because additions shifted later lines
+    - location: CLAUDE.md
+      reason: changed outside the RFCs; it restates the four new documented limits
+    - location: docs/reviews/2026-12-11-new-drafts-adversarial-review-r2.md
+      reason: prior review artifact used as history; not edited this round
+  layers:
+    - layer: the RFC-0984 policy seam
+      binds: every implementer of EpochRetentionPolicy, the registry and the document retention fields
+      shared_mechanism: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R4
+    - layer: the RFC-0985 configuration carrier
+      binds: every implementer of ChainParams encoding, validation, amendment execution and the anchor proof
+      shared_mechanism: rfcs/draft/networking/0985-the-configuration-carrier.md §C4
+falsification:
+  - case: chain-params-field-table-and-regime-discriminants
+    check: enumerated ChainParams' declared fields against the C4.1.3.2 field-id table and read the two BindingRegime declarations
+    witness: ChainParams declares eight fields while the table pinned seven, and RFC-0985 denied RFC-0984's repr allocation
+    outcome: field 3 and the map encoding are pinned, RFC-0985's C1 restates repr(u8) 1..3 and C4.1.3 attributes tags to RFC-0984
+  - case: validate-context-floor-and-regime-refusal
+    check: read ChainParams::validate's requirements, its inputs and every refusal row
+    witness: genesis_epoch and authority were not inputs of validate, and RegimePolicyMismatch named no evaluable condition; no chain-floor refusal existed
+    outcome: ParamsValidationContext is declared, RegimePolicyMismatch removed, and BelowChainFloor is enforced by input on every write
+  - case: unknown-payload-kind-and-execute-order
+    check: searched ChainConfigError for Q2's refusal and read C5.4 against C2.2.1
+    witness: UnknownPayloadKind had no variant and execute's two effects had no order
+    outcome: the variant and dispatch rule exist, and the applier call precedes the Approved to Executed transition
+  - case: retention-anchor-signed-message
+    check: counted the fields preceding witness_signature and looked for an anchor preimage table
+    witness: five fields preceded it while the doc said four, and no encoding was pinned
+    outcome: five fields, the domain constant, field ids 1..5 and DCS encodings are pinned
+  - case: 0984-admit-reserved-band-fields-and-floor-params
+    check: read R2's MUST against both EnforcementClass values, R4's rules against the bands, R6 against document_body, and resolve_for_document's inputs
+    witness: the MUST forbade admission by ReportsOnly policies, reserved ids had no rule, no document field or mark carrier was named, and missing fields could not be distinguished by regime
+    outcome: the MUST is class-scoped, ReservedPolicyId exists, R6 pins two fields and the record carrier, and regime plus chain floor are inputs
+  - case: unconfigured-chain-g5
+    check: compared G5 with Selection and RFC-0985 C11.3
+    witness: G5 still described a genesis omitting a regime rather than a missing genesis record
+    outcome: G5 now says a missing ChainGenesis refuses UnconfiguredChain and omission is unrepresentable
+  - case: admit-indeterminate-both-classes
+    check: read §R2's admit contract against the EnforcementClass declaration and the §R6 high-water refusal
+    witness: Indeterminate was required of every policy while ReportsOnly was declared to never refuse
+    outcome: Indeterminate is scoped to undecidable input for both classes and ReportsOnly is scoped to evaluated writes
+  - case: extension-selection-refusal-variant
+    check: tried to construct RetentionDowngrade for a first write resolving to an extension id
+    witness: from and both strengths need a stored predecessor and canonical strengths, and the document now requires the refusal with stored None
+    outcome: ExtensionPolicyNotSelectable carries only the policy id and is raised on every write with or without a predecessor
+  - case: anchor-domain-length
+    check: counted the bytes of the domain literal against the table's Length column
+    witness: the literal is 30 bytes while the table said 31
+    outcome: the table says 30 bytes, matching the literal and the other rows
+  - case: validate-reads-self-and-context
+    check: compared the §C1.2 input sentence with the table's conditions over self's fields
+    witness: the sentence said reads nothing outside that context while blocks_per_epoch and other self fields are evaluated
+    outcome: the sentence names the receiver self and the context as the only inputs
+  - case: chain-fixed-high-water
+    check: compared §R6's ChainFixed high-water row with §R3's DOCUMENT_HIGH_WATER policy
+    witness: the row forced the field empty while the policy reads and writes it under every regime
+    outcome: the field follows DOCUMENT_HIGH_WATER under ChainFixed too and is empty only for a policy that does not read or write it
+claims:
+  - claim: ChainParams has a retention_scope_policy map and DCS has no map encoding, so field 3 is a DVEC of key-sorted ScopePolicyEntry structs
+    document: rfcs/draft/networking/0985-the-configuration-carrier.md
+    authority: rfcs/accepted/numeric/0126-deterministic-serialization.md
+    authority_quote: "Structs serialize fields in declared order (Core Principle 2)."
+    document_quote: RFC-0126 DCS defines DVEC and no map encoding. Field 3 is therefore encoded as a DVEC
+    measurement: read RFC-0126 Part 3 composite serialization and the ChainParams declaration
+  - claim: ScopeId carries kind ScopeKind and subject [u8;32] as the encoded map key
+    document: rfcs/draft/networking/0985-the-configuration-carrier.md
+    authority: crates/octo-scope/src/lib.rs
+    authority_quote: "A scope: which kind of coordinator seat, and for which subject."
+    document_quote: "u16 — ScopeKind's inner value, big-endian"
+    measurement: read crates/octo-scope/src/lib.rs lines 105-117 and compared the fields with the table
+  - claim: ProposalState::Executed is terminal so the transition after applier success can be the replay protection
+    document: rfcs/draft/networking/0985-the-configuration-carrier.md
+    authority: crates/octo-governance-core/src/proposal.rs
+    authority_quote: Decision applied (terminal state).
+    document_quote: and transitions the proposal to Executed only after the applier returns Ok
+    measurement: read crates/octo-governance-core/src/proposal.rs and its is_terminal implementation
+  - claim: RFC-0985's Status line and frontmatter name v0.3.5 and RFC-0984's name v0.3.12
+    document: rfcs/draft/networking/0985-the-configuration-carrier.md
+    authority: rfcs/draft/networking/0985-the-configuration-carrier.md
+    authority_quote: "Status line and frontmatter name this revision."
+    document_quote: "version: 0.3.5 created: 2026-12-11 updated: 2026-12-16"
+    measurement: read both frontmatter blocks, Status lines and version history top rows
+  - claim: The fix-protocol validator documents four more limits and its self-test passes all 20 documented limits
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: a correction is not swept into later prose that reasons from it
+    document_quote: a struct's declared fields are not diffed against its DCS field-id table
+    measurement: read KNOWN_LIMITS and ran scripts/fix-protocol.py self-test
+  - claim: Indeterminate binds both EnforcementClass values while ReportsOnly never refuses an evaluated write
+    document: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md
+    authority: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md
+    authority_quote: "That last rule binds both classes: Indeterminate is a"
+    document_quote: "This policy never refuses a write it can evaluate"
+    measurement: read §R2's admit doc comment, EnforcementClass and the §R6 high-water paragraph
+  - claim: an extension selection under DocumentNamed or ScopeMapped is refused with ExtensionPolicyNotSelectable on every write
+    document: rfcs/draft/networking/0985-the-configuration-carrier.md
+    authority: rfcs/draft/networking/0985-the-configuration-carrier.md
+    authority_quote: "a document whose selection resolves to an extension id MUST be refused with RetentionSelectionError::ExtensionPolicyNotSelectable"
+    document_quote: "whether or not it has a stored predecessor"
+    measurement: read RFC-0985 §C9.2 and RFC-0984 §R4's RetentionSelectionError variant
+  - claim: the anchor domain literal is 30 bytes and the table's Length column states 30
+    document: rfcs/draft/networking/0985-the-configuration-carrier.md
+    authority: rfcs/draft/networking/0985-the-configuration-carrier.md
+    authority_quote: "cipherocto/retention-anchor/v1 | 30 bytes"
+    document_quote: "cipherocto/retention-anchor/v1 | 30 bytes"
+    measurement: "python len(cipherocto/retention-anchor/v1) is 30; compared the table row and §C7.1.1's no-suffix sentence"
+  - claim: ChainParams::validate reads only the receiver self and ParamsValidationContext
+    document: rfcs/draft/networking/0985-the-configuration-carrier.md
+    authority: rfcs/draft/networking/0985-the-configuration-carrier.md
+    authority_quote: "validates the receiver self against the ParamsValidationContext declared in §C1, and reads no ambient state beyond those two values"
+    document_quote: "reads no ambient state beyond those two values"
+    measurement: compared the sentence with the §C1.2 table's conditions over self and ctx
+  - claim: retention_high_water follows DOCUMENT_HIGH_WATER under every regime including ChainFixed
+    document: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md
+    authority: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md
+    authority_quote: "DOCUMENT_HIGH_WATER reads and writes retention_high_water under every regime, including ChainFixed when that is the chain's policy"
+    document_quote: "the regime does not require the field to be empty in that case"
+    measurement: compared §R6's regime table and high-water paragraph with §R3
+surface_added:
+  - surface: resolve_for_document widened signature
+    purpose: lets the registry see the regime, check the selection shape and enforce the chain floor under DocumentNamed
+    kind: widened_signature
+    bypass_attempted:
+      attempted a call with a ScopeId or missing selection; the new regime and InvalidSelection checks refuse it,
+      and a below-floor id is refused with BelowChainFloor on a first write
+  - surface: BelowChainFloor and InvalidSelection errors
+    purpose: make the chain floor and the regime-shaped selection refusals implementable
+    kind: error_variant
+    bypass_attempted:
+      attempted to read a missing field as a default or to pass a weaker floor via the caller; the variant carries
+      both ids and strengths and InvalidSelection refuses before any strength comparison
+  - surface: document_body indices 6 and 7 and their field tables
+    purpose: cover the retention selection and high-water state in RFC-0983's signed body
+    kind: construction
+    bypass_attempted: attempted to omit a field or use another encoding; the field-id tables and enum tags pin one byte string
+  - surface: ReservedPolicyId refusal
+    purpose: close the reserved band that the extension rule did not reach
+    kind: error_variant
+    bypass_attempted: attempted to register a reserved ReportsOnly policy; rule 2 refuses every reserved-band id
+  - surface: RetentionAnchor five-field signed message
+    purpose: makes a witness signature verifiable across implementations
+    kind: construction
+    bypass_attempted: attempted to sign four float fields or reorder them; the five-field table and domain fix the preimage
+  - surface: ChainParams::validate ParamsValidationContext
+    purpose: give genesis_epoch, authority and the registry snapshot a declared source
+    kind: construction
+    bypass_attempted:
+      attempted to call validate with ambient authority or registry state; the context is the only input and
+      Determinism 1 carries it
+  - surface: admit class-scoped MUST
+    purpose: make the trait contract implementable for both Refuses and ReportsOnly policies
+    kind: must
+    party: every implementation of EpochRetentionPolicy
+    party_holds: its EnforcementClass declaration and its return value
+    party_holds_object: EpochRetentionPolicy::admit MUST
+    bypass_attempted:
+      attempted to claim a ReportsOnly policy can never detect a reuse; its return variant AdmittedWithMark carries
+      the mark rather than silently admitting
+  - surface: chain floor MUST in RFC-0985 C1.3
+    purpose: enforce the chain's retention_policy floor on every document write under the two document-choice regimes
+    kind: must
+    party: storage boundary and registry
+    party_holds: the active ChainParams chain floor and the resolved document policy
+    party_holds_object: chain floor and BelowChainFloor enforcement
+    bypass_attempted: attempted a first write naming a policy below the floor; the floor comparison runs with stored None and refuses
+  - surface: Reserved-band registration MUST in RFC-0984 R4
+    purpose: make the reserved band unregistrable regardless of declared enforcement
+    kind: must
+    party: EpochRetentionPolicyRegistry
+    party_holds: its policy map and the candidate id
+    party_holds_object: reserved-band registration refusal
+    bypass_attempted: attempted to register a reserved id as ReportsOnly; the rule refuses the id band before enforcement is read
+  - surface: RetentionAnchor signed-message MUST
+    purpose: bind witness_signature to one domain-separated DCS preimage
+    kind: must
+    party: RetentionAnchor witness
+    party_holds: the anchor's five signed fields and its witness key
+    party_holds_object: RetentionAnchor witness signature preimage
+    bypass_attempted: attempted to verify an anchor under a different field order or without the domain; the verifier recomputes the pinned preimage and refuses
+  - surface: ExtensionPolicyNotSelectable refusal variant
+    purpose: give the extension-id selection refusal a value constructible on a first write with no predecessor
+    kind: error_variant
+    bypass_attempted:
+      attempted to build RetentionDowngrade with stored None; from and from_strength have no value, so the
+      rejection happens on the extension range check and the variant carries only the policy id
+  - surface: Indeterminate for both EnforcementClass values
+    purpose: resolve the contradiction between the undecidable-input rule and the ReportsOnly never-refuses class
+    kind: must
+    party: every implementation of EpochRetentionPolicy
+    party_holds: its EnforcementClass declaration and its input
+    party_holds_object: EpochRetentionPolicy::admit Indeterminate rule
+    bypass_attempted:
+      attempted to return Admitted for a malformed high-water vector under ReportsOnly; the input is undecidable so
+      Indeterminate is required, and an evaluated reuse still returns AdmittedWithMark
+  - surface: RETENTION_ANCHOR_DOMAIN 30-byte table row
+    purpose: make the domain's declared length match its literal
+    kind: construction
+    bypass_attempted: attempted to build a fixed [u8; 31] array from the table; the literal is 30 bytes and the other rows match their literals
+defect_class:
+  A detail added by one revision or a claim corrected in one section is left behind in a sibling table,
+  signature, later reasoning section, or another document's restatement, so the later site contradicts the
+  source or has no evaluable input.
+class_sweep:
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C4
+    class: Substantive
+    method:
+      read every ChainParams, ProposalPayload, MissionBounds, ChainParams-context and enum tag table against the
+      struct declarations and RFC-0126 encodings
+    finding: retention_scope_policy was absent from the field-id table and BindingRegime's tags were misattributed
+    disposition: superseded
+    disposition_note: the batch's own sweep sites name §C4 and the encoding table is a closure member
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Rationale
+    class: Substantive
+    method: grep for corrected claim phrases across all sections, including Rationale, Error Handling and Open Questions
+    finding:
+      Rationale still said ChainId keys the registry's rows unqualified, and C9.2.1/Error Handling still said
+      C7.6 sanctions a transition to an extension id that C1.2 refuses
+    disposition: superseded
+    disposition_note: §Rationale and §Error Handling are closure members changed this round
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Design Goals
+    class: Substantive
+    method: grep both RFCs for every corrected claim and every previous-round restatement
+    finding: G5 still described a genesis omitting a regime instead of a missing ChainGenesis record
+    disposition: superseded
+    disposition_note: Design Goals is a closure member changed this round
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C1
+    class: Substantive
+    method: checked every refusal variant in §C1.2 and §C2 for a defined input and condition
+    finding: RegimePolicyMismatch named no inconsistent (regime, policy) pair and validate read undeclared inputs
+    disposition: superseded
+    disposition_note: §C1 and §C2 are closure members changed this round
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C9
+    class: Substantive
+    method: checked every floor and downgrade rule for an enforcement point, input and refusal variant
+    finding: the chain floor had no enforcement point, input or refusal variant, and the extension refusal had a first-write hole
+    disposition: superseded
+    disposition_note: §C1, §C9 and §R4/§R5 are closure members changed this round
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R2
+    class: Substantive
+    method: read the admit contract against EnforcementClass and the §R6 high-water rule for every input outcome
+    finding: Indeterminate was required of every policy while ReportsOnly was declared never to refuse
+    disposition: superseded
+    disposition_note: §R2 is a closure member changed this round
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C9
+    class: Substantive
+    method: tried to construct every refusal variant named for an extension selection with only the declared inputs, including stored None
+    finding: C9.2 required RetentionDowngrade on a first write but the variant needs a stored predecessor and both canonical strengths
+    disposition: superseded
+    disposition_note: §C9 and §R4 are closure members changed this round
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R6
+    class: Substantive
+    method: compared each regime row's requirement with every canonical policy's medium rule
+    finding: ChainFixed forced retention_high_water empty while DOCUMENT_HIGH_WATER reads and writes it under every regime
+    disposition: superseded
+    disposition_note: §R6 is a closure member changed this round
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C7
+    class: Substantive
+    method: counted every constant literal against its Length column
+    finding: RETENTION_ANCHOR_DOMAIN was stated as 31 bytes while the literal is 30
+    disposition: superseded
+    disposition_note: §C7 is a closure member changed this round
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C1
+    class: Substantive
+    method: checked every "reads only" sentence against the fields its table evaluates
+    finding: validate was said to read nothing outside the context while the table evaluates self's fields
+    disposition: superseded
+    disposition_note: §C1 is a closure member changed this round
+conflicts_checked:
+  - rule: RFC-0126's DCS field-id and struct rules fix the byte layout for ChainParams and the new document fields
+    verdict: compatible
+    counterexample:
+      attempted to encode retention_scope_policy through BTreeMap iteration order or DCS map type; RFC-0126 has no map
+      type and the pinned DVEC sorts scope keys lexicographically by encoded key
+  - rule: RFC-0984 §R4 confines the registry to the policy map and has callers supply resolved ids
+    verdict: compatible
+    counterexample:
+      attempted to read the new regime and chain floor parameters as ambient registry state; both are explicit inputs
+      and the registry still holds only the map
+  - rule: RFC-0983 §document_body covers every document field at its declaration index
+    verdict: compatible
+    counterexample: attempted to add fields 6 and 7 without extending document_body; §R6 pins both indices and encodings in every regime
+  - rule: RFC-0985 §C1.2 refuses a chain retention_policy that is not canonical
+    verdict: compatible
+    counterexample:
+      attempted to read §C9.2.1's per-write permission as allowing the chain to store an extension id; C1.2 refuses it
+      before storage and the text now says so consistently
+  - rule: RFC-0984 §R5 has the floor enforced under DocumentNamed by the registry and under ScopeMapped by the boundary
+    verdict: compatible
+    counterexample:
+      attempted to make the chain floor a registry-only rule under ScopeMapped; the text names the boundary as the
+      enforcement point and keeps BelowChainFloor reachable there
+  - rule: RFC-0985 §C1.2 evaluates ChainParams fields from the receiver and extra inputs from ParamsValidationContext
+    verdict: compatible
+    counterexample: attempted to evaluate blocks_per_epoch without reading self; the table reads self and the sentence now names both inputs
+  - rule: RFC-0984 §R5 and §R4 refuse extension selections under DocumentNamed and ScopeMapped
+    verdict: compatible
+    counterexample: attempted to produce RetentionDowngrade on a first write resolving to an extension id; stored None leaves from and from_strength unset, so the dedicated variant carries the single id
+  - rule: RFC-0984 §R3 makes DOCUMENT_HIGH_WATER a policy that reads and writes the document high-water field
+    verdict: compatible
+    counterexample: attempted to combine ChainFixed with DOCUMENT_HIGH_WATER and an empty high-water field; the new row permits the field and empties it only for a policy that does not read or write it
+sweep_method:
+  Read both RFCs from frontmatter through version history and heading lists, grepped for every finding's
+  named symbol, refusal, table and restatement phrases across both documents and their trailing sections,
+  compared every declared struct field with its encoding table, tried to construct every selection refusal
+  with only its declared inputs, counted every domain literal against its length column, read the cited
+  crates and RFC-0126, and ran the lint and fix-protocol gates. Candidates came from reading source and
+  document, not from the fix's wording.
+objects_touched:
+  - ChainParams DCS field-id table and retention_scope_policy encoding
+  - BindingRegime discriminants and DCS tags
+  - chain floor and BelowChainFloor enforcement
+  - ChainParams::validate context inputs and RegimePolicyMismatch removal
+  - UnknownPayloadKind refusal and execute transition ordering
+  - RetentionAnchor witness signature preimage
+  - EpochRetentionPolicy::admit MUST
+  - resolve_for_document parameters and selection-shape checks
+  - DidDocument retention fields and RetentionMarkRecord
+  - reserved-band registration refusal
+  - G5 unconfigured-chain statement
+  - Status and version metadata
+  - Dependencies and optional-dependency wording
+  - error-handling tables
+  - C9.2 extension refusal scoping and configuration refusal
+  - RFC-0985 Rationale ChainId qualification
+  - RFC-0985 Determinism Requirements inputs
+  - RFC-0984 test-vector truth table, key files and related rows
+  - RFC-0984 Open Questions C9.2 restatement
+  - EpochRetentionPolicy strength and class declarations
+  - EpochRetentionPolicy::admit Indeterminate rule
+  - ExtensionPolicyNotSelectable refusal variant
+  - Registration rule count and heading
+  - ChainFixed retention_high_water rule
+  - RETENTION_ANCHOR_DOMAIN length
+  - ChainParams::validate input statement
+  - version history rows
+sweep:
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Status
+    object: Status and version metadata
+    asserts: Draft (2026-12-11), v0.3.3 while frontmatter is 0.3.10
+    rule_subject: RFC-0984 Status line version
+    qualifiers_present: "yes"
+    method: read the Status line against frontmatter and version history
+    status: changed
+    note: Status now says Draft (2026-12-16), v0.3.12, matching frontmatter and the new history row
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Frontmatter
+    object: Status and version metadata
+    asserts: version 0.3.10 and updated 2026-12-11
+    rule_subject: RFC-0984 frontmatter version
+    qualifiers_present: "yes"
+    method: read frontmatter fields
+    status: changed
+    note: version is 0.3.12 and updated is 2026-12-16
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Design Goals
+    object: G5 unconfigured-chain statement
+    asserts: a chain whose genesis omits a regime refuses with UnconfiguredChain
+    rule_subject: G5's unconfigured-chain metric
+    qualifiers_present: "yes"
+    method: compared G5 with Selection and RFC-0985 C11.3
+    status: changed
+    note: G5 now names a missing ChainGenesis record and the unrepresentable omission rule
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R2
+    object: EpochRetentionPolicy::admit MUST
+    asserts: a policy MUST refuse and MUST NOT saturate a counter
+    rule_subject: the admit contract for both EnforcementClass values
+    qualifiers_present: "yes"
+    method: compared the trait doc with EnforcementClass and EpochAdmission variants
+    status: changed
+    note: the MUST is scoped to Refuses policies and ReportsOnly marks a detected reuse; no counter exists
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R4
+    object: resolve_for_document parameters and selection-shape checks
+    asserts: the method verifies DocumentNamed binding with only documents and supplied ids
+    rule_subject: resolve_for_document's declared inputs
+    qualifiers_present: "yes"
+    method: read the signature, doc comment and error variants
+    status: changed
+    note: regime and chain_floor_policy_id are inputs; InvalidSelection checks each regime's shape
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R4
+    object: reserved-band registration refusal
+    asserts: registration refuses only duplicates and extension Refuses ids
+    rule_subject: the reserved-band registration rule
+    qualifiers_present: "yes"
+    method: compared R1 band layout with R4 rule list and error enum
+    status: changed
+    note: rule 2 refuses every reserved-band id with ReservedPolicyId and the truth table gains the rows
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R5
+    object: chain floor and BelowChainFloor enforcement
+    asserts: the floor compares stored and incoming strengths only
+    rule_subject: the chain floor under DocumentNamed and ScopeMapped
+    qualifiers_present: "yes"
+    method: read RFC-0985 C1.3 against R5 and R4
+    status: changed
+    note: R5 names the chain floor, both enforcement points, first writes and BelowChainFloor
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R6
+    object: DidDocument retention fields and RetentionMarkRecord
+    asserts: one unnamed field is added and the record must carry a mark
+    rule_subject: the document fields and mark carrier
+    qualifiers_present: "yes"
+    method: checked RFC-0983 document_body field indices against R6
+    status: changed
+    note: fields 6 and 7, field-id tables, enum tags, ScopeId encoding and RetentionMarkRecord are pinned
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Error Handling
+    object: error-handling tables
+    asserts: only duplicate, extension-refusing and not-registered rows exist
+    rule_subject: the refusal surface
+    qualifiers_present: "yes"
+    method: read the table against R4 and R5 error variants
+    status: changed
+    note: ReservedPolicyId, InvalidSelection and BelowChainFloor rows are added
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Test Vectors
+    object: RFC-0984 test-vector truth table, key files and related rows
+    asserts: registration truth table has canonical and extension rows only
+    rule_subject: the registration truth table
+    qualifiers_present: "yes"
+    method: read the truth table against the R4 rules
+    status: changed
+    note: reserved ReportsOnly and Refuses rows are refused
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Key Files to Modify
+    object: RFC-0984 test-vector truth table, key files and related rows
+    asserts: document_body grows by one §R6 field under two regimes
+    rule_subject: the key-file description of document_body
+    qualifiers_present: "yes"
+    method: compared with §R6
+    status: changed
+    note: it names two fields at indices 6 and 7 in every regime
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Open Questions
+    object: RFC-0984 Open Questions C9.2 restatement
+    asserts: moving from a canonical Refuses policy to an extension id is refused under document-choice regimes
+    rule_subject: Q3's restatement of RFC-0985 C9.2
+    qualifiers_present: "yes"
+    method: read Q3 against the broadened C9.2 rule
+    status: changed
+    note: Q3 now covers a document naming an extension id whether or not a predecessor exists
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Version History
+    object: version history rows
+    asserts: latest row is 0.3.10
+    rule_subject: RFC-0984 version history
+    qualifiers_present: "yes"
+    method: read the table head and new row
+    status: changed
+    note: new 0.3.12 row is Current and records the round-2 changes; the 0.3.11 row records the round-1 changes and is not Current
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Related RFCs
+    object: RFC-0984 test-vector truth table, key files and related rows
+    asserts: RFC-0983's document_body grows by §R6
+    rule_subject: the RFC-0983 related row
+    qualifiers_present: "yes"
+    method: compared with §R6
+    status: changed
+    note: the row now says document_body grows by §R6's two fields
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Status
+    object: Status and version metadata
+    asserts: Draft (2026-12-11), v0.3.3
+    rule_subject: RFC-0985 status line version
+    qualifiers_present: "yes"
+    method: read Status against frontmatter
+    status: changed
+    note: Status now says Draft (2026-12-16), v0.3.5
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Frontmatter
+    object: Status and version metadata
+    asserts: version 0.3.3 and updated 2026-12-11
+    rule_subject: RFC-0985 frontmatter version
+    qualifiers_present: "yes"
+    method: read frontmatter fields
+    status: changed
+    note: version is 0.3.5 and updated is 2026-12-16
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Dependencies
+    object: Dependencies and optional-dependency wording
+    asserts: §Promotion Path states the exemption and RFC-0855p-b is relied upon
+    rule_subject: the dependency references
+    qualifiers_present: "yes"
+    method: read the dependency tables and prose against the actual headings and Optional row
+    status: changed
+    note: the section reference is corrected and RFC-0855p-b is described as optional and not read directly
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C1
+    object: ChainParams DCS field-id table and retention_scope_policy encoding
+    asserts: ChainParams' encoded fields are fully pinned
+    rule_subject: the ChainParams DCS field-id table
+    qualifiers_present: "yes"
+    method: enumerated ChainParams' fields against the C4.1.3.2 table and RFC-0126
+    status: changed
+    note: field 3 and the DVEC entry/key encoding are pinned and later ids are renumbered
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C1
+    object: ChainParams::validate context inputs and RegimePolicyMismatch removal
+    asserts: validate reads genesis_epoch, authority and registry from ambient state and can refuse RegimePolicyMismatch
+    rule_subject: ChainParams::validate's declared inputs and refusal table
+    qualifiers_present: "yes"
+    method: read validate's requirements against the declared types
+    status: changed
+    note: ParamsValidationContext is declared, C1.5 reads the context authority and RegimePolicyMismatch is removed
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C1
+    object: BindingRegime discriminants and DCS tags
+    asserts: RFC-0985's restatement is the closed set RFC-0984 allocates
+    rule_subject: the BindingRegime declaration
+    qualifiers_present: "yes"
+    method: compared the C1 enum with RFC-0984 §Selection
+    status: changed
+    note: C1 now carries repr(u8) and explicit 1-based discriminants matching RFC-0984
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C1
+    object: chain floor and BelowChainFloor enforcement
+    asserts: retention_policy names a floor under DocumentNamed and ScopeMapped with no enforcement point
+    rule_subject: the chain floor in C1.3
+    qualifiers_present: "yes"
+    method: read C1.3 against RFC-0984 R4/R5
+    status: changed
+    note: C1.3 names both enforcement points, the first-write rule and BelowChainFloor
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C2
+    object: UnknownPayloadKind refusal and execute transition ordering
+    asserts: apply can only return existing ChainConfigError variants
+    rule_subject: the executor's error surface and ordering
+    qualifiers_present: "yes"
+    method: read ChainConfigError, C5.1 and C2.2.1/C5.4
+    status: changed
+    note: ChainConfigError gains UnknownPayloadKind; C2.2.1 points to C5.4's call-before-transition order
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C4
+    object: BindingRegime discriminants and DCS tags
+    asserts: BindingRegime has no landed discriminants and RFC-0984 declares no repr
+    rule_subject: the enum tag attribution in C4.1.3
+    qualifiers_present: "yes"
+    method: compared C4.1.3 with RFC-0984 §Selection
+    status: changed
+    note: the paragraph now attributes the tags to RFC-0984 and points at the identical C1 declaration
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C5
+    object: UnknownPayloadKind refusal and execute transition ordering
+    asserts: execute produces a pending amendment and transitions the proposal with no order
+    rule_subject: the executor dispatch and ordering
+    qualifiers_present: "yes"
+    method: read C5.1, C5.4 against C2.2.1's Approved precondition
+    status: changed
+    note: C5.1 requires UnknownPayloadKind and C5.4 orders the applier call before the Executed transition
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C7
+    object: RetentionAnchor witness signature preimage
+    asserts: witness_signature can verify across implementations
+    rule_subject: the RetentionAnchor signed message
+    qualifiers_present: "yes"
+    method: counted signed fields and looked for their encoding
+    status: changed
+    note: five fields, RETENTION_ANCHOR_DOMAIN and field ids 1..5 with encodings are pinned
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C9
+    object: C9.2 extension refusal scoping and configuration refusal
+    asserts: moving to an extension id is downgraded only from a canonical Refuses policy and ChainFixed permits the chain transition
+    rule_subject: C9.2's refusal scope and the ChainFixed configuration refusal
+    qualifiers_present: "yes"
+    method: read C9.2, C9.2.1 and Error Handling against C1.2
+    status: changed
+    note: C9.2 covers every document under the two regimes and the configuration refusal is stated consistently
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Determinism Requirements
+    object: RFC-0985 Determinism Requirements inputs
+    asserts: amend_params' full input list omits genesis_epoch and the snapshot type
+    rule_subject: Determinism 1's full input list
+    qualifiers_present: "yes"
+    method: compared Determinism 1 with §C1.2's validate inputs
+    status: changed
+    note: the list adds the genesis epoch and names the EpochRetentionPolicySnapshot
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Error Handling
+    object: error-handling tables
+    asserts: the error table names no UnknownPayloadKind, BelowChainFloor or InvalidSelection rows
+    rule_subject: the config error table
+    qualifiers_present: "yes"
+    method: compared the table against ChainConfigError and RFC-0984 R4
+    status: changed
+    note: three rows are added and the downgrade paragraph no longer says C7.6 sanctions the extension transition
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Rationale
+    object: RFC-0985 Rationale ChainId qualification
+    asserts: ChainId keys the registry's rows without qualification
+    rule_subject: the Rationale's chain-root justification
+    qualifiers_present: "yes"
+    method: read Rationale against the audit row and the trait default
+    status: changed
+    note: it now says the shipped storage's document rows and names the trait-default caveat
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Version History
+    object: version history rows
+    asserts: latest row is 0.3.3 and marks itself Current
+    rule_subject: RFC-0985 version history
+    qualifiers_present: "yes"
+    method: read the table head and new row
+    status: changed
+    note: new 0.3.5 row is Current and 0.3.4 is no longer marked Current
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Error Handling
+    object: C9.2 extension refusal scoping and configuration refusal
+    asserts: the ChainFixed move to an extension id is sanctioned by C7.6
+    rule_subject: the downgrade paragraph
+    qualifiers_present: "yes"
+    method: read the paragraph against C1.2
+    status: changed
+    note: it says C1.2 refuses the extension configuration and C7.6 sanctions canonical-to-canonical transitions
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R1
+    object: EpochRetentionPolicy strength and class declarations
+    asserts: MARK_AND_REPORT is declared never refusing without qualification
+    rule_subject: the MARK_AND_REPORT comment and ReportsOnly class wording
+    qualifiers_present: "yes"
+    method: compared R1's id comment and R2's strength doc with EnforcementClass
+    status: changed
+    note: never refusing is scoped to evaluated writes in R1 and R2
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R2
+    object: EpochRetentionPolicy::admit Indeterminate rule
+    asserts: when input cannot decide every policy returns Err(Indeterminate) without a class scope
+    rule_subject: the Indeterminate rule against EnforcementClass
+    qualifiers_present: "yes"
+    method: read the admit doc against EnforcementClass and R6's high-water refusal
+    status: changed
+    note: both classes return Indeterminate, ReportsOnly never refuses an evaluated write, and EnforcementClass matches
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R4
+    object: ExtensionPolicyNotSelectable refusal variant
+    asserts: RetentionSelectionError has UnknownPolicy, RetentionDowngrade, PolicyIdMismatch, InvalidSelection and BelowChainFloor only
+    rule_subject: the selection refusal enum against first-write extension selection
+    qualifiers_present: "yes"
+    method: tried to construct RetentionDowngrade with stored None
+    status: changed
+    note: ExtensionPolicyNotSelectable { policy } is added and RetentionDowngrade is scoped to two canonical policies
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R4
+    object: Registration rule count and heading
+    asserts: the R4 heading says two declarations while the list has three rules
+    rule_subject: the registration rule count
+    qualifiers_present: "yes"
+    method: counted R4's rules and read the heading and the Phase 1 step
+    status: changed
+    note: the heading and the Phase 1 step now say three declarations
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Implementation Phases
+    object: Registration rule count and heading
+    asserts: Phase 1 item 3 says the registry ships with both registration refusals
+    rule_subject: the Phase 1 registration step
+    qualifiers_present: "yes"
+    method: counted R4's rules against the Phase 1 step
+    status: changed
+    note: item 3 now says the three registration refusals
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R5
+    object: ExtensionPolicyNotSelectable refusal variant
+    asserts: the C9.2 row says moving to an extension id is refused as a downgrade
+    rule_subject: the C9.2 restatement in R5 and Q3
+    qualifiers_present: "yes"
+    method: read R5's C9 table row and Q3 against RFC-0985 C9.2
+    status: changed
+    note: the C9.2 row names ExtensionPolicyNotSelectable and Q3 says refused whatever the extension claims
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §R6
+    object: ChainFixed retention_high_water rule
+    asserts: the ChainFixed row requires retention_high_water to be empty
+    rule_subject: the ChainFixed high-water regime row
+    qualifiers_present: "yes"
+    method: compared the row with DOCUMENT_HIGH_WATER's medium rule in R3
+    status: changed
+    note: the field follows DOCUMENT_HIGH_WATER in every regime and is empty only when the policy does not read or write it
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md §Error Handling
+    object: ExtensionPolicyNotSelectable refusal variant
+    asserts: the selection paragraph says refusal is reached on every write under DocumentNamed and ScopeMapped
+    rule_subject: the selection error surface and refusal table
+    qualifiers_present: "yes"
+    method: read the error table and paragraph against R4 and R6
+    status: changed
+    note: an extension row is added and the paragraph says the shape check runs in every regime
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C1
+    object: ChainParams::validate input statement
+    asserts: validate reads nothing outside the ParamsValidationContext
+    rule_subject: the validate input sentence
+    qualifiers_present: "yes"
+    method: compared the sentence with the C1.2 table's conditions over self and ctx
+    status: changed
+    note: the sentence names the receiver self and the context and forbids ambient state beyond them
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C6
+    object: EpochRetentionPolicy strength and class declarations
+    asserts: C6.1 says MARK_AND_REPORT never refuses without qualification
+    rule_subject: the strength comparator prose
+    qualifiers_present: "yes"
+    method: compared the sentence with EnforcementClass in RFC-0984 R2
+    status: changed
+    note: the sentence now says never refusing an evaluated write
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C7
+    object: RETENTION_ANCHOR_DOMAIN length
+    asserts: the domain table gives RETENTION_ANCHOR_DOMAIN 31 bytes
+    rule_subject: the domain table's Length column
+    qualifiers_present: "yes"
+    method: counted the literal bytes against the table
+    status: changed
+    note: the row says 30 bytes, matching the literal and the other rows
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §C9
+    object: ExtensionPolicyNotSelectable refusal variant
+    asserts: C9.2 says a document naming an extension id is refused with RetentionDowngrade
+    rule_subject: the C9.2 refusal variant
+    qualifiers_present: "yes"
+    method: tried to construct the named variant with stored None
+    status: changed
+    note: C9.2 names ExtensionPolicyNotSelectable, raised with or without a stored predecessor
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Error Handling
+    object: ExtensionPolicyNotSelectable refusal variant
+    asserts: the error table row says an extension id reached by a downgrade is refused with RetentionDowngrade
+    rule_subject: the config error table's extension row
+    qualifiers_present: "yes"
+    method: compared the row with RFC-0984 R4's variant
+    status: changed
+    note: the row now names ExtensionPolicyNotSelectable (RFC-0984 R4)
+  - site: rfcs/draft/networking/0985-the-configuration-carrier.md §Adversarial Review
+    object: ExtensionPolicyNotSelectable refusal variant
+    asserts: the extension-policy row says moving to one is a downgrade whatever it declares
+    rule_subject: the extension-policy implicit-assumption row
+    qualifiers_present: "yes"
+    method: compared the row with C9.2
+    status: changed
+    note: the row says moving to one is refused whatever it declares
+divergence:
+  answer: "no"
+  evidence:
+    Both RFCs pin every new encoding, field id, enum tag, enforcement point and refusal variant; the remaining
+    open items are explicitly outstanding vectors or deployment choices, not two valid implementations of
+    one rule.
+out_of_scope:
+  - site: rfcs/accepted/numeric/0126-deterministic-serialization.md
+    reason: Accepted RFC read as the DCS authority; no amendment is required because the map encoding is pinned in RFC-0985
+  - site: rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md
+    reason: Accepted write contract; RFC-0984 §R6 extends its document_body field list and its outstanding vector grows, but this review does not edit the Accepted text
+  - site: missions/open/0855-mission-descriptor-carries-a-retention-policy.md
+    reason: not yet filed; the RFC-0855 amendment remains the named follow-up of RFC-0985 §C6.3
+  - site: missions/open/0985-the-retention-anchor.md
+    reason: not yet filed; the anchor landing remains the maintainer's step named by RFC-0985 §C7.1.1

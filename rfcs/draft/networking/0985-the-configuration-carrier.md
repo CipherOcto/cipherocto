@@ -1,9 +1,9 @@
 ---
 title: "RFC-0985: The Configuration Carrier"
 status: Draft
-version: 0.3.3
+version: 0.3.5
 created: 2026-12-11
-updated: 2026-12-11
+updated: 2026-12-16
 authors:
   - CipherOcto Core Team
 related:
@@ -19,7 +19,7 @@ related:
 
 ## Status
 
-Draft (2026-12-11), v0.3.3.
+Draft (2026-12-16), v0.3.5.
 
 ## Authors
 
@@ -84,9 +84,10 @@ records the gap rather than quietly depending on a Draft.
 
 **Undeclared dependencies, added.** RFC-0126 (the DCS encoding §C4.1's preimage
 uses), RFC-0009 (the algorithm registry a proof's algorithm dispatches through),
-RFC-0855p-b, and RFC-0984's `RetentionStrength` are all relied upon and were
-absent from an earlier revision of this table. RFC-0984's `RetentionStrength` is
-named in §C1.2, §C6.1 and §C9.
+and RFC-0984's `RetentionStrength` are all relied upon and were absent from an
+earlier revision of this table. RFC-0984's `RetentionStrength` is named in
+§C1.2, §C6.1 and §C9. RFC-0855p-b is listed as optional: it is referenced only
+through RFC-0855's mission surface, and this RFC does not read it directly.
 
 ### Requires / Optional
 
@@ -117,8 +118,8 @@ named in §C1.2, §C6.1 and §C9.
 **The 2-cycle with RFC-0984.** RFC-0984 depends on this RFC's `ChainGenesis` to
 bind a regime to a chain (§Selection), and this RFC depends on RFC-0984's regime
 set and `RetentionStrength`. That is a genuine cycle and it is deliberate: the
-two are one mechanism split across two documents. §Promotion Path states the
-exemption.
+two are one mechanism split across two documents. §2-Cycle Atomic Promotion Tag
+states the exemption.
 
 ## Design Goals
 
@@ -232,13 +233,18 @@ graph TB
 
 ```rust
 /// The closed set of regimes, as RFC-0984 allocates them.
+///
+/// `#[repr(u8)]` with the explicit 1-based discriminants RFC-0984 §Selection
+/// allocates, which §C4.1.3 pins as the DCS enum tags inside the
+/// amendment-context preimage. The two declarations are identical.
+#[repr(u8)]
 pub enum BindingRegime {
     /// The chain names one policy. No per-document choice.
-    ChainFixed,
+    ChainFixed = 1,
     /// The document names the policy; the id is in the signed body.
-    DocumentNamed,
+    DocumentNamed = 2,
     /// The document names a scope; governance maps scope to policy.
-    ScopeMapped,
+    ScopeMapped = 3,
 }
 
 /// The bounds a mission may narrow and never widen.
@@ -306,6 +312,28 @@ pub struct ChainGenesis {
     /// The only authority permitted to amend it.
     pub amendment_authority: AmendmentAuthority,
 }
+
+/// The inputs `ChainParams::validate` reads. Carrying them in one value keeps
+/// validation a pure function and gives the genesis-time `genesis_epoch` and
+/// authority a defined source instead of ambient state.
+pub struct ParamsValidationContext<'a> {
+    /// The chain's genesis epoch: at a genesis binding, the
+    /// `ChainGenesis.genesis_epoch` being bound; on an amendment, the stored
+    /// genesis epoch.
+    pub genesis_epoch: u64,
+    /// The authority the check runs against: the authority being bound at
+    /// genesis, or the stored authority on an amendment.
+    pub authority: &'a AmendmentAuthority,
+    /// A frozen view of the retention-policy registry (RFC-0984 §R4), taken
+    /// before the call. Validation never reads the live registry.
+    pub retention_registry: &'a EpochRetentionPolicySnapshot,
+}
+
+impl ChainParams {
+    /// Validate the replacement value against the full context. Refuses the
+    /// conditions in the §C1.2 table.
+    pub fn validate(&self, ctx: &ParamsValidationContext<'_>) -> Result<(), ParamsViolation>;
+}
 ```
 
 **C1.1 — whole-value replacement.** An amendment supplies the complete
@@ -314,11 +342,18 @@ function of the pre-state the reader happens to hold, which is exactly the
 divergence RFC-0978 classes HIGH.
 
 **C1.2 — validation before storage.** `ChainParams::validate` MUST run before a
-genesis binding or an amendment is stored, and MUST refuse:
+genesis binding or an amendment is stored, validates the receiver `self`
+against the `ParamsValidationContext` declared in §C1, and reads no ambient
+state beyond those two values. The context's
+`genesis_epoch` is `ChainGenesis.genesis_epoch` at a genesis binding and the
+stored genesis epoch on an amendment; its `authority` is the authority being
+bound at genesis and the stored authority on an amendment; its
+`retention_registry` is the frozen `EpochRetentionPolicySnapshot` (RFC-0984
+§R4). It MUST refuse:
 
 | Condition                                                                                               | Refusal                       |
 | ------------------------------------------------------------------------------------------------------- | ----------------------------- |
-| `genesis_epoch == RESERVED_EPOCH`                                                                       | `ReservedEpoch`               |
+| `ctx.genesis_epoch == RESERVED_EPOCH`                                                                   | `ReservedEpoch`               |
 | `blocks_per_epoch == 0`                                                                                 | `ZeroBlocksPerEpoch`          |
 | `epoch_length_ms == 0`                                                                                  | `ZeroEpochLength`             |
 | `amendment_delay_epochs == 0`                                                                           | `ZeroAmendmentDelay`          |
@@ -327,8 +362,7 @@ genesis binding or an amendment is stored, and MUST refuse:
 | `min_retention_policy` an extension id, so its strength is unknown (§C9)                                | `MissionBoundBelowFloor`      |
 | the chain's `retention_policy` an extension id, so the chain's floor has no comparable strength (§C9.1) | `ChainPolicyNotCanonical`     |
 | `permitted_governance_models` empty, or missing the chain's                                             | `GovernanceModelNotPermitted` |
-| `retention_regime` inconsistent with `retention_policy`                                                 | `RegimePolicyMismatch`        |
-| `governance_model` not equal to the authority's (§C1.5)                                                 | `AuthorityModelMismatch`      |
+| `governance_model` not equal to `ctx.authority.governance_model` (§C1.5)                                | `AuthorityModelMismatch`      |
 | a scope key in `retention_scope_policy` that is not an `IDENTITY` scope (§C10.2)                        | `UnallocatedScopeKind`        |
 | a policy id in `retention_scope_policy` outside its allocated band                                      | `UnallocatedId`               |
 
@@ -359,12 +393,20 @@ floor for `MARK_AND_REPORT` against `APPEND_ONLY_LEDGER`.
 **C1.3 — the regime and the policy agree.** `ChainFixed` names a policy in
 `retention_policy` and the id MUST be registered. `DocumentNamed` and
 `ScopeMapped` leave the choice to the document, and `retention_policy` then
-names the **floor** a document may not go below. A floor is a bound, not a
-default: a document that names nothing under `DocumentNamed` is refused, because
-a missing field is not a choice. Under `ScopeMapped` the document names a
-**scope**, and the scope's policy is read from `retention_scope_policy`
-(§C10.4); a scope absent from that map resolves to nothing and the write is
-refused for the same reason a missing field is refused.
+names the **floor** a document may not go below. The floor is enforced on
+every write, including a first write: under `DocumentNamed` the registry's
+`resolve_for_document` refuses an incoming resolved policy with lower
+`RetentionStrength` than the floor with
+`RetentionSelectionError::BelowChainFloor`, and under `ScopeMapped` the storage
+boundary enforces the same comparison over the active `retention_scope_policy`
+mapping and raises the same refusal (RFC-0984 §R4, §R5). A floor is a bound,
+not a default: a document that names nothing under `DocumentNamed` is refused
+with `RetentionSelectionError::InvalidSelection`, because a missing field is
+not a choice. Under `ScopeMapped` the document names a **scope**, and the
+scope's policy is read from `retention_scope_policy` (§C10.4); a scope absent
+from that map resolves to nothing and the write is refused for the same reason
+a missing field is refused. The document field that carries the id or scope,
+its DCS encoding and the regime shape rule are RFC-0984 §R6.
 
 **C1.4 — genesis is the only entry.** A chain's params enter the tree only
 through `ChainGenesis`. There is no default params value, no implicit binding
@@ -383,7 +425,8 @@ consults and an amendment could change the model that approves amendments.
 | `ChainParams::governance_model`        | a **restatement** of the same value, so a reader holding only the params can see it. MUST equal the authority's.   |
 
 `ChainParams::validate` refuses a mismatch with `AuthorityModelMismatch`, and
-the check runs against the stored authority — so an amendment cannot set them
+the check runs against `ctx.authority` — the authority being bound at genesis,
+or the stored authority on an amendment — so an amendment cannot set them
 apart.
 
 **C1.5.1 — why the authority's model is not amendable.** If it were, a proposal
@@ -445,7 +488,7 @@ pub struct PendingAmendment {
 
 /// Why a replacement value was refused. Carried inside `Invalid`.
 pub enum ParamsViolation {
-    /// The genesis epoch is the reserved zero.
+    /// The `ctx.genesis_epoch` is the reserved zero.
     ReservedEpoch,
     /// An epoch length of zero has no boundary to apply at. `epoch_length_ms` is
     /// a rendering hint and not the epoch's divisor — see §C1.6.
@@ -463,8 +506,6 @@ pub enum ParamsViolation {
     MissionBoundBelowFloor,
     /// The permitted governance models omit the chain's own, or are empty.
     GovernanceModelNotPermitted,
-    /// The regime and the named policy disagree.
-    RegimePolicyMismatch,
     /// A scope key in the scope-to-policy map is not an `IDENTITY` scope.
     UnallocatedScopeKind,
     /// The chain's own `retention_policy` is not a canonical id, so the
@@ -495,6 +536,8 @@ pub enum ChainConfigError {
     AmendmentConflict { epoch: u64 },
     /// The requested epoch is not at least `proposed_at_epoch + delay`.
     DelayNotElapsed { earliest: u64, requested: u64 },
+    /// The payload names a kind with no registered applier (§C5.1).
+    UnknownPayloadKind { kind: PayloadKind },
 }
 ```
 
@@ -546,7 +589,9 @@ this exact payload under the derived identity of §C4.1. The Roles table's
 required only a root-key proof and nothing else — governance was advisory and
 the authority's key alone was sufficient. The executor is now the only caller
 that can satisfy this precondition, which is what §C5.3 means by the executor
-introducing no authority of its own.
+introducing no authority of its own. §C5.4 fixes the order that makes it
+reachable: `execute` calls `amend_params` before transitioning the proposal to
+`Executed`.
 
 **C2.2.2 — the epoch is not in the context, and must not be.** Binding the
 current epoch into the proof would let an approval lapse, which would make a
@@ -784,15 +829,36 @@ so its ids are part of the preimage too and are pinned separately:
 §C2.2 amendment context, so its ids are pinned too. `MissionBounds` is nested
 inside it and has its own table.
 
-| Field                    | Field id | DCS encoding                                                      |
-| ------------------------ | -------- | ----------------------------------------------------------------- |
-| `retention_regime`       | `1`      | enum — 1-byte tag, empty payload, per the `BindingRegime` mapping |
-| `retention_policy`       | `2`      | `u16` — `EpochRetentionPolicyId`'s inner value, big-endian        |
-| `governance_model`       | `3`      | `u16` — `GovernanceModelId`'s inner value, big-endian             |
-| `blocks_per_epoch`       | `4`      | `u64` — big-endian, 8 bytes                                       |
-| `epoch_length_ms`        | `5`      | `u64` — big-endian, 8 bytes                                       |
-| `amendment_delay_epochs` | `6`      | `u64` — big-endian, 8 bytes                                       |
-| `mission_bounds`         | `7`      | the `MissionBounds` struct, encoded per §C4.1.3.3                 |
+| Field                    | Field id | DCS encoding                                                                            |
+| ------------------------ | -------- | --------------------------------------------------------------------------------------- |
+| `retention_regime`       | `1`      | enum — 1-byte tag, empty payload, per the `BindingRegime` mapping                       |
+| `retention_policy`       | `2`      | `u16` — `EpochRetentionPolicyId`'s inner value, big-endian                              |
+| `retention_scope_policy` | `3`      | DVEC of `ScopePolicyEntry` structs, ascending by encoded `ScopeId` key, per §C4.1.3.2.1 |
+| `governance_model`       | `4`      | `u16` — `GovernanceModelId`'s inner value, big-endian                                   |
+| `blocks_per_epoch`       | `5`      | `u64` — big-endian, 8 bytes                                                             |
+| `epoch_length_ms`        | `6`      | `u64` — big-endian, 8 bytes                                                             |
+| `amendment_delay_epochs` | `7`      | `u64` — big-endian, 8 bytes                                                             |
+| `mission_bounds`         | `8`      | the `MissionBounds` struct, encoded per §C4.1.3.3                                       |
+
+**C4.1.3.2.1 — `retention_scope_policy` has no DCS map type, so its encoding is
+pinned here.** `ChainParams.retention_scope_policy` is a
+`BTreeMap<ScopeId, EpochRetentionPolicyId>`; RFC-0126 DCS defines DVEC and no map
+encoding. Field `3` is therefore encoded as a DVEC — `u32_be(count)` followed by
+one `ScopePolicyEntry` per entry — with entries in **ascending lexicographic
+order of their encoded `ScopeId` key** so the byte string is canonical. The
+entry and key tables are:
+
+| Type               | Field     | Field id | DCS encoding                                               |
+| ------------------ | --------- | -------- | ---------------------------------------------------------- |
+| `ScopePolicyEntry` | `scope`   | `1`      | the `ScopeId` struct of the next two rows                  |
+| `ScopePolicyEntry` | `policy`  | `2`      | `u16` — `EpochRetentionPolicyId`'s inner value, big-endian |
+| `ScopeId`          | `kind`    | `1`      | `u16` — `ScopeKind`'s inner value, big-endian              |
+| `ScopeId`          | `subject` | `2`      | BYTES — `u32_be(32)` then the 32 bytes                     |
+
+Duplicate keys are unrepresentable in a `BTreeMap`, and §C1.2 refuses a scope
+key that is not an `IDENTITY` scope and a mapped policy id outside its
+allocated band. The amendment context of §C2.2 hashes `dcs(ChainParams)` through
+this table, so two different mappings cannot share a preimage.
 
 **C4.1.3.3 — `MissionBounds`' own field ids.**
 
@@ -824,9 +890,12 @@ comment — **which is wrong**. The landed discriminants at
 (`crates/octo-governance-core/src/policy.rs:82-89`): `Coordinator=1`, `Quorum=2`,
 `None=3`.
 
-`BindingRegime` has no landed discriminants — RFC-0984 allocates the closed set
-and declares no `#[repr]`. Its tags are therefore **this RFC's allocation**:
-`ChainFixed=1`, `DocumentNamed=2`, `ScopeMapped=3`.
+`BindingRegime` has no landed declaration in `crates/` today, but RFC-0984
+§Selection allocates the closed set with `#[repr(u8)]` and explicit
+discriminants `ChainFixed = 1`, `DocumentNamed = 2`, `ScopeMapped = 3`, and
+states that its declaration is normative for both documents. §C1 restates that
+declaration identically. The tags are therefore **RFC-0984's allocation**, not a
+second allocation in this RFC.
 
 Two implementations that chose field ids, value encodings or enum tags
 independently would derive different ids for identical proposals and pass §C4.3
@@ -906,6 +975,9 @@ pub trait ProposalExecutor: Send + Sync {
 `proposal_id` over the proposal's stored fields and the supplied payload, and
 MUST refuse with `PayloadNotCovered` on a mismatch. An executor handed an
 approved id and a different payload is the substitution this rule prevents.
+Dispatch is by `payload.kind` through the applier registry; a payload whose
+kind has no registered applier MUST be refused with
+`ChainConfigError::UnknownPayloadKind { kind }` rather than ignored.
 
 **C5.2 — the preconditions are the ones the tree already has.** `execute` MUST
 require `ProposalState::Approved`, and `is_quorum_met` and `is_approval_met` over the
@@ -944,10 +1016,17 @@ applier for `PayloadKind::CHAIN_PARAMS` calls `amend_params` — which performs
 its own authority check (§C2.1). A payload that reaches the params store without
 a valid authority proof is refused there, not here.
 
-**C5.4 — execution queues, it does not activate.** `execute` produces a
-`PendingAmendment` and transitions the proposal to `Executed`. The params change
-at the epoch boundary (§C3). A proposal that has executed is fully accounted for:
-the pending entry is its record.
+**C5.4 — execution queues, it does not activate, and it transitions second.**
+`execute` calls the payload's applier — which reaches `amend_params`, whose
+precondition is `ProposalState::Approved` (§C2.2.1) — **while the proposal is
+still `Approved`**, and transitions the proposal to `Executed` only after the
+applier returns `Ok`. A failed applier leaves the proposal `Approved`; the call
+and the transition happen in one serialized operation so no second executor can
+observe `Approved` between them. An earlier revision stated both effects without
+an order, which made the `NoApprovedProposal` precondition unsatisfiable if the
+transition ran first and left an `Approved` proposal re-executable if it ran
+later. The params change at the epoch boundary (§C3). A proposal that has
+executed is fully accounted for: the pending entry is its record.
 
 ### C6 — mission-scoped settings narrow, never widen
 
@@ -993,7 +1072,7 @@ RFC-0984 §R2 declares it and requires every policy to return it from
 `strength()`. An implementation MUST NOT compare `EpochRetentionPolicyId`
 values: the ids are allocated in design order, which is not strength order, and
 `MARK_AND_REPORT` (`0x0004`) carries a higher id than `APPEND_ONLY_LEDGER`
-(`0x0003`) while never refusing. A floor built on the id order runs backwards.
+(`0x0003`) while never refusing an evaluated write. A floor built on the id order runs backwards.
 
 `validate_against` refuses:
 
@@ -1243,12 +1322,32 @@ pub struct RetentionAnchor {
     /// construction, over every record ever written for this identity at its
     /// original index — not over the presented set.
     pub root: [u8; 32],
-    /// The witness's signature over the four fields above. The witness is the
-    /// chain's governance authority or a consensus-committed publisher — never
-    /// the ledger holder, or the anchor is not an anchor.
+    /// The witness's signature over the five fields above, under
+    /// `RETENTION_ANCHOR_DOMAIN` and the DCS struct whose field-id table is
+    /// pinned in §C7.1.2. The witness is the chain's governance authority or
+    /// a consensus-committed publisher — never the ledger holder, or the
+    /// anchor is not an anchor.
     pub witness_signature: Vec<u8>,
 }
 ```
+
+**The anchor's signed message.** `witness_signature` MUST verify over
+`RETENTION_ANCHOR_DOMAIN ‖ dcs(anchor_fields)`, where the domain is the table
+entry in §C7.1.2 and `anchor_fields` is the DCS struct over the five fields
+below. No suffix, separator or length prefix is added around the domain, and
+the field order is the declaration order above.
+
+| Field              | Field id | DCS encoding                                      |
+| ------------------ | -------- | ------------------------------------------------- |
+| `identity`         | `1`      | STRING — UTF-8, `u32_be` byte-length prefix       |
+| `head_epoch`       | `2`      | `u64` — big-endian, 8 bytes                       |
+| `head_record_hash` | `3`      | BYTES — `u32_be` length prefix, then the 32 bytes |
+| `record_count`     | `4`      | `u64` — big-endian, 8 bytes                       |
+| `root`             | `5`      | BYTES — `u32_be` length prefix, then the 32 bytes |
+
+A verifier MUST refuse an anchor whose `witness_signature` does not verify over
+that exact preimage, and two implementations MUST NOT choose different field ids
+or encodings for the signed fields.
 
 **The anchor commits to the full written prefix, not to the presented set.**
 `record_count` and `root` are computed over every record ever written for that
@@ -1291,11 +1390,12 @@ construction is pinned here.
 
 **The domains.**
 
-| Constant                 | Value                           | Length   |
-| ------------------------ | ------------------------------- | -------- |
-| `RETENTION_LEAF_DOMAIN`  | `cipherocto/retention-leaf/v1`  | 28 bytes |
-| `RETENTION_NODE_DOMAIN`  | `cipherocto/retention-node/v1`  | 28 bytes |
-| `RETENTION_CHAIN_DOMAIN` | `cipherocto/retention-chain/v1` | 29 bytes |
+| Constant                  | Value                            | Length   |
+| ------------------------- | -------------------------------- | -------- |
+| `RETENTION_LEAF_DOMAIN`   | `cipherocto/retention-leaf/v1`   | 28 bytes |
+| `RETENTION_NODE_DOMAIN`   | `cipherocto/retention-node/v1`   | 28 bytes |
+| `RETENTION_CHAIN_DOMAIN`  | `cipherocto/retention-chain/v1`  | 29 bytes |
+| `RETENTION_ANCHOR_DOMAIN` | `cipherocto/retention-anchor/v1` | 30 bytes |
 
 **The record's own field ids**, so `dcs(EpochRetentionRecord)` is determined:
 
@@ -1485,9 +1585,9 @@ does. This is the same shape as RFC-0984's `does_not_protect_against`: the
 registry checks the declaration, not the behaviour. An honest-looking false
 declaration passes, and that is why the declaration is not honoured.
 
-**C9.2 — moving to an extension id is treated as a downgrade, in the regimes where a document chooses its own policy.** A document moving from a canonical policy that declares `EnforcementClass::Refuses` to an extension id MUST be refused with `RetentionDowngrade`, whatever strength the extension declares, **under `DocumentNamed` and under `ScopeMapped`**. An unreviewed claim cannot raise a floor.
+**C9.2 — moving to an extension id is refused, in the regimes where a document chooses its own policy.** Under `DocumentNamed` and `ScopeMapped`, a document whose selection resolves to an extension id MUST be refused with `RetentionSelectionError::ExtensionPolicyNotSelectable { policy }` (RFC-0984 §R4), whatever strength the extension declares — whether or not it has a stored predecessor, and whether the document carries the id directly or through a scope the chain maps to it. No canonical strength exists for either side of a comparison, so the refusal is not `RetentionDowngrade`; it is raised by RFC-0984's registry under `DocumentNamed` and by the storage boundary under `ScopeMapped`. An unreviewed claim cannot raise a floor. No chain floor can be evaluated against a policy that has no canonical strength (§C9.1).
 
-**C9.2.1 — under `ChainFixed` no party refuses this write.** The move from a canonical policy to an extension id is then the chain's, not a document's: it is a governance act, proposed publicly and delayed by `amendment_delay_epochs`, and RFC-0984 §R5's floor is vacuous by construction because both ids are the chain's. §C7.6 sanctions that transition and states what protects the records written before it. An implementation MUST NOT apply §C9.2's refusal under `ChainFixed`, and a chain whose `retention_policy` is amended to an extension id MUST NOT be refused for that reason. The chain's own **configuration** is refused for a different reason: §C1.2 refuses a chain policy that is not a canonical id, because the chain's floor is compared against it and an extension id has no canonical strength. The permission here concerns the per-write refusal, and the configuration refusal stands independently of it.
+**C9.2.1 — under `ChainFixed` no party raises the per-write refusal.** The move to an extension id would be the chain's, not a document's, and RFC-0984 §R5's floor is vacuous by construction because both ids are the chain's. §C7.6 sanctions a transition between two canonical ids and states what protects the records written before it. The chain's own **configuration**, however, refuses an extension id: §C1.2 refuses a chain policy that is not a canonical id with `ChainPolicyNotCanonical` before it can be stored, because the chain's floor is compared against it and an extension id has no canonical strength. An implementation MUST NOT apply §C9.2's per-write refusal under `ChainFixed`; the configuration refusal is independent and means the transition to an extension id cannot land.
 
 **C9.3 — moving from an extension id to a canonical one is always permitted.**
 The floor constrains weakening, not strengthening.
@@ -1623,24 +1723,27 @@ The error is real and the boundary is the write.
 ## Determinism Requirements
 
 1. `amend_params` MUST be a pure function of its **full** input: the stored
-   authority, the authority's **DID document** (which §C2.1's `resolve_actor`
-   reads to resolve the root key), the stored **active** params, the stored
-   **pending** list, the stored proposal, the supplied replacement value, the
-   proof, the current epoch, and **the retention-policy registry snapshot**
-   `validate` reads (§C1.2's `UnallocatedId` and `MissionBoundBelowFloor` both
-   resolve an id and a strength through RFC-0984's open registry, which a third
-   party registers into). No wall clock, no randomness. An earlier revision
-   listed only the authority, the value, the proof and the epoch — but §C2.2.1
-   reads the stored proposal, §C3.1 reads `amendment_delay_epochs` from the
-   **active** params, and §C3.2 reads the **pending** list to decide
-   `AmendmentConflict`. A purity claim that omits three of the inputs it reads is
-   not a purity claim.
+   genesis epoch, the stored authority, the authority's **DID document** (which
+   §C2.1's `resolve_actor` reads to resolve the root key), the stored **active**
+   params, the stored **pending** list, the stored proposal, the supplied
+   replacement value, the proof, the current epoch, and **the
+   `EpochRetentionPolicySnapshot`** `validate` reads through its
+   `ParamsValidationContext` (§C1.2's `UnallocatedId`, `MissionBoundBelowFloor`
+   and `ChainPolicyNotCanonical` resolve an id and a strength through RFC-0984's
+   open registry, which a third party registers into). No wall clock, no
+   randomness. An earlier revision listed only the authority, the value, the
+   proof and the epoch — but §C2.2.1 reads the stored proposal, §C3.1 reads
+   `amendment_delay_epochs` from the **active** params, and §C3.2 reads the
+   **pending** list to decide `AmendmentConflict`; §C1.2's `ReservedEpoch` also
+   reads the genesis epoch. A purity claim that omits the inputs it reads is not
+   a purity claim.
 
    **The registry is named as a snapshot, not as ambient state.** RFC-0984 §R1
-   makes the registry open, so "the registry" is not a value — a snapshot of it
-   is. An implementation MUST take the snapshot at the call and pass it, and
-   MUST NOT read the registry's interior after the call begins. Two readers
-   holding the same eight inputs MUST reach the same outcome.
+   makes the registry open, so "the registry" is not a value — an
+   `EpochRetentionPolicySnapshot` (RFC-0984 §R4) is. An implementation MUST take
+   the snapshot at the call and pass it, and MUST NOT read the registry's
+   interior after the call begins. Two readers holding the same inputs MUST
+   reach the same outcome.
 
 2. The epoch boundary MUST come from `ChainEpochSource`'s epoch index. Two
    readers at the same epoch MUST see the same active params. The epoch index is
@@ -1679,23 +1782,27 @@ The error is real and the boundary is the write.
 
 ## Error Handling
 
-| Condition                                                                     | Refusal                       | Fail-closed |
-| ----------------------------------------------------------------------------- | ----------------------------- | ----------- |
-| no genesis record for the chain                                               | `UnconfiguredChain`           | yes         |
-| caller is not the stored authority                                            | `InvalidAuthority`            | yes         |
-| proof does not verify                                                         | `ProofRejected`               | yes         |
-| replacement value fails validation                                            | `Invalid(ParamsViolation)`    | yes         |
-| payload not covered by the proposal identity                                  | `PayloadNotCovered`           | yes         |
-| a second entry for one epoch, or a third pending entry                        | `AmendmentConflict { epoch }` | yes         |
-| boundary earlier than the delay permits                                       | `DelayNotElapsed`             | yes         |
-| a mission widens a bound                                                      | the `MissionConfigError`      | yes         |
-| an extension id reached by a downgrade under `DocumentNamed` or `ScopeMapped` | `RetentionDowngrade`          | yes         |
+| Condition                                                                                    | Refusal                                                                | Fail-closed |
+| -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------- |
+| no genesis record for the chain                                                              | `UnconfiguredChain`                                                    | yes         |
+| caller is not the stored authority                                                           | `InvalidAuthority`                                                     | yes         |
+| proof does not verify                                                                        | `ProofRejected`                                                        | yes         |
+| replacement value fails validation                                                           | `Invalid(ParamsViolation)`                                             | yes         |
+| payload not covered by the proposal identity                                                 | `PayloadNotCovered`                                                    | yes         |
+| a second entry for one epoch, or a third pending entry                                       | `AmendmentConflict { epoch }`                                          | yes         |
+| boundary earlier than the delay permits                                                      | `DelayNotElapsed`                                                      | yes         |
+| a mission widens a bound                                                                     | the `MissionConfigError`                                               | yes         |
+| a document's selection resolves to an extension id under `DocumentNamed` or `ScopeMapped`    | `RetentionSelectionError::ExtensionPolicyNotSelectable` (RFC-0984 §R4) | yes         |
+| a payload names a kind with no registered applier                                            | `UnknownPayloadKind { kind }`                                          | yes         |
+| a document's resolved policy is below the chain floor under `DocumentNamed` or `ScopeMapped` | `RetentionSelectionError::BelowChainFloor` (RFC-0984 §R4)              | yes         |
+| a document's `retention_selection` is missing or wrong-shaped for its regime                 | `RetentionSelectionError::InvalidSelection` (RFC-0984 §R4)             | yes         |
 
 **The downgrade refusal is scoped to the regimes where a document chooses its
-own policy.** Under `ChainFixed` no party raises it. The chain's move to an
-extension id is a governance act sanctioned by §C7.6, and RFC-0984 §R5's floor
-is vacuous by construction there, because both ids are the chain's. §C9.2.1
-states the case and §C9.2's refusal applies under `DocumentNamed` and
+own policy.** Under `ChainFixed` no party raises §C9.2's per-write refusal,
+because RFC-0984 §R5's floor is vacuous by construction there. A chain whose
+own `retention_policy` is an extension id is refused at configuration by
+§C1.2's `ChainPolicyNotCanonical` before it can be stored, and §C7.6 sanctions
+a transition between two canonical ids. §C9.2 applies under `DocumentNamed` and
 `ScopeMapped`.
 
 Every refusal is fail-closed. An unconfigured chain, an unknown policy id and an
@@ -1838,7 +1945,7 @@ must measure them rather than assert them.
 | A ledger writer truncates a chain and re-signs the earliest record | a shorter history verifies as a complete one                | **not stopped today.** §C7.1 and §C7.1.1 state that the genesis constant does not detect it; §C7.1.1 specifies the `RetentionAnchor` surface that does, and names the mission that lands it                                                                   |
 | A ledger writer rewrites and re-signs every record                 | the chaining guarantee is weaker than it reads              | not stopped today; declared as `RetentionGap::WholeChainRewrite` (§C7.5), closed by the same `RetentionAnchor`                                                                                                                                                |
 | A node is given different genesis material than its peers          | two readers resolve different params                        | **not stopped by this RFC.** §Implicit Assumptions records it as a deployment property                                                                                                                                                                        |
-| An extension policy claims a strength it does not deliver          | a floor is raised by an unreviewed claim                    | §C9: an extension id has no canonical strength, and moving to one is a downgrade whatever it declares, in the regimes where a document chooses its own policy                                                                                                 |
+| An extension policy claims a strength it does not deliver          | a floor is raised by an unreviewed claim                    | §C9: an extension id has no canonical strength, and moving to one is refused whatever it declares, in the regimes where a document chooses its own policy                                                                                                     |
 
 ## Adversary Analysis
 
@@ -2063,8 +2170,10 @@ caller reads, so it lands with its own conformance test in the same change.
 ## Rationale
 
 **Why the chain is the root and not a governance contract.** A chain is already
-the agreed namespace in this substrate — `ChainId` keys the registry's rows —
-so making it the configuration root stops the regress without inventing a new
+the agreed namespace in this substrate — `ChainId` keys the shipped storage's
+document rows, which is an implementation property and not a trait guarantee
+(the trait's default `register_in_chain` ignores its `_chain_id` argument) — so
+making it the configuration root stops the regress without inventing a new
 root. Parametrizing below a fixed root is the same resolution RFC-0984 reached
 for policy selection.
 
@@ -2116,7 +2225,9 @@ choice this RFC does not make.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.3.3   | 2026-12-11 | (Current) **The carrier names the RFC-0010 canonical DID form, and the two forms are told apart by the field they appear in.** §C7's record field, §C7.1's identity-string sentence and §C7.1.1's anchor field each named RFC-0009's DID form, which RFC-0137 replaces with a citation of RFC-0010 §`mint` once a human promotes it; they now name the RFC-0010 canonical form itself, which RFC-0010 §`mint` defines and RFC-0873 elects as the tree's one identity form. §C7.1 gains the sentence that the two forms have the same shape and draw their lengths from the same range, so a DID read from a record cannot be told from the bytes or from the length which convention it follows, and the field names the convention rather than the shape; the range is cited where the section states it. RFC-0137 deletes RFC-0009's restatement of that payload and cites RFC-0010 §`mint` in its place when a human promotes the amendment, and the dependency table gains two rows, the one naming RFC-0010 and the one naming RFC-0137. The genesis constant is computed as `BLAKE3-256(RETENTION_CHAIN_DOMAIN ‖ dcs_string(identity))`, so its value is a function of the identity string and changes with the form, while the construction it is computed under and the field identifier the encoding gives the `identity` field do not change. The Status line and the frontmatter name this revision, and no other text in this RFC changes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 0.3.5   | 2026-12-16 | (Current) **Round-2 review findings are closed.** §C9.2 now names `RetentionSelectionError::ExtensionPolicyNotSelectable { policy }` as the refusal for a document whose selection resolves to an extension id under `DocumentNamed` or `ScopeMapped`, whether or not a stored predecessor exists; the extension refusal no longer names a variant whose `from` and strengths need a predecessor, and the §Error Handling and §Adversarial Review rows follow. `RETENTION_ANCHOR_DOMAIN`'s table length is corrected from 31 to 30 bytes, matching the literal and the other domain rows. §C1.2 says `ChainParams::validate` reads only the receiver `self` and the `ParamsValidationContext`, which is what its table evaluates. Status line and frontmatter name this revision.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 0.3.4   | 2026-12-16 | **Round-1 review findings are closed.** `ChainParams`' DCS field-id table pins the missing `retention_scope_policy` at field `3`, renumbers the rest and specifies the map's DVEC-of-entries encoding, the `ScopeId` key table and its ascending key order, so the amendment-context preimage has one byte form. `BindingRegime`'s §C1 declaration carries `#[repr(u8)]` with the 1-based discriminants RFC-0984 allocates, and §C4.1.3 attributes the tags to RFC-0984 instead of claiming a second allocation. `ChainParams::validate` takes a declared `ParamsValidationContext` carrying the genesis epoch, the authority to check against and an `EpochRetentionPolicySnapshot`, so the §C1.2 rows are evaluable and the unevaluable `RegimePolicyMismatch` refusal is removed. §C1.3's chain floor is given its enforcement points, inputs and `BelowChainFloor` refusal, on every write including a first write. §C5 adds the `UnknownPayloadKind` variant Q2 names, and §C5.4 orders the applier call before the `Approved → Executed` transition so §C2.2.1's precondition is reachable. `RetentionAnchor`'s `witness_signature` is pinned to five fields with a field-id table and `RETENTION_ANCHOR_DOMAIN`, and §C9.2 scopes the extension refusal to every document choice under the regimes that make one, with the configuration refusal stated consistently. Status line and frontmatter name this revision.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 0.3.3   | 2026-12-11 | **The carrier names the RFC-0010 canonical DID form, and the two forms are told apart by the field they appear in.** §C7's record field, §C7.1's identity-string sentence and §C7.1.1's anchor field each named RFC-0009's DID form, which RFC-0137 replaces with a citation of RFC-0010 §`mint` once a human promotes it; they now name the RFC-0010 canonical form itself, which RFC-0010 §`mint` defines and RFC-0873 elects as the tree's one identity form. §C7.1 gains the sentence that the two forms have the same shape and draw their lengths from the same range, so a DID read from a record cannot be told from the bytes or from the length which convention it follows, and the field names the convention rather than the shape; the range is cited where the section states it. RFC-0137 deletes RFC-0009's restatement of that payload and cites RFC-0010 §`mint` in its place when a human promotes the amendment, and the dependency table gains two rows, the one naming RFC-0010 and the one naming RFC-0137. The genesis constant is computed as `BLAKE3-256(RETENTION_CHAIN_DOMAIN ‖ dcs_string(identity))`, so its value is a function of the identity string and changes with the form, while the construction it is computed under and the field identifier the encoding gives the `identity` field do not change. The Status line and the frontmatter name this revision, and no other text in this RFC changes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | 0.3.2   | 2026-12-11 | **The chain's own policy must be a canonical id, and the mission-side unknown-strength row is scoped.** §C9.2.1 said a chain whose `retention_policy` is amended to an extension id must not be refused for the extension-id downgrade reason, but nothing said whether the amendment itself lands: §C1.2's validation table had no row for a chain policy that is not a canonical id, and its floor comparison is unevaluable against an extension id, so two implementations could land different outcomes on the same params. §C1.2 now refuses it with `ChainPolicyNotCanonical`, which is the rule RFC-0984 §R5 says belongs at `ChainParams` validation rather than at a per-write comparison, and it refuses only the extension-id case: a transition between two canonical ids stays a governance act that §C7.6 sanctions. §C6.1's unknown-strength row is now scoped to `DocumentNamed` and `ScopeMapped`, because under `ChainFixed` a mission restates the chain's policy, which §C1.2 requires to be canonical, and a `ChainFixed` mission naming an extension id is a mismatch refused by §C6.4.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | 0.3.1   | 2026-12-11 | **§C9.2's refusal is scoped to the regimes where a document chooses its own policy.** The v0.3.0 text refused a move to an extension id with `RetentionDowngrade` whatever the regime, while RFC-0984 §R5's per-regime table states that under `ChainFixed` the floor is vacuous by construction and that no party raises it. A chain whose `retention_policy` is amended to an extension id was therefore refused for a reason RFC-0984 §R5 says cannot exist, and §C7.6 sanctions that transition. §C9.2 now applies under `DocumentNamed` and `ScopeMapped`, §C9.2.1 states the `ChainFixed` case, and §Error Handling's row is scoped to match. The §Implicit Assumptions Audit's extension-policy row carried the same unconditional statement and now carries the regimes too.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 0.3.0   | 2026-12-11 | **The scope-to-policy mapping is chain configuration, with a carrier, an authority and one epoch.** RFC-0984's floor applies under `ScopeMapped`: the document names a scope, and the floor compares the policies the two scopes resolve to. A rule whose enforcement point does not exist is a gap the RFC must close, not one it may defer (`docs/BLUEPRINT.md` §When a requirement has no carrier), and RFC-0984's earlier deferral to an unfiled mission is withdrawn. `ChainParams` gains `retention_scope_policy`, a map from an identity's scope (§C10.2) to the policy that scope carries. The carrier is the chain's configuration because it supplies the authority and the epoch binding from machinery that already exists: the mapping is published by governance through the amendment path, and both sides of any comparison resolve against one read of the active params at the current epoch, so they cannot disagree. A scope absent from the mapping resolves to nothing and the write is refused, because a missing mapping is not a weaker policy and not a default. `ChainParams::validate` refuses a scope key that is not an `IDENTITY` scope and a mapped policy id outside its allocated band. The mapping is chain-wide, so it grows with the identities that use `ScopeMapped`; that cost is stated rather than left implicit.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |

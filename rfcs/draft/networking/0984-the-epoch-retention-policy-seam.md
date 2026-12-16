@@ -1,9 +1,9 @@
 ---
 title: "RFC-0984: The Epoch Retention Policy Seam"
 status: Draft
-version: 0.3.10
+version: 0.3.12
 created: 2026-12-10
-updated: 2026-12-11
+updated: 2026-12-16
 authors:
   - CipherOcto Core Team
 related:
@@ -18,7 +18,7 @@ related:
 
 ## Status
 
-Draft (2026-12-11), v0.3.3.
+Draft (2026-12-16), v0.3.12.
 
 ## Authors
 
@@ -66,13 +66,13 @@ RFC-0978 classes an unrecoverable divergence as HIGH.
 
 ## Design Goals
 
-| Goal | Target                                                                              | Metric                                                                                                      |
-| ---- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| G1   | No retention mechanism is a central decision                                        | A third party ships a policy without editing a core crate                                                   |
-| G2   | A policy that can refuse an agreed write is evaluable from agreed state alone       | The registry refuses to register one that is not                                                            |
-| G3   | The selection of a policy cannot make two readers of one chain hold different state | Every regime binds through the chain                                                                        |
-| G4   | A policy cannot claim more than it delivers                                         | `does_not_protect_against` is a required declaration                                                        |
-| G5   | An unconfigured chain refuses rather than guessing                                  | No regime is bound by this RFC; a chain whose genesis omits one refuses with RFC-0985's `UnconfiguredChain` |
+| Goal | Target                                                                              | Metric                                                                                                                                                                                    |
+| ---- | ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| G1   | No retention mechanism is a central decision                                        | A third party ships a policy without editing a core crate                                                                                                                                 |
+| G2   | A policy that can refuse an agreed write is evaluable from agreed state alone       | The registry refuses to register one that is not                                                                                                                                          |
+| G3   | The selection of a policy cannot make two readers of one chain hold different state | Every regime binds through the chain                                                                                                                                                      |
+| G4   | A policy cannot claim more than it delivers                                         | `does_not_protect_against` is a required declaration                                                                                                                                      |
+| G5   | An unconfigured chain refuses rather than guessing                                  | No regime is bound by this RFC; a chain with no `ChainGenesis` record refuses with RFC-0985's `UnconfiguredChain`, and a genesis that omits a regime is unrepresentable (RFC-0985 §C11.3) |
 
 ## Motivation
 
@@ -221,7 +221,7 @@ impl EpochRetentionPolicyId {
     pub const DOCUMENT_HIGH_WATER: Self = Self(0x0002);
     /// An append-only ledger outside the document.
     pub const APPEND_ONLY_LEDGER: Self = Self(0x0003);
-    /// Marks, keeps and reports; never refuses.
+    /// Marks, keeps and reports; never refuses an evaluated write.
     pub const MARK_AND_REPORT: Self = Self(0x0004);
 
     /// First allocated extension slot.
@@ -245,7 +245,8 @@ pub trait EpochRetentionPolicy: Send + Sync {
     ///
     /// Required, and **not** derivable from `id()`. The ids are allocated in
     /// the order the policies were designed, which is not strength order:
-    /// `MARK_AND_REPORT` (`0x0004`, `ReportsOnly`, never refuses) carries a
+    /// `MARK_AND_REPORT` (`0x0004`, `ReportsOnly`, never refuses an evaluated
+    /// write) carries a
     /// higher id than `APPEND_ONLY_LEDGER` (`0x0003`, `Refuses`). An
     /// implementation that compared the derived `Ord` over the id would get
     /// RFC-0985's downgrade floor backwards for a shipped canonical policy.
@@ -253,8 +254,19 @@ pub trait EpochRetentionPolicy: Send + Sync {
 
     /// Decide whether this write may land, or refuse with a reason.
     ///
-    /// A policy MUST refuse rather than silently admit a reused epoch, treat an
-    /// absent record as an absent epoch, or saturate a counter.
+    /// A policy that declares `EnforcementClass::Refuses` MUST return `Err`
+    /// rather than admit a write the policy detects as reusing a retained
+    /// epoch or evicting one it must retain. A `ReportsOnly` policy approves
+    /// a write it can evaluate, but a reuse it detects MUST be returned as
+    /// `AdmittedWithMark` with a `RetentionMark` naming the epoch and gap —
+    /// never silently as `Admitted`. A policy MUST NOT treat an absent record
+    /// as an absent epoch: when its input cannot decide, it returns
+    /// `Err(EpochRetentionError::Indeterminate { reason })` rather than
+    /// guessing. That last rule binds **both** classes: `Indeterminate` is a
+    /// refusal to guess, not a refusal of an evaluated write, so a
+    /// `ReportsOnly` policy returns it too and never refuses a write it can
+    /// evaluate. There is no counter in `EpochAdmissionInput` or
+    /// `EpochAdmission` to saturate.
     fn admit(
         &self,
         input: &EpochAdmissionInput<'_>,
@@ -285,8 +297,8 @@ pub trait EpochRetentionPolicy: Send + Sync {
 /// An extension policy declares its own strength through this method, and
 /// RFC-0985 §C9 holds that the declaration is **recorded and not honoured**:
 /// the floor compares canonical strengths only, and moving to an extension id
-/// is a downgrade whatever it claims, in the regimes where a document chooses
-/// its own policy.
+/// is refused with `ExtensionPolicyNotSelectable` whatever it claims, in the
+/// regimes where a document chooses its own policy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(u8)]
 pub enum RetentionStrength {
@@ -339,8 +351,8 @@ ledger. When the resolved policy's medium is a ledger and the boundary cannot
 read that identity's records, the boundary MUST refuse the write with
 `EpochRetentionError::Indeterminate` naming the reason, rather than evaluate the
 policy against a slice that misreports the record. §R2's rule is the same one
-from the policy's side: a policy MUST refuse rather than treat an absent record
-as an absent epoch.
+from the policy's side: a policy MUST return `Indeterminate` rather than treat
+an absent record as an absent epoch, for both `EnforcementClass` values.
 
 ```rust
 /// Everything a policy may read. A policy MUST NOT read anything else.
@@ -361,7 +373,8 @@ pub struct EpochAdmissionInput<'a> {
 pub enum EpochAdmission {
     /// The write may land, unchanged.
     Admitted,
-    /// The write may land, and the record must carry the given mark.
+    /// The write may land, and the boundary MUST persist the given mark in a
+    /// `RetentionMarkRecord` (§R6).
     AdmittedWithMark {
         /// The mark to record against the write.
         mark: RetentionMark,
@@ -389,9 +402,11 @@ pub enum EpochRetentionError {
 }
 
 pub enum EnforcementClass {
-    /// This policy can refuse a write.
+    /// This policy can refuse an evaluated write.
     Refuses,
-    /// This policy never refuses; it marks, keeps and reports.
+    /// This policy never refuses a write it can evaluate; it marks, keeps and
+    /// reports. An input it cannot evaluate is
+    /// `Err(EpochRetentionError::Indeterminate)` for both classes (§R2).
     ReportsOnly,
 }
 
@@ -482,7 +497,7 @@ verifies exactly as a rewritten ledger does. RFC-0985 §C7.5 calls
 chain. There is therefore no reading under which a document mark is exempt, and
 the gap is declared rather than left implied.
 
-### R4 — the registry enforces two declarations
+### R4 — the registry enforces three declarations
 
 ```rust
 pub struct EpochRetentionPolicyRegistry {
@@ -490,7 +505,7 @@ pub struct EpochRetentionPolicyRegistry {
 }
 
 impl EpochRetentionPolicyRegistry {
-    /// Register a policy. Refuses the two declarations below.
+    /// Register a policy. Refuses the three declarations below.
     pub fn register(
         &self,
         policy: Arc<dyn EpochRetentionPolicy>,
@@ -502,8 +517,32 @@ impl EpochRetentionPolicyRegistry {
         id: EpochRetentionPolicyId,
     ) -> Result<Arc<dyn EpochRetentionPolicy>, RetentionRegistryError>;
 
-    /// Resolve the policy a document names, refusing a downgrade below the
-    /// policy it replaces. `stored` is `None` for a first write.
+    /// Resolve the policy a document names, refusing a canonical downgrade
+    /// below the policy it replaces, an extension id, and a policy below the
+    /// chain floor. `stored` is `None` for a first write.
+    ///
+    /// **The regime and the chain floor are explicit inputs.** `regime` tells
+    /// the method which selection shape §R6 requires of the documents, so the
+    /// binding check below is reachable from the declared parameters and
+    /// cannot be confused between regimes. `chain_floor_policy_id` is the
+    /// chain's `retention_policy` (RFC-0985 §C1.3); under `DocumentNamed` this
+    /// method refuses an incoming resolved policy whose `RetentionStrength` is
+    /// below the floor's with `BelowChainFloor`, on every write including a
+    /// first write (`stored = None`). Under `ScopeMapped` the boundary enforces
+    /// the chain floor over RFC-0985 §C10.4's active mapping and this method
+    /// is not the enforcement point. Under `ChainFixed` the comparison is
+    /// equal by construction and `None` is allowed.
+    ///
+    /// **The selection shape is checked in every regime.** Under
+    /// `DocumentNamed` the incoming document MUST carry
+    /// `retention_selection = Some(RetentionSelection::Policy(id))` and a
+    /// stored document (when present) MUST carry its own `Policy(id)`; a
+    /// missing or wrong-shaped field is refused with `InvalidSelection`. Under
+    /// `ScopeMapped` both documents MUST carry `Some(RetentionSelection::Scope(_))`,
+    /// and under `ChainFixed` both MUST carry `None`; a document whose shape
+    /// does not match its regime is refused with `InvalidSelection`. The
+    /// registry does not resolve a scope in `ScopeMapped`; the boundary does
+    /// and supplies the resolved ids.
     ///
     /// **The caller supplies the resolved policy ids under every regime.** This
     /// registry holds `BTreeMap<EpochRetentionPolicyId, Arc<dyn
@@ -526,10 +565,10 @@ impl EpochRetentionPolicyRegistry {
     /// both are governance's mapping results for the documents' scopes.
     ///
     /// **This method verifies the binding under `DocumentNamed` only, and MUST
-    /// refuse a supplied id that contradicts the document with
-    /// `PolicyIdMismatch`.** Under `ChainFixed` the document carries no policy
-    /// id — §R6 adds no field in that regime — and under `ScopeMapped` it
-    /// carries a scope rather than an id. This registry holds
+    /// refuse a supplied id that contradicts the document's `Policy(id)` with
+    /// `PolicyIdMismatch`.** Under `ChainFixed` the document carries
+    /// `retention_selection = None` (§R6) and under `ScopeMapped` it carries a
+    /// scope rather than an id. This registry holds
     /// `BTreeMap<EpochRetentionPolicyId, Arc<dyn EpochRetentionPolicy>>` and
     /// nothing else (§R4), so it holds neither the chain's fixed id nor
     /// governance's scope mapping, and "the id the document carries" is not a
@@ -560,18 +599,39 @@ impl EpochRetentionPolicyRegistry {
     /// epoch both sides resolve at.
     pub fn resolve_for_document(
         &self,
+        regime: BindingRegime,
         stored: Option<&DidDocument>,
         incoming: &DidDocument,
         stored_policy_id: Option<EpochRetentionPolicyId>,
         incoming_policy_id: EpochRetentionPolicyId,
+        chain_floor_policy_id: Option<EpochRetentionPolicyId>,
     ) -> Result<Arc<dyn EpochRetentionPolicy>, RetentionSelectionError>;
+}
+
+/// A frozen view of a registry's contents at one instant. `ChainParams::validate`
+/// (RFC-0985 §C1.2) reads policy ids and strengths through this snapshot rather
+/// than through the live registry, so the validation is a pure function of its
+/// inputs.
+pub struct EpochRetentionPolicySnapshot {
+    policies: BTreeMap<EpochRetentionPolicyId, Arc<dyn EpochRetentionPolicy>>,
+}
+
+impl EpochRetentionPolicySnapshot {
+    /// Take a snapshot of the policies the registry holds now.
+    pub fn of(registry: &EpochRetentionPolicyRegistry) -> Self;
+
+    /// Resolve an id to the policy the snapshot froze, or `None`.
+    pub fn get(&self, id: EpochRetentionPolicyId) -> Option<Arc<dyn EpochRetentionPolicy>>;
 }
 
 /// Why registration or lookup refused. Each variant names the rule it enforces.
 pub enum RetentionRegistryError {
     /// §R4 rule 1: two behaviours under one id is an ambiguity, not a redundancy.
     DuplicatePolicy { id: EpochRetentionPolicyId },
-    /// §R4 rule 2: an extension-range id that can refuse an agreed write.
+    /// §R4 rule 2: an id in the reserved band `0x0005..=0x00FF` is not
+    /// registrable — it is neither canonical nor a third-party extension slot.
+    ReservedPolicyId { id: EpochRetentionPolicyId },
+    /// §R4 rule 3: an extension-range id that can refuse an agreed write.
     ExtensionCannotRefuse { id: EpochRetentionPolicyId },
     /// The id is not registered. See the note in §Error Handling.
     UnknownPolicy { id: EpochRetentionPolicyId },
@@ -581,18 +641,29 @@ pub enum RetentionRegistryError {
 pub enum RetentionSelectionError {
     /// The document names an id this registry does not hold.
     UnknownPolicy { id: EpochRetentionPolicyId },
-    /// §R5: the write would move a document to a policy of lower canonical
-    /// strength than the one it replaces. Under `DocumentNamed` this registry
-    /// raises it; under `ScopeMapped` the boundary raises it over RFC-0985
-    /// §C10.4's active mapping. Under `ChainFixed` the comparison is equal by
-    /// construction and no party raises it. Under `ScopeMapped` both ids are
-    /// the **resolved** policies, not the scopes.
+    /// §R5: the write would move a document to a canonical policy of lower
+    /// canonical strength than the canonical policy it replaces. Under
+    /// `DocumentNamed` this registry raises it; under `ScopeMapped` the
+    /// boundary raises it over RFC-0985 §C10.4's active mapping. Under
+    /// `ChainFixed` the comparison is equal by construction and no party
+    /// raises it. Under `ScopeMapped` both ids are the **resolved** policies,
+    /// not the scopes. Both ids are canonical and both strengths are canonical
+    /// `RetentionStrength` values; a selection that resolves to an extension
+    /// id is refused with `ExtensionPolicyNotSelectable`.
     RetentionDowngrade {
         from: EpochRetentionPolicyId,
         to: EpochRetentionPolicyId,
         from_strength: RetentionStrength,
         to_strength: RetentionStrength,
     },
+    /// RFC-0985 §C9.2: under `DocumentNamed` or `ScopeMapped` the resolved
+    /// selection is an extension-range id. No RFC reviewed that policy, so its
+    /// declared strength is not a canonical strength and no floor comparison
+    /// can evaluate it. Raised on every write, **whether or not a stored
+    /// predecessor exists**, by this registry under `DocumentNamed` and by the
+    /// storage boundary under `ScopeMapped`. It is not `RetentionDowngrade`,
+    /// because there is no canonical strength to report for either side.
+    ExtensionPolicyNotSelectable { policy: EpochRetentionPolicyId },
     /// §R4: the caller supplied a policy id that is not the id the document
     /// carries, so §R5's floor would compare a value the write did not
     /// authorise. Raised under `DocumentNamed` only — under `ChainFixed` and
@@ -603,6 +674,23 @@ pub enum RetentionSelectionError {
         supplied: EpochRetentionPolicyId,
         document: EpochRetentionPolicyId,
     },
+    /// §R6: a document's `retention_selection` is missing or has the wrong
+    /// shape for its regime (`None` under `ChainFixed`, `Some(Policy(_))`
+    /// under `DocumentNamed`, `Some(Scope(_))` under `ScopeMapped`).
+    InvalidSelection,
+    /// RFC-0985 §C1.3: the incoming document's resolved policy has lower
+    /// canonical `RetentionStrength` than the chain floor
+    /// `ChainParams.retention_policy`. Raised by this registry under
+    /// `DocumentNamed` (on every write, including a first write) and by the
+    /// storage boundary under `ScopeMapped` over the active mapping. Under
+    /// `ChainFixed` the comparison is vacuous by construction and no party
+    /// raises it.
+    BelowChainFloor {
+        policy: EpochRetentionPolicyId,
+        floor: EpochRetentionPolicyId,
+        policy_strength: RetentionStrength,
+        floor_strength: RetentionStrength,
+    },
 }
 ```
 
@@ -611,13 +699,18 @@ Registration MUST refuse:
 1. **A duplicate id**, even when the two policies are byte-identical. Two
    behaviours under one id is an ambiguity, not a redundancy. This mirrors
    `octo_ident::AlgorithmRegistry` and `GovernanceRegistry`.
-2. **An extension-range id that declares `EnforcementClass::Refuses`.**
+2. **A reserved-band id** — any id in `0x0005..=0x00FF`. The reserved band is
+   neither a canonical RFC allocation nor a third-party extension slot; a
+   policy registered there would be one no reader can allocate or reference.
+3. **An extension-range id that declares `EnforcementClass::Refuses`.**
 
-The second rule is the load-bearing one, and it is what makes this RFC more than
+The extension rule is the load-bearing one, and it is what makes this RFC more than
 a registry. It encodes the constraint `docs/architecture/design-principles.md` states under §Toolbox, not a single design: a behaviour
 that can refuse an agreed write must be evaluable from agreed state alone, and
 an extension-range id is not — a reader that does not know it refuses a write
-that a reader that does know it admits.
+that a reader that does know it admits. The reserved-band rule closes the
+neighbouring hole: a reserved id is not an allowed extension either, so it is
+refused whatever `EnforcementClass` it declares.
 
 **Failing closed is right for a type and wrong for an admission decision.**
 `docs/architecture/design-principles.md` §Extension over enumeration says old
@@ -819,6 +912,20 @@ now specified in RFC-0985 §C10.4.
 An implementation MUST NOT treat a successful `resolve_for_document` return as
 evidence that the floor was checked under `ScopeMapped`.
 
+**The chain floor applies in `DocumentNamed` and `ScopeMapped` and is enforced
+on every write.** RFC-0985 §C1.3 makes `ChainParams.retention_policy` the floor
+a document may not go below in those two regimes. The comparison is on
+`RetentionStrength` between the incoming document's resolved policy and the
+chain floor, and it applies to a **first write** as well (`stored = None`): the
+floor does not depend on the document being replaced. Under `DocumentNamed` the
+registry enforces it in `resolve_for_document`, which receives
+`chain_floor_policy_id` as an input, and refuses a below-floor incoming policy
+with `RetentionSelectionError::BelowChainFloor`. Under `ScopeMapped` the
+**boundary** enforces it over RFC-0985 §C10.4's active mapping and refuses with
+`BelowChainFloor`, as it does for the downgrade floor; the registry is not the
+enforcement point there. Under `ChainFixed` the floor is the chain's own policy,
+the comparison is equal by construction, and no party raises it.
+
 **What the floor compares under `ScopeMapped`.** The comparator is
 `RetentionStrength` over **the policy the scope resolves to** — the comparator
 this section already declares, and the one it forbids deriving from the id. The
@@ -843,11 +950,11 @@ through the same method, so the claim is part of the trait rather than a side
 table. RFC-0985 §C9 resolves what that claim is worth, and it is three rules
 rather than one:
 
-| Rule | What it says                                                                                                                                                                                                                                                                                                               |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| C9.1 | An extension id has **no canonical strength**. The floor compares canonical strengths only.                                                                                                                                                                                                                                |
-| C9.2 | Moving **to** an extension id from a canonical policy that declares `Refuses` is refused as a downgrade, whatever the extension declares, in the regimes where a document chooses its own policy. An unreviewed claim cannot raise a floor. Under `ChainFixed` no party refuses it, and RFC-0985 §C9.2.1 states that case. |
-| C9.3 | Moving **from** an extension id **to** a canonical one is always permitted. The floor constrains weakening, not strengthening.                                                                                                                                                                                             |
+| Rule | What it says                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| C9.1 | An extension id has **no canonical strength**. The floor compares canonical strengths only.                                                                                                                                                                                                                                                                                                                                                    |
+| C9.2 | Moving **to** an extension id is refused with `RetentionSelectionError::ExtensionPolicyNotSelectable`, whatever the extension declares, in the regimes where a document chooses its own policy — whether or not there is a stored predecessor. An unreviewed claim cannot raise a floor. Under `ChainFixed` no party raises the per-write refusal; RFC-0985 §C1.2 refuses the chain's own configuration instead, and §C9.2.1 states that case. |
+| C9.3 | Moving **from** an extension id **to** a canonical one is always permitted. The floor constrains weakening, not strengthening.                                                                                                                                                                                                                                                                                                                 |
 
 C9.3 is the rule an earlier revision of this section omitted, and its absence
 made the floor asymmetric in the wrong direction: read without it, R5 appears to
@@ -871,14 +978,98 @@ accepted.
 
 ### R6 — the interaction with RFC-0983's signed body
 
-Under `DocumentNamed` and `ScopeMapped`, the named id or scope is a document
-field, so it MUST be covered by RFC-0983's `document_body`. RFC-0983 states that
-its document-level vector is outstanding and that its encoding covers every field
-of the document; **this RFC adds a field to that list**, and RFC-0983's
-outstanding vector grows accordingly. A field the body omits is a field an
-attacker may alter without invalidating the proof.
+The retention selection and the document-carried high-water state are fields of
+`DidDocument`, so they MUST be covered by RFC-0983's `document_body`. RFC-0983
+states that its document-level vector is outstanding and that its encoding
+covers every field of the document; **this RFC adds two fields at declaration
+indices 6 and 7**, and RFC-0983's outstanding vector grows accordingly. A field
+the body omits is a field an attacker may alter without invalidating the proof.
 
-Under `ChainFixed`, no field is added and RFC-0983's body is unchanged.
+```rust
+/// How the document names its retention policy. The regime decides which
+/// variant is legal (§R6).
+pub enum RetentionSelection {
+    /// The id the document names under `DocumentNamed`.
+    Policy(EpochRetentionPolicyId),
+    /// The scope the document names under `ScopeMapped`.
+    Scope(ScopeId),
+}
+
+/// One purpose's high-water epoch on the document, for
+/// `DOCUMENT_HIGH_WATER`.
+pub struct RetentionHighWater {
+    /// The RFC-0979 purpose tag, e.g. `"envelope-sign"`.
+    pub purpose: String,
+    /// The highest epoch observed for this purpose.
+    pub high_epoch: u64,
+}
+
+/// The storage boundary's record of a mark returned by
+/// `EpochAdmission::AdmittedWithMark`. Stored beside the document row,
+/// outside the signed document: a mark is a report, not signed state, so it
+/// cannot be injected after signing into `document_body`.
+pub struct RetentionMarkRecord {
+    /// The identity the mark is about, in the RFC-0010 canonical DID form.
+    pub identity: String,
+    /// The mark the policy returned.
+    pub mark: RetentionMark,
+}
+```
+
+**The two new `document_body` fields.** Field index 6 is
+`retention_selection: Option<RetentionSelection>` and field index 7 is
+`retention_high_water: Vec<RetentionHighWater>`. RFC-0126's field-id rule,
+`Option` rule and `DVEC` rule determine their bytes:
+
+| Field index | Field                  | DCS encoding                                                                                                                                                                              |
+| ----------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `6`         | `retention_selection`  | `Option`: `0x00` for `None`; `0x01 ‖ tag ‖ payload` for `Some`, where `Policy = 1` carries the `u16` big-endian policy id and `Scope = 2` carries the `ScopeId` struct of the table below |
+| `7`         | `retention_high_water` | `DVEC`: `u32_be(count)` then each `RetentionHighWater` as the struct below in ascending `purpose` UTF-8 byte order                                                                        |
+
+**The enum tags and field-id tables.** They are part of the signed preimage and
+MUST NOT be chosen by the implementation.
+
+| Type                  | Field        | Field id | DCS encoding                                                                                                                     |
+| --------------------- | ------------ | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `ScopeId`             | `kind`       | `1`      | `u16` — `ScopeKind`'s inner value, big-endian                                                                                    |
+| `ScopeId`             | `subject`    | `2`      | BYTES — `u32_be(32)` then the 32 bytes                                                                                           |
+| `RetentionHighWater`  | `purpose`    | `1`      | STRING — UTF-8, `u32_be` byte-length prefix                                                                                      |
+| `RetentionHighWater`  | `high_epoch` | `2`      | `u64` — big-endian, 8 bytes                                                                                                      |
+| `RetentionMark`       | `epoch`      | `1`      | `u64` — big-endian, 8 bytes                                                                                                      |
+| `RetentionMark`       | `gap`        | `2`      | enum — `1`-byte tag, empty payload: `EvictedEpochReuse = 1`, `RecordLoss = 2`, `HolderMisreporting = 3`, `WholeChainRewrite = 4` |
+| `RetentionMarkRecord` | `identity`   | `1`      | STRING — UTF-8, `u32_be` byte-length prefix                                                                                      |
+| `RetentionMarkRecord` | `mark`       | `2`      | the `RetentionMark` struct above                                                                                                 |
+
+`RetentionSelection` is a fieldless-payload enum with one-byte tags:
+`Policy = 1`, `Scope = 2`.
+
+**Which regime requires which shape.**
+
+| Regime          | `retention_selection`                                                             | `retention_high_water`                                                                                                                                   |
+| --------------- | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ChainFixed`    | MUST be `None`                                                                    | the document-carried high-water state when the policy in force is `DOCUMENT_HIGH_WATER` or a wrapper delegating to it; otherwise MUST be an empty `DVEC` |
+| `DocumentNamed` | MUST be `Some(RetentionSelection::Policy(id))`, matching the document's signed id | the document-carried high-water state when the policy in force is `DOCUMENT_HIGH_WATER` or a wrapper delegating to it; otherwise MUST be an empty `DVEC` |
+| `ScopeMapped`   | MUST be `Some(RetentionSelection::Scope(scope))`                                  | the document-carried high-water state when the policy in force is `DOCUMENT_HIGH_WATER` or a wrapper delegating to it; otherwise MUST be an empty `DVEC` |
+
+A document whose selection is missing or has the wrong shape for its regime is
+refused with `RetentionSelectionError::InvalidSelection` (§R4). The two fields
+are present in the encoding in every regime (as `None` / an empty `DVEC` when
+unused), so `document_body` always carries fields `0` through `7`.
+
+**The document-carried high-water state.** `DOCUMENT_HIGH_WATER` reads and
+writes `retention_high_water` under every regime, including `ChainFixed` when
+that is the chain's policy; the regime does not require the field to be empty
+in that case. Its entries MUST hold at most one per purpose
+and MUST be ascending by the UTF-8 bytes of `purpose`; a stored or incoming
+vector that is unsorted or repeats a purpose is refused with
+`EpochRetentionError::Indeterminate { reason: "high-water malformed" }`. For
+each entry `DOCUMENT_HIGH_WATER` compares the incoming method epochs for that purpose
+against `high_epoch`; a write that would lower an entry is refused with
+`EpochRetentionError::EpochEvicted { epoch }`. The policy's `admit` MUST NOT
+mutate the document: the incoming document is signed by its holder and the
+high-water field is part of the signed body the holder sets.
+`AdmittedWithMark`'s mark is carried in a `RetentionMarkRecord` stored beside the
+document row without altering `document_body`.
 
 ### Determinism Requirements
 
@@ -905,25 +1096,33 @@ clock would make two readers disagree for reasons no entry explains.
 
 ### Error Handling
 
-| Condition                              | Refusal                                                                                           | Fail-closed? |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------ |
-| duplicate id                           | `RetentionRegistryError::DuplicatePolicy`                                                         | yes          |
-| extension-range id declaring `Refuses` | `RetentionRegistryError::ExtensionCannotRefuse`                                                   | yes          |
-| id not registered                      | `RetentionRegistryError::UnknownPolicy`, or `RetentionSelectionError::UnknownPolicy` at selection | yes          |
-| a rule violated by the admission input | the policy's own `EpochRetentionError`                                                            | yes          |
-| a downgrade under `DocumentNamed`      | `RetentionSelectionError::RetentionDowngrade`                                                     | yes          |
-| a downgrade under `ScopeMapped`        | `RetentionSelectionError::RetentionDowngrade`, raised by the boundary                             | yes          |
+| Condition                                                             | Refusal                                                                                                                | Fail-closed? |
+| --------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------ |
+| duplicate id                                                          | `RetentionRegistryError::DuplicatePolicy`                                                                              | yes          |
+| reserved-band id                                                      | `RetentionRegistryError::ReservedPolicyId`                                                                             | yes          |
+| extension-range id declaring `Refuses`                                | `RetentionRegistryError::ExtensionCannotRefuse`                                                                        | yes          |
+| id not registered                                                     | `RetentionRegistryError::UnknownPolicy`, or `RetentionSelectionError::UnknownPolicy` at selection                      | yes          |
+| a rule violated by the admission input                                | the policy's own `EpochRetentionError`                                                                                 | yes          |
+| document selection missing or wrong-shaped for its regime             | `RetentionSelectionError::InvalidSelection`                                                                            | yes          |
+| a canonical downgrade under `DocumentNamed`                           | `RetentionSelectionError::RetentionDowngrade`                                                                          | yes          |
+| a canonical downgrade under `ScopeMapped`                             | `RetentionSelectionError::RetentionDowngrade`, raised by the boundary                                                  | yes          |
+| an extension id selected under `DocumentNamed` or `ScopeMapped`       | `RetentionSelectionError::ExtensionPolicyNotSelectable` (registry under `DocumentNamed`, boundary under `ScopeMapped`) | yes          |
+| a policy below the chain floor under `DocumentNamed` or `ScopeMapped` | `RetentionSelectionError::BelowChainFloor` (registry under `DocumentNamed`, boundary under `ScopeMapped`)              | yes          |
 
 **Two error surfaces, because there are two decisions.** Registration fails with
 `RetentionRegistryError` and cannot be reached from a write. Selection fails with
-`RetentionSelectionError` and is reached on every write under `DocumentNamed`
-and `ScopeMapped`. An implementation MUST NOT collapse them into one type: a
+`RetentionSelectionError` and is reached on every write: the §R6 shape check
+applies in every regime, and the downgrade and chain-floor comparisons apply
+under `DocumentNamed` and `ScopeMapped`. An implementation MUST NOT collapse them into one type: a
 caller that cannot tell a registration refusal from a selection refusal cannot
 tell a misconfiguration from a rejected write.
 
 `RetentionDowngrade` carries both ids **and both strengths**, so an operator
 reading the refusal sees which policy was replaced and by what, rather than
-having to resolve two ids to learn why.
+having to resolve two ids to learn why. `ExtensionPolicyNotSelectable` carries
+only the offending id, because an extension declares no canonical strength for a
+floor comparison to report (RFC-0985 §C9.1), and it is raised whether or not a
+stored predecessor exists.
 
 `UnknownPolicy` deserves a note. It is the correct refusal and it is **still a
 divergence** if another reader knows the id — which is why §R4 forbids an
@@ -1055,6 +1254,8 @@ allocates against and the part a reviewer checks:
 | --------- | -------------------- | ------------ |
 | canonical | `Refuses`            | accepted     |
 | canonical | `ReportsOnly`        | accepted     |
+| reserved  | `ReportsOnly`        | **refused**  |
+| reserved  | `Refuses`            | **refused**  |
 | extension | `ReportsOnly`        | accepted     |
 | extension | `Refuses`            | **refused**  |
 
@@ -1083,7 +1284,7 @@ nothing.
 1. `EpochRetentionPolicyId` with its band predicates.
 2. `EpochRetentionPolicy`, `EnforcementClass`, `RetentionGap`,
    `EpochAdmissionInput`, `EpochAdmission`, `EpochRetentionError`.
-3. `EpochRetentionPolicyRegistry` with both registration refusals.
+3. `EpochRetentionPolicyRegistry` with the three registration refusals.
 4. The four canonical policies.
 5. `register` resolving the policy through the chain's regime.
 
@@ -1098,12 +1299,12 @@ nothing.
 
 ## Key Files to Modify
 
-| File                                            | Change                                                                 |
-| ----------------------------------------------- | ---------------------------------------------------------------------- |
-| `crates/octo-ident/src/registry.rs`             | `register` resolves the policy; the new error variants                 |
-| `crates/octo-ident-storage/src/did_registry.rs` | the boundary applies the resolved policy                               |
-| a new module in `octo-ident`                    | the id, the trait, the registry, the canonical policies                |
-| RFC-0983's `document_body` field list           | grows by §R6's field under the document-named and scope-mapped regimes |
+| File                                            | Change                                                      |
+| ----------------------------------------------- | ----------------------------------------------------------- |
+| `crates/octo-ident/src/registry.rs`             | `register` resolves the policy; the new error variants      |
+| `crates/octo-ident-storage/src/did_registry.rs` | the boundary applies the resolved policy                    |
+| a new module in `octo-ident`                    | the id, the trait, the registry, the canonical policies     |
+| RFC-0983's `document_body` field list           | grows by §R6's two fields (indices 6 and 7) in every regime |
 
 ## Future Work
 
@@ -1156,9 +1357,9 @@ written, so a downgrade does not erase what precedes it.
 **Q3 — may an extension policy declare strength? Answered: it may declare, and
 the floor does not honour it.** RFC-0985 §C9 specifies that an extension id has
 no canonical strength, that the floor compares canonical strengths only, and
-that moving from a canonical refusing policy to an extension id is refused as a
-downgrade whatever the extension claims, in the regimes where a document chooses
-its own policy. It also specifies the direction this
+that a document naming an extension id is refused whatever the
+extension claims, in the regimes where a document chooses its own policy —
+whether or not it has a stored predecessor. It also specifies the direction this
 question did not ask about: moving **from** an extension id **to** a canonical
 one is always permitted, because the floor constrains weakening and not
 strengthening. A document that once named an extension policy is therefore never
@@ -1181,6 +1382,8 @@ already applies to policy ids.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.3.12  | 2026-12-16 | (Current) **Round-2 review findings are closed.** §R2's `admit` contract now binds `Indeterminate` to both `EnforcementClass` values and states that `ReportsOnly` never refuses an evaluated write, so the class declaration and the undecidable-input rule no longer contradict each other. §R4 adds `RetentionSelectionError::ExtensionPolicyNotSelectable { policy }` for a selection resolving to an extension id under `DocumentNamed` or `ScopeMapped`, raised on every write with or without a stored predecessor, so the first-write C9.2 refusal has a variant that needs no predecessor and no canonical strength; `RetentionDowngrade` is scoped to two canonical policies. §R6's regime table no longer requires `retention_high_water` to be empty under `ChainFixed`: the field is the document-carried state whenever `DOCUMENT_HIGH_WATER` is the policy in force, in every regime. the selection paragraph in §Error Handling states the shape check runs in every regime, §R4's heading and Phase 1 step say three registration refusals, and RFC-0985's round-2 fixes land alongside.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 0.3.11  | 2026-12-16 | **Round-1 review findings are closed.** §R2's `admit` MUST is corrected for the two `EnforcementClass` classes it contradicted: a `Refuses` policy returns `Err`, a `ReportsOnly` policy returns `AdmittedWithMark` rather than silently admitting a detected reuse, and the counter that no type declares is removed. §R4's registration refuses a reserved-band id with `ReservedPolicyId`, closing the band that lay outside the extension rule. `resolve_for_document` takes `regime`, `chain_floor_policy_id` and the selection shape §R6 requires, so `PolicyIdMismatch`, `InvalidSelection` and `BelowChainFloor` are reachable from the declared parameters; the chain floor of RFC-0985 §C1.3 is enforced under `DocumentNamed` by the registry and under `ScopeMapped` by the boundary on every write including a first write. §R6 pins the two document fields the body previously omitted: declaration indices 6 and 7, their DCS field ids, enum tags, `ScopeId` encoding, the `RetentionHighWater` table and the `RetentionMarkRecord` carrier for `AdmittedWithMark`. §Error Handling lists the new refusals, the registration truth table gains the reserved rows, and Design Goal G5 restates the unrepresentable-omission rule. The Status line is brought to the frontmatter's version, and RFC-0985's round-1 findings are fixed alongside.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 0.3.10  | 2026-12-11 | **The `Scope binding` row's downgrade risk is `mitigated`, not `none`.** The row names RFC-0985 §C10.4's carrier as the chain's configuration, and governance may publish a scope-to-policy binding that carries a weaker policy. The write-time floor refuses the write whose resolved policy would downgrade, so the risk is mitigated rather than absent. The sibling `Governance-mapped scope` row already said so, and two rows of one table gave different answers for one mechanism. Three sites that restate RFC-0985 §C9.2's refusal now carry the regimes where a document chooses its own policy: §R3's `strength()` doc comment, §R5's rules table, and Q3.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | 0.3.9   | 2026-12-11 | **§R5's floor is enforced in every regime where a document chooses its own policy, and the `ScopeMapped` gap is closed.** The v0.3.8 text declared the `ScopeMapped` floor unenforced and named the mission that would close it. That deferral is withdrawn: the mission was never filed, and `docs/BLUEPRINT.md` requires a gap to be closed by specifying the missing surface, not by pointing at work that does not exist. RFC-0985 §C10.4 now specifies the scope-to-policy mapping's carrier (`ChainParams.retention_scope_policy`), its authority (the chain's amendment path — root key, governance model, and `amendment_delay_epochs`) and its epoch binding (the active params at the current epoch, one read for both sides), so a boundary can enforce the floor. A scope absent from the mapping resolves to nothing and the write is refused. The withdrawal was also incomplete: seven sites still asserted the strength it withdrew. The §R4 doc comment, the `RetentionDowngrade` and `PolicyIdMismatch` docs, the Motivation table's scope rows, §Error Handling's downgrade row, §R5's downgrade paragraph, §Adversary Analysis's Decision 2 item 4 and Phase 2's item 6 now all state the floor per regime. `ChainFixed` remains vacuous by construction and is not a defect: the policy is the chain's and not the document's choice, and §C7.6 keeps every record written before a transition. A remaining §R2 citation to the registry's confinement is corrected to §R4.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | 0.3.8   | 2026-12-11 | **§R5's floor is enforced under `DocumentNamed` only, and the overclaim is withdrawn.** The v0.3.7 text said a boundary MUST enforce the floor under `ChainFixed` and `ScopeMapped`. That duty is unsatisfiable as written. Under `ChainFixed` both ids are the chain's, so the comparison is equal and can never refuse, and a boundary cannot repair it because §C3.1.1 makes `active` a function of the highest epoch at which it was resolved and requires a reader resolving a lower epoch to refuse rather than rewind - so the stored side cannot be resolved against the params in force at its own write. Under `ScopeMapped` the mapping the duty names has no carrier: RFC-0985's `ChainParams` carries no scope-to-policy field, §R4 confines this registry to the policy map, and §C10.3 defers the wiring to a mission that is not filed. §R5 now carries a per-regime table stating where the floor holds, where it is vacuous by construction, and where it applies and is unenforced. `ChainFixed`'s vacuity is not a defect: the policy is the chain's and not the document's choice, so the holder cannot weaken it, and §C7.6 keeps every record written before a transition. A rule refusing a chain-level weakening belongs at `amend_params` or `ChainParams` validation in RFC-0985, not at a per-write comparison here. `ScopeMapped` is declared as a residual with its specified solution named. An implementation MUST NOT treat a successful `resolve_for_document` return as evidence the floor was checked outside `DocumentNamed`. The registry confinement citation is corrected from §R2 to §R4, and two sites that said `ChainId` keys "the registry's rows" without naming which registry are qualified to `octo-ident`'s document rows.                                                                                                                                                                                        |
@@ -1233,11 +1436,11 @@ that is now an outstanding action rather than a rule that forbids it.
 
 ## Related RFCs
 
-| RFC      | Relationship                                                                                                                    |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| RFC-0985 | The configuration carrier: binds the regime to a chain at genesis, owns the ledger's authority, and answers this RFC's Q1 to Q5 |
-| RFC-0983 | The write path whose epoch rules this seam parametrizes; its E4 is what this RFC answers, and its `document_body` grows by §R6  |
-| RFC-0979 | The epoch discipline whose satisfiability depends on retention                                                                  |
-| RFC-0978 | The replicated apply contract whose divergence rule constrains what a refusing policy may be                                    |
-| RFC-0976 | Rule G7's mark-keep-report posture, which `MARK_AND_REPORT` adopts                                                              |
-| RFC-0010 | The `ChainId` namespace this RFC uses as its fixed root                                                                         |
+| RFC      | Relationship                                                                                                                                |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| RFC-0985 | The configuration carrier: binds the regime to a chain at genesis, owns the ledger's authority, and answers this RFC's Q1 to Q5             |
+| RFC-0983 | The write path whose epoch rules this seam parametrizes; its E4 is what this RFC answers, and its `document_body` grows by §R6's two fields |
+| RFC-0979 | The epoch discipline whose satisfiability depends on retention                                                                              |
+| RFC-0978 | The replicated apply contract whose divergence rule constrains what a refusing policy may be                                                |
+| RFC-0976 | Rule G7's mark-keep-report posture, which `MARK_AND_REPORT` adopts                                                                          |
+| RFC-0010 | The `ChainId` namespace this RFC uses as its fixed root                                                                                     |

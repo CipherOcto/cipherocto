@@ -2742,6 +2742,36 @@ KNOWN_LIMITS: list[tuple[str, object]] = [
             {"site": "rfcs/draft/z.md §Z", "reason": "Drift recorded in a document this round does not edit"}
         ),
     ),
+    (
+        "a correction is not swept into later prose that reasons from it - the validator reads the "
+        "record and not the document's later sections, so a claim corrected in its own section can "
+        "survive in Rationale, Error Handling or a table that cites it",
+        lambda r: r["claims"][0].__setitem__("measurement", "read the corrected section only"),
+    ),
+    (
+        "a struct's declared fields are not diffed against its DCS field-id table - the validator "
+        "does not parse the RFC code blocks, so a field added to a struct by an earlier revision and "
+        "omitted from the table passes unless the record names it",
+        lambda r: r["acceptance_test"] and r.__setitem__(
+            "acceptance_test", "checked the DCS field-id table against the struct declaration"
+        ),
+    ),
+    (
+        "a record's prose claim about the tooling is not checked against the tooling - the "
+        "validator reads symbols, quotes and structure, so a stale count or a false statement in "
+        "acceptance passes the gate",
+        lambda r: r.__setitem__(
+            "acceptance", "the self-test passes all 99 documented limits and every gate is green"
+        ),
+    ),
+    (
+        "a symbol's stated value is not checked against the table it cites - the validator checks "
+        "that the quoted sentence is present, not that a number or width in resolution agrees with "
+        "the cited source, so a wrong byte length passes the gate",
+        lambda r: r["cases"][0]["symbols"][0].__setitem__(
+            "resolution", "field 3 is a 0-byte constant with no entries"
+        ),
+    ),
 ]
 
 

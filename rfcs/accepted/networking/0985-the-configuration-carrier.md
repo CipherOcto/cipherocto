@@ -1,6 +1,6 @@
 ---
 title: "RFC-0985: The Configuration Carrier"
-status: Draft
+status: Accepted
 version: 0.3.5
 created: 2026-12-11
 updated: 2026-12-16
@@ -19,7 +19,7 @@ related:
 
 ## Status
 
-Draft (2026-12-16), v0.3.5.
+Accepted (2026-12-16), v0.3.5.
 
 ## Authors
 

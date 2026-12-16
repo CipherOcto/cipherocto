@@ -1,6 +1,6 @@
 ---
 title: "RFC-0984: The Epoch Retention Policy Seam"
-status: Draft
+status: Accepted
 version: 0.3.12
 created: 2026-12-10
 updated: 2026-12-16
@@ -18,7 +18,7 @@ related:
 
 ## Status
 
-Draft (2026-12-16), v0.3.12.
+Accepted (2026-12-16), v0.3.12.
 
 ## Authors
 

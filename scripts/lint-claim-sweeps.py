@@ -130,7 +130,7 @@ CLAIMS: list[Claim] = [
             "RFC-0985 §C11.1 withdrew 'every surveyed precedent refuses rather than "
             "defaults' and recorded Cosmos shipping DefaultGenesis. No site may assert it."
         ),
-        authoritative="rfcs/draft/networking/0985-the-configuration-carrier.md:1101-1122",
+        authoritative="rfcs/accepted/networking/0985-the-configuration-carrier.md:1101-1122",
         stale=[
             r"[Ee]very (surveyed )?precedent[^.\n]{0,80}refuses rather than defaults",
         ],
@@ -143,7 +143,7 @@ CLAIMS: list[Claim] = [
             "genesis omitting a regime is unrepresentable. UnconfiguredChain is the refusal "
             "for a chain with no ChainGenesis record at all."
         ),
-        authoritative="rfcs/draft/networking/0985-the-configuration-carrier.md:1133",
+        authoritative="rfcs/accepted/networking/0985-the-configuration-carrier.md:1133",
         stale=[
             r"genesis (that )?omits a regime",
             r"whose genesis material omits a regime",
@@ -160,7 +160,7 @@ CLAIMS: list[Claim] = [
             "register_in_chain ignores _chain_id, so chain-keying is an implementation "
             "property and not a trait guarantee."
         ),
-        authoritative="rfcs/draft/networking/0985-the-configuration-carrier.md:1199; crates/octo-ident/src/registry.rs:274-282",
+        authoritative="rfcs/accepted/networking/0985-the-configuration-carrier.md:1199; crates/octo-ident/src/registry.rs:274-282",
         stale=[
             r"`ChainId` already key the registry's rows",
             # The same claim restated in other words. A claim registry matches
@@ -198,7 +198,7 @@ CLAIMS: list[Claim] = [
             "RFC-0984 allocates the closed regime set. RFC-0985's enum claims to mirror "
             "that allocation while using a different spelling from RFC-0984's own table."
         ),
-        authoritative="rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md:527-529",
+        authoritative="rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:527-529",
         stale=[
             r"\bCHAIN_FIXED\b",
             r"\bDOCUMENT_NAMED\b",
@@ -218,7 +218,7 @@ CLAIMS: list[Claim] = [
             "octo-scope's is_canonical is 0x0001..=0x0004 and 0x0005..=0x00FF is reserved. "
             "RFC-0985 §C4 claims to follow that source and RFC-0984, then states a third band."
         ),
-        authoritative="crates/octo-scope/src/lib.rs:71-72; rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md:116",
+        authoritative="crates/octo-scope/src/lib.rs:71-72; rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:116",
         stale=[
             r"canonical `0x0001\.\.=0x00FF` allocated by RFC",
         ],

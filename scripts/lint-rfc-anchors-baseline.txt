@@ -121,7 +121,7 @@ adversary a6	missions/claimed/0871a-wallet-node.md:43
 adversary a6	missions/claimed/0871d-capability-issuer-node.md:40
 adversary a6	missions/claimed/0871e-paid-query-caveat.md:66
 adversary a7	missions/archived/completed/0871e-phase5c-1-cross-instance-drain.md:65
-adversary analysis's decision 2	rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md:1388
+adversary analysis's decision 2	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:1388
 adversary analysis): 5	missions/archived/completed/0957-a-capability-token-macaroon.md:137
 adversary analysis): 5	missions/claimed/0102-a-wallet-foundation.md:163
 adversary analysis: 5	missions/claimed/0959-a-ask-pricing-stoolap.md:222
@@ -516,8 +516,8 @@ error envelope (canonical	rfcs/accepted/process/0016-audit-receipt-api.md:176
 error handling's	CLAUDE.md:240
 error handling's	missions/open/0858b-layered-onion-cryptographic-remediation.md:1156
 error handling's	missions/open/0858b-layered-onion-cryptographic-remediation.md:2207
-error handling's	rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md:1388
-error handling's	rfcs/draft/networking/0985-the-configuration-carrier.md:2232
+error handling's	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:1388
+error handling's	rfcs/accepted/networking/0985-the-configuration-carrier.md:2232
 error handling); cli	rfcs/accepted/process/0011-f-mesh-operations.md:826
 error handling); no	missions/archived/completed/0011-a-audit-commands.md:291
 error handling; first	missions/archived/completed/0011-a-audit-commands.md:91
@@ -708,7 +708,7 @@ implementation reference → §implementation phases	rfcs/accepted/process/0009-
 implementation reference"	docs/07-developers/zk-capability-circuit-guide.md:284
 implementation reference'	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:232
 implicit assumptions audit's	missions/claimed/0975f-rfc-amendments.md:111
-implicit assumptions audit's	rfcs/draft/networking/0985-the-configuration-carrier.md:2232
+implicit assumptions audit's	rfcs/accepted/networking/0985-the-configuration-carrier.md:2232
 implicit assumptions audit: 8	missions/claimed/0959-a-ask-pricing-stoolap.md:223
 implicit assumptions audit; rfc-0855p-b §"implicit assumptions audit" (sister	rfcs/accepted/networking/0850p-a-whatsapp-auth-onboarding.md:800
 implicit assumptions ia-6	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:75

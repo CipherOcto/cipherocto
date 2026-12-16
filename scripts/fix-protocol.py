@@ -3665,11 +3665,11 @@ CITATION_FIXTURES: list[tuple[str, bool]] = [
     ),
     (
         "a heading anchor resolves to its own section",
-        "R4" in _section_index((REPO / "rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md").read_text()),
+        "R4" in _section_index((REPO / "rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md").read_text()),
     ),
     (
         "a numbered bold item resolves to its own section",
-        "C10.4" in _section_index((REPO / "rfcs/draft/networking/0985-the-configuration-carrier.md").read_text()),
+        "C10.4" in _section_index((REPO / "rfcs/accepted/networking/0985-the-configuration-carrier.md").read_text()),
     ),
     (
         "an anchor naming the second of two same-word sections resolves to the second",

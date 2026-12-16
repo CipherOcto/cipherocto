@@ -1,0 +1,744 @@
+id: 2026-12-15-0979-round1-status-and-census
+kind: mechanism
+object:
+  RFC-0979's R2, R7, Q1 census, Q5 producer scope and dependency rows after round 1 of the adversarial
+  review, plus the RFC-0979 claim gate that guards those claims.
+acceptance:
+  "In RFC-0979 v0.20.0 after round 1: R2 admits the third root-key use and R7 is restored because
+  RFC-0983 is Accepted; every status-dependent sentence in the body, open questions, dependency table,
+  Status line and frontmatter reflects that; Q1 states the census total of 20 resolved labels (13 absent,
+  7 present), captions the table as absent labels, and cites call sites; Q5 qualifies the registration
+  producer as the only non-test write-side producer and names the read-path constructors; the RFC-0977
+  row is the Propagation Model class-mapping reference; and the claim gate checks the status, census and
+  producer claims and exits 0. The post-PASS sweep also corrects the Q1 seed-row call line to 64, names
+  both workspace-external producers in Q5, and tightens the claim gate to reject declaration lines and
+  citation lines with neither a primitive call nor a label/domain identifier and added stale R2/R7 phrasings.
+  The fix-protocol validator records two further limits from the round-2 findings and its self-test passes
+  all 16."
+acceptance_test:
+  "Read each round-1 finding against the amended RFC-0979 and the primary sources: RFC-0983
+  frontmatter and §W10/Q6, RFC-0858 §4.1, RFC-0957-A2 D8, RFC-0977's Execution Class Mapping, crates/octo-network/src/{ocrypt/session.rs,ocrypt/mission.rs,mon/keys.rs,orr/session.rs},
+  crates/octo-ident-storage/src/did_registry.rs, crates/octo-ident/src/operational_key.rs and crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs.
+  Ran scripts/lint-rfc-0979-claims.py cleanly and re-ran scripts/fix-protocol.py check and verify-quotes.
+  After the round-2 PASS, re-read the low findings and ran the gate again: clean (17 checks). Ran scripts/fix-protocol.py
+  self-test: all 16 documented limits still hold."
+documents:
+  - rfcs/draft/networking/0979-operational-key-derivation.md
+  - scripts/lint-rfc-0979-claims.py
+  - scripts/fix-protocol.py
+cases:
+  - id: rfc-0983-acceptance-amends-r2-and-restores-r7
+    trigger: RFC-0983 is Accepted and a reader applies RFC-0979's R2 and R7 to the tree
+    rule:
+      R2 admits the third root-key use and R7 is restored, because RFC-0983 §W10 and Q6 require both
+      on acceptance
+    scope:
+      R2's permitted uses, R7's publication-before-signing requirement, and every status-dependent
+      sentence in the body, open questions and dependency table
+    symbols:
+      - symbol: R2's permitted uses of the root key
+        kind: predicate
+        resolves_to: decision
+        resolution:
+          "three uses: derive operational keys, sign rotation and revocation linkage, and authorize
+          a document-content write under RFC-0983"
+        authority: RFC-0979 §Requirements
+        authority_quote:
+          "Its uses are limited to three: deriving operational keys, signing rotation and revocation
+          linkage, and authorizing a document-content write under RFC-0983"
+      - symbol: R7's publication-before-signing requirement
+        kind: construction
+        resolves_to: decision
+        resolution:
+          an identity MUST publish an operational key as a verification method and the root key
+          MUST authorize the publication before the key signs
+        authority: RFC-0979 §Requirements
+        authority_quote:
+          An identity MUST publish an operational key as a verification method in its DID document
+          before that key is used to sign
+      - symbol: RFC-0983's on-acceptance amendment condition
+        kind: predicate
+        resolves_to: decision
+        resolution: RFC-0983 acceptance requires R2 to admit the third use and R7 to be restored
+        authority: RFC-0983 §Requirements
+        authority_quote: On acceptance, R2 must be amended to admit the third use and R7 must be restored
+  - id: q1-census-scope-and-call-sites
+    trigger: a verifier re-derives the Q1 census of labels passed as salt to the RFC-0853 primitive
+    rule:
+      Q1 states 20 resolved labels total, 13 absent and 7 present, captions the table as the absent
+      labels, and cites call-site lines rather than declarations
+    scope: Q1's census table and accompanying prose in §Open Questions
+    symbols:
+      - symbol: the total of resolved labels passed as salt
+        kind: predicate
+        resolves_to: value
+        resolution: "20 resolved labels: 13 absent from RFC-0858 §4.1's table and 7 present in it"
+        authority: RFC-0979 §Open Questions
+        authority_quote:
+          "Non-test code passes 20 resolved labels as the salt to the primitive: 13 absent
+          from RFC-0858 §4.1's table"
+      - symbol: the seven labels already in RFC-0858 §4.1's table
+        kind: construction
+        resolves_to: reference
+        resolution: the ocrypt:onion:v2 family reached through orr::session::derive
+        authority: crates/octo-network/src/orr/session.rs
+        authority_quote: 'pub const LABEL_SESSION: &str = "ocrypt:onion:v2:session";'
+  - id: q5-producer-qualified-as-write-side
+    trigger: a reader checks whether RegisterRequest::document is the only non-test DidDocument producer
+    rule:
+      it is the only non-test write-side producer; the storage read paths also construct documents and
+      write none
+    scope: Q5's producer sentence in §Open Questions
+    symbols:
+      - symbol: the storage read-path constructors
+        kind: construction
+        resolves_to: reference
+        resolution:
+          resolve, list and resolve_in_chain in StoolapDidRegistry construct DidDocument but write
+          none
+        authority: RFC-0979 §Open Questions
+        authority_quote:
+          the storage read paths resolve, list and resolve_in_chain in StoolapDidRegistry also
+          construct documents, but write none
+      - symbol: the producer qualifier
+        kind: predicate
+        resolves_to: decision
+        resolution: the only non-test write-side DidDocument producer in the workspace
+        authority: RFC-0979 §Open Questions
+        authority_quote: the only non-test write-side DidDocument producer in the workspace
+  - id: rfc-0977-row-attributed-as-class-mapping-reference
+    trigger: a reader checks what RFC-0979's dependency table attributes to RFC-0977
+    rule:
+      RFC-0977 is the Propagation Model and its §RFC-0008 Execution Class Mapping is the class-mapping
+      reference, not the source of the key-history reclassification
+    scope: the RFC-0977 row of §Dependencies and Related RFCs
+    symbols:
+      - symbol: the RFC-0977 dependency row
+        kind: predicate
+        resolves_to: decision
+        resolution:
+          RFC-0977 is the Propagation Model; its §RFC-0008 Execution Class Mapping is the class-mapping
+          reference
+        authority: RFC-0979 §Dependencies and Related RFCs
+        authority_quote:
+          The Propagation Model; its §RFC-0008 Execution Class Mapping is the class-mapping
+          reference
+      - symbol: RFC-0977's class-mapping section
+        kind: construction
+        resolves_to: reference
+        resolution: RFC-0977 carries an RFC-0008 Execution Class Mapping table
+        authority: RFC-0977 §RFC-0008 Execution Class Mapping
+        authority_quote:
+          the order and the result are determined by the writer's LSN; two peers applying the
+          same entry agree
+closure:
+  universe:
+    The changed sections of RFC-0979 plus the dependent and source locations the fix was checked
+    against.
+  derivation:
+    Read every ATX heading section of the target document from its frontmatter through the version
+    table, screened each for statements about RFC-0983 acceptance, withdrawal of the publication requirement,
+    the label census, the DidDocument producer claim, the dependency attributions and version metadata,
+    re-derived cited source lines by reading the named files, and checked the claim gate and the fix-protocol
+    validator. Yielded the changed sections listed in members plus the dependent and source locations
+    listed in non_members.
+  result:
+    "8 changed RFC-0979 sections (six content sections plus Status and frontmatter) and 10 external
+    locations: the claim-gate and fix-protocol scripts, seven Drift sites left unedited (including RFC-0983
+    §W10/Q6) and one Meta review-artifact site."
+  members:
+    - rfcs/draft/networking/0979-operational-key-derivation.md §Requirements
+    - rfcs/draft/networking/0979-operational-key-derivation.md §Security Considerations
+    - rfcs/draft/networking/0979-operational-key-derivation.md §Where the derivation is called
+    - rfcs/draft/networking/0979-operational-key-derivation.md §Dependencies and Related RFCs
+    - rfcs/draft/networking/0979-operational-key-derivation.md §Open Questions
+    - rfcs/draft/networking/0979-operational-key-derivation.md §Version History
+    - rfcs/draft/networking/0979-operational-key-derivation.md §Status
+    - rfcs/draft/networking/0979-operational-key-derivation.md §Frontmatter
+  count: 8
+  derivation_output:
+    - rfcs/draft/networking/0979-operational-key-derivation.md §Requirements
+    - rfcs/draft/networking/0979-operational-key-derivation.md §Security Considerations
+    - rfcs/draft/networking/0979-operational-key-derivation.md §Where the derivation is called
+    - rfcs/draft/networking/0979-operational-key-derivation.md §Dependencies and Related RFCs
+    - rfcs/draft/networking/0979-operational-key-derivation.md §Open Questions
+    - rfcs/draft/networking/0979-operational-key-derivation.md §Version History
+    - rfcs/draft/networking/0979-operational-key-derivation.md §Status
+    - rfcs/draft/networking/0979-operational-key-derivation.md §Frontmatter
+    - scripts/lint-rfc-0979-claims.py
+    - missions/open/0979-operational-key-derivation.md §R3's home is the DID document
+    - crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs
+    - crates/octo-ident/src/operational_key.rs
+    - rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md
+    - docs/research/2026-12-11-genesis-configuration-and-governance-amendment-precedents.md
+    - missions/open/nothing-bounds-revocation-growth-and-a-stolen-revoker-key-revokes-forever.md
+    - scripts/fix-protocol.py
+    - rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md §W10 and Q6
+    - docs/reviews/2026-12-11-new-drafts-adversarial-review-r2.md
+  non_members:
+    - location: scripts/lint-rfc-0979-claims.py
+      reason: changed outside the RFC; this is the claim-gate script, not a section of the RFC closure
+    - location: missions/open/0979-operational-key-derivation.md §R3's home is the DID document
+      reason: Drift in a mission outside this round's edit scope; recorded, not edited
+    - location: crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs
+      reason: Drift in test documentation outside this round's edit scope; recorded, not edited
+    - location: crates/octo-ident/src/operational_key.rs
+      reason: Drift in source documentation outside this round's edit scope; recorded, not edited
+    - location: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md
+      reason: Drift in a sibling Draft outside this round's edit scope; recorded, not edited
+    - location: docs/research/2026-12-11-genesis-configuration-and-governance-amendment-precedents.md
+      reason: Drift in a research note outside this round's edit scope; recorded, not edited
+    - location: missions/open/nothing-bounds-revocation-growth-and-a-stolen-revoker-key-revokes-forever.md
+      reason: Drift in a mission outside this round's edit scope; recorded, not edited
+    - location: scripts/fix-protocol.py
+      reason: changed outside the RFC; the fix-protocol validator's documented-limits list
+    - location: rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md §W10 and Q6
+      reason: Drift in an Accepted RFC outside this round's edit scope; recorded in out_of_scope, not edited
+    - location: docs/reviews/2026-12-11-new-drafts-adversarial-review-r2.md
+      reason:
+        Meta review artifact outside this round's edit scope; the claim gate was corrected to skip
+        its header and other-RFC rows
+  layers:
+    - layer: R2 and R7's normative surface
+      binds: every implementer reading RFC-0979's requirements and RFC-0983's write contract
+      shared_mechanism: rfcs/draft/networking/0979-operational-key-derivation.md §Requirements
+    - layer: the RFC-0983 write boundary
+      binds: every document-content write implementation RFC-0983 governs
+      shared_mechanism: rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md §Requirements
+falsification:
+  - case: rfc-0983-acceptance-amends-r2-and-restores-r7
+    check: read RFC-0983's frontmatter status and §W10/Q6 against RFC-0979 R2 and R7
+    witness:
+      RFC-0983 is Accepted and §W10 says on acceptance R2 must admit the third use and R7 must be
+      restored; RFC-0979 still said R7 was withdrawn
+    outcome:
+      R2 for the third use and R7 restored; the claim gate now fails whenever RFC-0979's text contradicts
+      an Accepted RFC-0983
+  - case: q1-census-scope-and-call-sites
+    check: re-derived the non-test labels passed as salt and counted the census table rows
+    witness:
+      the caption claimed every resolved label while the table printed 13 absent rows and omitted
+      the 7 present onion-v2 labels; cited lines were constant declarations
+    outcome:
+      caption names the absent labels, states 20 = 13 + 7, and cites call-site lines; the gate re-checks
+      row count and call-site lines
+  - case: q5-producer-qualified-as-write-side
+    check: read did_registry.rs for DidDocument constructors outside resolve and list
+    witness:
+      resolve, list and resolve_in_chain each construct DidDocument while the RFC called RegisterRequest::document
+      the only non-test producer
+    outcome:
+      Q5 names the read-path constructors and qualifies the registration producer as write-side;
+      the gate checks the qualifier and the read-path symbols
+  - case: rfc-0977-row-attributed-as-class-mapping-reference
+    check: read RFC-0977's headings and class mapping and RFC-0957-A2 D8 against RFC-0979's dependency row
+    witness:
+      RFC-0977 has no key-history reclassification; the D8 row carries it while RFC-0977 carries
+      the execution-class mapping
+    outcome: the row now names RFC-0977 as the Propagation Model and its class-mapping reference
+claims:
+  - claim:
+      RFC-0983 is Accepted and its §W10/Q6 require R2 to admit the third root-key use and R7 to be
+      restored
+    document: rfcs/draft/networking/0979-operational-key-derivation.md
+    authority: rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md
+    authority_quote: On acceptance, R2 must be amended to admit the third use and R7 must be restored
+    document_quote: RFC-0983 is now Accepted and specifies that artifact
+    measurement: read RFC-0983 frontmatter (status Accepted) and §W10/Q6, and RFC-0979 R2/R7
+  - claim:
+      "Non-test code passes 20 resolved labels as salt: 13 absent from RFC-0858 §4.1's table and 7
+      present"
+    document: rfcs/draft/networking/0979-operational-key-derivation.md
+    authority: crates/octo-network/src/orr/session.rs
+    authority_quote: 'pub const LABEL_SESSION: &str = "ocrypt:onion:v2:session";'
+    document_quote: Non-test code passes 20 resolved labels as the salt to the primitive
+    measurement:
+      "re-derived the Q1 label census from hkdf_blake3 non-test call sites: 20 resolved labels,
+      13 absent and 7 onion-v2 labels present"
+  - claim:
+      RegisterRequest::document() is the only non-test write-side DidDocument producer in the workspace;
+      resolve, list and resolve_in_chain construct documents but write none
+    document: rfcs/draft/networking/0979-operational-key-derivation.md
+    authority: crates/octo-ident-storage/src/did_registry.rs
+    authority_quote: "public_key: pk, revoked: false, service_endpoints,"
+    document_quote: it is the only non-test write-side DidDocument producer in the workspace
+    measurement: read did_registry.rs for DidDocument constructors and compared them with the Q5 sentence
+  - claim:
+      RFC-0977 is the Propagation Model and its §RFC-0008 Execution Class Mapping is the class-mapping
+      reference
+    document: rfcs/draft/networking/0979-operational-key-derivation.md
+    authority: rfcs/accepted/networking/0977-the-propagation-model.md
+    authority_quote:
+      the order and the result are determined by the writer's LSN; two peers applying the
+      same entry agree
+    document_quote: The Propagation Model; its §RFC-0008 Execution Class Mapping is the class-mapping reference
+    measurement: read RFC-0977's class-mapping section and compared it with the dependency row
+  - claim:
+      The claim gate checks RFC-0983's status, the Q1 census scope and the Q5 producer qualifier and
+      skips table headers and other-RFC rows in its severity floor
+    document: scripts/lint-rfc-0979-claims.py
+    authority: scripts/lint-rfc-0979-claims.py
+    authority_quote: RFC-0983 is Accepted but RFC-0979 still says
+    document_quote: The claim gate previously had no check for this status-dependent claim
+    measurement: "read the added check functions and ran the gate: clean, exit 0"
+  - claim:
+      The fix-protocol validator documents that it does not read a dependent document's narration and
+      does not require an out-of-scope Drift site to appear in class_sweep
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: a dependent document's narration of the edited document is not read
+    document_quote: an out-of-scope site need not appear in class_sweep
+    measurement:
+      "read KNOWN_LIMITS and ran scripts/fix-protocol.py self-test: all 16 documented limits
+      still hold"
+  - claim:
+      Two DidDocument producers exist outside the workspace (ext_wallet.rs sets verification_methods
+      and lib.rs constructs one without methods), both register into an in-memory registry and are outside
+      members crates
+    document: rfcs/draft/networking/0979-operational-key-derivation.md
+    authority: experiments/octo-auth-spike/src/bin/ext_wallet.rs
+    authority_quote: let doc = DidDocument {
+    document_quote: Two producers exist outside the workspace
+    measurement:
+      "read experiments/octo-auth-spike/src/bin/ext_wallet.rs and src/lib.rs: both construct
+      a DidDocument, the first with verification_methods, and both register into InMemoryDidRegistry outside
+      the workspace"
+surface_added:
+  - surface: R2's third permitted root-key use
+    purpose:
+      authorizing a document-content write under RFC-0983 is permitted while signing enclosures remains
+      forbidden and the root stays cold
+    kind: other
+    bypass_attempted:
+      attempted to read the third use as permission for the root key to sign envelopes or
+      to authorize a write outside RFC-0983; R2 still forbids signing envelopes and confines the third use
+      to RFC-0983's document-content write
+  - surface: R7's restored publication-before-signing MUST
+    purpose:
+      an operational key is published and root-authorized before it signs, with RFC-0983's storage
+      boundary as the enforcement point
+    kind: must
+    party: an identity publishing an operational key
+    party_holds: its root key and its DID document's verification-method set
+    party_holds_object: the identity's DID document verification methods
+    bypass_attempted:
+      attempted to sign with an unpublished key and to publish through a local register
+      call that bypasses the storage boundary; R7 forbids signing before publication and names RFC-0983's
+      write contract as the only authorization path, while stating that surface is not yet implemented
+  - surface: Q5's write-side producer qualifier
+    purpose:
+      the claim about the only non-test registration producer is true of write-side producers while
+      read paths are acknowledged
+    kind: precondition
+    bypass_attempted:
+      attempted to read the sentence as covering every non-test DidDocument construction;
+      the read paths are named and the qualifier excludes them
+  - surface: Q1's absent-label caption and call-site column
+    purpose:
+      the table caption matches the 13 rows and the total of 20 resolved labels, and the cited lines
+      are call sites
+    kind: other
+    bypass_attempted:
+      attempted to re-derive the caption's scope and got 20 rather than 13; the caption
+      now says absent labels, states the total, and the gate re-checks the row count and call-site lines
+defect_class:
+  A present-tense claim about another RFC's status or another producer's scope survives a
+  change of that status or a re-read of the source, and a prior review finding is recorded but not applied.
+class_sweep:
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Open Questions
+    class: Substantive
+    method:
+      grep for RFC-0983, withdrawn, R7, Draft and artifact across the RFC and read every hit in its
+      enclosing section
+    finding:
+      R2, R7, Security Considerations, Where the derivation is called, Dependencies, Q4, Q7, Q10
+      and the collision sentences still reflected a Draft RFC-0983 and a withdrawn R7
+    disposition: superseded
+    disposition_note: the batch's own sweep sites name these changed sections
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Open Questions (Q1)
+    class: Substantive
+    method: re-read the census table and caption and re-derived the labels from source
+    finding:
+      the prior round's finding R2-0979-3 that the caption claims every resolved label but prints
+      only the absent 13 was never applied
+    disposition: superseded
+    disposition_note: Q1 is a member of this record's closure and is changed in this round
+  - site: missions/open/0979-operational-key-derivation.md §R3's home is the DID document
+    class: Drift
+    method: read the mission's status and R3 sections against RFC-0979 R3/Q2
+    finding:
+      the mission still says a retired epoch has nowhere to be retained and that its id names the
+      epoch
+    disposition: out_of_scope
+    disposition_note:
+      recorded as a Drift finding; a mission outside this RFC's edit scope is not edited
+      in this round
+  - site: crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs
+    class: Drift
+    method: read the test module header against RFC-0979 R3 and Q2
+    finding:
+      the test documentation repeats that the unit of revoked_at is undefined and that the id names
+      the epoch
+    disposition: out_of_scope
+    disposition_note:
+      recorded as a Drift finding; source comments outside this RFC's edit scope are not
+      edited in this round
+  - site: docs/reviews/2026-12-11-new-drafts-adversarial-review-r2.md
+    class: Meta
+    method: ran the claim gate and inspected the rows it flagged in the severity floor
+    finding:
+      the severity floor flagged a table header and an RFC-0985 summary row in a multi-RFC review
+      artifact, not RFC-0979 content
+    disposition: out_of_scope
+  - site: rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md §W10 and Q6
+    class: Drift
+    method: read RFC-0983 §W10/Q6 narration against RFC-0979's amended R2 and restored R7
+    finding:
+      RFC-0983 (Accepted) still narrates RFC-0979 R2 as conditioning the amendment on acceptance
+      and R7 as withdrawn, which RFC-0979 v0.20.0 no longer says
+    disposition: out_of_scope
+  - site: crates/octo-ident/src/operational_key.rs
+    class: Drift
+    method: read the module documentation against RFC-0979 R3
+    finding: the module still says there is nowhere to retain a retired epoch
+    disposition: out_of_scope
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md
+    class: Drift
+    method: read the cited lines against RFC-0979 R3
+    finding: the Draft sibling repeats that retired epochs have nowhere to be retained
+    disposition: out_of_scope
+  - site: docs/research/2026-12-11-genesis-configuration-and-governance-amendment-precedents.md
+    class: Drift
+    method: read the research note against RFC-0979 Q2
+    finding: the note still says RFC-0979 Q2 records the revoked_at unit as undefined
+    disposition: out_of_scope
+  - site: missions/open/nothing-bounds-revocation-growth-and-a-stolen-revoker-key-revokes-forever.md
+    class: Drift
+    method: read the mission's SCOPED section against RFC-0979 R3
+    finding: the mission still says a retired epoch has nowhere to be retained
+    disposition: out_of_scope
+conflicts_checked:
+  - rule: RFC-0983 §W10 and Q6 require RFC-0979's R2 to admit the third use and R7 to be restored on acceptance
+    verdict: compatible
+    counterexample:
+      attempted to read RFC-0983's acceptance as leaving RFC-0979's earlier conditional R2
+      and withdrawn R7 unchanged; §W10 states the amendment is required on acceptance and the RFC-0983 frontmatter
+      is Accepted
+  - rule: RFC-0858 §4.1 has two differently scoped obligation sentences
+    verdict: compatible
+    counterexample:
+      attempted to read the narrow sentence as making every labelled derivation conformant;
+      Q1 states the census under both readings and keeps the scope question undecided
+  - rule: R2 forbids using the root key to sign envelopes or per-session artifacts
+    verdict: compatible
+    counterexample:
+      attempted to classify authorizing a document-content write as signing an envelope or
+      response; the third use is confined to RFC-0983's document-content write and R2 still forbids traffic
+      signatures
+  - rule:
+      RFC-0957-A2 D8 states that consulting identity key history reclassifies the attribution path out
+      of class A
+    verdict: compatible
+    counterexample:
+      attempted to read RFC-0977 as the source of that statement; RFC-0977 has no such row
+      and D8 carries it, so the RFC-0977 dependency row now names the class-mapping reference only
+sweep_method:
+  Read the whole RFC section by section from frontmatter to version history, grepped the document
+  for RFC-0983, withdrawn, R7, Draft, artifact, census and producer, re-derived every cited source line
+  by reading the named files, and checked the dependent RFCs and the claim gate. Candidates were found
+  by reading the document and source, not by searching for the fix's wording.
+objects_touched:
+  - R2's permitted uses of the root key
+  - R7's publication-before-signing requirement
+  - the identity's DID document verification methods
+  - RFC-0983's status in RFC-0979
+  - the Q1 census scope and call-site column
+  - the Q5 DidDocument producer claim
+  - the RFC-0977 determinism attribution
+  - RFC-0979 version and status metadata
+  - the RFC-0979 claim gate
+  - R3's authorization and artifact statements
+  - the unchanged open questions on epoch unit and bounds
+  - the fix protocol's documented limits
+sweep:
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Requirements (R2)
+    asserts:
+      R2 permits two root-key uses and says the third is withdrawn because no artifact can carry
+      an authorization
+    method: read R2 in full and compared it with RFC-0983's Accepted status and §W10
+    object: R2's permitted uses of the root key
+    status: changed
+    rule_subject: R2's permitted root-key uses
+    qualifiers_present: "yes"
+    note:
+      R2 now lists three uses, admitting authorization of a document-content write under RFC-0983, and
+      says the artifact is specified but not yet implemented
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Requirements (R7)
+    asserts: R7 is withdrawn and does not mention RFC-0983
+    method: read R7 in full and compared it with RFC-0983 §W10 and Q6
+    object: the identity's DID document verification methods
+    status: changed
+    rule_subject: R7's publication-before-signing requirement
+    qualifiers_present: "yes"
+    note:
+      "R7 is restored: publication and root authorization are required before signing, with RFC-0983's
+      storage-boundary write contract as the enforcement point and the implementation gap stated"
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Security Considerations
+    asserts: R7 is withdrawn and the gap is open with no artifact
+    method: read the unpublished-key paragraph against the restored R7
+    object: R7's publication-before-signing requirement
+    status: changed
+    rule_subject: R7's publication-before-signing requirement
+    qualifiers_present: "yes"
+    note:
+      now says R7 is restored, RFC-0983 is Accepted and specifies the surface, and the surface is not
+      yet implemented in the tree
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Where the derivation is called
+    asserts: nothing in this RFC binds the public values because R7 is withdrawn
+    method: read the two-public-values and mission-carrier paragraphs
+    object: R7's publication-before-signing requirement
+    status: changed
+    rule_subject: R7's publication-before-signing requirement
+    qualifiers_present: "yes"
+    note:
+      now says R7 is restored and binds them through the document once RFC-0983's specified surface
+      lands, and says the surface is not yet implemented
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Dependencies and Related RFCs (RFC-0983)
+    asserts: RFC-0983 specifies a write path and closes Q5 and Q7
+    method: read the dependency rows and compared them with RFC-0983's Accepted status and §W10
+    object: RFC-0983's status in RFC-0979
+    status: changed
+    rule_subject: RFC-0983's status in the dependency table
+    qualifiers_present: "yes"
+    note: the row now says Accepted and names §W10's requirement that R2 admit the third use and R7 be restored
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Dependencies and Related RFCs (RFC-0977)
+    asserts: RFC-0977 attributes the key-history reclassification to RFC-0977 determinism classes
+    method: read RFC-0977's sections and RFC-0957-A2 D8 against the row
+    object: the RFC-0977 determinism attribution
+    status: changed
+    rule_subject: the RFC-0977 dependency attribution
+    qualifiers_present: "yes"
+    note:
+      corrected to the Propagation Model and its class-mapping reference; the reclassification is RFC-0957-A2
+      D8
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Open Questions (Q1)
+    asserts:
+      the census table is captioned every resolved label but prints only thirteen absent rows, and
+      its call-site column cites constant declarations
+    method:
+      re-derived the label census from the primitive's non-test call sites and checked every cited
+      line against source
+    object: the Q1 census scope and call-site column
+    status: changed
+    rule_subject: Q1's census scope
+    qualifiers_present: "yes"
+    note:
+      caption now says the labels absent from RFC-0858 §4.1's table, states 20 total (13 absent, 7 present),
+      and cites call-site lines
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Open Questions (Q4, Q7, Q10)
+    asserts: RFC-0983 is one of Three Drafts, R7 stays withdrawn, and the artifact does not exist
+    method: read Q4, Q7 and Q10 in full against RFC-0983's Accepted status and §W10/Q6
+    object: RFC-0983's status in RFC-0979
+    status: changed
+    rule_subject: RFC-0983's accepted status in the open questions
+    qualifiers_present: "yes"
+    note:
+      Q4 names RFC-0983 as Accepted and the other two as Drafts; Q7 and Q10 say R7 is restored on acceptance
+      while the write path is not yet implemented
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Open Questions (Q5)
+    asserts: RegisterRequest::document is the only non-test DidDocument producer in the workspace
+    method: read did_registry.rs for DidDocument constructors and compared the symbols with the sentence
+    object: the Q5 DidDocument producer claim
+    status: changed
+    rule_subject: Q5's producer scope
+    qualifiers_present: "yes"
+    note:
+      qualified as the only non-test write-side producer; resolve, list and resolve_in_chain are named
+      as read-path constructors
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Version History
+    asserts: v0.19.2 is the current revision
+    method: read the version table and checked the new v0.20.0 row is present and monotonic
+    object: RFC-0979 version and status metadata
+    status: changed
+    rule_subject: the version history row
+    qualifiers_present: n/a
+    note: a v0.20.0 row records this round's status amendment and census correction
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Status
+    asserts: the Status line says v0.19.1 while frontmatter says 0.19.2
+    method: read the Status line against frontmatter and the version table
+    object: RFC-0979 version and status metadata
+    status: changed
+    rule_subject: the Status revision pin
+    qualifiers_present: n/a
+    note: Status line now says Draft (2026-12-15), v0.20.0
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Frontmatter
+    asserts: frontmatter version 0.19.2 and updated 2026-12-11
+    method: read the frontmatter against the Status line and version table
+    object: RFC-0979 version and status metadata
+    status: changed
+    rule_subject: the frontmatter revision metadata
+    qualifiers_present: n/a
+    note: frontmatter now says version 0.20.0 and updated 2026-12-15
+  - site: scripts/lint-rfc-0979-claims.py
+    asserts:
+      the claim gate checks thirteen measured claims and grades all rows in review documents naming
+      RFC-0979
+    method: read the gate, added checks for the round's claims, and ran it
+    object: the RFC-0979 claim gate
+    status: changed
+    rule_subject: the RFC-0979 claim gate coverage
+    qualifiers_present: n/a
+    note:
+      added rfc-0983-status-matches, q1-census-scope and q5-producer-scope, and skipped header and other-RFC
+      summary rows in the severity floor; gate now exits 0 with 17 checks
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Summary
+    asserts: no status-dependent claim about RFC-0983, R7 or the census
+    method: read the section in full and checked for status-dependent and census claims
+    object: RFC-0983's status in RFC-0979
+    status: unchanged
+    rule_subject: no rule
+    qualifiers_present: n/a
+    note: "unchanged: no status-dependent claim about RFC-0983, R7 or the census"
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Motivation
+    asserts: no status-dependent claim about RFC-0983, R7 or the census
+    method: read the section in full and checked for status-dependent and census claims
+    object: RFC-0983's status in RFC-0979
+    status: unchanged
+    rule_subject: no rule
+    qualifiers_present: n/a
+    note: "unchanged: no status-dependent claim about RFC-0983, R7 or the census"
+  - site:
+      rfcs/draft/networking/0979-operational-key-derivation.md §Why this is a new RFC and not an amendment
+      to RFC-0858
+    asserts: the RFC-0858 scope argument and quote are unchanged
+    method: read the section in full and checked for status-dependent and census claims
+    object: RFC-0979 version and status metadata
+    status: unchanged
+    rule_subject: no rule
+    qualifiers_present: n/a
+    note: "unchanged: the RFC-0858 scope argument and quote are unchanged"
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Specification
+    asserts: the primitive and family sections state no RFC-0983 status or census claim
+    method: read the section in full and checked for status-dependent and census claims
+    object: RFC-0979 version and status metadata
+    status: unchanged
+    rule_subject: no rule
+    qualifiers_present: n/a
+    note: "unchanged: the primitive and family sections state no RFC-0983 status or census claim"
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §The primitive
+    asserts: the primitive recipe is unchanged and its vectors still recompute
+    method: read the section in full and checked for status-dependent and census claims
+    object: RFC-0979 version and status metadata
+    status: unchanged
+    rule_subject: no rule
+    qualifiers_present: n/a
+    note: "unchanged: the primitive recipe is unchanged and its vectors still recompute"
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §The family
+    asserts: the family table and seed statement are unchanged
+    method: read the section in full and checked for status-dependent and census claims
+    object: RFC-0979 version and status metadata
+    status: unchanged
+    rule_subject: no rule
+    qualifiers_present: n/a
+    note: "unchanged: the family table and seed statement are unchanged"
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §The purpose tag
+    asserts: the purpose tag encoding is unchanged
+    method: read the section in full and checked for status-dependent and census claims
+    object: RFC-0979 version and status metadata
+    status: unchanged
+    rule_subject: no rule
+    qualifiers_present: n/a
+    note: "unchanged: the purpose tag encoding is unchanged"
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Test Vectors
+    asserts: the three vectors are unchanged and recompute independently
+    method: read the section in full and checked for status-dependent and census claims
+    object: RFC-0979 version and status metadata
+    status: unchanged
+    rule_subject: no rule
+    qualifiers_present: n/a
+    note: "unchanged: the three vectors are unchanged and recompute independently"
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Authors
+    asserts: the metadata is unchanged
+    method: read the section in full and checked for status-dependent and census claims
+    object: RFC-0979 version and status metadata
+    status: unchanged
+    rule_subject: no rule
+    qualifiers_present: n/a
+    note: "unchanged: the metadata is unchanged"
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Maintainers
+    asserts: the metadata is unchanged
+    method: read the section in full and checked for status-dependent and census claims
+    object: RFC-0979 version and status metadata
+    status: unchanged
+    rule_subject: no rule
+    qualifiers_present: n/a
+    note: "unchanged: the metadata is unchanged"
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Requirements (R3)
+    asserts:
+      R3 says the tree lacks a producer and an authorization artifact, and that nothing authorizes
+      adding one
+    method: read the R3 authorization and artifact paragraphs against RFC-0983's Accepted status
+    object: R3's authorization and artifact statements
+    status: changed
+    rule_subject: R3's authorization statements
+    qualifiers_present: "yes"
+    note:
+      now says the authorization RFC-0983 specifies exists in specification but no tree path implements
+      it yet; no rule changed
+  - site: rfcs/draft/networking/0979-operational-key-derivation.md §Open Questions (Q2, Q3, Q6, Q8, Q9)
+    asserts:
+      the unchanged open questions state the revoked_at unit, bound, from_did conflict and overlay
+      domain
+    method:
+      read each unchanged open question in full and checked for the amended status, census and producer
+      claims
+    object: the unchanged open questions on epoch unit and bounds
+    status: unchanged
+    rule_subject: no rule
+    qualifiers_present: n/a
+    note:
+      "unchanged: none restates the amended RFC-0983 status, the Q1 census scope or the Q5 producer
+      claim"
+  - site: scripts/fix-protocol.py
+    asserts:
+      the validator documents fourteen limits and cannot see that an edit falsifies a dependent document's
+      narration or that an out-of-scope Drift site is absent from class_sweep
+    method: read KNOWN_LIMITS, added two limits from the round-2 findings, and ran the self-test
+    object: the fix protocol's documented limits
+    status: changed
+    rule_subject: the fix protocol's documented limits
+    qualifiers_present: n/a
+    note:
+      "two limits added: a dependent document's narration is not read; an out-of-scope site need not
+      appear in class_sweep; self-test reports all 16 limits still hold"
+out_of_scope:
+  - site: missions/open/0979-operational-key-derivation.md §R3's home is the DID document
+    reason: Drift outside this RFC; the mission is recorded and not edited in this round
+  - site: crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs
+    reason: Drift in test documentation outside this RFC; recorded and not edited
+  - site: crates/octo-ident/src/operational_key.rs
+    reason: Drift in source documentation outside this RFC; recorded and not edited
+  - site: rfcs/draft/networking/0984-the-epoch-retention-policy-seam.md
+    reason: Drift in a sibling Draft outside this RFC; recorded and not edited
+  - site: docs/research/2026-12-11-genesis-configuration-and-governance-amendment-precedents.md
+    reason: Drift in a research note outside this RFC; recorded and not edited
+  - site: missions/open/nothing-bounds-revocation-growth-and-a-stolen-revoker-key-revokes-forever.md
+    reason: Drift in a mission outside this RFC; recorded and not edited
+  - site: the tree's implementation of RFC-0983's write path
+    reason:
+      RFC-0983 is a specification and this review changes RFC text and its claim gate, not production
+      code
+  - site: docs/reviews/2026-12-11-new-drafts-adversarial-review-r2.md
+    reason:
+      a multi-RFC review artifact outside this round's edit scope; the claim gate was corrected to
+      skip header and other-RFC rows instead
+  - site: rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md §W10 and Q6
+    reason:
+      Drift in an Accepted RFC outside this round's edit scope; recorded here as the note naming what
+      must be corrected and where, not edited in the round that found it
+divergence:
+  answer: "no"
+  evidence:
+    No derivation, label, purpose tag, info construction or test vector changed; the three vectors
+    still recompute to the same seeds. R2 and R7 now follow RFC-0983's required amendment deterministically,
+    and the claim gate checks only textual/source claims.

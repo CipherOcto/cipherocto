@@ -2729,6 +2729,19 @@ KNOWN_LIMITS: list[tuple[str, object]] = [
             ),
         ),
     ),
+    (
+        "a dependent document's narration of the edited document is not read - the validator "
+        "cannot see that an edit makes an Accepted RFC's or a mission's present-tense sentence "
+        "false, so a record that swept only the edited document passes",
+        lambda r: r.__setitem__("sweep_method", "read only the edited document and ran the gates"),
+    ),
+    (
+        "an out-of-scope site need not appear in class_sweep - a Drift finding recorded only in "
+        "out_of_scope omits the class of the finding and the record still passes",
+        lambda r: r["out_of_scope"].append(
+            {"site": "rfcs/draft/z.md §Z", "reason": "Drift recorded in a document this round does not edit"}
+        ),
+    ),
 ]
 
 

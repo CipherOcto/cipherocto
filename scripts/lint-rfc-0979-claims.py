@@ -111,6 +111,8 @@ DERIVATION = ROOT / "crates/octo-ident/src/operational_key.rs"
 DERIVATION_MANIFEST = ROOT / "crates/octo-ident/Cargo.toml"
 SYNC_MANIFEST = ROOT / "octo-sync/Cargo.toml"
 RFC_0853 = ROOT / "rfcs/accepted/networking/0853-overlay-cryptography.md"
+RFC_0983 = ROOT / "rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md"
+DID_REGISTRY = ROOT / "crates/octo-ident-storage/src/did_registry.rs"
 COORDINATOR_SITE = ROOT / "crates/octo-identity-resolver-node/src/node.rs"
 RICH_DOCUMENT = ROOT / "crates/octo-ident/src/rich_document.rs"
 REGISTRY = ROOT / "crates/octo-ident/src/registry.rs"
@@ -700,6 +702,169 @@ def claim_coordinator_unwired(report: Report) -> None:
     )
 
 
+
+
+def claim_rfc0983_status(report: Report) -> None:
+    """RFC-0979's R2/R7 text tracks RFC-0983's actual status.
+
+    RFC-0983's acceptance requires RFC-0979 to admit the third root-key use
+    and restore R7 (RFC-0983 §W10, Q6). The claim gate previously had no
+    check for this status-dependent claim, so when the promotion landed,
+    RFC-0979 still called RFC-0983 a Draft and still said R7 was withdrawn.
+    That is the defect this check exists to catch.
+    """
+    accepted = re.search(r"^status:\s*(\w+)", read(RFC_0983)[:400], re.M)
+    if accepted is None:
+        report.cannot("rfc-0983-status-matches", "RFC-0983 frontmatter status not found")
+        return
+    status = accepted.group(1)
+    # Version-history rows record what earlier published revisions said; an
+    # earlier row stating that R7 was withdrawn is history, not a live claim.
+    body = read(RFC).split("## Version History", 1)[0]
+    rfc = re.sub(r"\s+", " ", body)
+    stale = [
+        "if RFC-0983 is accepted",
+        "R7 stays withdrawn",
+        "Both clauses are withdrawn",
+        "Three Drafts close the gap",
+        "Three Drafts",
+        "A Draft now specifies",
+        "limited to **two**",
+        "R7 — withdrawn",
+        "R7 is withdrawn",
+        "does not restore R7",
+    ]
+    if status == "Accepted":
+        for phrase in stale:
+            if phrase in rfc:
+                report.fail(
+                    "rfc-0983-status-matches",
+                    f"RFC-0983 is Accepted but RFC-0979 still says {phrase!r}",
+                )
+                return
+        for required in (
+            "limited to **three**",
+            "RFC-0983 is now **Accepted**",
+            "R7 — an operational key is published before it signs",
+            "restored by RFC-0983's acceptance",
+        ):
+            if required not in rfc:
+                report.fail(
+                    "rfc-0983-status-matches",
+                    f"RFC-0983 is Accepted but RFC-0979 lacks {required!r}",
+                )
+                return
+    elif status == "Draft":
+        if "if RFC-0983 is accepted" not in rfc:
+            report.fail(
+                "rfc-0983-status-matches",
+                "RFC-0983 is Draft but RFC-0979 no longer conditions the amendment on acceptance",
+            )
+            return
+    else:
+        report.cannot("rfc-0983-status-matches", f"unrecognised RFC-0983 status {status!r}")
+        return
+    report.ok("rfc-0983-status-matches", f"R2 and R7 track RFC-0983 status {status}")
+
+
+def claim_q1_census_scope(report: Report) -> None:
+    """Q1's census caption matches what the table prints, and its call sites are calls.
+
+    The caption said "every resolved label passed as the salt" while the table
+    printed only the thirteen absent labels; a reader re-deriving the stated
+    scope got twenty. A prior review round recorded this and it was not
+    applied, so the check now reads the table itself: thirteen rows, the
+    total stated, and no call-site cell pointing at a declaration line.
+    """
+    raw = read(RFC)
+    rfc = re.sub(r"\s+", " ", raw)
+    required = [
+        "Non-test code passes **20** resolved labels",
+        "**13 absent**",
+        "**7 present**",
+        "The labels **absent** from RFC-0858 §4.1's table",
+    ]
+    for phrase in required:
+        if phrase not in rfc:
+            report.fail("q1-census-scope", f"RFC-0979 no longer states {phrase!r}")
+            return
+    rows = []
+    for line in raw.splitlines():
+        m = re.match(r"^\|\s*`([^`]+)`\s*\|\s*([^|]+?)\s*\|\s*(no[^|]*)\|", line)
+        if m:
+            rows.append((m.group(1), m.group(2), m.group(3).strip()))
+    if len(rows) != 13:
+        report.fail(
+            "q1-census-scope",
+            f"the absent-label table has {len(rows)} rows, RFC-0979 says thirteen",
+        )
+        return
+    for label, site, verdict in rows:
+        if not verdict.startswith("no"):
+            report.fail("q1-census-scope", f"absent-label row {label} is marked {verdict!r}")
+            return
+        refs = re.findall(r"([A-Za-z0-9_./-]+\.rs):(\d+(?:,\d+)*)", site)
+        if not refs:
+            report.fail("q1-census-scope", f"absent-label row {label} cites no call-site line")
+            return
+        for path, nums in refs:
+            source_path = ROOT / path
+            try:
+                lines = read(source_path).splitlines()
+            except Unverifiable as exc:
+                report.cannot("q1-census-scope", str(exc))
+                return
+            for num in (int(n) for n in nums.split(",")):
+                if num < 1 or num > len(lines):
+                    report.fail("q1-census-scope", f"{path}:{num} is outside the file")
+                    return
+                text = lines[num - 1]
+                if re.match(r"^\s*(?:pub\s+)?const\s+", text):
+                    report.fail(
+                        "q1-census-scope",
+                        f"{path}:{num} is a constant declaration, not a call site",
+                    )
+                    return
+                callish = (
+                    "hkdf_blake3(" in text
+                    or "hkdf_expand(" in text
+                    or f'"{label}"' in text
+                    or re.search(r"\b[A-Z][A-Z0-9_]*(?:_DOMAIN|_LABEL)\b", text)
+                )
+                if not callish:
+                    report.fail(
+                        "q1-census-scope",
+                        f"{path}:{num} carries neither a primitive call nor a label/domain: {text.strip()!r}",
+                    )
+                    return
+    report.ok("q1-census-scope", "20 resolved labels = 13 absent + 7 present, 13 call-site rows")
+
+
+def claim_q5_producer_scope(report: Report) -> None:
+    """Q5 calls RegisterRequest::document the only write-side producer, and says so.
+
+    The claim previously called it the only non-test DidDocument producer at
+    all; the storage read paths resolve, list and resolve_in_chain also
+    construct DidDocument. The qualifier is what this check protects.
+    """
+    rfc = re.sub(r"\s+", " ", read(RFC))
+    if "only non-test **write-side** `DidDocument` producer" not in rfc:
+        report.fail("q5-producer-scope", "Q5 no longer qualifies the producer as write-side")
+        return
+    if "only non-test `DidDocument` producer" in rfc:
+        report.fail("q5-producer-scope", "Q5 again claims the unqualified producer scope")
+        return
+    registry = read(DID_REGISTRY)
+    missing = [name for name in ("fn resolve", "fn list", "fn resolve_in_chain") if name not in registry]
+    if missing:
+        report.cannot(
+            "q5-producer-scope",
+            f"read-path constructors not found in {rel(DID_REGISTRY)}: {missing}",
+        )
+        return
+    report.ok("q5-producer-scope", "write-side qualifier present and read paths verified")
+
+
 # --------------------------------------------------------------------------
 # Severity floor
 # --------------------------------------------------------------------------
@@ -744,6 +909,17 @@ def severity_floor(report: Report) -> None:
         for line in text.splitlines():
             stripped = line.strip()
             if not stripped.startswith("|"):
+                continue
+            cells = [c.strip() for c in stripped.strip("|").split("|")]
+            if not cells:
+                continue
+            # A table header naming a severity column, and a summary row for a
+            # finding of another RFC in a multi-RFC review document, are not
+            # findings of this RFC.
+            if cells[0].lower() in {"lens", "id", "row", "severity"}:
+                continue
+            other = re.match(r"R\d+-(\d+)", cells[0])
+            if other and other.group(1) != "0979":
                 continue
             severity, sweep, meta, anchored = classify(stripped)
             if severity is None:
@@ -805,6 +981,9 @@ def main() -> int:
         claim_no_method_publisher,
         claim_coordinator_unwired,
         claim_bound_premises,
+        claim_rfc0983_status,
+        claim_q1_census_scope,
+        claim_q5_producer_scope,
     ):
         try:
             claim(report)

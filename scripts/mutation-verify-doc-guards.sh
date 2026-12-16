@@ -1768,6 +1768,26 @@ pub struct FixtureType { x: u64 }
 ```
 
 References FixtureType, which is declared above in this same file.
+
+```rust
+pub enum FixtureRegime {
+    FirstRegime = 1,
+    SecondRegime = 2,
+}
+```
+
+A variant with an explicit discriminant is declared by the enum, so a
+later code block that names it is not a missing type.
+
+```rust
+fn fixture_pick(regime: FixtureRegime) -> FixtureRegime {
+    if regime == FixtureRegime::FirstRegime {
+        FixtureRegime::SecondRegime
+    } else {
+        regime
+    }
+}
+```
 EOF
 }
 

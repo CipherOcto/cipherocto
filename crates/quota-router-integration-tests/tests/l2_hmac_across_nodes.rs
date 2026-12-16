@@ -7,6 +7,7 @@
 
 use std::time::Duration;
 
+use octo_time::wall::WallClock;
 use quota_router_core::node::announce::{RouterWithdrawPayload, SignedPayload, WithdrawReason};
 use quota_router_core::node::gossip::{monotonic_now, CapacityGossipPayload};
 use quota_router_core::node::provider::{NetworkId, RouterNodeId};
@@ -129,7 +130,7 @@ async fn l2_t25_announce_hmac_rejected() {
         NetworkId([1u8; 32]),
     )
     .supported_models(vec!["gpt-4o".into()])
-    .timestamp_ms(monotonic_now())
+    .timestamp_ms(octo_time::wall::SystemClock.unix_millis())
     .build(&wrong_key);
     let framed = quota_router_core::node::announce::build_announce_envelope(
         &[0x5Au8; 32],
@@ -172,7 +173,7 @@ async fn l2_t26_withdraw_hmac_verified() {
     let mut withdraw = RouterWithdrawPayload {
         node_id: RouterNodeId([1u8; 32]),
         reason: WithdrawReason::Graceful,
-        timestamp_ms: monotonic_now(),
+        timestamp_ms: octo_time::wall::SystemClock.unix_millis(),
         hmac: [0u8; 32],
     };
     withdraw.hmac = withdraw.compute_hmac(&cluster.network_key);
@@ -214,7 +215,7 @@ async fn l2_t27_withdraw_hmac_rejected() {
     let mut bad_withdraw = RouterWithdrawPayload {
         node_id: RouterNodeId([1u8; 32]),
         reason: WithdrawReason::Graceful,
-        timestamp_ms: monotonic_now(),
+        timestamp_ms: octo_time::wall::SystemClock.unix_millis(),
         hmac: [0u8; 32],
     };
     bad_withdraw.hmac = bad_withdraw.compute_hmac(&wrong_key);

@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use octo_time::wall::WallClock;
+
 use quota_router_integration_tests::TestCluster;
 
 /// T30 — node_startup_announce
@@ -42,13 +44,12 @@ async fn l2_t31_node_shutdown_withdraw() {
 
     // Build and inject a withdraw for node 0
     use quota_router_core::node::announce::{RouterWithdrawPayload, SignedPayload, WithdrawReason};
-    use quota_router_core::node::gossip::monotonic_now;
     use quota_router_core::node::provider::RouterNodeId;
 
     let mut withdraw = RouterWithdrawPayload {
         node_id: RouterNodeId([1u8; 32]),
         reason: WithdrawReason::Graceful,
-        timestamp_ms: monotonic_now(),
+        timestamp_ms: octo_time::wall::SystemClock.unix_millis(),
         hmac: [0u8; 32],
     };
     withdraw.hmac = withdraw.compute_hmac(&cluster.network_key);
@@ -87,13 +88,12 @@ async fn l2_t32_node_restart_rejoin() {
 
     // Withdraw node 0
     use quota_router_core::node::announce::{RouterWithdrawPayload, SignedPayload, WithdrawReason};
-    use quota_router_core::node::gossip::monotonic_now;
     use quota_router_core::node::provider::RouterNodeId;
 
     let mut withdraw = RouterWithdrawPayload {
         node_id: RouterNodeId([1u8; 32]),
         reason: WithdrawReason::Graceful,
-        timestamp_ms: monotonic_now(),
+        timestamp_ms: octo_time::wall::SystemClock.unix_millis(),
         hmac: [0u8; 32],
     };
     withdraw.hmac = withdraw.compute_hmac(&cluster.network_key);

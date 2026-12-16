@@ -1,6 +1,7 @@
 //! L2 forward reject reasons — exercises every `ForwardRejectReason`
 //! variant through the production `node.receive()` → handler path.
 
+use octo_time::wall::WallClock;
 use octo_transport::receiver::ReceiveContext;
 use quota_router_core::node::announce::SignedPayload;
 use quota_router_core::node::forward::ForwardRequestPayload;
@@ -183,7 +184,7 @@ async fn l2_announce_valid_adds_peer() {
         NetworkId([1u8; 32]),
     )
     .supported_models(vec!["gpt-4o".into()])
-    .timestamp_ms(monotonic_now())
+    .timestamp_ms(octo_time::wall::SystemClock.unix_millis())
     .build(&cluster.network_key);
     let framed = quota_router_core::node::announce::build_announce_envelope(
         &[0x5Au8; 32],
@@ -216,7 +217,7 @@ async fn l2_announce_invalid_hmac_rejected() {
         NetworkId([1u8; 32]),
     )
     .supported_models(vec!["gpt-4o".into()])
-    .timestamp_ms(monotonic_now())
+    .timestamp_ms(octo_time::wall::SystemClock.unix_millis())
     // Signed under the wrong key on purpose.
     .build(&[0xEEu8; 32]);
     let framed = quota_router_core::node::announce::build_announce_envelope(
@@ -252,7 +253,7 @@ async fn l2_withdraw_removes_peer() {
         NetworkId([1u8; 32]),
     )
     .supported_models(vec!["gpt-4o".into()])
-    .timestamp_ms(monotonic_now())
+    .timestamp_ms(octo_time::wall::SystemClock.unix_millis())
     .build(&cluster.network_key);
     let ctx = ReceiveContext {
         source_transport: "test".into(),
@@ -274,7 +275,7 @@ async fn l2_withdraw_removes_peer() {
     let mut withdraw = RouterWithdrawPayload {
         node_id: peer_id,
         reason: WithdrawReason::Graceful,
-        timestamp_ms: monotonic_now(),
+        timestamp_ms: octo_time::wall::SystemClock.unix_millis(),
         hmac: [0u8; 32],
     };
     withdraw.hmac = withdraw.compute_hmac(&cluster.network_key);

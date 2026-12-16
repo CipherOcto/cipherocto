@@ -151,7 +151,12 @@ def enum_variant_names(block: str) -> set[str]:
             stripped = line.strip()
             if not stripped or stripped.startswith(("//", "#", "///")):
                 continue
-            head = stripped.split("{", 1)[0].split("(", 1)[0].split(",", 1)[0].strip()
+            # A variant may carry an explicit discriminant (`ChainFixed = 1`),
+            # so the name ends before the first `=`. Splitting only on the
+            # punctuation keeps `ChainFixed = 1` as the "name" and the variant
+            # is never declared, which is how an enum declared in a code block
+            # left every use of its variants reported as a missing type.
+            head = stripped.split("{", 1)[0].split("(", 1)[0].split(",", 1)[0].split("=", 1)[0].strip()
             if is_type_shaped(head):
                 declared.add(head)
     return declared

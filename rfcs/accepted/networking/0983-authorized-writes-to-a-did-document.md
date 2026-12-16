@@ -1,6 +1,6 @@
 ---
 title: "RFC-0983: Authorized Writes to a DID Document"
-status: Draft
+status: Accepted
 version: 0.8.0
 created: 2026-12-10
 updated: 2026-12-15
@@ -19,7 +19,7 @@ related:
 
 ## Status
 
-Draft (2026-12-15), v0.8.0.
+Accepted (2026-12-15), v0.8.0.
 
 ## Authors
 

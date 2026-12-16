@@ -182,7 +182,7 @@ CLAIMS: list[Claim] = [
             "enforcement body is register_in_chain. A boundary named on register alone "
             "lets every chain-scoped write bypass it."
         ),
-        authoritative="rfcs/draft/networking/0983-authorized-writes-to-a-did-document.md:453-471",
+        authoritative="rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md:453-471",
         stale=[
             r"`DidRegistry::register`, which resolves the policy",
             r"\|\s*Storage boundary\s*\|\s*`DidRegistry::register`\s*\|",

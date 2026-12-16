@@ -2772,6 +2772,12 @@ KNOWN_LIMITS: list[tuple[str, object]] = [
             "resolution", "field 3 is a 0-byte constant with no entries"
         ),
     ),
+    (
+        "a listed document need not be swept - no rule requires a document named in 'documents' "
+        "to have a sweep site, so a record that names a sibling document a rule moved to and never "
+        "records what it asserts passes the gate",
+        lambda r: r["documents"].append("rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md"),
+    ),
 ]
 
 

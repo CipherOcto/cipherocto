@@ -1,0 +1,842 @@
+id: 2026-12-16-0981-round1-split-derived-sections
+kind: mechanism
+object: RFC-0981 v0.16 after the first three independent lenses on the split document, plus the fix-protocol documented limit and CLAUDE.md rules the rounds taught.
+acceptance:
+  "In RFC-0981 v0.16: the New form's path through admit is Rule D11, declared class B with the ReferenceDispatcher field and its construction site, and its tree claim is scoped to the router and quota-router-core while the four specialized receivers are named as running the check set; D3's scope is carried by construction-supplied authorization_signature_only_kinds and Key Files and Impact name the six external DispatcherConfig literal sites it breaks; D4b is Mission 5 and gates D4; Rule D12 restores the sender nonce with its RFC-0872 G5.2 and RFC-0871 announce-nonce displacements; the error table names no variant for D10 and discloses the TransportError gap for D4, D6, D9, D10 and D11; Lifecycle carries determinism, the shared state machine for three budgets and five stateful actors including seen_nonces; Maintainers, References, Algorithms, Implementation, Test Vectors, Key Files, Impact, Dependencies, Adversary Analysis, Future Work and Compatibility are consistent with those
+  rules; and the LOW findings of all three lenses are fixed."
+acceptance_test: Read each round-1, round-2 and round-3 finding against the edited draft and the primary sources (crates/quota-router-core/src/node/{handler,envelope_v2,mod,ratelimit}.rs, crates/octo-protocol/src/{dispatch,node,error}.rs, octo-transport/src/sender.rs, the four specialized-node crates' DispatcherConfig literal sites and handle_envelope paths, and the two protocol tests) plus RFC-0982 and accepted RFCs 0870, 0871, 0872, 0875, 0876. Re-ran scripts/fix-protocol.py check, verify-quotes and self-test, the claim gate, table, version-row-copy, claim-sweep and anchor lints, and prettier.
+documents:
+  - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+  - scripts/fix-protocol.py
+  - CLAUDE.md
+cases:
+  - id: d11-new-branch-admission-wiring
+    trigger: on_receive handles an EnvelopeForm::New frame
+    rule: on_receive MUST call admit after NodeEnvelope::try_from_slice and before any handler, refusing a frame admit rejects; no committed path does so today
+    scope: Rule D11, Summary, Motivation, Key Files to Modify, Implementation
+    symbols:
+      - symbol: D11 admission call order
+        kind: predicate
+        resolves_to: decision
+        resolution: admit runs after decode and before dispatch, so a rejected frame never reaches a handler
+        authority: RFC-0981 §Rule D11
+        authority_quote: QuotaRouterHandler::on_receive MUST call admit on an
+      - symbol: New-branch tree state
+        kind: predicate
+        resolves_to: decision
+        resolution: handler.rs decodes and dispatches New frames straight to handlers, the wire to admit is stashed, and the rule scopes this to the router and quota-router-core
+        authority: RFC-0981 §Rule D11
+        authority_quote: "This rule is not satisfied by the router today: no committed path in quota-router-core runs the check set."
+      - symbol: D11 dispatcher state
+        kind: construction
+        resolves_to: reference
+        resolution: D11 adds a ReferenceDispatcher field on QuotaRouterNode holding the replay cache and DispatcherConfig, plus a construction site in handler.rs
+        authority: RFC-0981 §Rule D11
+        authority_quote: D11 adds state, and the tree holds none of it in quota-router-core.
+  - id: d3-signature-kind-set-carrier
+    trigger: an envelope arrives at a dispatcher whose authorization_signature_only_kinds contains its payload_kind
+    rule: D3's strict single-signature requirement applies to a construction-supplied kind set; the router populates it with the kinds its New branch dispatches and the four specialized nodes leave it empty
+    scope: Rule D3, Data Structures, Roles and Authorities, Key Files to Modify
+    symbols:
+      - symbol: authorization_signature_only_kinds
+        kind: construction
+        resolves_to: reference
+        resolution: a per-receiver Vec<PayloadKindId> on DispatcherConfig supplied at construction, with no UUID list in octo-protocol
+        authority: RFC-0981 §Rule D3
+        authority_quote: "DispatcherConfig carries authorization_signature_only_kinds: Vec<PayloadKindId>,"
+      - symbol: D3 scope predicate
+        kind: predicate
+        resolves_to: decision
+        resolution: an envelope of a listed kind must carry exactly one verifying Signature and no other entry regardless of recipient form; a kind outside the set keeps G5.10's delegation
+        authority: RFC-0981 §Rule D3
+        authority_quote: An envelope whose payload_kind is in the receiving dispatcher's
+      - symbol: D3 field blast radius
+        kind: construction
+        resolves_to: source
+        resolution: adding the field breaks six external DispatcherConfig struct literals; the four specialized nodes supply an empty set and the two protocol tests supply the field
+        authority: RFC-0981 §Key Files to Modify
+        authority_quote: The six external DispatcherConfig struct-literal sites
+  - id: d4b-mission-and-gate
+    trigger: an implementer orders the missions in Implementation
+    rule: Mission 5 owns D4b with TV-0981-13, gates D4, and Mission 4 is blocked by Missions 1, 3 and 5
+    scope: Implementation, Dependencies, Impact
+    symbols:
+      - symbol: D4b gate on D4
+        kind: predicate
+        resolves_to: decision
+        resolution: D4 MUST NOT be enabled on a node whose key is not persistent; Mission 4 is blocked by Mission 5
+        authority: RFC-0981 §Implementation
+        authority_quote: Blocked by Missions 1, 3 and 5
+      - symbol: Mission 5 scope
+        kind: construction
+        resolves_to: reference
+        resolution: D4b with TV-0981-13 and the peer-entry re-derivation, gated on RFC-0979
+        authority: RFC-0981 §Implementation
+        authority_quote: D4b, with TV-0981-13 and the peer-entry
+  - id: d12-sender-nonce
+    trigger: a sender emits a router envelope of a kind the New branch dispatches
+    rule: the envelope nonce is drawn from a CSPRNG or a per-emission counter, not blake3(payload_body), for every such kind; a reused pair is refused NonceReuse
+    scope: Rule D12, Dependencies, Compatibility, Lifecycle error variants
+    symbols:
+      - symbol: nonce derivation
+        kind: construction
+        resolves_to: bytes
+        resolution: a CSPRNG read or per-emission counter at build_node_envelope_to replacing blake3(payload_body)
+        authority: RFC-0981 §Rule D12
+        authority_quote: router's New branch dispatches from a CSPRNG or a per-emission counter, and
+      - symbol: NonceReuse refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: a reused (from_did, nonce) pair is refused ProtocolError::NonceReuse
+        authority: RFC-0981 §Rule D12
+        authority_quote: (from_did, nonce) pair with ProtocolError::NonceReuse.
+  - id: test-vector-and-error-table-accounting
+    trigger: a reader reconciles Test Vectors, Key Files, Impact and the error table against the rules
+    rule: the vector list carries TV-0981-7, TV-0981-22, TV-0981-29 and TV-0981-30; the moved list excludes TV-0981-27; Impact's eight changes match Key Files; error rows name a variant or disclose the mapping gap
+    scope: Test Vectors, Key Files to Modify, Impact, Lifecycle
+    symbols:
+      - symbol: moved vector accounting
+        kind: predicate
+        resolves_to: decision
+        resolution: TV-0981-27 stays here as TV-0981-22; TV-0981-29 restores the D9a vector and TV-0981-30 covers D11
+        authority: RFC-0981 §Test Vectors
+        authority_quote: "v0.12's TV-0981-27 is not among them: it is the D9 budget"
+      - symbol: error row mapping
+        kind: predicate
+        resolves_to: decision
+        resolution: D9 and D11 disclose the TransportError gap as FW-0981-10; D9a names the existing RateLimited refusals
+        authority: RFC-0981
+        authority_quote: TransportError has no budget variant, so the variant and mapping are left to the implementer
+      - symbol: tree-change count
+        kind: predicate
+        resolves_to: decision
+        resolution: Impact enumerates eight changes matching Key Files' files and the rules
+        authority: RFC-0981 §Impact
+        authority_quote: "Tree changes: eight. The authorization arm and D3's construction-supplied kind"
+  - id: d5-exemption-and-lifecycle-state
+    trigger: a reader applies D5 to an announce-asserted id, or reads the lifecycle and class tables
+    rule: D5 exempts the field D4 binds, so a gossiped known_peers id may not become Verified while the D4-bound announce id may; the lifecycle carries determinism, a shared state machine and a six-row transition table; D6 is class B like D4
+    scope: Rule D5, Test Vectors, Lifecycle, RFC-0008 Execution Class Mapping
+    symbols:
+      - symbol: D5 exemption of D4-bound ids
+        kind: predicate
+        resolves_to: decision
+        resolution: TV-0981-9 tests a gossiped known_peers id D4 does not bind and permits the D4-bound announce id to be Verified
+        authority: RFC-0981 §Test Vectors
+        authority_quote: a peer id carried in gossip's known_peers, which D4 does not bind
+      - symbol: lifecycle state machine
+        kind: construction
+        resolves_to: reference
+        resolution: three budget actors share one six-transition machine and seen_envelope_ids is not a budget
+        authority: RFC-0981
+        authority_quote: The three budget actors share the machine below
+  - id: d11-dispatcher-state-and-lifecycle
+    trigger: on_receive satisfies D11 and a reader reads Lifecycle
+    rule: D11 adds a ReferenceDispatcher field and construction site and is class B; the three budget actors share one machine and both replay caches are listed as stateful actors
+    scope: Rule D11, Data Structures, Lifecycle, Execution Class Mapping
+    symbols:
+      - symbol: stateful actor count
+        kind: predicate
+        resolves_to: decision
+        resolution: "five stateful actors: the D9 budget, the two D9a buckets and the two replay caches seen_envelope_ids and seen_nonces"
+        authority: RFC-0981
+        authority_quote: "Five: the D9 inbound budget, the D9a inbound spend bucket,"
+      - symbol: D11 execution class
+        kind: predicate
+        resolves_to: decision
+        resolution: D11 is class B because it adds the ReferenceDispatcher field and its construction site
+        authority: RFC-0981 §RFC-0008 Execution Class Mapping
+        authority_quote: adds a ReferenceDispatcher field and its construction site, and wires admit into the New branch
+  - id: d9a-refusal-and-cross-document-claims
+    trigger: a reader assigns a ProtocolError mapping gap to D9a or assigns the G5.2 displacement to RFC-0982
+    rule: D9a retains the existing RateLimited refusals and is not in FW-0981-10; the G5.2 and announce-nonce displacement is D12 here, RFC-0982's D7 does not touch the nonce, and the sibling double-claim is recorded
+    scope: Rule D10 prose, Lifecycle error table, Dependencies, Future Work
+    symbols:
+      - symbol: D9a refusal retention
+        kind: predicate
+        resolves_to: decision
+        resolution: D9a re-keys the buckets and retains the ForwardReject with reason RateLimited on the inbound path and RouterNodeError::RateLimited on route()
+        authority: RFC-0981
+        authority_quote: "the existing refusal is retained: a ForwardReject with reason RateLimited on the inbound path"
+      - symbol: nonce displacement ownership
+        kind: predicate
+        resolves_to: decision
+        resolution: D12 displaces RFC-0872 G5.2 and RFC-0871's announce nonce; RFC-0982's Amends list names the same two but its D7 does not touch the nonce
+        authority: RFC-0981 §Dependencies
+        authority_quote: the rule that displaces them is D12 here, and RFC-0982's D7 does not touch the nonce.
+  - id: round3-scope-and-budget-counts
+    trigger: a reader checks what the tree does or how many budgets the document adds
+    rule: "only the router's quota-router-core path lacks the check set, the four specialized-node receivers call admit, and the document adds three budgets: the D9 budget and the two D9a buckets"
+    scope: Rule D11, Lifecycle, Future Work, Rule D9
+    symbols:
+      - symbol: D11 tree scope
+        kind: predicate
+        resolves_to: decision
+        resolution: the missing check set is scoped to the router and quota-router-core; the four specialized receivers call dispatcher.admit
+        authority: RFC-0981 §Rule D11
+        authority_quote: "This rule is not satisfied by the router today: no committed path in quota-router-core runs the check set."
+      - symbol: budget count
+        kind: predicate
+        resolves_to: decision
+        resolution: three budget actors (the D9 budget and the two D9a buckets); the two replay caches are not budgets
+        authority: RFC-0981
+        authority_quote: The three budget actors share the machine below
+closure:
+  universe: Every section of RFC-0981 that states or consumes the rules the split carried (D3, D4, D4a, D4b, D5, D6, D9, D9a, D10 and the restored D11/D12), derived by reading the document from Status through Version History and checking every restatement of each round-1 finding.
+  derivation: Read the document section by section with its heading list; for each finding grepped its symbol, field, vector id and restatement phrases across the document; compared Implementation, Test Vectors, Impact, Key Files, Dependencies, Lifecycle and the error table against the rules and against the sibling document's D1, D2 and D3; and read the cited Rust sources.
+  result: "36 members — 32 changed RFC sections (including the Round-2 and Round-3 findings tables and Maintainers) and the three unchanged rule sections §Rule D5, §Rule D6 and §Rule D9 — plus four derived non-member locations: the fix-protocol script, CLAUDE.md, and the two sibling-document sections read for the split accounting."
+  count: 36
+  members:
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Status
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Summary
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Motivation
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §System Architecture
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Data Structures
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Algorithms
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D3
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D4
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D10
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D11
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D12
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Roles and Authorities
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Dependencies
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Design Goals
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §RFC-0008 Execution Class Mapping
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Lifecycle
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Security Considerations
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Adversary Analysis
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implicit Assumptions Audit
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Test Vectors
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Key Files to Modify
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implementation
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Impact
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Compatibility
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Promotion Path
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Future Work
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Related RFCs
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §References
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-1 (Post-Split) Findings and Disposition
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Version History
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D5
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D6
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D9
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-2 (Post-Split) Findings and Disposition
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Maintainers
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-3 (Post-Split) Findings and Disposition
+  derivation_output:
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Status
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Summary
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Motivation
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §System Architecture
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Data Structures
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Algorithms
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D3
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D4
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D10
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D11
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D12
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Roles and Authorities
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Dependencies
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Design Goals
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §RFC-0008 Execution Class Mapping
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Lifecycle
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Security Considerations
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Adversary Analysis
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implicit Assumptions Audit
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Test Vectors
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Key Files to Modify
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implementation
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Impact
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Compatibility
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Promotion Path
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Future Work
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Related RFCs
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §References
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-1 (Post-Split) Findings and Disposition
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Version History
+    - scripts/fix-protocol.py KNOWN_LIMITS
+    - CLAUDE.md fix protocol rules
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D3
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Dependencies
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D5
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D6
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D9
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-2 (Post-Split) Findings and Disposition
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Maintainers
+    - rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-3 (Post-Split) Findings and Disposition
+  non_members:
+    - location: scripts/fix-protocol.py KNOWN_LIMITS
+      reason: changed outside the RFC-0981 document; it adds the documented limit for an unswept listed document
+    - location: CLAUDE.md fix protocol rules
+      reason: changed outside the RFC-0981 document; it states the split and carrier rules this round taught
+    - location: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D3
+      reason: sibling document read for the split accounting; not edited this round
+    - location: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Dependencies
+      reason: sibling document read for the split accounting; not edited this round
+  layers:
+    - layer: the quota router receive path
+      binds: every implementer of QuotaRouterHandler::on_receive and the outbound envelope builder
+      shared_mechanism: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D11
+    - layer: the octo-protocol dispatcher
+      binds: every implementer of ReferenceDispatcher::admit and DispatcherConfig
+      shared_mechanism: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D3
+falsification:
+  - case: d11-new-branch-admission-wiring
+    check: read handler.rs on_receive and looked for any admit call in crates/quota-router-core
+    witness: the New branch decodes at try_from_slice and matches payload_kind straight into handlers; the mission records the wiring as stashed
+    outcome: Summary and Motivation restated; Rule D11 requires the admit call and TV-0981-30 covers it
+  - case: d3-signature-kind-set-carrier
+    check: read D3's scope against DispatcherConfig's fields and RFC-0982's D3
+    witness: D3 named the router's dispatched kinds while its only kind-set carrier moved to RFC-0982 and is read only for Broadcast envelopes admitted under D1
+    outcome: D3 declares authorization_signature_only_kinds supplied at construction and states it is not broadcast_admitted_kinds
+  - case: d4b-mission-and-gate
+    check: listed every rule in Implementation and every mission edge
+    witness: D4b had no mission, Mission 4 listed TV-0981-13, and D9/D9a appeared in Missions 2 and 5
+    outcome: six missions in order 3, 1, 5, 4, 6, 2 with Mission 5 D4b blocking Mission 4
+  - case: d12-sender-nonce
+    check: searched the document for the nonce MUST the mission named and read envelope_v2.rs build_node_envelope_to
+    witness: no nonce rule existed while the builder derives blake3(payload_body) and MonotonicNow has one-second granularity
+    outcome: Rule D12 restored with NonceReuse and the RFC-0872 G5.2 and RFC-0871 announce-nonce displacements declared here
+  - case: test-vector-and-error-table-accounting
+    check: diffed the vector table against v0.12's table and RFC-0982's vectors, and the error table against TransportError
+    witness: v0.12 TV-0981-7 and TV-0981-22 were absent, the moved list named TV-0981-27, Impact said five, and D9 had no variant
+    outcome: vectors restored and accounted, Impact says eight matching Key Files, and the mapping gap is disclosed for D4, D6, D9, D10 and D11
+  - case: d5-exemption-and-lifecycle-state
+    check: read TV-0981-9 against Rule D5 and checked Lifecycle for determinism and a state machine
+    witness: the vector contradicted D5's exemption of the field D4 binds and Lifecycle had neither determinism nor a transition table
+    outcome: the vector tests a gossiped known_peers id and Lifecycle carries determinism, the shared diagram and its six transitions
+  - case: d11-dispatcher-state-and-lifecycle
+    check: read D11's 'adds one call site and no state', the execution-class row and the Lifecycle determinism and actor paragraphs against dispatch.rs and quota-router-core
+    witness: admit is a method on ReferenceDispatcher which owns the ValidationCache and DispatcherConfig; quota-router-core has no ReferenceDispatcher field and seen_nonces is a replay cache the actor list omitted
+    outcome: D11 is class B and names the field and construction site; determinism puts D11 with the replay caches and five actors list both caches
+  - case: d9a-refusal-and-cross-document-claims
+    check: compared FW-0981-10's gap list with the D9a error row and read RFC-0982's Amends list against RFC-0981's Dependencies
+    witness: D9a was listed in the gap list while its row retains existing refusals, and RFC-0982's Amends list still claimed G5.2 and the announce nonce
+    outcome: D9a removed from the gap list, the mapping sentence for D10 corrected, and Dependencies states the rule is D12 here while the sibling is recorded as Drift
+  - case: round3-scope-and-budget-counts
+    check: read D11's tree claim against the four committed specialized-node receivers and read every budget count against the Lifecycle actor list
+    witness: the four specialized receivers call dispatcher.admit, so 'no committed path' was false tree-wide; and Lifecycle defines three budgets while Recovery and FW-0981-11 said four
+    outcome: D11 scoped to the router and quota-router-core, and both budget counts say three
+claims:
+  - claim: on_receive's New branch calls no admit and dispatches straight to handlers
+    document: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: let envelope = match NodeEnvelope::try_from_slice(bytes) {
+    document_quote: there is no `admit` call
+    measurement: read handler.rs lines 94-196 and searched crates/quota-router-core for admit
+  - claim: D3's kind set is supplied at construction and is not hardcoded in octo-protocol
+    document: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    authority: crates/octo-protocol/src/dispatch.rs
+    authority_quote: pub struct DispatcherConfig {
+    document_quote: D3's kind set is supplied at construction and is not hardcoded.
+    measurement: read DispatcherConfig and compared its construction-supplied served_kinds with D3's new field
+  - claim: build_node_envelope_to derives the envelope nonce from blake3(payload_body)
+    document: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    authority: crates/quota-router-core/src/node/envelope_v2.rs
+    authority_quote: let h = blake3::hash(&payload_body);
+    document_quote: derives the envelope `nonce`
+    measurement: read envelope_v2.rs build_node_envelope_to and the nonce block
+  - claim: a reused (from_did, nonce) pair is refused ProtocolError::NonceReuse
+    document: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    authority: crates/octo-protocol/src/dispatch.rs
+    authority_quote: if cache.has_nonce(envelope.from_did.as_str(), &envelope.nonce) {
+    document_quote: reused `(from_did, nonce)` pair
+    measurement: read dispatch.rs check 9 and error.rs NonceReuse
+  - claim: TV-0981-29 restores v0.12's TV-0981-22 and TV-0981-30 covers D11
+    document: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    authority: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    authority_quote: TV-0981-29 restores v0.12's TV-0981-22
+    document_quote: "**TV-0981-30 is new** and covers D11"
+    measurement: compared v0.12's vector table, RFC-0982's TV-0982-1 through -15 and the new rows
+  - claim: the fix protocol documents the unswept-document limit and the self-test passes all documented limits
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: documented limits still hold
+    document_quote: a listed document need not be swept
+    measurement: read KNOWN_LIMITS's appended entry and ran scripts/fix-protocol.py self-test
+  - claim: CLAUDE.md states the split rule this round taught
+    document: CLAUDE.md
+    authority: CLAUDE.md
+    authority_quote: A split carries its derived sections with the rules it moves.
+    document_quote: A split carries its derived sections with the rules it moves.
+    measurement: read the RFC-0981 round-one paragraph added to CLAUDE.md
+  - claim: D11 adds a ReferenceDispatcher field and its construction site rather than only one call site
+    document: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    authority: crates/quota-router-core/src/node/mod.rs
+    authority_quote: pub struct QuotaRouterNode {
+    document_quote: D11 adds state, and the tree holds none of it
+    measurement: read mod.rs and handler.rs and grepped quota-router-core for ReferenceDispatcher, admit and ValidationCache
+  - claim: six external DispatcherConfig struct-literal sites break when the field is added
+    document: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    authority: crates/octo-wallet-node/src/node.rs
+    authority_quote: let dispatcher_config = octo_protocol::dispatch::DispatcherConfig {
+    document_quote: The six external `DispatcherConfig` struct-literal sites
+    measurement: grepped the tree for DispatcherConfig { excluding dispatch.rs and found the four specialized-node crates and two protocol tests
+  - claim: D9a changes no refusal and retains the existing RateLimited rejections
+    document: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: if !node.rate_limiter.lock().unwrap().check_peer(&sender) { self.send_forward_reject(req.request_id, ForwardRejectReason::RateLimited)
+    document_quote: the existing refusal is retained
+    measurement: read handler.rs check_peer and check_consumer refusal branches and the Lifecycle error table
+  - claim: the four specialized-node receivers call dispatcher.admit on their inbound paths, so only the router's quota-router-core path lacks the check set
+    document: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    authority: crates/octo-wallet-node/src/node.rs
+    authority_quote: The acceptance check set (RFC-0875 Rule G5.9). self.dispatcher.admit(envelope)?;
+    document_quote: the check the four specialized nodes already pay
+    measurement: read handle_envelope in the four specialized-node crates and the receive-path mission
+surface_added:
+  - surface: Rule D11 admit call on the New branch
+    kind: must
+    purpose: make the New-form envelope reach the RFC-0875 check set at all
+    party: QuotaRouterHandler::on_receive
+    party_holds: the decoded NodeEnvelope and admit's Result
+    party_holds_object: D11 New-branch admit wiring
+    bypass_attempted: attempted to reach a handler with a New-form frame admit rejects; D11 requires admit before dispatch and TV-0981-30 covers the call
+  - surface: authorization_signature_only_kinds field on DispatcherConfig
+    kind: construction
+    purpose: give D3's scope a construction-supplied kind set that octo-protocol does not hardcode
+    bypass_attempted: attempted to read RFC-0982's broadcast_admitted_kinds as the router's kind set and to add the field without naming its sites; D3 names its own field, restricts RFC-0982's read to Broadcast envelopes admitted under D1, and Key Files and Impact name the six external struct-literal sites
+  - surface: Rule D12 sender nonce MUST
+    kind: must
+    purpose: stop two emissions inside one second from producing identical nonces refused NonceReuse
+    party: the router sender at build_node_envelope_to
+    party_holds: the outgoing envelope's nonce and a CSPRNG or per-emission counter
+    party_holds_object: D12 sender nonce rule
+    bypass_attempted: attempted to reuse a content-derived nonce within one second; D12 forbids the payload-hash derivation and the receiver refuses the repeat with NonceReuse
+  - surface: D12 amendment of RFC-0872 G5.2 and RFC-0871's announce nonce
+    kind: other
+    purpose: declare the two displacements that the nonce MUST over the eleven kinds creates
+    bypass_attempted: attempted to leave the outcome nonce and announce nonce unqualified; Dependencies, Promotion Path, Compatibility and Related RFCs carry both displacements here
+  - surface: disclosed D9 and D11 mapping gap in the error table
+    kind: other
+    purpose: stop a refusal row naming no variant from reading as a closed mapping
+    bypass_attempted: attempted to name ProtocolError variants on a handler returning TransportError; the row discloses the gap as FW-0981-10 and removes the reservation claim
+  - surface: Lifecycle state machine and six-row transition table
+    kind: state
+    purpose: give the three budget actors a deterministic transition account as BLUEPRINT requires
+    bypass_attempted: attempted to read a budget without a refill transition or to put seen_envelope_ids in the machine; the diagram and six rows agree and the set is excluded
+  - surface: D11 ReferenceDispatcher field on QuotaRouterNode
+    kind: state
+    purpose: give on_receive a persistent ValidationCache and DispatcherConfig to call admit on
+    bypass_attempted: attempted to call admit on a per-call dispatcher whose replay cache resets; D11 names the field and its construction site and classifies D11 as B
+  - surface: six external DispatcherConfig struct-literal sites
+    kind: construction
+    purpose: make every literal constructor supply authorization_signature_only_kinds, empty at the four specialized nodes
+    bypass_attempted: attempted to leave a literal site without the field; an exhaustively-literal struct fails to compile and Key Files names all six sites
+defect_class: "A document split moves rules to a sibling document and leaves the source document's derived sections describing the moved rule, its carrier or its owner as still present, and leaves a present-tense claim about the tree that no rule in the document requires. A fix that adds a rule or a field also leaves its own blast radius and state unstated: the new struct-literal sites and the state the new call needs are a second copy of the rule's cost."
+class_sweep:
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Summary
+    class: Substantive
+    method: compared Summary's three bypasses with handler.rs on_receive and the rules
+    finding: Summary said the New form reaches the check set and omitted D11 and D12
+    disposition: superseded
+    disposition_note: Summary is a closure member changed this round
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implementation
+    class: Substantive
+    method: enumerated every rule against the mission graph and each mission's vectors
+    finding: D4b had no mission and the D4b gate was dropped; D9/D9a were duplicated
+    disposition: superseded
+    disposition_note: Implementation is a closure member changed this round
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Test Vectors
+    class: Substantive
+    method: diffed the vector table against v0.12 and RFC-0982's vectors
+    finding: v0.12 vectors were lost and the moved list named TV-0981-27
+    disposition: superseded
+    disposition_note: Test Vectors is a closure member changed this round
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Impact
+    class: Substantive
+    method: compared Impact's tree-change enumeration with Key Files and the rules
+    finding: Impact said five changes and omitted the D3 arm and the D4/D5/D6 handler names
+    disposition: superseded
+    disposition_note: Impact is a closure member changed this round
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Dependencies
+    class: Substantive
+    method: read every Amends and Not-amended sentence against RFC-0982's Amends list
+    finding: Dependencies attributed the announce-nonce displacement to RFC-0982 and named no sender nonce rule
+    disposition: superseded
+    disposition_note: Dependencies is a closure member changed this round
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Lifecycle
+    class: LOW
+    method: read Lifecycle against BLUEPRINT's lifecycle requirement and TransportError
+    finding: no determinism statement, no state machine, no transition table, and D9 refused with no variant
+    disposition: superseded
+    disposition_note: Lifecycle is a closure member changed this round
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D10
+    class: Substantive
+    method: compared the D10 residual paragraph with the rewritten error table row
+    finding: the paragraph still said the table names InvalidRecipient for D10
+    disposition: superseded
+    disposition_note: Rule D10 is a closure member changed this round
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Key Files to Modify
+    class: Substantive
+    method: grepped the tree for DispatcherConfig struct literals after adding the field
+    finding: six external literal sites were not named in Key Files or Impact
+    disposition: superseded
+    disposition_note: Key Files and Impact are closure members changed this round
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D11
+    class: Substantive
+    method: read dispatch.rs for the owner of admit and grepped quota-router-core for ReferenceDispatcher
+    finding: D11 claimed no new state while admit lives on ReferenceDispatcher holding the ValidationCache
+    disposition: superseded
+    disposition_note: Rule D11, Data Structures, the class mapping, Key Files and Impact are closure members changed this round
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Lifecycle
+    class: Substantive
+    method: checked determinism against admit's replay cache writes and the actor list against ValidationCache's fields
+    finding: D11 was called pure, seen_nonces was omitted, and seen_envelope_ids was called not an actor after being listed as one
+    disposition: superseded
+    disposition_note: Lifecycle is a closure member changed this round
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D11
+    class: Substantive
+    method: read D11's present-tense claim against the four specialized-node receivers
+    finding: "'no committed path runs the check set' was false tree-wide"
+    disposition: superseded
+    disposition_note: Rule D11 is a closure member changed this round
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Lifecycle
+    class: Substantive
+    method: compared every budget count against the Lifecycle actor list
+    finding: Recovery and FW-0981-11 said four budgets while the machine covers three
+    disposition: superseded
+    disposition_note: Lifecycle is a closure member changed this round
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Maintainers
+    class: LOW
+    method: read Maintainers against the Amends list
+    finding: "'both rules' was stale after four amendments were declared"
+    disposition: superseded
+    disposition_note: Maintainers is a closure member changed this round
+conflicts_checked:
+  - rule: RFC-0982's D3 reads broadcast_admitted_kinds for a Broadcast envelope admitted under its D1
+    verdict: compatible
+    counterexample: attempted to have D3 read RFC-0982's field for every recipient form; D3 names its own authorization_signature_only_kinds and RFC-0982's read stays scoped to its D1
+  - rule: RFC-0875 Rule G5.10 delegates authorization kinds for the four specialized nodes
+    verdict: compatible
+    counterexample: attempted to let D3's predicate apply to a specialized node's served kinds; those nodes supply an empty set so G5.10's delegation is unchanged
+  - rule: RFC-0875 check 9 refuses a reused (from_did, nonce) pair with NonceReuse
+    verdict: compatible
+    counterexample: attempted to emit two gossips in one second with unchanged state; D12 requires a CSPRNG or per-emission nonce and check 9 refuses the repeat
+  - rule: RFC-0875 checks 8 and 9 reserve the envelope id and nonce under one lock before check 10
+    verdict: compatible
+    counterexample: attempted to claim D11's admit call bypasses the reservation; admit still runs checks 8 and 9 before check 10 as before
+  - rule: RFC-0982 Requires RFC-0981 and RFC-0981's missions stay unblocked on RFC-0982
+    verdict: compatible
+    counterexample: attempted to make RFC-0981's kind set depend on RFC-0982's D2 list at runtime; the router populates its own set from its New-branch match and no mission is blocked on RFC-0982
+  - rule: RFC-0982's Amends list declares RFC-0872 G5.2 and RFC-0871's announce nonce as its own amendments
+    verdict: compatible
+    counterexample: attempted to read RFC-0982's Amends bullets as a second rule over the envelope nonce; RFC-0982's D7 binds an outcome token and does not touch the nonce, and its Amends bullets describe the displacement RFC-0981's D12 implements, recorded in out_of_scope as sibling drift
+sweep_method: Read RFC-0981 from Status through Version History and its heading list; for each round-1 finding grepped its rule name, symbol, carrier, mission, vector id and section phrase across the document and the sibling RFC-0982; compared every derived section against the rule it derives from and against the tree source; then ran all listed gates and prettier; for round 2 re-read the amended draft against the round-2 findings and grepped DispatcherConfig struct literals and quota-router-core for ReferenceDispatcher and admit.
+objects_touched:
+  - D11 New-branch admit wiring
+  - D3 kind-set carrier
+  - D3 scope predicate
+  - D4 signer binding and D4b mission gate
+  - D12 sender nonce rule
+  - Test vector accounting
+  - Error variant mapping table
+  - Lifecycle state machine
+  - Impact tree-change enumeration
+  - Dependencies amendments
+  - Status and version metadata
+  - Round-1 findings table
+  - D11 dispatcher state
+  - D3 field blast radius
+  - D5 D6 D9 unchanged rule sections
+sweep:
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Status
+    object: Status and version metadata
+    asserts: Draft v0.14 and AC3 says D7 does not deliver it
+    rule_subject: the document's version and its split preamble
+    qualifiers_present: "yes"
+    method: read Status against the version history and RFC-0982's D7 text
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Summary
+    object: D11 New-branch admit wiring
+    asserts: three gaps bypass the check set and the legacy branch is one of them
+    rule_subject: Summary's statement of what bypasses the check set
+    qualifiers_present: "yes"
+    method: compared Summary with on_receive and the rules
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Motivation
+    object: D11 New-branch admit wiring
+    asserts: the router's inbound path reaches the check set for NodeEnvelope-form frames and bypasses it for seven legacy discriminators
+    rule_subject: Motivation's account of the bypass
+    qualifiers_present: "yes"
+    method: read Motivation against handler.rs on_receive
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §System Architecture
+    object: D11 New-branch admit wiring
+    asserts: the diagram labels check 9 as ttl and the admit node as D11
+    rule_subject: the architecture diagram's admit node
+    qualifiers_present: "yes"
+    method: read the diagram against dispatch.rs checks 3, 4, 8, 9 and 10
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Data Structures
+    object: D3 kind-set carrier
+    asserts: the state table has the D3 carrier and D12 nonce but no D11 dispatcher state
+    rule_subject: Data Structures' enumeration of added state
+    qualifiers_present: "yes"
+    method: enumerated every added field against the rules
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Algorithms
+    object: D11 New-branch admit wiring
+    asserts: item 1 states the D3 predicate without the kind-set scope
+    rule_subject: Algorithms' step list
+    qualifiers_present: "yes"
+    method: compared each algorithm step with its rule text
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D3
+    object: D3 scope predicate
+    asserts: D3's set is construction-supplied and says RFC-0982 does not define this set
+    rule_subject: Rule D3's scope and carrier
+    qualifiers_present: "yes"
+    method: read D3 against RFC-0982's D3 and DispatcherConfig's fields
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D4
+    object: D4 signer binding and D4b mission gate
+    asserts: node_id_from_signature_did derives the node id from the verified signing key
+    rule_subject: Rule D4's derivation sentence and D4a's plumbing
+    qualifiers_present: "yes"
+    method: read node.rs node_id_from_signature_did's signature
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D10
+    object: Error variant mapping table
+    asserts: the paragraph says the error table names InvalidRecipient for D10 and the gap list includes D9a
+    rule_subject: D10's residual-details paragraph
+    qualifiers_present: "yes"
+    method: compared the paragraph with the error table and TransportError
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D11
+    object: D11 dispatcher state
+    asserts: this rule is not satisfied today and no committed path runs the check set
+    rule_subject: Rule D11
+    qualifiers_present: "yes"
+    method: read handler.rs, mod.rs, the four specialized-node receivers and dispatch.rs ReferenceDispatcher
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D12
+    object: D12 sender nonce rule
+    asserts: no rule requires a sender nonce for the router's dispatched kinds
+    rule_subject: Rule D12
+    qualifiers_present: "yes"
+    method: read the outbound builder and the response rules
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Roles and Authorities
+    object: D3 scope predicate
+    asserts: the operator cannot widen the check set and octo-protocol must not hardcode the table
+    rule_subject: Roles and Authorities' configuration-scope sentences
+    qualifiers_present: "yes"
+    method: compared the role rows with D3's construction-supplied set
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Dependencies
+    object: Dependencies amendments
+    asserts: the Amends list declares G5.2 and the announce nonce here and says nothing about RFC-0982's Amends list
+    rule_subject: Dependencies' Amends and Not-amended paragraphs
+    qualifiers_present: "yes"
+    method: read every displaced rule against the rules that state it
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Design Goals
+    object: D11 New-branch admit wiring
+    asserts: D10 deletes the legacy branch is the sole route to the check set running
+    rule_subject: Design Goals' check-set goal and configuration goal
+    qualifiers_present: "yes"
+    method: compared each goal with the rules
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §RFC-0008 Execution Class Mapping
+    object: D4 signer binding and D4b mission gate
+    asserts: D11 is class A with no new state
+    rule_subject: the RFC-0008 Execution Class Mapping rows
+    qualifiers_present: "yes"
+    method: compared each rule's class with its mechanism and state
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Lifecycle
+    object: Lifecycle state machine
+    asserts: the three budget actors share a machine but Recovery says four budgets
+    rule_subject: Lifecycle's determinism, machine, error table and liveness
+    qualifiers_present: "yes"
+    method: read the section against BLUEPRINT's lifecycle requirement, dispatch.rs checks and TransportError
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Security Considerations
+    object: D11 New-branch admit wiring
+    asserts: D10 alone removes the largest bypass
+    rule_subject: Security Considerations' bypass paragraph
+    qualifiers_present: "yes"
+    method: compared the paragraph with on_receive
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Adversary Analysis
+    object: Error variant mapping table
+    asserts: the residual cell lists D9a in the mapping gap
+    rule_subject: the 5-Question Adversary Test's residual cell
+    qualifiers_present: "yes"
+    method: read each cell against the error table
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implicit Assumptions Audit
+    object: D11 New-branch admit wiring
+    asserts: the legacy branch is the only admit bypass and the check set has no configuration surface through D10
+    rule_subject: the Implicit Assumptions Audit rows
+    qualifiers_present: "yes"
+    method: compared each row with handler.rs and D3
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Test Vectors
+    object: Test vector accounting
+    asserts: the table carries TV-0981-9 for an announce id and the moved list includes TV-0981-27
+    rule_subject: the Test Vectors table and its moved and withdrawn notes
+    qualifiers_present: "yes"
+    method: compared every vector id with RFC-0982's vectors and v0.12's table
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Key Files to Modify
+    object: D3 field blast radius
+    asserts: five files and no D11 dispatcher construction or external DispatcherConfig literal sites
+    rule_subject: Key Files to Modify
+    qualifiers_present: "yes"
+    method: compared each file's rules with the rules' carriers and grepped DispatcherConfig literals
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implementation
+    object: D11 New-branch admit wiring
+    asserts: Mission 2 lists D10 and D11 without the dispatcher field and construction site
+    rule_subject: Implementation's mission graph
+    qualifiers_present: "yes"
+    method: checked every rule has a mission and every mission names its rule's state
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Impact
+    object: Impact tree-change enumeration
+    asserts: "tree changes: six"
+    rule_subject: Impact's tree-change enumeration
+    qualifiers_present: "yes"
+    method: compared the enumeration with Key Files and the rules
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Compatibility
+    object: D12 sender nonce rule
+    asserts: the RFC-0872 displacements are split and G5.2 belongs to RFC-0982
+    rule_subject: Compatibility's displacement paragraph
+    qualifiers_present: "yes"
+    method: read Compatibility against Dependencies
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Promotion Path
+    object: Dependencies amendments
+    asserts: promotion re-certifies RFC-0875, RFC-0876, RFC-0870 and RFC-0979 only
+    rule_subject: Promotion Path conditions
+    qualifiers_present: "yes"
+    method: compared the conditions with the Amends list
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Future Work
+    object: Error variant mapping table
+    asserts: FW-0981-10 lists D9a and FW-0981-11 says four budgets
+    rule_subject: Future Work FW-0981-10
+    qualifiers_present: "yes"
+    method: read Future Work against the error table and Lifecycle
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Related RFCs
+    object: Dependencies amendments
+    asserts: the announce nonce and G5.2 are displaced by RFC-0982
+    rule_subject: Related RFCs rows
+    qualifiers_present: "yes"
+    method: compared Related RFCs with Dependencies
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §References
+    object: D4 signer binding and D4b mission gate
+    asserts: DispatcherConfig enumerates served_kinds and node_id only
+    rule_subject: References' file list
+    qualifiers_present: "yes"
+    method: read each cited path and symbol in the tree
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-1 (Post-Split) Findings and Disposition
+    object: Round-1 findings table
+    asserts: no round-1 post-split findings table exists
+    rule_subject: the round findings history
+    qualifiers_present: "yes"
+    method: read the review history section before the version table
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Version History
+    object: Status and version metadata
+    asserts: the latest version row is v0.15
+    rule_subject: the Version History table
+    qualifiers_present: "yes"
+    method: appended the v0.16 row and read the table head
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D5
+    object: D5 D6 D9 unchanged rule sections
+    asserts: an id read from a payload other than a D4-bound field is not authenticated and must not become Verified
+    rule_subject: Rule D5
+    qualifiers_present: "yes"
+    method: read D5 against D4's table and the announce and gossip paths
+    status: unchanged
+    note: "unchanged this round: the rule section already carries its qualifiers and its rules are not edited by the round-2 fixes"
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D6
+    object: D5 D6 D9 unchanged rule sections
+    asserts: withdraw.node_id must equal the signer-derived node id
+    rule_subject: Rule D6
+    qualifiers_present: "yes"
+    method: read D6 against handle_router_withdraw
+    status: unchanged
+    note: "unchanged this round: the rule section already carries its qualifiers and its rules are not edited by the round-2 fixes"
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D9
+    object: D5 D6 D9 unchanged rule sections
+    asserts: the budget charge is the first statement of on_receive and is unconditional
+    rule_subject: Rule D9
+    qualifiers_present: "yes"
+    method: read D9 against handler.rs on_receive and the error table
+    status: unchanged
+    note: "unchanged this round: the rule section already carries its qualifiers and its rules are not edited by the round-2 fixes"
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-2 (Post-Split) Findings and Disposition
+    object: Round-2 findings table
+    asserts: no round-2 findings table existed
+    rule_subject: the round findings history
+    qualifiers_present: "yes"
+    method: read the review history section before the version table
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Maintainers
+    object: Status and version metadata
+    asserts: the pair's board owns both rules this document amends
+    rule_subject: the maintainer ownership sentence
+    qualifiers_present: "yes"
+    method: read Maintainers against the Amends list and Promotion Path conditions
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Round-3 (Post-Split) Findings and Disposition
+    object: Round-3 findings table
+    asserts: no round-3 findings table existed
+    rule_subject: the round findings history
+    qualifiers_present: "yes"
+    method: read the review history section before the version table
+    status: changed
+    note: ""
+divergence:
+  answer: "no"
+  evidence: Every rule the round fixes is a deterministic predicate, a construction-supplied value or a builder change; the unstated refill interval, bucket bounds and TransportError mapping are registered open items (FW-0981-11, FW-0981-13, FW-0981-10), not two implementations of one rule.
+out_of_scope:
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D3
+    reason: sibling document read for the split accounting; its Amends bullets remain and this round does not edit it
+  - site: rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md §Rule G5.2
+    reason: Accepted RFC read as the displaced rule; re-certification is RFC-0981's Promotion Path condition 6
+  - site: rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md §Node Role
+    reason: Accepted RFC read as the displaced rule; re-certification is RFC-0981's Promotion Path condition 7
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Amends
+    reason: sibling document still declares G5.2 and the announce nonce as its amendments and describes the payload-body nonce; recorded as Drift in a document this round does not edit

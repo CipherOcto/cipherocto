@@ -59,7 +59,7 @@ RFC_0981 = ROOT / (
     "0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md"
 )
 RFC_0982 = ROOT / (
-    "rfcs/draft/networking/"
+    "rfcs/accepted/networking/"
     "0982-broadcast-admission-for-the-routers-served-kinds.md"
 )
 

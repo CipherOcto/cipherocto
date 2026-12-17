@@ -2,8 +2,7 @@
 
 ## Status
 
-Draft, v0.7. Not Accepted. Nothing here may be implemented until it is promoted;
-per `docs/BLUEPRINT.md` a mission requires an approved RFC.
+Accepted (2026-12-17), v0.7.
 
 **This document is blocked, and the block is not in this document.** Its central
 rule cannot be enabled until a transport adapter provides an addressed send that

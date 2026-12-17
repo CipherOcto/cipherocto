@@ -256,8 +256,8 @@ closure:
     - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Version History
     - scripts/fix-protocol.py KNOWN_LIMITS
     - CLAUDE.md fix protocol rules
-    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D3
-    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Dependencies
+    - rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D3
+    - rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Dependencies
     - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D5
     - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D6
     - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rule D9
@@ -269,9 +269,9 @@ closure:
       reason: changed outside the RFC-0981 document; it adds the documented limit for an unswept listed document
     - location: CLAUDE.md fix protocol rules
       reason: changed outside the RFC-0981 document; it states the split and carrier rules this round taught
-    - location: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D3
+    - location: rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D3
       reason: sibling document read for the split accounting; not edited this round
-    - location: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Dependencies
+    - location: rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Dependencies
       reason: sibling document read for the split accounting; not edited this round
   layers:
     - layer: the quota router receive path
@@ -832,11 +832,11 @@ divergence:
   answer: "no"
   evidence: Every rule the round fixes is a deterministic predicate, a construction-supplied value or a builder change; the unstated refill interval, bucket bounds and TransportError mapping are registered open items (FW-0981-11, FW-0981-13, FW-0981-10), not two implementations of one rule.
 out_of_scope:
-  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D3
+  - site: rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D3
     reason: sibling document read for the split accounting; its Amends bullets remain and this round does not edit it
   - site: rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md §Rule G5.2
     reason: Accepted RFC read as the displaced rule; re-certification is RFC-0981's Promotion Path condition 6
   - site: rfcs/accepted/networking/0871-specialized-node-protocol-envelope.md §Node Role
     reason: Accepted RFC read as the displaced rule; re-certification is RFC-0981's Promotion Path condition 7
-  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Amends
+  - site: rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Amends
     reason: sibling document still declares G5.2 and the announce nonce as its amendments and describes the payload-body nonce; recorded as Drift in a document this round does not edit

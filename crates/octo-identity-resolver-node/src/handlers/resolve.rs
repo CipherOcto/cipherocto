@@ -126,11 +126,7 @@ mod tests {
     use octo_ident::InMemoryDidRegistry;
 
     fn sample_did_bytes() -> [u8; 32] {
-        let mut pk = [0u8; 32];
-        for (i, b) in pk.iter_mut().enumerate() {
-            *b = i as u8;
-        }
-        pk
+        octo_algo_ed25519::test_helpers::sample_public_key(0x41)
     }
 
     fn sample_did() -> String {
@@ -138,6 +134,30 @@ mod tests {
         let raw = octo_ident::CanonicalCodec::mint(&pk);
         let wire = octo_ident::CanonicalCodec::raw_to_wire(&raw).unwrap();
         wire.as_str().to_owned()
+    }
+
+    /// Register a document for the fixture key `seed` with a real root-key
+    /// proof (RFC-0983 §W1).
+    fn register_seed(registry: &Arc<InMemoryDidRegistry>, seed: u8) -> [u8; 32] {
+        let pk = octo_algo_ed25519::test_helpers::sample_public_key(seed);
+        let doc = octo_ident::DidDocument {
+            public_key: pk,
+            revoked: false,
+            ..Default::default()
+        };
+        octo_ident::register_proof_purpose(octo_ident::document_write_purpose());
+        let _ = octo_algo_ed25519::install();
+        let authorization = octo_ident::DocumentWriteAuthorization {
+            proof: octo_algo_ed25519::test_helpers::sample_proof_over(
+                seed,
+                &octo_ident::document_write_purpose(),
+                &octo_ident::document_write_context(&doc),
+            ),
+        };
+        registry
+            .register(&pk, doc, Some(&authorization))
+            .expect("a root-key proof authorizes the write");
+        pk
     }
 
     #[test]
@@ -189,17 +209,7 @@ mod tests {
         // and the row's key is derived from it. The fixture registers the
         // key the DID was derived from, so the row lands under the
         // identity the DID names.
-        let custom_pubkey = sample_did_bytes();
-        registry
-            .register(
-                &custom_pubkey,
-                octo_ident::DidDocument {
-                    public_key: custom_pubkey,
-                    revoked: false,
-                    ..Default::default()
-                },
-            )
-            .unwrap();
+        let custom_pubkey = register_seed(&registry, 0x41);
         let handler = ResolveHandler::new(registry);
         let req = ResolveRequest(did_str.clone());
         let out = handler.handle(&req).unwrap();
@@ -226,27 +236,38 @@ mod tests {
         // key.
         let registry = Arc::new(InMemoryDidRegistry::default());
         let raw = octo_ident::CanonicalCodec::mint(&sample_did_bytes());
-        // The document carries the placeholder hash as its key.
-        registry
-            .register(
-                &raw.hash,
-                octo_ident::DidDocument {
-                    public_key: raw.hash,
-                    revoked: false,
-                    ..Default::default()
-                },
-            )
-            .unwrap();
-        // The row is filed under the derived identity, so the placeholder
-        // hash names nothing and the derived identity does.
+        // RFC-0983 §W1: a document whose key is the placeholder hash cannot be
+        // written through the authorized write path — no root key corresponds
+        // to a hash, so no proof can verify under it. The placeholder shape is
+        // a pre-cutover read-path shape.
+        octo_ident::register_proof_purpose(octo_ident::document_write_purpose());
+        let _ = octo_algo_ed25519::install();
+        let placeholder_doc = octo_ident::DidDocument {
+            public_key: raw.hash,
+            revoked: false,
+            ..Default::default()
+        };
+        let proof = octo_ident::DocumentWriteAuthorization {
+            proof: octo_algo_ed25519::test_helpers::sample_proof_over(
+                0x41,
+                &octo_ident::document_write_purpose(),
+                &octo_ident::document_write_context(&placeholder_doc),
+            ),
+        };
+        let err = registry
+            .register(&raw.hash, placeholder_doc, Some(&proof))
+            .unwrap_err();
         assert!(
-            registry.resolve(&raw.hash).unwrap().is_none(),
-            "the placeholder hash must not name a row the write path filed"
+            matches!(err, octo_ident::DidRegistryError::Authorization { .. }),
+            "a placeholder-hash document must be refused without a proof under that key: {err:?}"
         );
-        let derived = octo_ident::registry::canonical_hash_for_key(&raw.hash);
+        // A document written under a real key is filed under the identity the
+        // key derives.
+        let pk = register_seed(&registry, 0x41);
+        let derived = octo_ident::registry::canonical_hash_for_key(&pk);
         assert_eq!(
             registry.resolve(&derived).unwrap().map(|d| d.public_key),
-            Some(raw.hash),
+            Some(pk),
             "the row is filed under the identity the key derives"
         );
     }

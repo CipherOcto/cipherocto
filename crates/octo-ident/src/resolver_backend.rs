@@ -145,6 +145,15 @@ impl From<DidRegistryError> for ResolverBackendError {
             DidRegistryError::HashMismatch => {
                 Self::Backing("registry: canonical hash does not match the key".into())
             }
+            DidRegistryError::Authorization { cause, .. } => {
+                Self::Backing(format!("registry: authorization refused: {cause}"))
+            }
+            DidRegistryError::InvalidMethodSet { violation, .. } => {
+                Self::Backing(format!("registry: invalid method set: {violation}"))
+            }
+            DidRegistryError::EpochViolation { rule, .. } => {
+                Self::Backing(format!("registry: epoch rule violated: {rule}"))
+            }
             DidRegistryError::Storage(msg) => Self::Backing(msg),
         }
     }
@@ -237,14 +246,14 @@ impl ResolverBackend for LocalResolverBackend {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{DidCodec, DidDocument, InMemoryDidRegistry};
+    use crate::test_signing::{install, proof_over, sample_public_key};
+    use crate::{
+        document_write_context, document_write_purpose, register_proof_purpose, DidCodec,
+        DidDocument, DocumentWriteAuthorization, InMemoryDidRegistry,
+    };
 
     fn sample_pubkey(seed: u8) -> [u8; 32] {
-        let mut k = [0u8; 32];
-        for (i, b) in k.iter_mut().enumerate() {
-            *b = (i as u8).wrapping_add(seed);
-        }
-        k
+        sample_public_key(seed)
     }
 
     fn sample_raw(seed: u8) -> RawDid {
@@ -255,15 +264,18 @@ mod tests {
     async fn local_backend_returns_empty_signature_chain() {
         let registry = Arc::new(InMemoryDidRegistry::default());
         let raw = sample_raw(11);
+        install();
+        register_proof_purpose(document_write_purpose());
+        let doc = DidDocument {
+            public_key: sample_pubkey(11),
+            revoked: false,
+            ..Default::default()
+        };
+        let authorization = DocumentWriteAuthorization {
+            proof: proof_over(11, &document_write_purpose(), &document_write_context(&doc)),
+        };
         registry
-            .register(
-                &sample_pubkey(11),
-                DidDocument {
-                    public_key: sample_pubkey(11),
-                    revoked: false,
-                    ..Default::default()
-                },
-            )
+            .register(&sample_pubkey(11), doc, Some(&authorization))
             .unwrap();
 
         let backend = LocalResolverBackend::new(registry);

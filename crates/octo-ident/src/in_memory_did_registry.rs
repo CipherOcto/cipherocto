@@ -18,7 +18,10 @@ use std::collections::HashMap;
 
 use parking_lot::RwLock;
 
-use crate::registry::{DidDocument, DidRegistry, DidRegistryError};
+use crate::registry::{
+    enforce_epoch_rules, validate_document_write, DidDocument, DidRegistry, DidRegistryError,
+    DocumentWriteAuthorization,
+};
 
 /// In-memory `DidRegistry` impl. Thread-safe.
 ///
@@ -42,24 +45,31 @@ impl std::fmt::Debug for InMemoryDidRegistry {
 }
 
 impl DidRegistry for InMemoryDidRegistry {
-    fn register(&self, public_key: &[u8; 32], doc: DidDocument) -> Result<(), DidRegistryError> {
-        // A5 (RFC-0873 Rule F7) — and RFC-0975 Rule G1, which is what
-        // makes the check structural: the row's key is **derived** from
-        // the key, so a caller cannot file a record under a spelling.
-        //
-        // The remaining check is that the document belongs to the key:
-        // a document that carries another key would be a record whose
-        // contents do not match the identity it is filed under.
-        if doc.public_key != *public_key {
-            return Err(DidRegistryError::HashMismatch);
-        }
+    fn register(
+        &self,
+        public_key: &[u8; 32],
+        doc: DidDocument,
+        authorization: Option<&DocumentWriteAuthorization>,
+    ) -> Result<(), DidRegistryError> {
+        // RFC-0983 §W4 requires every `DidRegistry` implementation, including
+        // this one, to enforce the write authorization at the storage boundary.
+        // The default `register_in_chain` forwards here, so this is the single
+        // enforcement body for the in-memory registry (§W4.1).
+        validate_document_write(public_key, &doc, authorization)?;
         let canonical_hash = crate::registry::canonical_hash_for_key(public_key);
         let mut guard = self.inner.write();
-        if let Some(existing) = guard.get(&canonical_hash) {
+        let stored = guard.get(&canonical_hash).cloned();
+        if let Some(existing) = &stored {
             if existing.revoked {
                 return Err(DidRegistryError::AlreadyRevoked);
             }
         }
+        enforce_epoch_rules(stored.as_ref(), &doc).map_err(|rule| {
+            DidRegistryError::EpochViolation {
+                public_key: *public_key,
+                rule,
+            }
+        })?;
         guard.insert(canonical_hash, doc);
         Ok(())
     }
@@ -105,15 +115,14 @@ impl DidRegistry for InMemoryDidRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_signing::{install, proof_over, sample_public_key};
     use crate::DidCodec;
+    use crate::{document_write_context, document_write_purpose, register_proof_purpose};
 
-    /// A sample public key for `seed`.
+    /// A sample public key for `seed` — a real Ed25519 verifying key so a
+    /// proof for it can be signed (RFC-0983 §W1).
     fn sample_key(seed: u8) -> [u8; 32] {
-        let mut h = [0u8; 32];
-        for (i, b) in h.iter_mut().enumerate() {
-            *b = seed.wrapping_add(i as u8);
-        }
-        h
+        sample_public_key(seed)
     }
 
     /// The canonical hash of `sample_key(seed)` — the pair a registry
@@ -130,12 +139,30 @@ mod tests {
         }
     }
 
+    fn sample_auth(seed: u8, doc: &DidDocument) -> DocumentWriteAuthorization {
+        install();
+        register_proof_purpose(document_write_purpose());
+        DocumentWriteAuthorization {
+            proof: proof_over(
+                seed,
+                &document_write_purpose(),
+                &document_write_context(doc),
+            ),
+        }
+    }
+
+    fn register_ok(r: &InMemoryDidRegistry, seed: u8, doc: DidDocument) {
+        let auth = sample_auth(seed, &doc);
+        r.register(&sample_key(seed), doc, Some(&auth))
+            .expect("a root-key proof authorizes the write");
+    }
+
     #[test]
     fn register_resolve_round_trip() {
         let r = InMemoryDidRegistry::default();
         let h = sample_hash(1);
         let d = sample_doc(1);
-        r.register(&sample_key(1), d.clone()).unwrap();
+        register_ok(&r, 1, d.clone());
         let resolved = r.resolve(&h).unwrap();
         assert_eq!(resolved, Some(d));
     }
@@ -144,13 +171,13 @@ mod tests {
     fn register_upsert_overwrites_existing() {
         let r = InMemoryDidRegistry::default();
         let h = sample_hash(2);
-        r.register(&sample_key(2), sample_doc(2)).unwrap();
+        register_ok(&r, 2, sample_doc(2));
         let new_doc = DidDocument {
             public_key: sample_key(2),
             revoked: false,
             ..Default::default()
         };
-        r.register(&sample_key(2), new_doc.clone()).unwrap();
+        register_ok(&r, 2, new_doc.clone());
         assert_eq!(r.resolve(&h).unwrap(), Some(new_doc));
     }
 
@@ -164,9 +191,85 @@ mod tests {
             revoked: false,
             ..Default::default()
         };
-        let err = r.register(&sample_key(2), doc).unwrap_err();
+        let auth = sample_auth(2, &sample_doc(2));
+        let err = r.register(&sample_key(2), doc, Some(&auth)).unwrap_err();
         assert_eq!(err, DidRegistryError::HashMismatch);
         assert_eq!(r.resolve(&sample_hash(2)).unwrap(), None);
+    }
+
+    /// RFC-0983 §W1 — a direct `register` call with no proof is refused.
+    #[test]
+    fn register_refuses_without_proof() {
+        let r = InMemoryDidRegistry::default();
+        let err = r.register(&sample_key(1), sample_doc(1), None).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                DidRegistryError::Authorization {
+                    cause: crate::IdentityError::NoProofSupplied,
+                    ..
+                }
+            ),
+            "expected NoProofSupplied, got {err:?}"
+        );
+        assert_eq!(r.resolve(&sample_hash(1)).unwrap(), None);
+    }
+
+    /// RFC-0983 §W4 — the default `register_in_chain` forwards into the same
+    /// enforcement body and refuses `None` identically.
+    #[test]
+    fn register_in_chain_refuses_without_proof() {
+        let r = InMemoryDidRegistry::default();
+        let chain = crate::ChainId::default();
+        let err = r
+            .register_in_chain(&chain, &sample_key(1), sample_doc(1), None)
+            .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                DidRegistryError::Authorization {
+                    cause: crate::IdentityError::NoProofSupplied,
+                    ..
+                }
+            ),
+            "expected NoProofSupplied, got {err:?}"
+        );
+    }
+
+    /// The same document through `register` and `register_in_chain` refuses
+    /// identically (RFC-0983 §W4.1).
+    #[test]
+    fn both_write_methods_refuse_identically() {
+        let r = InMemoryDidRegistry::default();
+        let chain = crate::ChainId::default();
+        let via_register = r.register(&sample_key(1), sample_doc(1), None).unwrap_err();
+        let via_chain = r
+            .register_in_chain(&chain, &sample_key(1), sample_doc(1), None)
+            .unwrap_err();
+        assert_eq!(via_register, via_chain);
+    }
+
+    /// RFC-0983 §W3 — a proof made under another purpose is refused.
+    #[test]
+    fn register_refuses_a_proof_under_another_purpose() {
+        let r = InMemoryDidRegistry::default();
+        let doc = sample_doc(1);
+        let other_purpose = crate::ProofPurpose::derive("some-other-purpose/v1");
+        install();
+        register_proof_purpose(other_purpose);
+        let wrong_proof = proof_over(1, &other_purpose, &document_write_context(&doc));
+        let auth = DocumentWriteAuthorization { proof: wrong_proof };
+        let err = r.register(&sample_key(1), doc, Some(&auth)).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                DidRegistryError::Authorization {
+                    cause: crate::IdentityError::ProofInvalid,
+                    ..
+                }
+            ),
+            "expected ProofInvalid, got {err:?}"
+        );
     }
 
     #[test]
@@ -179,7 +282,7 @@ mod tests {
     fn revoke_marks_resolve_none() {
         let r = InMemoryDidRegistry::default();
         let h = sample_hash(3);
-        r.register(&sample_key(3), sample_doc(3)).unwrap();
+        register_ok(&r, 3, sample_doc(3));
         r.revoke(&sample_key(3)).unwrap();
         // Revoked → indistinguishable from unknown.
         assert_eq!(r.resolve(&h).unwrap(), None);
@@ -195,18 +298,24 @@ mod tests {
     #[test]
     fn register_after_revoke_errors() {
         let r = InMemoryDidRegistry::default();
-        r.register(&sample_key(4), sample_doc(4)).unwrap();
+        register_ok(&r, 4, sample_doc(4));
         r.revoke(&sample_key(4)).unwrap();
-        let err = r.register(&sample_key(4), sample_doc(4)).unwrap_err();
+        let err = r
+            .register(
+                &sample_key(4),
+                sample_doc(4),
+                Some(&sample_auth(4, &sample_doc(4))),
+            )
+            .unwrap_err();
         assert_eq!(err, DidRegistryError::AlreadyRevoked);
     }
 
     #[test]
     fn list_returns_all_active_dids() {
         let r = InMemoryDidRegistry::default();
-        r.register(&sample_key(10), sample_doc(10)).unwrap();
-        r.register(&sample_key(11), sample_doc(11)).unwrap();
-        r.register(&sample_key(12), sample_doc(12)).unwrap();
+        register_ok(&r, 10, sample_doc(10));
+        register_ok(&r, 11, sample_doc(11));
+        register_ok(&r, 12, sample_doc(12));
         r.revoke(&sample_key(11)).unwrap();
         let docs = r.list().unwrap();
         assert_eq!(docs.len(), 2);
@@ -218,7 +327,7 @@ mod tests {
     #[test]
     fn revoke_is_idempotent_for_already_revoked() {
         let r = InMemoryDidRegistry::default();
-        r.register(&sample_key(5), sample_doc(5)).unwrap();
+        register_ok(&r, 5, sample_doc(5));
         r.revoke(&sample_key(5)).unwrap();
         // Second revoke: row IS still present (just marked revoked), so
         // idempotent semantics — no error.

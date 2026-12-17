@@ -39,9 +39,16 @@ use std::sync::{OnceLock, RwLock};
 use uuid::Uuid;
 
 use crate::did_forms::{canonical_did_from_key, signature_did_from_key};
+use crate::registry::DidDocument;
+use crate::rich_document::{
+    CapabilityDelegation, ControllerReference, CustodyPosture, ServiceEndpoint, VerificationMethod,
+};
 use crate::signature_algorithm::{AlgorithmId, AlgorithmRegistryError, IdBytes, SignatureError};
 use crate::WireDid;
-use octo_determin::dcs::{dcs_serialize_bytes, dcs_serialize_string, dcs_serialize_struct};
+use octo_determin::dcs::{
+    dcs_serialize_bytes, dcs_serialize_option_none, dcs_serialize_option_some,
+    dcs_serialize_string, dcs_serialize_struct, dcs_serialize_u64, dcs_serialize_u8,
+};
 
 /// The domain separator for the key-holder proof body.
 ///
@@ -330,6 +337,148 @@ pub fn request_context(domain: &[u8], body: &[u8]) -> ProofContext {
     ProofContext::new(digest.to_vec())
 }
 
+/// The domain a document write's context digest is taken under (RFC-0983 §W3).
+pub const DOCUMENT_WRITE_DOMAIN: &[u8] = b"cipherocto/did-document-write/v1";
+
+/// The purpose a document write's proof is made for (RFC-0983 §W3).
+///
+/// The write path supplies this constant itself; it is never a caller-supplied
+/// field, so a proof made under another purpose cannot be accepted by naming
+/// that purpose.
+#[must_use]
+pub fn document_write_purpose() -> ProofPurpose {
+    ProofPurpose::derive("identity-document-write/v1")
+}
+
+fn dcs_bytes(data: &[u8]) -> Vec<u8> {
+    dcs_serialize_bytes(data).unwrap_or_default()
+}
+
+fn dcs_string(s: &str) -> Vec<u8> {
+    dcs_serialize_string(s).unwrap_or_default()
+}
+
+fn dcs_struct(fields: Vec<(u32, Vec<u8>)>) -> Vec<u8> {
+    let borrowed: Vec<(u32, &[u8])> = fields
+        .iter()
+        .map(|(id, value)| (*id, value.as_slice()))
+        .collect();
+    dcs_serialize_struct(&borrowed).unwrap_or_default()
+}
+
+fn dcs_collection<T, F>(items: &[T], mut encode: F) -> Vec<u8>
+where
+    F: FnMut(&T) -> Vec<u8>,
+{
+    let fields: Vec<(u32, Vec<u8>)> = items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let id = u32::try_from(index).expect("collection index fits in a DCS field id");
+            (id, encode(item))
+        })
+        .collect();
+    dcs_struct(fields)
+}
+
+fn service_endpoint_body(endpoint: &ServiceEndpoint) -> Vec<u8> {
+    dcs_struct(vec![
+        (0, dcs_string(&endpoint.kind)),
+        (1, dcs_string(&endpoint.uri)),
+    ])
+}
+
+fn controller_body(controller: &ControllerReference) -> Vec<u8> {
+    dcs_struct(vec![(0, dcs_string(&controller.did))])
+}
+
+fn capability_delegation_body(delegation: &CapabilityDelegation) -> Vec<u8> {
+    dcs_struct(vec![(0, dcs_bytes(&delegation.token_hash))])
+}
+
+fn custody_discriminant(custody: CustodyPosture) -> u8 {
+    match custody {
+        CustodyPosture::Hardware => 0x01,
+        CustodyPosture::Software => 0x02,
+        CustodyPosture::Threshold => 0x03,
+    }
+}
+
+/// The DCS encoding of one verification method, in the landed type's
+/// declaration order (RFC-0983 §Algorithms `document_body`).
+fn verification_method_body(method: &VerificationMethod) -> Vec<u8> {
+    let revoked_at = match method.revoked_at {
+        None => dcs_serialize_option_none(),
+        Some(epoch) => dcs_serialize_option_some(&dcs_serialize_u64(epoch)),
+    };
+    let derivation = match method.derivation {
+        None => dcs_serialize_option_none(),
+        Some(provenance) => dcs_serialize_option_some(&dcs_struct(vec![
+            (0, dcs_bytes(provenance.purpose.as_bytes())),
+            (1, dcs_serialize_u64(provenance.key_epoch)),
+        ])),
+    };
+    dcs_struct(vec![
+        (0, dcs_bytes(method.id.as_bytes())),
+        (1, dcs_bytes(method.algorithm_id.as_bytes())),
+        (2, dcs_bytes(&method.public_key)),
+        (3, revoked_at),
+        (4, derivation),
+        (5, dcs_serialize_u8(custody_discriminant(method.custody))),
+    ])
+}
+
+/// The canonical bytes a document write's proof authorizes (RFC-0983 Q1).
+///
+/// **The layout pinned by this implementation** (Q1 requires the bytes be
+/// pinned rather than left to drift):
+///
+/// - The document is a DCS struct with one field per document field at its
+///   declaration index: `0 public_key`, `1 revoked`, `2 service_endpoints`,
+///   `3 controllers`, `4 verification_methods`, `5 capability_delegations`.
+/// - Every collection is a DCS struct with one field per element at its
+///   index. An empty collection is an empty struct (zero bytes).
+/// - `public_key` is DCS bytes; `revoked` is DCS bytes of its single byte.
+/// - A service endpoint is a DCS struct: `0 kind` (string), `1 uri` (string).
+/// - A controller reference is a DCS struct: `0 did` (string).
+/// - A capability delegation is a DCS struct: `0 token_hash` (bytes).
+/// - A verification method is a DCS struct over the six declared fields:
+///   `0 id` (bytes), `1 algorithm_id` (bytes), `2 public_key` (bytes),
+///   `3 revoked_at` (DCS option: `0x00` absent, `0x01 ‖ u64` present),
+///   `4 derivation` (DCS option: `0x00` absent, `0x01 ‖ struct { 0 purpose
+///   bytes, 1 key_epoch u64 }` present), `5 custody` (discriminant byte
+///   `0x01` Hardware / `0x02` Software / `0x03` Threshold).
+///
+/// The field order is the landed type's declared order, because each field's
+/// id is its declaration index.
+#[must_use]
+pub fn document_body(doc: &DidDocument) -> Vec<u8> {
+    dcs_struct(vec![
+        (0, dcs_bytes(&doc.public_key)),
+        (1, dcs_bytes(&[u8::from(doc.revoked)])),
+        (
+            2,
+            dcs_collection(&doc.service_endpoints, service_endpoint_body),
+        ),
+        (3, dcs_collection(&doc.controllers, controller_body)),
+        (
+            4,
+            dcs_collection(&doc.verification_methods, verification_method_body),
+        ),
+        (
+            5,
+            dcs_collection(&doc.capability_delegations, capability_delegation_body),
+        ),
+    ])
+}
+
+/// The context a document write's proof is made in (RFC-0983 §Algorithms):
+/// `request_context(DOCUMENT_WRITE_DOMAIN, document_body(doc))`.
+#[must_use]
+pub fn document_write_context(doc: &DidDocument) -> ProofContext {
+    request_context(DOCUMENT_WRITE_DOMAIN, &document_body(doc))
+}
+
 impl std::fmt::Debug for ProofContext {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "ProofContext(<{} bytes>)", self.0.len())
@@ -570,6 +719,7 @@ pub enum ProofSignatureError {
 mod tests {
     use super::*;
     use crate::signature_algorithm::AlgorithmId;
+    use crate::OperationalKeyProvenance;
 
     fn key() -> [u8; 32] {
         let mut k = [0u8; 32];
@@ -755,5 +905,98 @@ mod tests {
             err,
             IdentityError::PurposeNotRegistered(_) | IdentityError::ProofInvalid
         ));
+    }
+
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// RFC-0983 §Test Vectors — the context construction vectors (TV-0983-1,
+    /// TV-0983-2, TV-0983-3) and the domain/body collision vector, computed
+    /// independently with the Python `blake3` package.
+    #[test]
+    fn tv_0983_context_vectors_and_domain_collision() {
+        assert_eq!(
+            hex(
+                request_context(b"cipherocto/did-document-write/v1", b"RFC-0983 TV-1 body")
+                    .digest()
+            ),
+            "37615a8e8b9246630ee5f193c6e69717616b8e31f5fea703b2e7ab55a05c016b"
+        );
+        assert_eq!(
+            hex(request_context(b"cipherocto/identity-revoke/v1", b"RFC-0983 TV-1 body").digest()),
+            "13e42a5f251e131dbec450efdf95e6da11a485b20102fc308af8256849ab7867"
+        );
+        assert_eq!(
+            hex(request_context(DOCUMENT_WRITE_DOMAIN, b"").digest()),
+            "bc589aacaefd541457d8aa7378e52260aeaaa570dc329de4099eb0d34e1627b1"
+        );
+        // The domain is not length-separated from the body: both splits of
+        // "abc" produce the same digest. W3's purpose binding closes the
+        // cross-protocol replay this collision would otherwise open.
+        let first = request_context(b"ab", b"c");
+        let second = request_context(b"a", b"bc");
+        assert_eq!(first.digest(), second.digest());
+        assert_eq!(
+            hex(first.digest()),
+            "6437b3ac38465133ffb63b75273a8db548c558465d79db03fd359c6cd5bd9d85"
+        );
+        // The write purpose is a derived identifier, not a spelling.
+        assert_eq!(
+            document_write_purpose(),
+            ProofPurpose::derive("identity-document-write/v1")
+        );
+    }
+
+    /// RFC-0983 Q1 — `document_body`'s byte layout is pinned by this
+    /// implementation (all six document fields, all six method fields, the
+    /// collection encoding and the derivation present-or-absent pair). The
+    /// expected bytes were computed independently of this crate.
+    #[test]
+    fn document_body_layout_is_pinned() {
+        let doc = DidDocument {
+            public_key: key(),
+            revoked: false,
+            service_endpoints: vec![ServiceEndpoint::new("homepage", "https://example.org/octo")
+                .expect("valid endpoint")],
+            controllers: vec![ControllerReference::new("did:octo:zcontroller")],
+            verification_methods: vec![VerificationMethod {
+                id: crate::VerificationMethodId::from_bytes([
+                    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+                ]),
+                algorithm_id: AlgorithmId::from_bytes([
+                    16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+                ]),
+                public_key: vec![0xAA; 32],
+                revoked_at: Some(2),
+                derivation: Some(OperationalKeyProvenance {
+                    purpose: crate::operational_key::OperationalPurpose::EnvelopeSign,
+                    key_epoch: 7,
+                }),
+                custody: CustodyPosture::Software,
+            }],
+            capability_delegations: vec![CapabilityDelegation::new([0x11; 32])],
+        };
+        let body = document_body(&doc);
+        assert_eq!(
+            hex(&body),
+            "0000000000000020000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000001000000010000000002000000000000000000000008686f6d6570616765000000010000001868747470733a2f2f6578616d706c652e6f72672f6f63746f000000030000000000000000000000146469643a6f63746f3a7a636f6e74726f6c6c657200000004000000000000000000000010000102030405060708090a0b0c0d0e0f0000000100000010101112131415161718191a1b1c1d1e1f0000000200000020aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa000000030100000000000000020000000401000000000000000d656e76656c6f70652d7369676e0000000100000000000000070000000502000000050000000000000000000000201111111111111111111111111111111111111111111111111111111111111111"
+        );
+        assert_eq!(document_body(&doc), body, "the encoding is deterministic");
+        assert_eq!(
+            hex(document_write_context(&doc).digest()),
+            "43869050fc4ecdf63bcd0ad087e34708aa429cade2055dcf94101623f465e31d"
+        );
+        // The empty document: no collections, so each collection field is an
+        // empty struct (zero bytes after its field id).
+        let empty = DidDocument {
+            public_key: key(),
+            revoked: false,
+            ..Default::default()
+        };
+        assert_eq!(
+            hex(&document_body(&empty)),
+            "0000000000000020000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000001000000010000000002000000030000000400000005"
+        );
     }
 }

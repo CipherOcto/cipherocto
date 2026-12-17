@@ -30,7 +30,7 @@ use octo_ident::did_forms::{canonical_did_from_key, signature_did_from_key};
 use octo_ident::operational_key::{derive_operational_key, OperationalPurpose};
 use octo_ident::rich_document::{CustodyPosture, VerificationMethod};
 use octo_ident::signature_algorithm::VerificationMethodId;
-use octo_ident::{DidDocument, DidRegistry, DidRegistryError, WireDid};
+use octo_ident::{DidDocument, DidRegistry, DidRegistryError, DocumentWriteAuthorization, WireDid};
 use octo_protocol::authorization::{Authorization, Ed25519SignatureBytes};
 use octo_protocol::dispatch::{DispatcherConfig, ReferenceDispatcher, ValidationCache};
 use octo_protocol::envelope::{NodeEnvelope, VERSION_TAG_V2};
@@ -57,7 +57,16 @@ impl InMemoryRegistry {
 }
 
 impl DidRegistry for InMemoryRegistry {
-    fn register(&self, public_key: &[u8; 32], doc: DidDocument) -> Result<(), DidRegistryError> {
+    fn register(
+        &self,
+        public_key: &[u8; 32],
+        doc: DidDocument,
+        authorization: Option<&DocumentWriteAuthorization>,
+    ) -> Result<(), DidRegistryError> {
+        // The test double enforces the RFC-0983 write authorization like a
+        // storage boundary does; the vectors below seed the read path through
+        // `insert`, which is not a write method.
+        octo_ident::validate_document_write(public_key, &doc, authorization)?;
         self.insert(public_key, doc);
         Ok(())
     }
@@ -88,13 +97,19 @@ fn method_id(epoch: u64) -> VerificationMethodId {
     VerificationMethodId::derive(&format!("operational:envelope-sign:{epoch}"))
 }
 
-/// Derive an operational key and publish it as a verification method.
+/// Derive an operational key and publish it as a verification method carrying
+/// its RFC-0983 §W6 `(purpose, key_epoch)` provenance.
 fn operational_method(epoch: u64, revoked_at: Option<u64>) -> VerificationMethod {
     let seed = derive_operational_key(&ROOT_SEED, epoch, OperationalPurpose::EnvelopeSign)
         .expect("the derivation succeeds");
     let public_key = SigningKey::from_bytes(&seed).verifying_key().to_bytes();
-    let mut method =
-        VerificationMethod::ed25519(method_id(epoch), public_key, CustodyPosture::Software);
+    let mut method = VerificationMethod::ed25519_derived(
+        method_id(epoch),
+        public_key,
+        OperationalPurpose::EnvelopeSign,
+        epoch,
+        CustodyPosture::Software,
+    );
     method.revoked_at = revoked_at;
     method
 }
@@ -263,4 +278,44 @@ fn rotating_retires_the_old_epoch_and_leaves_the_did_still() {
     assert!(rotated_document.verification_methods[1]
         .revoked_at
         .is_none());
+}
+
+/// RFC-0983 §W8 — a published method whose provenance names a purpose other
+/// than `envelope-sign` is refused with `SignerBinding::WrongPurpose`.
+#[test]
+fn a_key_agreement_method_is_not_admitted_as_an_envelope_signer() {
+    let root_pk = root_public_key();
+    let seed = derive_operational_key(&ROOT_SEED, 1, OperationalPurpose::KeyAgreement)
+        .expect("the derivation succeeds");
+    let public_key = SigningKey::from_bytes(&seed).verifying_key().to_bytes();
+    let method = VerificationMethod::ed25519_derived(
+        VerificationMethodId::derive("operational:key-agreement:1"),
+        public_key,
+        OperationalPurpose::KeyAgreement,
+        1,
+        CustodyPosture::Software,
+    );
+    let registry = InMemoryRegistry::default();
+    registry.insert(
+        &root_pk,
+        DidDocument {
+            public_key: root_pk,
+            verification_methods: vec![method],
+            ..DidDocument::default()
+        },
+    );
+
+    let err = dispatcher_with(registry)
+        .verify_all(&envelope_signed_by(&root_pk, &seed, [0x06; 32]))
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            ProtocolError::SignerNotBound {
+                binding: SignerBinding::WrongPurpose,
+                ..
+            }
+        ),
+        "a key-agreement method must be refused for envelope signing, got {err:?}"
+    );
 }

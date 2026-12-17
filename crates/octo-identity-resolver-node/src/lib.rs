@@ -47,10 +47,11 @@ pub use backend::RemoteResolverBackend;
 pub use handlers::{
     chain::{BackendResolveOutcome, LocalResolverBackend, RawHopSignature, ResolverBackendError},
     ChainResolveRequest, ChainResolveResponse, HandlerOutput, IdentityResolveError,
-    RegisterHandler, RegisterRequest, RegisterResponse, ResolveChainHandler, ResolveHandler,
-    ResolveRequest, ResolveResponse, ResolveWithChainHandler, ResolveWithChainRequest,
-    ResolveWithChainResponse, ResolverBackend, ResolverChainContext, ResolverHop, RevokeHandler,
-    RevokeRequest, RevokeResponse, UnsupportedCode, HOP_LATENCY_MS_ESTIMATE,
+    PublishMethodRequest, RegisterHandler, RegisterRequest, RegisterResponse, ResolveChainHandler,
+    ResolveHandler, ResolveRequest, ResolveResponse, ResolveWithChainHandler,
+    ResolveWithChainRequest, ResolveWithChainResponse, ResolverBackend, ResolverChainContext,
+    ResolverHop, RevokeHandler, RevokeRequest, RevokeResponse, UnsupportedCode,
+    HOP_LATENCY_MS_ESTIMATE,
 };
 pub use node::{
     IdentityResolverNode, IdentityResolverNodeConfig, IdentityResolverNodeError,

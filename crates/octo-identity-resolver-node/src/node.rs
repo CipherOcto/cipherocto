@@ -249,7 +249,7 @@ fn required_node_id(
 /// served-kind check would then be vacuous — and (iii) the node's TTL
 /// ceiling. The config is built as a literal rather than through
 /// `DispatcherConfig::permissive()`, which is a test-only helper.
-fn dispatcher_for(node_id: [u8; 32]) -> ReferenceDispatcher {
+fn dispatcher_for(node_id: [u8; 32], registry: Arc<dyn DidRegistry>) -> ReferenceDispatcher {
     let dispatcher_config = octo_protocol::dispatch::DispatcherConfig {
         max_ttl_secs: MAX_TTL_SECS,
         served_kinds: octo_protocol::payload_kind::served_kinds_with_responses(
@@ -260,11 +260,26 @@ fn dispatcher_for(node_id: [u8; 32]) -> ReferenceDispatcher {
         // RFC-0875 G5.10's delegation unchanged for its kinds.
         authorization_signature_only_kinds: Vec::new(),
     };
+    // RFC-0983 §W9: a node crate attaches its DID registry to the dispatcher,
+    // so `check_key_binding` is on the admission path and a published
+    // operational key can be admitted as a signer.
     ReferenceDispatcher::new(
         octo_protocol::dispatch::ValidationCache::new(),
         Box::new(SystemClock),
         dispatcher_config,
     )
+    .with_key_registry(registry)
+}
+
+/// Install the proof substrate the identity-resolver node verifies documents
+/// and revocations against (RFC-0983 §Implementation Phases Phase 2 item 9):
+/// the document-write purpose and the Ed25519 algorithm. Both registries are
+/// process-wide and idempotent; their fail-closed refusal is the mitigation
+/// when startup did not run.
+fn install_proof_substrate() {
+    octo_ident::register_proof_purpose(octo_ident::document_write_purpose());
+    octo_ident::register_proof_purpose(crate::handlers::registration::revoke_purpose());
+    let _ = octo_algo_ed25519::install();
 }
 
 /// Wall-clock + cache-backed dispatcher construction helper.
@@ -343,8 +358,13 @@ impl IdentityResolverNode {
     /// later refusal of every inbound envelope.
     pub fn new(config: IdentityResolverNodeConfig) -> Result<Self, IdentityResolverNodeError> {
         let node_id = required_node_id(&config)?;
-        let dispatcher = dispatcher_for(node_id);
+        install_proof_substrate();
+        // RFC-0979 §Where the derivation is called: the resolver node's
+        // registry is already in scope and only the construction order is in
+        // the way. Materialize the registry before the dispatcher so the
+        // dispatcher can attach it (RFC-0983 §W9).
         let registry = Self::materialize_registry(&config);
+        let dispatcher = dispatcher_for(node_id, registry.clone());
         let resolver_backend = Self::materialize_resolver_backend(&config, &registry);
         let write_coordinator = config.write_coordinator.clone();
         let chain_id = Self::materialize_chain_id(&config);
@@ -377,7 +397,11 @@ impl IdentityResolverNode {
         if dispatcher.config().node_id != Some(node_id) {
             return Err(IdentityResolverNodeError::DispatcherNodeIdMismatch);
         }
+        install_proof_substrate();
         let registry = Self::materialize_registry(&config);
+        // RFC-0983 §W9: the node's dispatcher carries its DID registry, even
+        // when the rest of the dispatcher is injected.
+        let dispatcher = dispatcher.with_key_registry(registry.clone());
         let resolver_backend = Self::materialize_resolver_backend(&config, &registry);
         let write_coordinator = config.write_coordinator.clone();
         let chain_id = Self::materialize_chain_id(&config);
@@ -654,6 +678,7 @@ impl IdentityResolverNode {
             .clone();
         let bytes = octo_protocol::build_announce_envelope(
             &from_did,
+            &from_did,
             IDENTITY_ANNOUNCE,
             &announce,
             ANNOUNCE_TTL_SECS,
@@ -729,7 +754,7 @@ fn self_clone_to_receiver(node: &IdentityResolverNode) -> Arc<dyn NetworkReceive
         resolver_backend: node.resolver_backend.clone(),
         write_coordinator: node.write_coordinator.clone(),
         chain_id: node.chain_id.clone(),
-        dispatcher: dispatcher_for(node.node_id),
+        dispatcher: dispatcher_for(node.node_id, node.registry.clone()),
         node_id: node.node_id,
         started: std::sync::atomic::AtomicBool::new(true),
     });
@@ -902,23 +927,113 @@ mod tests {
         nonce
     }
 
-    /// Attach the fixture's signature authorization to an envelope.
+    /// The operational signing key the fixture envelopes are signed with.
     ///
-    /// The envelope id is computed with the authorization cleared, so the
-    /// signature can be attached after the envelope is built.
-    fn authorize(envelope: &mut NodeEnvelope, identity: &octo_wallet::identity::IdentityKey) {
+    /// RFC-0983 §W9 attaches the node's registry to its dispatcher, so
+    /// `check_key_binding` is on the envelope path: an envelope for the
+    /// fixture identity must be signed by an unrevoked `envelope-sign`
+    /// verification method of that identity's document, not by its root key
+    /// (RFC-0979 R2).
+    fn operational_signing_key() -> octo_wallet::ed25519_dalek::SigningKey {
+        octo_wallet::ed25519_dalek::SigningKey::from_bytes(&[0x5A; 32])
+    }
+
+    fn operational_public_key() -> [u8; 32] {
+        operational_signing_key().verifying_key().to_bytes()
+    }
+
+    /// A root-key proof over `doc`, signed by the fixture identity's root key.
+    fn root_authorization(
+        identity: &octo_wallet::identity::IdentityKey,
+        doc: &DidDocument,
+    ) -> octo_ident::DocumentWriteAuthorization {
+        let pk = identity
+            .public_key_bytes_array()
+            .expect("the fixture identity has a 32-byte key");
+        let algorithm = octo_algo_ed25519::ed25519_algorithm_id();
+        let purpose = octo_ident::document_write_purpose();
+        octo_ident::register_proof_purpose(purpose);
+        let _ = octo_algo_ed25519::install();
+        let body = octo_ident::identity_proof_body(
+            &purpose,
+            &octo_ident::document_write_context(doc),
+            &octo_ident::DerivedIdentity::from_public_key(pk),
+            algorithm,
+        );
+        let signature = identity.sign(&body).expect("the root identity signs");
+        octo_ident::DocumentWriteAuthorization {
+            proof: octo_ident::IdentityProof {
+                algorithm,
+                signature,
+            },
+        }
+    }
+
+    /// Seed the fixture identity's document with an unrevoked `envelope-sign`
+    /// verification method carrying RFC-0983 §W6 provenance.
+    fn seed_root_signer(registry: &Arc<dyn DidRegistry>) {
+        let root = active_identity();
+        let root_pk = root
+            .public_key_bytes_array()
+            .expect("the fixture identity has a 32-byte key");
+        let doc = DidDocument {
+            public_key: root_pk,
+            revoked: false,
+            verification_methods: vec![octo_ident::VerificationMethod::ed25519_derived(
+                octo_ident::VerificationMethodId::derive("node-operational-1"),
+                operational_public_key(),
+                octo_ident::operational_key::OperationalPurpose::EnvelopeSign,
+                1,
+                octo_ident::CustodyPosture::Software,
+            )],
+            ..Default::default()
+        };
+        let authorization = root_authorization(&root, &doc);
+        registry
+            .register(&root_pk, doc, Some(&authorization))
+            .expect("the root-key proof seeds the root signer document");
+    }
+
+    /// Register a document for the fixture key `seed` with a real root-key
+    /// proof over it, and return the registered public key.
+    fn seed_document(registry: &Arc<dyn DidRegistry>, seed: u8) -> [u8; 32] {
+        let pk = octo_algo_ed25519::test_helpers::sample_public_key(seed);
+        let doc = DidDocument {
+            public_key: pk,
+            revoked: false,
+            ..Default::default()
+        };
+        octo_ident::register_proof_purpose(octo_ident::document_write_purpose());
+        let _ = octo_algo_ed25519::install();
+        let authorization = octo_ident::DocumentWriteAuthorization {
+            proof: octo_algo_ed25519::test_helpers::sample_proof_over(
+                seed,
+                &octo_ident::document_write_purpose(),
+                &octo_ident::document_write_context(&doc),
+            ),
+        };
+        registry
+            .register(&pk, doc, Some(&authorization))
+            .expect("a root-key proof seeds the registry");
+        pk
+    }
+
+    /// Attach the fixture's signature authorization to an envelope, signed by
+    /// `signer` with `signer_did` naming that key (RFC-0983 §W9).
+    fn authorize(envelope: &mut NodeEnvelope, signer: &octo_wallet::ed25519_dalek::SigningKey) {
+        use octo_wallet::ed25519_dalek::Signer;
         let preimage = octo_protocol::signature_preimage(
             &envelope.envelope_id,
             envelope.from_did.as_str(),
             &envelope.payload,
         );
-        let sig = identity
-            .sign(&preimage)
-            .expect("the fixture identity signs");
+        let sig = signer.sign(&preimage);
         let mut sig_bytes = [0u8; 64];
-        sig_bytes.copy_from_slice(&sig);
+        sig_bytes.copy_from_slice(&sig.to_bytes());
+        let signer_did =
+            octo_protocol::node::signature_did_from_key(&signer.verifying_key().to_bytes());
         envelope.authorization = vec![octo_protocol::authorization::Authorization::Signature {
-            signer_did: envelope.from_did.clone(),
+            signer_did,
             sig: octo_protocol::authorization::Ed25519SignatureBytes(sig_bytes),
         }];
     }
@@ -957,7 +1072,7 @@ mod tests {
             VERSION_TAG_V2,
         )
         .expect("envelope");
-        authorize(&mut envelope, &active_identity());
+        authorize(&mut envelope, &operational_signing_key());
         envelope
     }
 
@@ -998,34 +1113,48 @@ mod tests {
         .to_owned()
     }
 
+    /// A register request carrying a real root-key proof over its document.
+    fn signed_register_request(seed: u8) -> RegisterRequest {
+        let pk = octo_algo_ed25519::test_helpers::sample_public_key(seed);
+        let doc = DidDocument {
+            public_key: pk,
+            revoked: false,
+            ..Default::default()
+        };
+        octo_ident::register_proof_purpose(octo_ident::document_write_purpose());
+        let _ = octo_algo_ed25519::install();
+        let proof = octo_algo_ed25519::test_helpers::sample_proof_over(
+            seed,
+            &octo_ident::document_write_purpose(),
+            &octo_ident::document_write_context(&doc),
+        );
+        RegisterRequest {
+            canonical_did: did_for(&pk),
+            public_key: pk,
+            revoked: false,
+            document_proof: proof,
+        }
+    }
+
     /// The node under test, configured with an identity so that it has a
     /// node id (RFC-0875's fixture contract: the node under test MUST be
     /// configured with an identity, so that the node id exists).
     fn resolver_node() -> IdentityResolverNode {
-        IdentityResolverNode::new(IdentityResolverNodeConfig {
+        let node = IdentityResolverNode::new(IdentityResolverNodeConfig {
             transport: fresh_transport(),
             identity: Some(active_identity()),
             ..IdentityResolverNodeConfig::default()
         })
-        .expect("node")
+        .expect("node");
+        seed_root_signer(&node.registry);
+        node
     }
 
     /// Put a DID straight into the node's registry, bypassing the write
     /// coordinator. Setup for the read paths only — the write paths stay on the
     /// envelope and assert their fail-closed refusal.
-    fn seed_registry(node: &IdentityResolverNode, pk: &[u8; 32]) {
-        // RFC-0975 Rule G1: the write path takes the key, and the row's
-        // key is derived from it.
-        node.registry
-            .register(
-                pk,
-                DidDocument {
-                    public_key: *pk,
-                    revoked: false,
-                    ..Default::default()
-                },
-            )
-            .expect("seed the registry");
+    fn seed_registry(node: &IdentityResolverNode, seed: u8) -> [u8; 32] {
+        seed_document(&node.registry, seed)
     }
 
     /// Writes are fail-closed without a coordinator. That refusal now has
@@ -1034,12 +1163,7 @@ mod tests {
     #[tokio::test]
     async fn envelope_register_refuses_without_a_coordinator() {
         let node = resolver_node();
-        let pk = [0x52u8; 32];
-        let req = RegisterRequest {
-            canonical_did: did_for(&pk),
-            public_key: pk,
-            revoked: false,
-        };
+        let req = signed_register_request(0x52);
         let err = node
             .handle_envelope(&envelope_for(
                 octo_protocol::payload_kind::IDENTITY_REGISTER,
@@ -1105,8 +1229,7 @@ mod tests {
     #[tokio::test]
     async fn envelope_revoke_refuses_without_a_coordinator() {
         let node = resolver_node();
-        let pk = [0x53u8; 32];
-        seed_registry(&node, &pk);
+        let _pk = seed_registry(&node, 0x53);
         let req = signed_revoke_request();
         let err = node
             .handle_envelope(&envelope_for(
@@ -1124,8 +1247,7 @@ mod tests {
     #[tokio::test]
     async fn envelope_resolve_chain_reaches_the_chain_handler() {
         let node = resolver_node();
-        let pk = [0x54u8; 32];
-        seed_registry(&node, &pk);
+        let pk = seed_registry(&node, 0x54);
         // Empty hops is documented as equivalent to a local resolve.
         let req = ChainResolveRequest {
             target: did_for(&pk),
@@ -1148,8 +1270,7 @@ mod tests {
     #[tokio::test]
     async fn envelope_resolve_with_chain_reaches_its_handler() {
         let node = resolver_node();
-        let pk = [0x55u8; 32];
-        seed_registry(&node, &pk);
+        let pk = seed_registry(&node, 0x55);
         let req = ResolveWithChainRequest {
             query: did_for(&pk),
             chain_id: "cipherocto-mainnet".to_owned(),
@@ -1238,30 +1359,12 @@ mod tests {
         // Inject a custom registry returning a distinct `public_key`;
         // handler returns THAT key, NOT the placeholder hash.
         let transport = fresh_transport();
-        let mut pk_bytes = [0u8; 32];
-        for (i, b) in pk_bytes.iter_mut().enumerate() {
-            *b = i as u8;
-        }
-        let raw = octo_ident::CanonicalCodec::mint(&pk_bytes);
-        let wire = octo_ident::CanonicalCodec::raw_to_wire(&raw).unwrap();
-        let wire_str = wire.as_str().to_owned();
-
-        let registry = Arc::new(InMemoryDidRegistry::default());
-        // RFC-0873 Rule F7: the registry accepts a pair only when the hash
-        // is the mint of the key (or the key IS the hash — the RFC-0010
-        // placeholder shape), so the fixture registers the key the DID was
-        // derived from.
-        let custom_pubkey = pk_bytes;
-        registry
-            .register(
-                &custom_pubkey,
-                DidDocument {
-                    public_key: custom_pubkey,
-                    revoked: false,
-                    ..Default::default()
-                },
-            )
-            .unwrap();
+        let registry: Arc<dyn DidRegistry> = Arc::new(InMemoryDidRegistry::default());
+        // RFC-0983 §W9: the dispatcher carries this registry, so its document
+        // for the fixture identity must list an operational signer method.
+        seed_root_signer(&registry);
+        let custom_pubkey = seed_document(&registry, 0x61);
+        let wire_str = did_for(&custom_pubkey);
 
         let cfg = IdentityResolverNodeConfig {
             transport: transport.clone(),
@@ -1305,29 +1408,11 @@ mod tests {
             resolver_backend: None,
         };
         let node = IdentityResolverNode::new(cfg).expect("node");
+        let registry = node.registry().clone();
+        seed_root_signer(&registry);
         // Pre-register the DID so the empty-registry case doesn't trip.
-        let mut pk_bytes = [0u8; 32];
-        for (i, b) in pk_bytes.iter_mut().enumerate() {
-            *b = i as u8;
-        }
-        let raw = octo_ident::CanonicalCodec::mint(&pk_bytes);
-        let wire = octo_ident::CanonicalCodec::raw_to_wire(&raw).unwrap();
-        let wire_str = wire.as_str().to_owned();
-        // RFC-0975 Rule G1: the write path takes the key, and the row's
-        // key is derived from it. The cutover placeholder is a stored
-        // row's shape, not a write path's — the row the write path files
-        // is the identity the key derives, and the resolve finds it under
-        // that identity.
-        node.registry()
-            .register(
-                &pk_bytes,
-                DidDocument {
-                    public_key: pk_bytes,
-                    revoked: false,
-                    ..Default::default()
-                },
-            )
-            .unwrap();
+        let pk_bytes = seed_document(&registry, 0x62);
+        let wire_str = did_for(&pk_bytes);
 
         let req = ResolveRequest(wire_str.clone());
         let payload = req.to_borsh().unwrap();
@@ -1368,7 +1453,7 @@ mod tests {
             VERSION_TAG_V2,
         )
         .expect("envelope");
-        authorize(&mut envelope, &active_identity());
+        authorize(&mut envelope, &operational_signing_key());
         let err = node.handle_envelope(&envelope).await.expect_err("expired");
         assert!(matches!(err, ProtocolError::Expired { .. }), "got {err:?}");
     }
@@ -1391,7 +1476,7 @@ mod tests {
             VERSION_TAG_V2,
         )
         .expect("envelope");
-        authorize(&mut envelope, &active_identity());
+        authorize(&mut envelope, &operational_signing_key());
         let err = node
             .handle_envelope(&envelope)
             .await
@@ -1417,7 +1502,7 @@ mod tests {
             VERSION_TAG_V2,
         )
         .expect("envelope");
-        authorize(&mut envelope, &active_identity());
+        authorize(&mut envelope, &operational_signing_key());
         let err = node
             .handle_envelope(&envelope)
             .await
@@ -1433,8 +1518,7 @@ mod tests {
     #[tokio::test]
     async fn handle_envelope_refuses_a_replayed_envelope_id() {
         let node = resolver_node();
-        let pk = [0x56u8; 32];
-        seed_registry(&node, &pk);
+        let pk = seed_registry(&node, 0x56);
         let envelope = envelope_for(
             octo_protocol::payload_kind::IDENTITY_RESOLVE,
             ResolveRequest(did_for(&pk)).to_borsh().expect("borsh"),
@@ -1519,25 +1603,10 @@ mod tests {
         let node = IdentityResolverNode::new(cfg).expect("node");
         let receiver = self_clone_to_receiver(&node);
 
-        let mut pk_bytes = [0u8; 32];
-        for (i, b) in pk_bytes.iter_mut().enumerate() {
-            *b = i as u8;
-        }
-        let raw = octo_ident::CanonicalCodec::mint(&pk_bytes);
-        let wire_str = octo_ident::CanonicalCodec::raw_to_wire(&raw)
-            .unwrap()
-            .as_str()
-            .to_owned();
-        node.registry()
-            .register(
-                &pk_bytes,
-                DidDocument {
-                    public_key: pk_bytes,
-                    revoked: false,
-                    ..Default::default()
-                },
-            )
-            .unwrap();
+        let registry = node.registry().clone();
+        seed_root_signer(&registry);
+        let pk_bytes = seed_document(&registry, 0x63);
+        let wire_str = did_for(&pk_bytes);
 
         // The same envelope through `handle_envelope` DOES produce a reply —
         // so this test is not passing because nothing happened.

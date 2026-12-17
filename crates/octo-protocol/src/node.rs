@@ -374,12 +374,18 @@ pub fn derive_network_key(ikm: &[u8], network_id: &NetworkId) -> Result<[u8; 32]
 /// verifying key from exactly those bytes. The RFC-0010 hash-form DID is
 /// the human-facing identifier and is a different value.
 ///
+/// `signer_did` is carried separately from `from_did` (RFC-0983 §W9): the
+/// signature is verified against the key recovered from `signer_did`, while
+/// `from_did` names the identity. An operational key signing for its identity
+/// is therefore expressible without rewriting the identity the envelope claims.
+///
 /// # Errors
 /// Returns [`ProtocolError`] when the body cannot be encoded, the
 /// envelope cannot be built, the callback fails, or the signature is not
 /// 64 bytes.
 pub fn build_announce_envelope<F>(
     from_did: &crate::WireDid,
+    signer_did: &crate::WireDid,
     payload_kind: PayloadKindId,
     announce: &RouterAnnouncePayload,
     ttl_secs: u64,
@@ -418,7 +424,7 @@ where
     let mut sig_bytes = [0u8; 64];
     sig_bytes.copy_from_slice(&sig);
     envelope.authorization = vec![crate::authorization::Authorization::Signature {
-        signer_did: from_did.clone(),
+        signer_did: signer_did.clone(),
         sig: crate::authorization::Ed25519SignatureBytes(sig_bytes),
     }];
     borsh::to_vec(&envelope)

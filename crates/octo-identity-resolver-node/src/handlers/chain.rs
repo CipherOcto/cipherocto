@@ -437,11 +437,7 @@ mod tests {
     use octo_ident::{DidDocument, InMemoryDidRegistry};
 
     fn sample_did_bytes(seed: u8) -> [u8; 32] {
-        let mut k = [0u8; 32];
-        for (i, b) in k.iter_mut().enumerate() {
-            *b = (i as u8).wrapping_add(seed);
-        }
-        k
+        octo_algo_ed25519::test_helpers::sample_public_key(seed)
     }
 
     fn sample_did_str(seed: u8) -> String {
@@ -449,6 +445,30 @@ mod tests {
         let raw = octo_ident::CanonicalCodec::mint(&pk);
         let wire = octo_ident::CanonicalCodec::raw_to_wire(&raw).unwrap();
         wire.as_str().to_owned()
+    }
+
+    /// Register a document for the fixture key `seed` with a real root-key
+    /// proof (RFC-0983 §W1), returning the registered public key.
+    fn register_seed(registry: &Arc<InMemoryDidRegistry>, seed: u8) -> [u8; 32] {
+        let pk = sample_did_bytes(seed);
+        let doc = DidDocument {
+            public_key: pk,
+            revoked: false,
+            ..Default::default()
+        };
+        octo_ident::register_proof_purpose(octo_ident::document_write_purpose());
+        let _ = octo_algo_ed25519::install();
+        let authorization = octo_ident::DocumentWriteAuthorization {
+            proof: octo_algo_ed25519::test_helpers::sample_proof_over(
+                seed,
+                &octo_ident::document_write_purpose(),
+                &octo_ident::document_write_context(&doc),
+            ),
+        };
+        registry
+            .register(&pk, doc, Some(&authorization))
+            .expect("a root-key proof authorizes the write");
+        pk
     }
 
     #[test]
@@ -494,22 +514,7 @@ mod tests {
     #[tokio::test]
     async fn handle_empty_hops_chain_resolves_locally() {
         let registry = Arc::new(InMemoryDidRegistry::default());
-        let target_pk = sample_did_bytes(11);
-        // RFC-0873 Rule F7: the registry accepts a pair only when the
-        // hash is the mint of the key (or the key IS the hash — the
-        // RFC-0010 placeholder shape), so the fixture registers the
-        // key the DID was derived from.
-        let custom_pubkey = target_pk;
-        registry
-            .register(
-                &custom_pubkey,
-                DidDocument {
-                    public_key: custom_pubkey,
-                    revoked: false,
-                    ..Default::default()
-                },
-            )
-            .unwrap();
+        let custom_pubkey = register_seed(&registry, 11);
         let handler = ResolveChainHandler::new_local(registry);
         let req = ChainResolveRequest {
             target: sample_did_str(11),
@@ -579,17 +584,7 @@ mod tests {
     #[tokio::test]
     async fn chain_handler_uses_injected_backend() {
         let registry = Arc::new(InMemoryDidRegistry::default());
-        let target_pk = sample_did_bytes(11);
-        registry
-            .register(
-                &target_pk,
-                DidDocument {
-                    public_key: target_pk,
-                    revoked: false,
-                    ..Default::default()
-                },
-            )
-            .unwrap();
+        let target_pk = register_seed(&registry, 11);
         let local = LocalResolverBackend::new(registry.clone());
         let spy = Arc::new(SpyBackend::new(local.clone() as Arc<dyn ResolverBackend>));
         let handler = ResolveChainHandler::new(spy.clone() as Arc<dyn ResolverBackend>);
@@ -638,17 +633,7 @@ mod tests {
     #[tokio::test]
     async fn chain_handler_propagates_envelope_id() {
         let registry = Arc::new(InMemoryDidRegistry::default());
-        let target_pk = sample_did_bytes(11);
-        registry
-            .register(
-                &target_pk,
-                DidDocument {
-                    public_key: target_pk,
-                    revoked: false,
-                    ..Default::default()
-                },
-            )
-            .unwrap();
+        register_seed(&registry, 11);
         let handler = ResolveChainHandler::new_local(registry);
         let envelope_id = [0x42u8; 32];
         let req = ChainResolveRequest {
@@ -677,17 +662,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn resolver_backend_send_across_thread_boundary() {
         let registry = Arc::new(InMemoryDidRegistry::default());
-        let target_pk = sample_did_bytes(11);
-        registry
-            .register(
-                &target_pk,
-                DidDocument {
-                    public_key: target_pk,
-                    revoked: false,
-                    ..Default::default()
-                },
-            )
-            .unwrap();
+        let target_pk = register_seed(&registry, 11);
         let backend: Arc<dyn ResolverBackend> = LocalResolverBackend::new(registry);
         let handler = ResolveChainHandler::new(backend);
         let req = ChainResolveRequest {

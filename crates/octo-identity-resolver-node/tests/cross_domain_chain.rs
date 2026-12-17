@@ -37,10 +37,7 @@ use octo_identity_resolver_node::{
 
 /// Mint a canonical DID wire form from a 32-byte seed-pubkey.
 fn canonical_did(seed: u8) -> String {
-    let mut pk = [0u8; 32];
-    for (i, b) in pk.iter_mut().enumerate() {
-        *b = (i as u8).wrapping_add(seed);
-    }
+    let pk = octo_algo_ed25519::test_helpers::sample_public_key(seed);
     let raw = CanonicalCodec::mint(&pk);
     CanonicalCodec::raw_to_wire(&raw)
         .unwrap()
@@ -54,22 +51,25 @@ fn canonical_did(seed: u8) -> String {
 /// row's key is derived from it — so the cutover placeholder shape (a
 /// document whose key is the hash) is a **stored** row's shape, not a
 /// write path's. The fixture registers the key the DID was derived from,
-/// and the chain answers with that key.
+/// carrying the root-key proof RFC-0983 §W1 requires, and the chain answers
+/// with that key.
 fn register_custom(registry: &Arc<InMemoryDidRegistry>, seed: u8) -> [u8; 32] {
-    let mut pk = [0u8; 32];
-    for (i, b) in pk.iter_mut().enumerate() {
-        *b = (i as u8).wrapping_add(seed);
-    }
-    registry
-        .register(
-            &pk,
-            DidDocument {
-                public_key: pk,
-                revoked: false,
-                ..Default::default()
-            },
-        )
-        .unwrap();
+    let pk = octo_algo_ed25519::test_helpers::sample_public_key(seed);
+    let doc = DidDocument {
+        public_key: pk,
+        revoked: false,
+        ..Default::default()
+    };
+    octo_ident::register_proof_purpose(octo_ident::document_write_purpose());
+    let _ = octo_algo_ed25519::install();
+    let authorization = octo_ident::DocumentWriteAuthorization {
+        proof: octo_algo_ed25519::test_helpers::sample_proof_over(
+            seed,
+            &octo_ident::document_write_purpose(),
+            &octo_ident::document_write_context(&doc),
+        ),
+    };
+    registry.register(&pk, doc, Some(&authorization)).unwrap();
     pk
 }
 

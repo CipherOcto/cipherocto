@@ -111,61 +111,31 @@ struct LegacyVerificationMethod {
 /// is the mistake v1.5 rejected when it refused the string-fragment key id.
 /// Structural validation of a decoded method list.
 ///
-/// `VerificationMethod::new` only `debug_assert!`s the key-length ceiling, and
-/// a `debug_assert!` compiles out in release. That would leave a megabyte key
-/// flowing straight through this path, which reads a persisted column anyone
-/// with storage write access controls. The ceiling is therefore enforced here,
-/// where the value is untrusted; the constructor's assert stays as the
-/// programmer-error check.
-///
-/// `MAX_VERIFICATION_METHODS` is a design limit the dual-format identity is
-/// intended to occupy exactly, so a row carrying more is corrupt or not a
-/// document this substrate knows how to represent. The tree writes no
-/// verification method outside tests today, so this is a ceiling on a future
-/// shape rather than a description of a current one (RFC-0979 Q6). The
-/// `register` path never checked it either, which is pre-existing and out of
-/// scope here.
-fn validate_methods(methods: &[VerificationMethod]) -> Result<(), String> {
-    if methods.len() > octo_ident::MAX_VERIFICATION_METHODS {
-        return Err(format!(
-            "verification_methods carries {} entries, over the {} maximum",
-            methods.len(),
-            octo_ident::MAX_VERIFICATION_METHODS
-        ));
-    }
-    for (i, m) in methods.iter().enumerate() {
-        let len = m.public_key.len();
-        if len == 0 {
-            return Err(format!("verification_methods[{i}] public key is empty"));
-        }
-        if len > octo_ident::MAX_PUBLIC_KEY_LEN {
-            return Err(format!(
-                "verification_methods[{i}] public key is {len} bytes, over the {} byte ceiling",
-                octo_ident::MAX_PUBLIC_KEY_LEN
-            ));
-        }
-        // `revoked_at` and `derivation.key_epoch` are epoch indices (RFC-0985
-        // §C8), and `RESERVED_EPOCH` is the tree's zero rather than a real
-        // epoch in either. A persisted column is untrusted and both fields are
-        // public, so the reserved zero is refused here — the setters alone
-        // would not keep it out of a decoded row.
-        if let Err(e) = m.validate_epochs() {
-            return Err(format!("verification_methods[{i}] {e}"));
-        }
-    }
-    Ok(())
+/// Delegates to the single shared validator in `octo-ident` — the same
+/// `validate_methods(public_key, methods)` the write path calls (§W5 of
+/// RFC-0983), so a row the write path would refuse cannot be persisted and
+/// then rejected only on decode (G4). The root public key comes from the
+/// row's own `public_key` column; the refusal is rendered into the read
+/// path's string error, which names the check.
+fn validate_decoded_methods(
+    root_public_key: &[u8; 32],
+    methods: &[VerificationMethod],
+) -> Result<(), String> {
+    octo_ident::validate_methods(root_public_key, methods)
+        .map_err(|violation| format!("verification_methods invalid: {violation}"))
 }
 
 fn decode_verification_methods(
     bytes: &[u8],
     canonical_hash: &[u8; 32],
+    root_public_key: &[u8; 32],
 ) -> Result<Vec<VerificationMethod>, String> {
     if bytes.is_empty() {
         return Ok(Vec::new());
     }
     match borsh::from_slice::<Vec<VerificationMethod>>(bytes) {
         Ok(current) => {
-            validate_methods(&current)?;
+            validate_decoded_methods(root_public_key, &current)?;
             Ok(current)
         }
         Err(current_err) => {
@@ -224,7 +194,7 @@ fn decode_verification_methods(
                     )
                 })
                 .collect();
-            validate_methods(&migrated)?;
+            validate_decoded_methods(root_public_key, &migrated)?;
             Ok(migrated)
         }
     }
@@ -346,107 +316,95 @@ fn now_ms() -> i64 {
     i64::try_from(octo_time::wall::SystemClock.unix_millis()).unwrap_or(i64::MAX)
 }
 
+/// Read the stored document for `(canonical_hash, chain_id)` for a write's
+/// epoch-rule check (RFC-0983 §W7).
+///
+/// Refuses a revoked row with `AlreadyRevoked`, decodes the four rich columns
+/// and returns `None` when the namespace holds no row (a first write).
+fn select_stored_document_for_write(
+    db: &octo_storage_core::Database,
+    canonical_hash: &[u8; 32],
+    chain_bytes: &[u8],
+) -> Result<Option<DidDocument>, octo_ident::DidRegistryError> {
+    let rows = db.query(
+        "SELECT revoked, public_key, service_endpoints, controllers, \
+                verification_methods, capability_delegations \
+         FROM did_registry \
+         WHERE canonical_hash = ? AND chain_id = ? LIMIT 1",
+        (canonical_hash.to_vec(), chain_bytes.to_vec()),
+    );
+    let mut iter = rows.map_err(|e| {
+        octo_ident::DidRegistryError::Storage(format!("register_in_chain query: {e}"))
+    })?;
+    match iter.next() {
+        Some(Ok(row)) => {
+            let revoked: i64 = row.get(0).unwrap_or(0);
+            if revoked != 0 {
+                return Err(octo_ident::DidRegistryError::AlreadyRevoked);
+            }
+            let pk_bytes: Vec<u8> = row.get(1).unwrap_or_default();
+            if pk_bytes.len() != 32 {
+                return Err(octo_ident::DidRegistryError::Storage(format!(
+                    "register_in_chain: stored public_key column length {} != 32",
+                    pk_bytes.len()
+                )));
+            }
+            let mut stored_pk = [0u8; 32];
+            stored_pk.copy_from_slice(&pk_bytes);
+            let service_endpoints: Vec<ServiceEndpoint> = row
+                .get::<Vec<u8>>(2)
+                .map(|bytes| borsh::from_slice::<Vec<ServiceEndpoint>>(&bytes).unwrap_or_default())
+                .unwrap_or_default();
+            let controllers: Vec<ControllerReference> = row
+                .get::<Vec<u8>>(3)
+                .map(|bytes| {
+                    borsh::from_slice::<Vec<ControllerReference>>(&bytes).unwrap_or_default()
+                })
+                .unwrap_or_default();
+            let verification_methods = match row.get::<Vec<u8>>(4) {
+                Ok(bytes) => decode_verification_methods(&bytes, canonical_hash, &stored_pk)
+                    .map_err(|e| {
+                        octo_ident::DidRegistryError::Storage(format!("register_in_chain: {e}"))
+                    })?,
+                Err(_) => Vec::new(),
+            };
+            let capability_delegations: Vec<CapabilityDelegation> = row
+                .get::<Vec<u8>>(5)
+                .map(|bytes| {
+                    borsh::from_slice::<Vec<CapabilityDelegation>>(&bytes).unwrap_or_default()
+                })
+                .unwrap_or_default();
+            Ok(Some(DidDocument {
+                public_key: stored_pk,
+                revoked: false,
+                service_endpoints,
+                controllers,
+                verification_methods,
+                capability_delegations,
+            }))
+        }
+        Some(Err(e)) => Err(octo_ident::DidRegistryError::Storage(format!(
+            "register_in_chain iter: {e}"
+        ))),
+        None => Ok(None),
+    }
+}
+
 impl DidRegistry for StoolapDidRegistry {
     fn register(
         &self,
         public_key: &[u8; 32],
         doc: DidDocument,
+        authorization: Option<&octo_ident::DocumentWriteAuthorization>,
     ) -> Result<(), octo_ident::DidRegistryError> {
-        // A5 (RFC-0873 Rule F7) — and RFC-0975 Rule G1, which is what
-        // makes the check structural: the row's key is **derived** from
-        // the key, so a caller cannot file a record under a spelling.
-        //
-        // The remaining check is that the document belongs to the key: a
-        // document that carries another key would be a record whose
-        // contents do not match the identity it is filed under.
-        if doc.public_key != *public_key {
-            return Err(octo_ident::DidRegistryError::HashMismatch);
-        }
-        let canonical_hash = &octo_ident::registry::canonical_hash_for_key(public_key);
-        // Borsh-encode the 4 rich-document fields (mission
-        // 0010-f8-rich-did-storage). Matches the `WireDid`/`RawDid`
-        // borsh pattern + the `CapabilityBundleV2` borsh precedent
-        // from mission 0957-f-v2-bundle.
-        let service_endpoints_blob = borsh::to_vec(&doc.service_endpoints).map_err(|e| {
-            octo_ident::DidRegistryError::Storage(format!("borsh service_endpoints: {e}"))
-        })?;
-        let controllers_blob = borsh::to_vec(&doc.controllers).map_err(|e| {
-            octo_ident::DidRegistryError::Storage(format!("borsh controllers: {e}"))
-        })?;
-        let verification_methods_blob = borsh::to_vec(&doc.verification_methods).map_err(|e| {
-            octo_ident::DidRegistryError::Storage(format!("borsh verification_methods: {e}"))
-        })?;
-        let capability_delegations_blob =
-            borsh::to_vec(&doc.capability_delegations).map_err(|e| {
-                octo_ident::DidRegistryError::Storage(format!("borsh capability_delegations: {e}"))
-            })?;
-        // SELECT existing (lock + visibility). Stoolap-fork does NOT
-        // support `INSERT OR REPLACE`; use SELECT-then-INSERT/UPDATE
-        // pattern (matches `StoolapSpendLedger::seed` v007).
-        // Mission 0010-f2-registry-namespacing: filter on
-        // chain_id = MAINNET_CHAIN_ID_BYTES (default namespace).
-        let rows = self.db.query(
-            "SELECT revoked FROM did_registry \
-             WHERE canonical_hash = ? AND chain_id = ? LIMIT 1",
-            (canonical_hash.to_vec(), MAINNET_CHAIN_ID_BYTES.to_vec()),
-        );
-        let mut iter = rows
-            .map_err(|e| octo_ident::DidRegistryError::Storage(format!("register query: {e}")))?;
-        match iter.next() {
-            Some(Ok(row)) => {
-                let revoked: i64 = row.get(0).unwrap_or(0);
-                if revoked != 0 {
-                    return Err(octo_ident::DidRegistryError::AlreadyRevoked);
-                }
-                let result = self.db.execute(
-                    "UPDATE did_registry \
-                     SET public_key = ?, revoked = 0, updated_at_unix_ms = ?, \
-                         service_endpoints = ?, controllers = ?, \
-                         verification_methods = ?, capability_delegations = ? \
-                     WHERE canonical_hash = ? AND chain_id = ?",
-                    (
-                        doc.public_key.to_vec(),
-                        now_ms(),
-                        service_endpoints_blob,
-                        controllers_blob,
-                        verification_methods_blob,
-                        capability_delegations_blob,
-                        canonical_hash.to_vec(),
-                        MAINNET_CHAIN_ID_BYTES.to_vec(),
-                    ),
-                );
-                result.map_err(|e| {
-                    octo_ident::DidRegistryError::Storage(format!("register update: {e}"))
-                })?;
-                Ok(())
-            }
-            Some(Err(e)) => Err(octo_ident::DidRegistryError::Storage(format!(
-                "register iter: {e}"
-            ))),
-            None => {
-                let result = self.db.execute(
-                    "INSERT INTO did_registry \
-                     (canonical_hash, public_key, revoked, updated_at_unix_ms, \
-                      service_endpoints, controllers, \
-                      verification_methods, capability_delegations, chain_id) \
-                     VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?)",
-                    (
-                        canonical_hash.to_vec(),
-                        doc.public_key.to_vec(),
-                        now_ms(),
-                        service_endpoints_blob,
-                        controllers_blob,
-                        verification_methods_blob,
-                        capability_delegations_blob,
-                        MAINNET_CHAIN_ID_BYTES.to_vec(),
-                    ),
-                );
-                result.map_err(|e| {
-                    octo_ident::DidRegistryError::Storage(format!("register insert: {e}"))
-                })?;
-                Ok(())
-            }
-        }
+        // RFC-0983 §W4.1 — the shipped storage overrides both write methods,
+        // so `register` is a delegation to `register_in_chain` with the
+        // default namespace and carries no body of its own. The default
+        // namespace is the one `register` has always written to:
+        // `ChainId::default().namespace().canonical_bytes()` equals
+        // `MAINNET_CHAIN_ID_BYTES` (pinned in
+        // `tests/chain_namespace.rs::mainnet_bytes_match_chain_id_default`).
+        self.register_in_chain(&ChainId::default(), public_key, doc, authorization)
     }
 
     fn resolve(
@@ -499,7 +457,7 @@ impl DidRegistry for StoolapDidRegistry {
                     .unwrap_or_default();
                 let verification_methods = match row.get::<Vec<u8>>(4) {
                     Ok(bytes) => {
-                        decode_verification_methods(&bytes, canonical_hash).map_err(|e| {
+                        decode_verification_methods(&bytes, canonical_hash, &pk).map_err(|e| {
                             octo_ident::DidRegistryError::Storage(format!("resolve: {e}"))
                         })?
                     }
@@ -620,7 +578,7 @@ impl DidRegistry for StoolapDidRegistry {
                 })
                 .unwrap_or_default();
             let verification_methods = match row.get::<Vec<u8>>(4) {
-                Ok(bytes) => decode_verification_methods(&bytes, &hash)
+                Ok(bytes) => decode_verification_methods(&bytes, &hash, &pk)
                     .map_err(|e| octo_ident::DidRegistryError::Storage(format!("list: {e}")))?,
                 // NULL column: absence, not corruption.
                 Err(_) => Vec::new(),
@@ -648,18 +606,24 @@ impl DidRegistry for StoolapDidRegistry {
         chain_id: &ChainId,
         public_key: &[u8; 32],
         doc: DidDocument,
+        authorization: Option<&octo_ident::DocumentWriteAuthorization>,
     ) -> Result<(), octo_ident::DidRegistryError> {
         let chain_bytes = chain_id_to_canonical_bytes(chain_id)?;
-        // A5 (RFC-0873 Rule F7) — and RFC-0975 Rule G1: the row's key is
-        // **derived** from the key. The chain-scoped path stores the same
-        // (canonical_hash, public_key) pair as the single-chain path, so it
-        // carries the same MUST — an override that drops the check would let
-        // one key be registered under two spellings on a non-default chain.
-        if doc.public_key != *public_key {
-            return Err(octo_ident::DidRegistryError::HashMismatch);
-        }
+        // RFC-0983 §W1, §W3, §W4, §W5 — the one enforcement body for the
+        // shipped storage. `register` delegates here (§W4.1), so this is the
+        // only copy of the authorization, hash-key and method-set checks:
+        // - an absent authorization is refused as `NoProofSupplied`;
+        // - the proof is verified through `resolve_actor` under the mandated
+        //   `document_write_purpose()`, never a caller-supplied purpose;
+        // - a document that belongs to another key is `HashMismatch`;
+        // - the method set is validated (bound, key length, id uniqueness,
+        //   root-key duplicate, reserved epoch) before anything is persisted.
+        octo_ident::validate_document_write(public_key, &doc, authorization)?;
         let canonical_hash = &octo_ident::registry::canonical_hash_for_key(public_key);
-        // Borsh-encode rich-document fields (same as single-chain path).
+        // Borsh-encode the 4 rich-document fields (mission
+        // 0010-f8-rich-did-storage). Matches the `WireDid`/`RawDid`
+        // borsh pattern + the `CapabilityBundleV2` borsh precedent
+        // from mission 0957-f-v2-bundle.
         let service_endpoints_blob = borsh::to_vec(&doc.service_endpoints).map_err(|e| {
             octo_ident::DidRegistryError::Storage(format!("borsh service_endpoints: {e}"))
         })?;
@@ -673,70 +637,60 @@ impl DidRegistry for StoolapDidRegistry {
             borsh::to_vec(&doc.capability_delegations).map_err(|e| {
                 octo_ident::DidRegistryError::Storage(format!("borsh capability_delegations: {e}"))
             })?;
-        // SELECT existing row on (canonical_hash, chain_id) composite.
-        let rows = self.db.query(
-            "SELECT revoked FROM did_registry \
-             WHERE canonical_hash = ? AND chain_id = ? LIMIT 1",
-            (canonical_hash.to_vec(), chain_bytes.to_vec()),
-        );
-        let mut iter = rows.map_err(|e| {
-            octo_ident::DidRegistryError::Storage(format!("register_in_chain query: {e}"))
+        // SELECT the stored row for this write's own `(canonical_hash,
+        // chain_id)` namespace. RFC-0983 §W7: E2 and E3 read the stored
+        // document, and a document on another chain is a different document,
+        // so the epoch rules must see this namespace's row only.
+        let existing = select_stored_document_for_write(&self.db, canonical_hash, &chain_bytes)?;
+        // RFC-0983 §W7 — E1, E2 and E3 against the stored document (or its
+        // absence on a first write).
+        octo_ident::enforce_epoch_rules(existing.as_ref(), &doc).map_err(|rule| {
+            octo_ident::DidRegistryError::EpochViolation {
+                public_key: *public_key,
+                rule,
+            }
         })?;
-        match iter.next() {
-            Some(Ok(row)) => {
-                let revoked: i64 = row.get(0).unwrap_or(0);
-                if revoked != 0 {
-                    return Err(octo_ident::DidRegistryError::AlreadyRevoked);
-                }
-                let result = self.db.execute(
-                    "UPDATE did_registry \
-                     SET public_key = ?, revoked = 0, updated_at_unix_ms = ?, \
-                         service_endpoints = ?, controllers = ?, \
-                         verification_methods = ?, capability_delegations = ? \
-                     WHERE canonical_hash = ? AND chain_id = ?",
-                    (
-                        doc.public_key.to_vec(),
-                        now_ms(),
-                        service_endpoints_blob,
-                        controllers_blob,
-                        verification_methods_blob,
-                        capability_delegations_blob,
-                        canonical_hash.to_vec(),
-                        chain_bytes.to_vec(),
-                    ),
-                );
-                result.map_err(|e| {
-                    octo_ident::DidRegistryError::Storage(format!("register_in_chain update: {e}"))
-                })?;
-                Ok(())
-            }
-            Some(Err(e)) => Err(octo_ident::DidRegistryError::Storage(format!(
-                "register_in_chain iter: {e}"
-            ))),
-            None => {
-                let result = self.db.execute(
-                    "INSERT INTO did_registry \
-                     (canonical_hash, public_key, revoked, updated_at_unix_ms, \
-                      service_endpoints, controllers, \
-                      verification_methods, capability_delegations, chain_id) \
-                     VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?)",
-                    (
-                        canonical_hash.to_vec(),
-                        doc.public_key.to_vec(),
-                        now_ms(),
-                        service_endpoints_blob,
-                        controllers_blob,
-                        verification_methods_blob,
-                        capability_delegations_blob,
-                        chain_bytes.to_vec(),
-                    ),
-                );
-                result.map_err(|e| {
-                    octo_ident::DidRegistryError::Storage(format!("register_in_chain insert: {e}"))
-                })?;
-                Ok(())
-            }
-        }
+        let result = if existing.is_some() {
+            self.db.execute(
+                "UPDATE did_registry \
+                 SET public_key = ?, revoked = 0, updated_at_unix_ms = ?, \
+                     service_endpoints = ?, controllers = ?, \
+                     verification_methods = ?, capability_delegations = ? \
+                 WHERE canonical_hash = ? AND chain_id = ?",
+                (
+                    doc.public_key.to_vec(),
+                    now_ms(),
+                    service_endpoints_blob,
+                    controllers_blob,
+                    verification_methods_blob,
+                    capability_delegations_blob,
+                    canonical_hash.to_vec(),
+                    chain_bytes.to_vec(),
+                ),
+            )
+        } else {
+            self.db.execute(
+                "INSERT INTO did_registry \
+                 (canonical_hash, public_key, revoked, updated_at_unix_ms, \
+                  service_endpoints, controllers, \
+                  verification_methods, capability_delegations, chain_id) \
+                 VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?)",
+                (
+                    canonical_hash.to_vec(),
+                    doc.public_key.to_vec(),
+                    now_ms(),
+                    service_endpoints_blob,
+                    controllers_blob,
+                    verification_methods_blob,
+                    capability_delegations_blob,
+                    chain_bytes.to_vec(),
+                ),
+            )
+        };
+        result.map_err(|e| {
+            octo_ident::DidRegistryError::Storage(format!("register_in_chain persist: {e}"))
+        })?;
+        Ok(())
     }
 
     fn resolve_in_chain(
@@ -785,7 +739,7 @@ impl DidRegistry for StoolapDidRegistry {
                     .unwrap_or_default();
                 let verification_methods = match row.get::<Vec<u8>>(4) {
                     Ok(bytes) => {
-                        decode_verification_methods(&bytes, canonical_hash).map_err(|e| {
+                        decode_verification_methods(&bytes, canonical_hash, &pk).map_err(|e| {
                             octo_ident::DidRegistryError::Storage(format!("resolve_in_chain: {e}"))
                         })?
                     }
@@ -821,14 +775,16 @@ mod tests {
     use std::sync::Arc;
     use std::thread;
 
-    #[allow(clippy::cast_possible_truncation)]
-    /// A sample public key for `seed`.
+    use octo_algo_ed25519::test_helpers::{sample_proof_over, sample_public_key};
+    use octo_ident::{
+        document_write_context, document_write_purpose, register_proof_purpose,
+        DocumentWriteAuthorization,
+    };
+
+    /// A sample public key for `seed` — a real Ed25519 verifying key so a
+    /// root-key proof for it can be signed (RFC-0983 §W1).
     fn sample_key(seed: u8) -> [u8; 32] {
-        let mut h = [0u8; 32];
-        for (i, b) in h.iter_mut().enumerate() {
-            *b = seed.wrapping_add(i as u8);
-        }
-        h
+        sample_public_key(seed)
     }
 
     /// The canonical hash of `sample_key(seed)` — the pair a registry
@@ -846,12 +802,33 @@ mod tests {
         }
     }
 
+    /// A root-key proof over `doc`, under the mandated write purpose
+    /// (RFC-0983 §W1, §W3).
+    fn sample_auth(seed: u8, doc: &DidDocument) -> DocumentWriteAuthorization {
+        octo_algo_ed25519::install().expect("ed25519 install");
+        register_proof_purpose(document_write_purpose());
+        DocumentWriteAuthorization {
+            proof: sample_proof_over(
+                seed,
+                &document_write_purpose(),
+                &document_write_context(doc),
+            ),
+        }
+    }
+
+    /// Register `doc` with a valid root-key proof.
+    fn register_ok(r: &StoolapDidRegistry, seed: u8, doc: DidDocument) {
+        let auth = sample_auth(seed, &doc);
+        r.register(&sample_key(seed), doc, Some(&auth))
+            .expect("a root-key proof authorizes the write");
+    }
+
     #[test]
     fn register_resolve_round_trip() {
         let r = StoolapDidRegistry::open_in_memory().expect("open");
         let h = sample_hash(1);
         let d = sample_doc(1);
-        r.register(&sample_key(1), d.clone()).unwrap();
+        register_ok(&r, 1, d.clone());
         assert_eq!(r.resolve(&h).unwrap(), Some(d));
     }
 
@@ -859,13 +836,13 @@ mod tests {
     fn register_upsert_overwrites_existing() {
         let r = StoolapDidRegistry::open_in_memory().expect("open");
         let h = sample_hash(2);
-        r.register(&sample_key(2), sample_doc(2)).unwrap();
+        register_ok(&r, 2, sample_doc(2));
         let new_doc = DidDocument {
             public_key: sample_key(2),
             revoked: false,
             ..Default::default()
         };
-        r.register(&sample_key(2), new_doc.clone()).unwrap();
+        register_ok(&r, 2, new_doc.clone());
         assert_eq!(r.resolve(&h).unwrap(), Some(new_doc));
     }
 
@@ -879,7 +856,7 @@ mod tests {
     fn revoke_marks_resolve_none() {
         let r = StoolapDidRegistry::open_in_memory().expect("open");
         let h = sample_hash(3);
-        r.register(&sample_key(3), sample_doc(3)).unwrap();
+        register_ok(&r, 3, sample_doc(3));
         r.revoke(&sample_key(3)).unwrap();
         // Revoked → indistinguishable from unknown.
         assert_eq!(r.resolve(&h).unwrap(), None);
@@ -895,18 +872,20 @@ mod tests {
     #[test]
     fn register_after_revoke_errors() {
         let r = StoolapDidRegistry::open_in_memory().expect("open");
-        r.register(&sample_key(4), sample_doc(4)).unwrap();
+        register_ok(&r, 4, sample_doc(4));
         r.revoke(&sample_key(4)).unwrap();
-        let err = r.register(&sample_key(4), sample_doc(4)).unwrap_err();
+        let doc = sample_doc(4);
+        let auth = sample_auth(4, &doc);
+        let err = r.register(&sample_key(4), doc, Some(&auth)).unwrap_err();
         assert_eq!(err, octo_ident::DidRegistryError::AlreadyRevoked);
     }
 
     #[test]
     fn list_returns_all_active_dids_sorted() {
         let r = StoolapDidRegistry::open_in_memory().expect("open");
-        r.register(&sample_key(10), sample_doc(10)).unwrap();
-        r.register(&sample_key(11), sample_doc(11)).unwrap();
-        r.register(&sample_key(12), sample_doc(12)).unwrap();
+        register_ok(&r, 10, sample_doc(10));
+        register_ok(&r, 11, sample_doc(11));
+        register_ok(&r, 12, sample_doc(12));
         r.revoke(&sample_key(11)).unwrap();
         let docs = r.list().unwrap();
         assert_eq!(docs.len(), 2);
@@ -923,7 +902,7 @@ mod tests {
     #[test]
     fn revoke_is_idempotent_for_already_revoked() {
         let r = StoolapDidRegistry::open_in_memory().expect("open");
-        r.register(&sample_key(5), sample_doc(5)).unwrap();
+        register_ok(&r, 5, sample_doc(5));
         r.revoke(&sample_key(5)).unwrap();
         // Second revoke: row IS present, just marked revoked. UPDATE
         // succeeds (idempotent).
@@ -941,7 +920,8 @@ mod tests {
             handles.push(thread::spawn(move || {
                 let h = sample_hash(t);
                 let d = sample_doc(t);
-                r.register(&sample_key(t), d.clone()).unwrap();
+                let auth = sample_auth(t, &d);
+                r.register(&sample_key(t), d.clone(), Some(&auth)).unwrap();
                 let resolved = r.resolve(&h).unwrap();
                 assert_eq!(resolved, Some(d));
             }));
@@ -980,8 +960,9 @@ mod tests {
     #[test]
     fn legacy_document_migrates_to_algorithm_id() {
         let hash = [0x11u8; 32];
-        let migrated = decode_verification_methods(&legacy_blob(&[(0x01, [0xAA; 32])]), &hash)
-            .expect("decode");
+        let migrated =
+            decode_verification_methods(&legacy_blob(&[(0x01, [0xAA; 32])]), &hash, &[0x00; 32])
+                .expect("decode");
         assert_eq!(migrated.len(), 1);
         assert_eq!(
             migrated[0].algorithm_id,
@@ -1003,11 +984,13 @@ mod tests {
         let first = decode_verification_methods(
             &legacy_blob(&[(0x01, [0xAA; 32]), (0x01, [0xBB; 32])]),
             &hash,
+            &[0x00; 32],
         )
         .expect("decode");
         let second = decode_verification_methods(
             &legacy_blob(&[(0x01, [0xAA; 32]), (0x01, [0xBB; 32])]),
             &hash,
+            &[0x00; 32],
         )
         .expect("decode");
         assert_eq!(first[0].id, second[0].id);
@@ -1020,7 +1003,8 @@ mod tests {
         // A different document gets different ids.
         let other = [0x33u8; 32];
         let third =
-            decode_verification_methods(&legacy_blob(&[(0x01, [0xAA; 32])]), &other).expect("d");
+            decode_verification_methods(&legacy_blob(&[(0x01, [0xAA; 32])]), &other, &[0x00; 32])
+                .expect("d");
         assert_ne!(first[0].id, third[0].id);
     }
 
@@ -1036,8 +1020,12 @@ mod tests {
         let hash = [0x44u8; 32];
         let mut seen: Vec<AlgorithmId> = Vec::new();
         for byte in [0x00u8, 0x02, 0x7F, 0xFF] {
-            let migrated = decode_verification_methods(&legacy_blob(&[(byte, [0xAA; 32])]), &hash)
-                .expect("decode");
+            let migrated = decode_verification_methods(
+                &legacy_blob(&[(byte, [0xAA; 32])]),
+                &hash,
+                &[0x00; 32],
+            )
+            .expect("decode");
             let got = migrated[0].algorithm_id;
             assert_ne!(
                 got,
@@ -1056,7 +1044,7 @@ mod tests {
     #[test]
     fn null_and_empty_blob_yield_an_empty_list_not_an_error() {
         let hash = [0x55u8; 32];
-        assert!(decode_verification_methods(&[], &hash)
+        assert!(decode_verification_methods(&[], &hash, &[0x00; 32])
             .expect("empty blob is absence")
             .is_empty());
     }
@@ -1068,7 +1056,7 @@ mod tests {
         // methods while the independent `public_key` column still resolved —
         // a DID that resolves successfully and owns no algorithm-bearing key.
         let hash = [0x66u8; 32];
-        let err = decode_verification_methods(&[0xFF, 0xFF, 0xFF, 0xFF], &hash)
+        let err = decode_verification_methods(&[0xFF, 0xFF, 0xFF, 0xFF], &hash, &[0x00; 32])
             .expect_err("corrupt blob must be an error, not an empty list");
         assert!(
             err.contains("undecodable under both the current shape"),
@@ -1079,7 +1067,7 @@ mod tests {
         // yield the entries that happened to parse.
         let mut truncated = legacy_blob(&[(0x01, [0xAA; 32]), (0x01, [0xBB; 32])]);
         truncated.truncate(truncated.len() - 4);
-        assert!(decode_verification_methods(&truncated, &hash).is_err());
+        assert!(decode_verification_methods(&truncated, &hash, &[0x00; 32]).is_err());
     }
 
     /// The derivation input's index width is fixed, and this pins it.
@@ -1097,6 +1085,7 @@ mod tests {
         let migrated = decode_verification_methods(
             &legacy_blob(&[(0x01, [0xAA; 32]), (0x01, [0xBB; 32])]),
             &hash,
+            &[0x00; 32],
         )
         .expect("decode");
 
@@ -1130,7 +1119,233 @@ mod tests {
             CustodyPosture::Hardware,
         );
         let blob = borsh::to_vec(&vec![doc.clone()]).expect("encode");
-        let out = decode_verification_methods(&blob, &hash).expect("decode");
+        let out = decode_verification_methods(&blob, &hash, &[0x00; 32]).expect("decode");
         assert_eq!(out, vec![doc], "current-shape rows pass through unchanged");
+    }
+
+    // ---------------------------------------------------------------------
+    // RFC-0983 authorized writes at the storage boundary.
+    // ---------------------------------------------------------------------
+
+    /// RFC-0983 §W1 — a direct `register` call with no proof is refused, and
+    /// the row is not written.
+    #[test]
+    fn register_refuses_without_proof() {
+        let r = StoolapDidRegistry::open_in_memory().expect("open");
+        let err = r
+            .register(&sample_key(1), sample_doc(1), None)
+            .expect_err("an unproved write must be refused");
+        assert!(
+            matches!(
+                err,
+                octo_ident::DidRegistryError::Authorization {
+                    cause: octo_ident::IdentityError::NoProofSupplied,
+                    ..
+                }
+            ),
+            "expected NoProofSupplied, got {err:?}"
+        );
+        assert_eq!(r.resolve(&sample_hash(1)).expect("resolve"), None);
+    }
+
+    /// RFC-0983 §W4 — the second write method is closed too: a direct
+    /// `register_in_chain` call with no proof is refused, on any chain.
+    #[test]
+    fn register_in_chain_refuses_without_proof() {
+        let r = StoolapDidRegistry::open_in_memory().expect("open");
+        let chain = ChainId::default();
+        let err = r
+            .register_in_chain(&chain, &sample_key(1), sample_doc(1), None)
+            .expect_err("an unproved chain write must be refused");
+        assert!(
+            matches!(
+                err,
+                octo_ident::DidRegistryError::Authorization {
+                    cause: octo_ident::IdentityError::NoProofSupplied,
+                    ..
+                }
+            ),
+            "expected NoProofSupplied, got {err:?}"
+        );
+        assert_eq!(r.resolve(&sample_hash(1)).expect("resolve"), None);
+    }
+
+    fn derived_method(id_seed: u8, epoch: u64) -> VerificationMethod {
+        VerificationMethod::derived(
+            VerificationMethodId::from_bytes([id_seed; 16]),
+            octo_algo_ed25519::ed25519_algorithm_id(),
+            vec![0xEE; 32],
+            octo_ident::operational_key::OperationalPurpose::EnvelopeSign,
+            epoch,
+            CustodyPosture::Software,
+        )
+    }
+
+    /// RFC-0983 §W4.1 — one document through both write methods against
+    /// equivalent stored state yields identical refusals. The three earlier
+    /// `refuses_without_proof` tests can pass on an implementation with two
+    /// bodies; this one fails when the two bodies disagree.
+    #[test]
+    fn both_write_methods_refuse_identically() {
+        let chain = ChainId::default();
+
+        // Case 1: no proof at all.
+        let doc_no_proof = sample_doc(1);
+        let r1 = StoolapDidRegistry::open_in_memory().expect("open");
+        let r2 = StoolapDidRegistry::open_in_memory().expect("open");
+        let e1 = r1
+            .register(&sample_key(1), doc_no_proof.clone(), None)
+            .unwrap_err();
+        let e2 = r2
+            .register_in_chain(&chain, &sample_key(1), doc_no_proof, None)
+            .unwrap_err();
+        assert_eq!(e1, e2, "both write methods must refuse `None` identically");
+
+        // Case 2: a document that belongs to another key.
+        let doc_other = sample_doc(2);
+        let a1 = sample_auth(1, &doc_other);
+        let r1 = StoolapDidRegistry::open_in_memory().expect("open");
+        let r2 = StoolapDidRegistry::open_in_memory().expect("open");
+        let e1 = r1
+            .register(&sample_key(1), doc_other.clone(), Some(&a1))
+            .unwrap_err();
+        let e2 = r2
+            .register_in_chain(&chain, &sample_key(1), doc_other, Some(&a1))
+            .unwrap_err();
+        assert_eq!(
+            e1, e2,
+            "both write methods must refuse a key mismatch identically"
+        );
+        assert_eq!(e1, octo_ident::DidRegistryError::HashMismatch);
+
+        // Case 3: an invalid method set (root-key duplicate) with a valid
+        // proof over the document.
+        let mut doc_dup = sample_doc(1);
+        doc_dup
+            .verification_methods
+            .push(VerificationMethod::derived(
+                VerificationMethodId::from_bytes([9u8; 16]),
+                octo_algo_ed25519::ed25519_algorithm_id(),
+                sample_key(1).to_vec(),
+                octo_ident::operational_key::OperationalPurpose::EnvelopeSign,
+                1,
+                CustodyPosture::Software,
+            ));
+        let a1 = sample_auth(1, &doc_dup);
+        let r1 = StoolapDidRegistry::open_in_memory().expect("open");
+        let r2 = StoolapDidRegistry::open_in_memory().expect("open");
+        let e1 = r1
+            .register(&sample_key(1), doc_dup.clone(), Some(&a1))
+            .unwrap_err();
+        let e2 = r2
+            .register_in_chain(&chain, &sample_key(1), doc_dup, Some(&a1))
+            .unwrap_err();
+        assert_eq!(
+            e1, e2,
+            "both write methods must refuse an invalid method set identically"
+        );
+        assert!(matches!(
+            e1,
+            octo_ident::DidRegistryError::InvalidMethodSet {
+                violation: octo_ident::MethodSetViolation::RootKeyDuplicated,
+                ..
+            }
+        ));
+
+        // Case 4: an epoch regression against equivalent stored state.
+        let mut stored = sample_doc(1);
+        stored.verification_methods.push(derived_method(2, 5));
+        let mut incoming = sample_doc(1);
+        incoming.verification_methods.push(derived_method(3, 3));
+        let a_stored = sample_auth(1, &stored);
+        let a_incoming = sample_auth(1, &incoming);
+        let r1 = StoolapDidRegistry::open_in_memory().expect("open");
+        let r2 = StoolapDidRegistry::open_in_memory().expect("open");
+        r1.register(&sample_key(1), stored.clone(), Some(&a_stored))
+            .expect("seed r1");
+        r2.register_in_chain(&chain, &sample_key(1), stored, Some(&a_stored))
+            .expect("seed r2");
+        let e1 = r1
+            .register(&sample_key(1), incoming.clone(), Some(&a_incoming))
+            .unwrap_err();
+        let e2 = r2
+            .register_in_chain(&chain, &sample_key(1), incoming, Some(&a_incoming))
+            .unwrap_err();
+        assert_eq!(
+            e1, e2,
+            "both write methods must refuse an epoch violation identically"
+        );
+        assert!(matches!(
+            e1,
+            octo_ident::DidRegistryError::EpochViolation {
+                rule: octo_ident::EpochRule::Regression,
+                ..
+            }
+        ));
+    }
+
+    /// RFC-0983 §W7 — E2 reads the stored row in the write's own chain
+    /// namespace only: a document on another chain is a different document.
+    #[test]
+    fn epoch_rules_are_chain_scoped_at_the_write_boundary() {
+        let mainnet = ChainId::default();
+        let partner = ChainId::new("partner-mainnet").expect("valid partner chain");
+        let r = StoolapDidRegistry::open_in_memory().expect("open");
+
+        let mut mainnet_doc = sample_doc(1);
+        mainnet_doc.verification_methods.push(derived_method(2, 5));
+        let mainnet_auth = sample_auth(1, &mainnet_doc);
+        r.register_in_chain(
+            &mainnet,
+            &sample_key(1),
+            mainnet_doc.clone(),
+            Some(&mainnet_auth),
+        )
+        .expect("first write on mainnet");
+
+        // On the partner namespace there is no stored document, so epoch 1 is
+        // a first write and E2 refuses nothing.
+        let mut partner_doc = sample_doc(1);
+        partner_doc.verification_methods.push(derived_method(3, 1));
+        let partner_auth = sample_auth(1, &partner_doc);
+        r.register_in_chain(&partner, &sample_key(1), partner_doc, Some(&partner_auth))
+            .expect("a lower epoch on another chain is a first write there");
+
+        // On mainnet, epoch 3 regresses below the stored 5.
+        let mut regressed = sample_doc(1);
+        regressed.verification_methods.push(derived_method(4, 3));
+        let regressed_auth = sample_auth(1, &regressed);
+        let err = r
+            .register_in_chain(&mainnet, &sample_key(1), regressed, Some(&regressed_auth))
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            octo_ident::DidRegistryError::EpochViolation {
+                rule: octo_ident::EpochRule::Regression,
+                ..
+            }
+        ));
+    }
+
+    /// RFC-0983 §W3 — a proof made under another purpose is refused by the
+    /// storage boundary itself, not only in a handler above it.
+    #[test]
+    fn register_refuses_a_proof_under_another_purpose() {
+        let r = StoolapDidRegistry::open_in_memory().expect("open");
+        let doc = sample_doc(1);
+        octo_algo_ed25519::install().expect("install");
+        let other = octo_ident::ProofPurpose::derive("some-other-purpose/v1");
+        register_proof_purpose(other);
+        let auth = DocumentWriteAuthorization {
+            proof: sample_proof_over(1, &other, &document_write_context(&doc)),
+        };
+        let err = r.register(&sample_key(1), doc, Some(&auth)).unwrap_err();
+        assert!(matches!(
+            err,
+            octo_ident::DidRegistryError::Authorization {
+                cause: octo_ident::IdentityError::ProofInvalid,
+                ..
+            }
+        ));
     }
 }

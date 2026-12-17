@@ -61,8 +61,13 @@
 
 use thiserror::Error;
 
+use crate::derived_identity::{
+    document_write_context, document_write_purpose, resolve_actor, IdentityError, IdentityProof,
+};
+use crate::operational_key::OperationalPurpose;
 use crate::rich_document::{
     CapabilityDelegation, ControllerReference, ServiceEndpoint, VerificationMethod,
+    MAX_PUBLIC_KEY_LEN, MAX_VERIFICATION_METHODS,
 };
 
 /// DID document — the canonical storage record for a registered DID.
@@ -143,6 +148,53 @@ pub fn hash_key_pair_is_consistent(canonical_hash: &[u8; 32], public_key: &[u8; 
     canonical_hash == public_key || crate::CanonicalCodec::mint(public_key).hash == *canonical_hash
 }
 
+/// The authorization a write to a DID document carries (RFC-0983).
+///
+/// A document-content write's root-key proof over the document being written.
+/// It travels with the write and is verified at the storage boundary; it is
+/// never stored in the document (§W2). The purpose is not a field: the write
+/// path supplies [`document_write_purpose`](crate::derived_identity::document_write_purpose)
+/// itself (§W3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DocumentWriteAuthorization {
+    /// The root key's proof over the document being written.
+    pub proof: IdentityProof,
+}
+
+/// A verification-method set that failed write-time validation (RFC-0983 §W5).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+pub enum MethodSetViolation {
+    /// More methods than `MAX_VERIFICATION_METHODS`.
+    #[error("verification_methods carries more entries than allowed, over the MAX_VERIFICATION_METHODS bound")]
+    TooManyMethods,
+    /// A public key is empty or over `MAX_PUBLIC_KEY_LEN`.
+    #[error("verification method public key is empty or over the MAX_PUBLIC_KEY_LEN ceiling")]
+    EmptyOrOversizeKey,
+    /// Two methods share one id.
+    #[error("verification method id is not unique within the document")]
+    DuplicateId,
+    /// A method carries the document's root public key.
+    #[error("verification method duplicates the document's root public key")]
+    RootKeyDuplicated,
+    /// A method carries `RESERVED_EPOCH` in `revoked_at` or `derivation.key_epoch`.
+    #[error("verification method carries RESERVED_EPOCH in an epoch field")]
+    ReservedEpoch,
+}
+
+/// An epoch rule a document write violated (RFC-0983 §W7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Error)]
+pub enum EpochRule {
+    /// E1 — two incoming methods carry the same `(purpose, key_epoch)`.
+    #[error("two verification methods carry the same derivation purpose and epoch")]
+    DuplicateEpoch,
+    /// E2 — the highest incoming epoch regresses below the stored highest.
+    #[error("the incoming highest derivation epoch regresses below the stored highest")]
+    Regression,
+    /// E3 — an incoming unrevoked method resurrects a stored revoked epoch.
+    #[error("an incoming unrevoked method resurrects a stored revoked derivation epoch")]
+    Resurrection,
+}
+
 /// Errors returned by `DidRegistry` operations.
 ///
 /// All implementations (in-memory + production) MUST return only these
@@ -167,9 +219,185 @@ pub enum DidRegistryError {
     #[error("canonical hash does not match the mint of the stored public key")]
     HashMismatch,
 
+    /// The write's authorization was refused; `public_key` names the identity
+    /// and `cause` names the proof-side check (RFC-0983 §Error Handling).
+    #[error("write authorization refused for {public_key:?}: {cause}")]
+    Authorization {
+        /// The root key the write named.
+        public_key: [u8; 32],
+        /// The proof-side check that refused.
+        cause: IdentityError,
+    },
+
+    /// The verification-method set failed validation (RFC-0983 §W5).
+    #[error("verification method set refused for {public_key:?}: {violation}")]
+    InvalidMethodSet {
+        /// The root key the write named.
+        public_key: [u8; 32],
+        /// The method-set check that refused.
+        violation: MethodSetViolation,
+    },
+
+    /// An epoch rule was violated (RFC-0983 §W7).
+    #[error("epoch rule violated for {public_key:?}: {rule}")]
+    EpochViolation {
+        /// The root key the write named.
+        public_key: [u8; 32],
+        /// The epoch rule that refused.
+        rule: EpochRule,
+    },
+
     /// Underlying storage failure (e.g. Stoolap error).
     #[error("storage error: {0}")]
     Storage(String),
+}
+
+/// Validate a verification-method set before it is persisted (RFC-0983 §W5).
+///
+/// The checks are: count ≤ `MAX_VERIFICATION_METHODS`; each key non-empty and
+/// ≤ `MAX_PUBLIC_KEY_LEN`; each `id` unique within the document; no method
+/// carries the document's root `public_key`; and no `revoked_at` or
+/// `derivation.key_epoch` equals `RESERVED_EPOCH`.
+///
+/// # Errors
+/// The first [`MethodSetViolation`] encountered.
+pub fn validate_methods(
+    public_key: &[u8; 32],
+    methods: &[VerificationMethod],
+) -> Result<(), MethodSetViolation> {
+    if methods.len() > MAX_VERIFICATION_METHODS {
+        return Err(MethodSetViolation::TooManyMethods);
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    for method in methods {
+        if method.public_key.is_empty() || method.public_key.len() > MAX_PUBLIC_KEY_LEN {
+            return Err(MethodSetViolation::EmptyOrOversizeKey);
+        }
+        if !ids.insert(method.id) {
+            return Err(MethodSetViolation::DuplicateId);
+        }
+        if method.public_key.as_slice() == public_key.as_slice() {
+            return Err(MethodSetViolation::RootKeyDuplicated);
+        }
+        if method.validate_epochs().is_err() {
+            return Err(MethodSetViolation::ReservedEpoch);
+        }
+    }
+    Ok(())
+}
+
+/// Enforce RFC-0983 §W7's epoch rules E1, E2 and E3.
+///
+/// `stored` is the document in the write's own chain namespace; `incoming` is
+/// the document being written. A purpose with no incoming or no stored methods
+/// makes E2 vacuous, and E1/E3 are vacuously false on an empty incoming set.
+///
+/// # Errors
+/// The first [`EpochRule`] violated.
+pub fn enforce_epoch_rules(
+    stored: Option<&DidDocument>,
+    incoming: &DidDocument,
+) -> Result<(), EpochRule> {
+    let entries = |doc: &DidDocument| -> Vec<(OperationalPurpose, u64, bool)> {
+        doc.verification_methods
+            .iter()
+            .filter_map(|method| {
+                method.derivation.map(|provenance| {
+                    (
+                        provenance.purpose,
+                        provenance.key_epoch,
+                        method.revoked_at.is_some(),
+                    )
+                })
+            })
+            .collect()
+    };
+    let incoming_entries = entries(incoming);
+    let stored_entries = stored.map(entries).unwrap_or_default();
+
+    // E1 — no duplicate (purpose, key_epoch) in the incoming document.
+    for (i, (purpose_a, epoch_a, _)) in incoming_entries.iter().enumerate() {
+        for (purpose_b, epoch_b, _) in incoming_entries.iter().skip(i + 1) {
+            if purpose_a == purpose_b && epoch_a == epoch_b {
+                return Err(EpochRule::DuplicateEpoch);
+            }
+        }
+    }
+
+    // E3 — no resurrection of a stored revoked (purpose, epoch).
+    for (purpose, epoch, revoked) in &incoming_entries {
+        if !revoked
+            && stored_entries
+                .iter()
+                .any(|(sp, se, srevoked)| sp == purpose && se == epoch && *srevoked)
+        {
+            return Err(EpochRule::Resurrection);
+        }
+    }
+
+    // E2 — no regression: max(incoming(P)) < max(stored(P)).
+    for purpose in incoming_entries.iter().map(|(p, _, _)| *p) {
+        let max_incoming = incoming_entries
+            .iter()
+            .filter(|(p, _, _)| *p == purpose)
+            .map(|(_, epoch, _)| *epoch)
+            .max();
+        let max_stored = stored_entries
+            .iter()
+            .filter(|(p, _, _)| *p == purpose)
+            .map(|(_, epoch, _)| *epoch)
+            .max();
+        if let (Some(max_incoming), Some(max_stored)) = (max_incoming, max_stored) {
+            if max_incoming < max_stored {
+                return Err(EpochRule::Regression);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The shared enforcement body for a document-content write (RFC-0983 §W1,
+/// §W3, §W4, §W5).
+///
+/// Verifies the authorization, requires the document's key to be the key
+/// passed, resolves the root actor under the mandated `document_write_purpose`
+/// and validates the method set. Both write methods of every `DidRegistry`
+/// implementation call this before persisting; epoch rules E1–E3 are enforced
+/// separately against the stored document for the write's chain namespace.
+///
+/// # Errors
+/// - `Authorization` when the proof is absent or fails verification.
+/// - `HashMismatch` when the document belongs to another key.
+/// - `InvalidMethodSet` when the method set fails §W5.
+pub fn validate_document_write(
+    public_key: &[u8; 32],
+    doc: &DidDocument,
+    authorization: Option<&DocumentWriteAuthorization>,
+) -> Result<(), DidRegistryError> {
+    let Some(authorization) = authorization else {
+        return Err(DidRegistryError::Authorization {
+            public_key: *public_key,
+            cause: IdentityError::NoProofSupplied,
+        });
+    };
+    if doc.public_key != *public_key {
+        return Err(DidRegistryError::HashMismatch);
+    }
+    let context = document_write_context(doc);
+    let purpose = document_write_purpose();
+    resolve_actor(doc.public_key, &purpose, &context, &authorization.proof).map_err(|cause| {
+        DidRegistryError::Authorization {
+            public_key: *public_key,
+            cause,
+        }
+    })?;
+    validate_methods(public_key, &doc.verification_methods).map_err(|violation| {
+        DidRegistryError::InvalidMethodSet {
+            public_key: *public_key,
+            violation,
+        }
+    })?;
+    Ok(())
 }
 
 /// Trait for DID document storage.
@@ -220,7 +448,17 @@ pub trait DidRegistry: Send + Sync + 'static {
     ///   the key passed.
     /// - `DidRegistryError::AlreadyRevoked` if a revoked record exists.
     /// - `DidRegistryError::Storage` on underlying storage failure.
-    fn register(&self, public_key: &[u8; 32], doc: DidDocument) -> Result<(), DidRegistryError>;
+    /// # Errors (RFC-0983)
+    /// - `DidRegistryError::Authorization` if `authorization` is absent or the
+    ///   root-key proof fails verification under `document_write_purpose()`.
+    /// - `DidRegistryError::InvalidMethodSet` if the method set fails §W5.
+    /// - `DidRegistryError::EpochViolation` if E1, E2 or E3 is violated.
+    fn register(
+        &self,
+        public_key: &[u8; 32],
+        doc: DidDocument,
+        authorization: Option<&DocumentWriteAuthorization>,
+    ) -> Result<(), DidRegistryError>;
 
     /// Resolve a `canonical_hash` to its `DidDocument`.
     ///
@@ -276,8 +514,9 @@ pub trait DidRegistry: Send + Sync + 'static {
         _chain_id: &crate::chain::ChainId,
         public_key: &[u8; 32],
         doc: DidDocument,
+        authorization: Option<&DocumentWriteAuthorization>,
     ) -> Result<(), DidRegistryError> {
-        self.register(public_key, doc)
+        self.register(public_key, doc, authorization)
     }
 
     /// Resolve a DID on an explicit chain namespace (RFC-0010).
@@ -297,5 +536,191 @@ pub trait DidRegistry: Send + Sync + 'static {
         canonical_hash: &[u8; 32],
     ) -> Result<Option<DidDocument>, DidRegistryError> {
         self.resolve(canonical_hash)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::rich_document::{CustodyPosture, OperationalKeyProvenance};
+    use crate::signature_algorithm::{AlgorithmId, VerificationMethodId};
+
+    fn root_key() -> [u8; 32] {
+        [0x01; 32]
+    }
+
+    fn method(
+        id_seed: u8,
+        public_key: Vec<u8>,
+        revoked_at: Option<u64>,
+        provenance: Option<(OperationalPurpose, u64)>,
+    ) -> VerificationMethod {
+        VerificationMethod {
+            id: VerificationMethodId::from_bytes([id_seed; 16]),
+            algorithm_id: AlgorithmId::derive("ed25519"),
+            public_key,
+            revoked_at,
+            derivation: provenance
+                .map(|(purpose, key_epoch)| OperationalKeyProvenance { purpose, key_epoch }),
+            custody: CustodyPosture::Software,
+        }
+    }
+
+    fn ok_method(id_seed: u8) -> VerificationMethod {
+        method(id_seed, vec![id_seed; 32], None, None)
+    }
+
+    fn doc_with(methods: Vec<VerificationMethod>) -> DidDocument {
+        DidDocument {
+            public_key: root_key(),
+            revoked: false,
+            verification_methods: methods,
+            ..Default::default()
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // RFC-0983 §W5 — method-set validation on the write path.
+    // ---------------------------------------------------------------------
+
+    #[test]
+    fn validate_methods_accepts_a_well_formed_set() {
+        assert_eq!(
+            validate_methods(&root_key(), &[ok_method(2), ok_method(3)]),
+            Ok(())
+        );
+        assert_eq!(validate_methods(&root_key(), &[]), Ok(()));
+    }
+
+    #[test]
+    fn validate_methods_refuses_too_many_methods() {
+        let methods = vec![ok_method(2), ok_method(3), ok_method(4)];
+        assert_eq!(
+            validate_methods(&root_key(), &methods),
+            Err(MethodSetViolation::TooManyMethods)
+        );
+    }
+
+    #[test]
+    fn validate_methods_refuses_an_empty_or_oversize_key() {
+        for public_key in [Vec::new(), vec![0xAB; MAX_PUBLIC_KEY_LEN + 1]] {
+            assert_eq!(
+                validate_methods(&root_key(), &[method(2, public_key, None, None)]),
+                Err(MethodSetViolation::EmptyOrOversizeKey)
+            );
+        }
+    }
+
+    #[test]
+    fn validate_methods_refuses_a_duplicate_id() {
+        let methods = vec![
+            method(2, vec![0x02; 32], None, None),
+            method(2, vec![0x03; 32], None, None),
+        ];
+        assert_eq!(
+            validate_methods(&root_key(), &methods),
+            Err(MethodSetViolation::DuplicateId)
+        );
+    }
+
+    #[test]
+    fn validate_methods_refuses_the_root_key_as_a_method() {
+        let methods = vec![method(2, root_key().to_vec(), None, None)];
+        assert_eq!(
+            validate_methods(&root_key(), &methods),
+            Err(MethodSetViolation::RootKeyDuplicated)
+        );
+    }
+
+    #[test]
+    fn validate_methods_refuses_the_reserved_epoch() {
+        let reserved = octo_time::epoch::RESERVED_EPOCH;
+        // In `revoked_at`.
+        assert_eq!(
+            validate_methods(
+                &root_key(),
+                &[method(2, vec![0x02; 32], Some(reserved), None)]
+            ),
+            Err(MethodSetViolation::ReservedEpoch)
+        );
+        // In `derivation.key_epoch`.
+        assert_eq!(
+            validate_methods(
+                &root_key(),
+                &[method(
+                    2,
+                    vec![0x02; 32],
+                    None,
+                    Some((OperationalPurpose::EnvelopeSign, reserved))
+                )]
+            ),
+            Err(MethodSetViolation::ReservedEpoch)
+        );
+    }
+
+    // ---------------------------------------------------------------------
+    // RFC-0983 §W7 — epoch rules E1, E2 and E3.
+    // ---------------------------------------------------------------------
+
+    fn derived_method(id_seed: u8, purpose: OperationalPurpose, epoch: u64) -> VerificationMethod {
+        method(id_seed, vec![id_seed; 32], None, Some((purpose, epoch)))
+    }
+
+    #[test]
+    fn epoch_rule_e1_refuses_a_duplicate_epoch() {
+        let incoming = doc_with(vec![
+            derived_method(2, OperationalPurpose::EnvelopeSign, 4),
+            derived_method(3, OperationalPurpose::EnvelopeSign, 4),
+        ]);
+        assert_eq!(
+            enforce_epoch_rules(None, &incoming),
+            Err(EpochRule::DuplicateEpoch)
+        );
+        // A duplicate id is not the same check: the two methods carry distinct
+        // ids here, so E1 is what fires.
+    }
+
+    #[test]
+    fn epoch_rule_e2_refuses_a_regression() {
+        let stored = doc_with(vec![derived_method(2, OperationalPurpose::EnvelopeSign, 5)]);
+        let incoming = doc_with(vec![derived_method(3, OperationalPurpose::EnvelopeSign, 3)]);
+        assert_eq!(
+            enforce_epoch_rules(Some(&stored), &incoming),
+            Err(EpochRule::Regression)
+        );
+    }
+
+    #[test]
+    fn epoch_rule_e3_refuses_a_resurrection() {
+        let mut revoked = derived_method(2, OperationalPurpose::EnvelopeSign, 2);
+        revoked.revoked_at = Some(3);
+        let stored = doc_with(vec![revoked]);
+        let incoming = doc_with(vec![derived_method(3, OperationalPurpose::EnvelopeSign, 2)]);
+        assert_eq!(
+            enforce_epoch_rules(Some(&stored), &incoming),
+            Err(EpochRule::Resurrection)
+        );
+    }
+
+    #[test]
+    fn epoch_rules_are_vacuous_on_an_empty_set_or_first_write() {
+        // A first write has no stored document; any well-formed incoming set
+        // is accepted (subject to E1, which is checked over the set itself).
+        let incoming = doc_with(vec![derived_method(2, OperationalPurpose::EnvelopeSign, 1)]);
+        assert_eq!(enforce_epoch_rules(None, &incoming), Ok(()));
+
+        // A write that omits every method publishes nothing for any purpose,
+        // so E2 refuses nothing even when the stored document has a later
+        // epoch.
+        let stored = doc_with(vec![derived_method(2, OperationalPurpose::EnvelopeSign, 9)]);
+        let empty = doc_with(Vec::new());
+        assert_eq!(enforce_epoch_rules(Some(&stored), &empty), Ok(()));
+    }
+
+    #[test]
+    fn epoch_rules_are_scoped_per_purpose() {
+        let stored = doc_with(vec![derived_method(2, OperationalPurpose::EnvelopeSign, 9)]);
+        let incoming = doc_with(vec![derived_method(3, OperationalPurpose::KeyAgreement, 1)]);
+        assert_eq!(enforce_epoch_rules(Some(&stored), &incoming), Ok(()));
     }
 }

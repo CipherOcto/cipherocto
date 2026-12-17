@@ -31,8 +31,8 @@ pub use chain::{
     HOP_LATENCY_MS_ESTIMATE,
 };
 pub use registration::{
-    RegisterHandler, RegisterRequest, RegisterResponse, RevokeHandler, RevokeRequest,
-    RevokeRequestBody, RevokeResponse,
+    PublishMethodRequest, RegisterHandler, RegisterRequest, RegisterResponse, RevokeHandler,
+    RevokeRequest, RevokeRequestBody, RevokeResponse,
 };
 pub use resolve::{ResolveHandler, ResolveRequest, ResolveResponse};
 pub use resolve_with_chain::{
@@ -251,6 +251,25 @@ impl From<DidRegistryError> for IdentityResolveError {
             DidRegistryError::HashMismatch => IdentityResolveError::Storage(
                 "registry: canonical hash does not match the stored public key".to_owned(),
             ),
+            // RFC-0983 write-boundary refusals. A refused authorization is an
+            // authentication failure; an invalid method set or epoch rule is
+            // the caller's document being refused before it is persisted, so
+            // both surface in the authorization class.
+            DidRegistryError::Authorization { cause, .. } => {
+                IdentityResolveError::AuthorizationFailed(format!(
+                    "registry write authorization refused: {cause}"
+                ))
+            }
+            DidRegistryError::InvalidMethodSet { violation, .. } => {
+                IdentityResolveError::AuthorizationFailed(format!(
+                    "registry verification method set refused: {violation}"
+                ))
+            }
+            DidRegistryError::EpochViolation { rule, .. } => {
+                IdentityResolveError::AuthorizationFailed(format!(
+                    "registry epoch rule violated: {rule}"
+                ))
+            }
             DidRegistryError::Storage(msg) => IdentityResolveError::Storage(msg),
         }
     }

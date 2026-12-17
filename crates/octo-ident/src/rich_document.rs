@@ -380,6 +380,46 @@ impl VerificationMethod {
         }
     }
 
+    /// Construct a verification method for a key RFC-0979's derivation
+    /// produced, carrying its `(purpose, key_epoch)` provenance (RFC-0983
+    /// §W6).
+    ///
+    /// A key that is not derived from RFC-0979's derivation MUST be built
+    /// with [`VerificationMethod::new`], which leaves `derivation: None`.
+    #[must_use]
+    pub fn derived(
+        id: VerificationMethodId,
+        algorithm_id: AlgorithmId,
+        public_key: Vec<u8>,
+        purpose: OperationalPurpose,
+        key_epoch: u64,
+        custody: CustodyPosture,
+    ) -> Self {
+        let mut method = Self::new(id, algorithm_id, public_key, custody);
+        method.derivation = Some(OperationalKeyProvenance { purpose, key_epoch });
+        method
+    }
+
+    /// Construct an Ed25519 derived verification method carrying RFC-0983
+    /// §W6 provenance.
+    #[must_use]
+    pub fn ed25519_derived(
+        id: VerificationMethodId,
+        public_key: [u8; 32],
+        purpose: OperationalPurpose,
+        key_epoch: u64,
+        custody: CustodyPosture,
+    ) -> Self {
+        Self::derived(
+            id,
+            AlgorithmId::derive("ed25519"),
+            public_key.to_vec(),
+            purpose,
+            key_epoch,
+            custody,
+        )
+    }
+
     /// Whether this key is revoked, and when.
     #[must_use]
     pub fn is_revoked(&self) -> bool {
@@ -941,6 +981,47 @@ mod tests {
         assert_eq!(vm.public_key, hw.public_key, "same key, different posture");
         vm.custody = CustodyPosture::Threshold;
         assert_ne!(vm.custody, hw.custody);
+    }
+
+    /// RFC-0983 §W6 — the producer populates `derivation` for a key RFC-0979
+    /// derived, and leaves it `None` for a key that is not derived.
+    #[test]
+    fn derived_method_carries_its_provenance_and_new_carries_none() {
+        let derived = VerificationMethod::ed25519_derived(
+            VerificationMethodId::derive("operational:envelope-sign:3"),
+            [0x33; 32],
+            OperationalPurpose::EnvelopeSign,
+            3,
+            CustodyPosture::Software,
+        );
+        assert_eq!(
+            derived.derivation,
+            Some(OperationalKeyProvenance {
+                purpose: OperationalPurpose::EnvelopeSign,
+                key_epoch: 3,
+            })
+        );
+        let generic = VerificationMethod::derived(
+            VerificationMethodId::derive("operational:key-agreement:4"),
+            AlgorithmId::derive("ed25519"),
+            vec![0x44; 32],
+            OperationalPurpose::KeyAgreement,
+            4,
+            CustodyPosture::Hardware,
+        );
+        assert_eq!(
+            generic.derivation,
+            Some(OperationalKeyProvenance {
+                purpose: OperationalPurpose::KeyAgreement,
+                key_epoch: 4,
+            })
+        );
+        let plain = VerificationMethod::ed25519(
+            VerificationMethodId::derive("plain-key"),
+            [0x55; 32],
+            CustodyPosture::Software,
+        );
+        assert_eq!(plain.derivation, None);
     }
 
     #[test]

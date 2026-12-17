@@ -20,7 +20,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use octo_ident::{ChainId, DidCodec, DidDocument, DidRegistry, DidRegistryError};
+use octo_ident::{
+    ChainId, DidCodec, DidDocument, DidRegistry, DidRegistryError, DocumentWriteAuthorization,
+};
 use octo_identity_resolver_node::handlers::{ResolveWithChainHandler, ResolveWithChainRequest};
 use octo_protocol::payload_kind::IDENTITY_RESOLVE_WITH_CHAIN;
 use parking_lot::RwLock;
@@ -42,8 +44,9 @@ impl DidRegistry for MultiChainMockRegistry {
         &self,
         canonical_hash: &[u8; 32],
         doc: DidDocument,
+        authorization: Option<&DocumentWriteAuthorization>,
     ) -> Result<(), DidRegistryError> {
-        self.register_in_chain(&ChainId::default(), canonical_hash, doc)
+        self.register_in_chain(&ChainId::default(), canonical_hash, doc, authorization)
     }
 
     fn resolve(&self, canonical_hash: &[u8; 32]) -> Result<Option<DidDocument>, DidRegistryError> {
@@ -55,15 +58,13 @@ impl DidRegistry for MultiChainMockRegistry {
         chain_id: &ChainId,
         public_key: &[u8; 32],
         doc: DidDocument,
+        authorization: Option<&DocumentWriteAuthorization>,
     ) -> Result<(), DidRegistryError> {
         // A5 (RFC-0873 Rule F7) — and RFC-0975 Rule G1, which is what makes
         // the check structural: the row's key is **derived** from the key.
-        // The chain-scoped write path verifies the pair exactly like the
-        // single-chain path. A mock that dropped the check would let the
-        // suite encode a shape the production registry refuses.
-        if doc.public_key != *public_key {
-            return Err(DidRegistryError::HashMismatch);
-        }
+        // RFC-0983 §W4 requires every implementation — including this test
+        // double — to verify the write authorization at the storage boundary.
+        octo_ident::validate_document_write(public_key, &doc, authorization)?;
         let canonical_hash = octo_ident::registry::canonical_hash_for_key(public_key);
         self.inner
             .write()
@@ -93,11 +94,20 @@ impl DidRegistry for MultiChainMockRegistry {
 }
 
 fn sample_pk(seed: u8) -> [u8; 32] {
-    let mut h = [0u8; 32];
-    for (i, b) in h.iter_mut().enumerate() {
-        *b = seed.wrapping_add(i as u8);
+    octo_algo_ed25519::test_helpers::sample_public_key(seed)
+}
+
+/// A root-key proof over `doc`, under the mandated write purpose (RFC-0983).
+fn auth(seed: u8, doc: &DidDocument) -> DocumentWriteAuthorization {
+    octo_ident::register_proof_purpose(octo_ident::document_write_purpose());
+    let _ = octo_algo_ed25519::install();
+    DocumentWriteAuthorization {
+        proof: octo_algo_ed25519::test_helpers::sample_proof_over(
+            seed,
+            &octo_ident::document_write_purpose(),
+            &octo_ident::document_write_context(doc),
+        ),
     }
-    h
 }
 
 /// The canonical hash of `sample_pk(seed)` — the pair the registry accepts
@@ -128,16 +138,20 @@ fn resolve_with_chain_handler_routes_to_correct_chain() {
 
     // RFC-0975 Rule G1: the write path takes the key, and the row's key
     // is derived from it.
+    let mainnet_auth = auth(0x10, &mainnet_doc);
     reg.register_in_chain(
         &ChainId::default(),
         &mainnet_doc.public_key,
         mainnet_doc.clone(),
+        Some(&mainnet_auth),
     )
     .expect("register on mainnet");
+    let partner_auth = auth(0x20, &partner_doc);
     reg.register_in_chain(
         &ChainId::new("partner-mainnet").expect("valid partner"),
         &partner_doc.public_key,
         partner_doc.clone(),
+        Some(&partner_auth),
     )
     .expect("register on partner");
 

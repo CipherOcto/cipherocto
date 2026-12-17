@@ -468,6 +468,7 @@ impl WalletNode {
         let from_did = octo_protocol::node::signature_did_from_key(&pk);
         let bytes = octo_protocol::build_announce_envelope(
             &from_did,
+            &from_did,
             WALLET_ANNOUNCE,
             &announce,
             ANNOUNCE_TTL_SECS,

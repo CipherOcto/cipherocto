@@ -38,6 +38,12 @@ pub enum SignerBinding {
     RevokedMethod,
     /// The key is not a verification method of this identity at all.
     Unbound,
+    /// The key is an unrevoked verification method, but its derivation
+    /// provenance names a purpose other than `envelope-sign` (RFC-0983 §W8).
+    ///
+    /// A method whose `derivation` is `None` is not a derived key and is not
+    /// subject to this check.
+    WrongPurpose,
     /// The identity has no document, so no key can be bound to it.
     UnknownIdentity,
 }

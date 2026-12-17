@@ -522,8 +522,28 @@ impl ReferenceDispatcher {
                 .iter()
                 .find(|method| method.public_key.as_slice() == signer_key.as_slice())
             {
-                Some(method) if method.revoked_at.is_none() => return Ok(()),
-                Some(_) => crate::error::SignerBinding::RevokedMethod,
+                Some(method) if method.revoked_at.is_some() => {
+                    crate::error::SignerBinding::RevokedMethod
+                }
+                Some(method) => {
+                    // RFC-0983 §W8: an unrevoked verification method is
+                    // admitted for `Authorization::Signature` only when its
+                    // derivation provenance, if any, names `envelope-sign`.
+                    // A method with `derivation: None` is not a derived key
+                    // and is not subject to the purpose check.
+                    if let Some(provenance) = method.derivation {
+                        if provenance.purpose
+                            != octo_ident::operational_key::OperationalPurpose::EnvelopeSign
+                        {
+                            return Err(ProtocolError::SignerNotBound {
+                                from_did: envelope.from_did.as_str().to_owned(),
+                                signer_did: signer_did.as_str().to_owned(),
+                                binding: crate::error::SignerBinding::WrongPurpose,
+                            });
+                        }
+                    }
+                    return Ok(());
+                }
                 None => crate::error::SignerBinding::Unbound,
             }
         };
@@ -1272,6 +1292,7 @@ mod tests {
             &self,
             public_key: &[u8; 32],
             doc: octo_ident::DidDocument,
+            _authorization: Option<&octo_ident::DocumentWriteAuthorization>,
         ) -> Result<(), octo_ident::DidRegistryError> {
             self.docs.lock().unwrap().insert(
                 octo_ident::registry::canonical_hash_for_key(public_key),
@@ -1410,6 +1431,77 @@ mod tests {
         dispatcher_with_registry(registry)
             .verify_all(&env)
             .expect("an unrevoked verification method is admitted");
+    }
+
+    #[test]
+    fn a_method_derived_for_another_purpose_is_refused_with_wrong_purpose() {
+        // RFC-0983 §W8: an unrevoked verification method whose derivation
+        // provenance names a purpose other than `envelope-sign` must not be
+        // admitted as a signer — the cross-use RFC-0979 R4 exists to prevent.
+        let root = seed_of(22);
+        let root_pk = SigningKey::from_bytes(&root).verifying_key().to_bytes();
+        let operational = seed_of(23);
+        let operational_pk = SigningKey::from_bytes(&operational)
+            .verifying_key()
+            .to_bytes();
+        let wrong_purpose_method = octo_ident::rich_document::VerificationMethod::derived(
+            octo_ident::signature_algorithm::VerificationMethodId::derive("key-agreement-1"),
+            octo_ident::signature_algorithm::AlgorithmId::derive("ed25519"),
+            operational_pk.to_vec(),
+            octo_ident::operational_key::OperationalPurpose::KeyAgreement,
+            1,
+            octo_ident::rich_document::CustodyPosture::Software,
+        );
+        let registry = InMemoryRegistry::default();
+        registry.insert(
+            &root_pk,
+            document_with_methods(root_pk, vec![wrong_purpose_method]),
+        );
+
+        let env = envelope_signed_by(&root_pk, &operational, [0xa6; 32]);
+        let err = dispatcher_with_registry(registry)
+            .verify_all(&env)
+            .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                ProtocolError::SignerNotBound {
+                    binding: crate::error::SignerBinding::WrongPurpose,
+                    ..
+                }
+            ),
+            "expected a wrong-purpose refusal, got {err:?}"
+        );
+    }
+
+    #[test]
+    fn a_method_derived_for_envelope_sign_is_admitted() {
+        // The positive half of §W8: a provenance-bearing method whose purpose
+        // IS `envelope-sign` is admitted.
+        let root = seed_of(24);
+        let root_pk = SigningKey::from_bytes(&root).verifying_key().to_bytes();
+        let operational = seed_of(25);
+        let operational_pk = SigningKey::from_bytes(&operational)
+            .verifying_key()
+            .to_bytes();
+        let right_purpose_method = octo_ident::rich_document::VerificationMethod::derived(
+            octo_ident::signature_algorithm::VerificationMethodId::derive("envelope-sign-1"),
+            octo_ident::signature_algorithm::AlgorithmId::derive("ed25519"),
+            operational_pk.to_vec(),
+            octo_ident::operational_key::OperationalPurpose::EnvelopeSign,
+            1,
+            octo_ident::rich_document::CustodyPosture::Software,
+        );
+        let registry = InMemoryRegistry::default();
+        registry.insert(
+            &root_pk,
+            document_with_methods(root_pk, vec![right_purpose_method]),
+        );
+
+        let env = envelope_signed_by(&root_pk, &operational, [0xa7; 32]);
+        dispatcher_with_registry(registry)
+            .verify_all(&env)
+            .expect("an envelope-sign derived method is admitted");
     }
 
     #[test]

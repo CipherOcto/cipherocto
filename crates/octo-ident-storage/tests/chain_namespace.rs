@@ -15,21 +15,30 @@
 
 use std::sync::{Mutex, PoisonError};
 
-use octo_ident::{ChainId, DidRegistry};
+use octo_algo_ed25519::test_helpers::{sample_proof_over, sample_public_key};
+use octo_ident::{
+    document_write_context, document_write_purpose, register_proof_purpose, ChainId, DidRegistry,
+    DocumentWriteAuthorization,
+};
 use octo_ident_storage::{StoolapDidRegistry, MAINNET_CHAIN_ID_BYTES};
 
 static MIGRATION_LOCK: Mutex<()> = Mutex::new(());
 
 fn sample_pk(seed: u8) -> [u8; 32] {
-    let mut k = [0u8; 32];
-    for (i, b) in k.iter_mut().enumerate() {
-        *b = seed.wrapping_add(
-            u8::try_from(i)
-                .expect("loop index fits in u8")
-                .wrapping_mul(3),
-        );
+    sample_public_key(seed)
+}
+
+/// A root-key proof over `doc` under the mandated write purpose (RFC-0983).
+fn auth(seed: u8, doc: &octo_ident::DidDocument) -> DocumentWriteAuthorization {
+    octo_algo_ed25519::install().expect("ed25519 install");
+    register_proof_purpose(document_write_purpose());
+    DocumentWriteAuthorization {
+        proof: sample_proof_over(
+            seed,
+            &document_write_purpose(),
+            &document_write_context(doc),
+        ),
     }
-    k
 }
 
 /// The canonical hash of `sample_pk(seed)` — the pair the registry accepts
@@ -71,10 +80,20 @@ fn register_in_chain_isolates_dids_across_chains() {
     let hash_partner = sample_hash(0x20);
     let doc_partner = sample_doc(0x20);
 
-    reg.register_in_chain(&mainnet, &sample_pk(0x10), doc_mainnet.clone())
-        .expect("register on mainnet");
-    reg.register_in_chain(&partner, &sample_pk(0x20), doc_partner.clone())
-        .expect("register on partner");
+    reg.register_in_chain(
+        &mainnet,
+        &sample_pk(0x10),
+        doc_mainnet.clone(),
+        Some(&auth(0x10, &doc_mainnet)),
+    )
+    .expect("register on mainnet");
+    reg.register_in_chain(
+        &partner,
+        &sample_pk(0x20),
+        doc_partner.clone(),
+        Some(&auth(0x20, &doc_partner)),
+    )
+    .expect("register on partner");
 
     // Resolve on mainnet → mainnet doc.
     let resolved_mainnet = reg
@@ -135,7 +154,12 @@ fn register_in_chain_rejects_a_document_that_belongs_to_another_key() {
     let unrelated_doc = sample_doc(0x10);
 
     let err = reg
-        .register_in_chain(&mainnet, &key, unrelated_doc.clone())
+        .register_in_chain(
+            &mainnet,
+            &key,
+            unrelated_doc.clone(),
+            Some(&auth(0x10, &unrelated_doc)),
+        )
         .expect_err("a document that belongs to another key must be refused");
     assert!(
         matches!(err, octo_ident::DidRegistryError::HashMismatch),

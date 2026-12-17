@@ -37,18 +37,26 @@
 use std::sync::Arc;
 
 use borsh::{BorshDeserialize, BorshSerialize};
-use octo_ident::{ChainId, DidCodec, DidDocument, DidRegistry, DidWriteCoordinator};
+use octo_ident::{
+    ChainId, DidCodec, DidDocument, DidRegistry, DidWriteCoordinator, DocumentWriteAuthorization,
+};
 
 use super::{HandlerOutput, IdentityResolveError};
 
 /// Request payload for `IDENTITY_REGISTER`.
 ///
 /// Wire form: borsh `(canonical_did: String, public_key: [u8; 32],
-/// revoked: bool)`. The wire form uses raw fields rather than embedding
-/// `DidDocument` to keep `octo-ident::DidDocument` free of borsh derives
-/// (Layer B substrate stays decoupled from any specific wire codec).
-/// The handler constructs the `DidDocument` from these fields before
-/// delegating to the local `DidRegistry::register`.
+/// revoked: bool, document_proof: IdentityProof)`. The wire form uses raw
+/// fields rather than embedding `DidDocument` to keep
+/// `octo-ident::DidDocument` free of borsh derives (Layer B substrate stays
+/// decoupled from any specific wire codec). The handler constructs the
+/// `DidDocument` from these fields before delegating to the local
+/// `DidRegistry::register`.
+///
+/// RFC-0983 §W1: the request carries the identity's root-key proof over the
+/// document being written, made under `document_write_purpose()`. The proof
+/// travels with the request and is not stored in the document (§W2). The wire
+/// shape breaks cleanly from the proof-less form (the tree is pre-production).
 #[derive(Clone, Debug, BorshSerialize, BorshDeserialize, PartialEq, Eq)]
 pub struct RegisterRequest {
     /// Canonical DID wire form (`did:octo:z<base58btc>`).
@@ -58,6 +66,9 @@ pub struct RegisterRequest {
     /// Revoked flag at registration time (typically `false`; reserved
     /// for future `restore` flows per RFC-0010 §Compatibility).
     pub revoked: bool,
+    /// The root key's proof over the document being registered, under the
+    /// mandated document-write purpose (RFC-0983 §W1, §W3).
+    pub document_proof: octo_ident::IdentityProof,
 }
 
 impl RegisterRequest {
@@ -83,6 +94,60 @@ impl RegisterRequest {
         DidDocument {
             public_key: self.public_key,
             revoked: self.revoked,
+            ..Default::default()
+        }
+    }
+}
+
+/// Publication request — builds a document carrying one verification method
+/// and carries the root key's proof over that document (RFC-0983
+/// §Implementation Phases Phase 2 item 7).
+///
+/// A publication is a document-content write, so it carries the same
+/// root-key proof a registration does, over the document with the method
+/// included. The method is expected to carry its derivation provenance
+/// (`VerificationMethod::derived` / `ed25519_derived`, §W6).
+///
+/// The tree has no allocated payload kind for publication yet; this is the
+/// handler-level request shape the resolver boundary accepts (via
+/// [`RegisterHandler::handle_publication`]). Allocating a payload kind id is
+/// the RFC that introduces a publication message on the wire.
+#[derive(Clone, Debug, BorshSerialize, BorshDeserialize, PartialEq, Eq)]
+pub struct PublishMethodRequest {
+    /// Canonical DID wire form (`did:octo:z<base58btc>`).
+    pub canonical_did: String,
+    /// The root public key the document belongs to.
+    pub public_key: [u8; 32],
+    /// The verification method being published.
+    pub verification_method: octo_ident::VerificationMethod,
+    /// The root key's proof over the document carrying this method.
+    pub document_proof: octo_ident::IdentityProof,
+}
+
+impl PublishMethodRequest {
+    /// Decode from borsh wire form.
+    ///
+    /// # Errors
+    /// Returns `IdentityResolveError::Serialization` if borsh decode fails.
+    pub fn from_borsh(bytes: &[u8]) -> Result<Self, IdentityResolveError> {
+        borsh::from_slice(bytes).map_err(|e| IdentityResolveError::Serialization(e.to_string()))
+    }
+
+    /// Encode to borsh wire form.
+    ///
+    /// # Errors
+    /// Returns `IdentityResolveError::Serialization` if borsh encode fails.
+    pub fn to_borsh(&self) -> Result<Vec<u8>, IdentityResolveError> {
+        borsh::to_vec(self).map_err(|e| IdentityResolveError::Serialization(e.to_string()))
+    }
+
+    /// Construct the `DidDocument` that will be passed to the registry.
+    #[must_use]
+    pub fn document(&self) -> DidDocument {
+        DidDocument {
+            public_key: self.public_key,
+            revoked: false,
+            verification_methods: vec![self.verification_method.clone()],
             ..Default::default()
         }
     }
@@ -239,6 +304,12 @@ impl RegisterHandler {
         coordinator: Option<Arc<dyn DidWriteCoordinator>>,
         chain_id: ChainId,
     ) -> Self {
+        // RFC-0983 §W3, §Implementation Phases Phase 2 item 9: the handler
+        // verifies a root-key proof under the mandated document-write purpose,
+        // so it installs the purpose and the Ed25519 algorithm it verifies
+        // with (both idempotent, both fail-closed).
+        octo_ident::register_proof_purpose(octo_ident::document_write_purpose());
+        let _ = octo_algo_ed25519::install();
         Self {
             registry,
             coordinator,
@@ -246,77 +317,78 @@ impl RegisterHandler {
         }
     }
 
-    /// Mediate `register` for the supplied request.
+    /// Verify a document-write proof at the resolver boundary and build the
+    /// authorization handed to the storage boundary (RFC-0983 §W1, §W3).
     ///
-    /// # Errors
-    /// - `IdentityResolveError::InvalidDid` if `canonical_did` is not a
-    ///   canonical wire form.
-    /// - `IdentityResolveError::CoordinatorUnavailable` if no coordinator
-    ///   is configured (fail-closed default).
-    /// - `IdentityResolveError::Coordinator` if the coordinator returned
-    ///   a `DidWriteCoordinatorError`.
-    /// - `IdentityResolveError::Storage` if the local registry call
-    ///   fails.
-    pub async fn handle(
+    /// The storage boundary re-verifies the same proof; this check exists so a
+    /// bad request is refused before it reaches the coordinator.
+    fn verify_document_proof(
+        public_key: &[u8; 32],
+        doc: &DidDocument,
+        proof: &octo_ident::IdentityProof,
+    ) -> Result<DocumentWriteAuthorization, IdentityResolveError> {
+        let authorization = DocumentWriteAuthorization {
+            proof: proof.clone(),
+        };
+        octo_ident::validate_document_write(public_key, doc, Some(&authorization)).map_err(
+            |e| {
+                IdentityResolveError::AuthorizationFailed(format!(
+                    "document write authorization refused: {e}"
+                ))
+            },
+        )?;
+        Ok(authorization)
+    }
+
+    /// Shared write path for `register` and `publish`: validate the canonical
+    /// DID echo, verify the root-key proof, mediate through the coordinator,
+    /// and write through the storage boundary with the authorization.
+    async fn write_document(
         &self,
-        req: &RegisterRequest,
+        canonical_did: &str,
+        doc: &DidDocument,
+        proof: &octo_ident::IdentityProof,
+        note: &str,
     ) -> Result<HandlerOutput, IdentityResolveError> {
         // 1. Validate canonical DID shape.
-        let wire = octo_ident::CanonicalCodec::parse(&req.canonical_did, false)
+        let wire = octo_ident::CanonicalCodec::parse(canonical_did, false)
             .map_err(|e| IdentityResolveError::InvalidDid(e.to_string()))?;
 
         // 2. Decode canonical wire form → RawDid for the lookup key.
         let raw = octo_ident::CanonicalCodec::wire_to_raw(&wire)
             .map_err(|e| IdentityResolveError::InvalidDid(e.to_string()))?;
 
-        // 3. Coordinator mediation (fail-closed if not configured).
-        let coordinator = self.coordinator.as_ref().ok_or_else(|| {
-            IdentityResolveError::CoordinatorUnavailable(
-                "register: no coordinator configured".to_owned(),
-            )
-        })?;
-
-        // 3b. **RFC-0975 Rule G1:** the identity is **derived** from the
-        //     document's key, and the named DID must be that identity.
-        //
-        //     The request names an identity and carries a document. The
-        //     two have to be the same identity: a document whose key
-        //     derives a different DID would file a record under one
-        //     identity and carry another's contents. The refusal names
-        //     both values, because the operator reading it has to see
-        //     which identity was claimed and which identity was proved.
-        let derived_hash = octo_ident::registry::canonical_hash_for_key(&req.document().public_key);
+        // 3. **RFC-0975 Rule G1:** the identity is **derived** from the
+        //    document's key, and the named DID must be that identity.
+        let derived_hash = octo_ident::registry::canonical_hash_for_key(&doc.public_key);
         if derived_hash != raw.hash {
-            let derived = octo_ident::did_forms::canonical_did_from_key(&req.document().public_key);
+            let derived = octo_ident::did_forms::canonical_did_from_key(&doc.public_key);
             return Err(IdentityResolveError::AuthorizationFailed(format!(
-                "the registration names {}, but the document's key derives {}; a document \
+                "the write names {}, but the document's key derives {}; a document \
                  belongs to the identity it is filed under",
                 wire.as_str(),
                 derived.as_str()
             )));
         }
 
-        // 4. Coordinator owns the writer-election / WAL / cross-instance
-        // dispatch; the local registry is touched only after coordinator
-        // returns success.
-        //
-        // `submit_register_validated` is called (not `submit_register`)
-        // because the caller has already provided the canonical hash via
-        // the wire-form decode — the default impl's canonical-hash
-        // re-validation would double-compute the BLAKE3 derivation.
+        // 4. Resolver-boundary proof verification (RFC-0983 §W1, §W3).
+        let authorization = Self::verify_document_proof(&doc.public_key, doc, proof)?;
+
+        // 5. Coordinator mediation (fail-closed if not configured).
+        let coordinator = self.coordinator.as_ref().ok_or_else(|| {
+            IdentityResolveError::CoordinatorUnavailable(format!(
+                "{note}: no coordinator configured"
+            ))
+        })?;
         coordinator
-            .submit_register_validated(&derived_hash, &self.chain_id, &req.document())
+            .submit_register_validated(&derived_hash, &self.chain_id, doc)
             .await
             .map_err(|e| IdentityResolveError::Coordinator(format!("{e:?}")))?;
 
-        // 5. Delegate to the local registry (per-instance mutex +
-        // FOR UPDATE row lock provides defense-in-depth).
-        //
-        // The registry's write path takes the **key** (RFC-0975 Rule G1):
-        // the row's key is derived from it, so a caller cannot file a
-        // record under a spelling.
+        // 6. Delegate to the local registry. The storage boundary re-verifies
+        // the same authorization and enforces the method-set and epoch rules.
         self.registry
-            .register(&req.document().public_key, req.document())
+            .register(&doc.public_key, doc.clone(), Some(&authorization))
             .map_err(IdentityResolveError::from)?;
 
         let response = RegisterResponse {
@@ -329,7 +401,46 @@ impl RegisterHandler {
             payload,
             octo_protocol::payload_kind::IDENTITY_REGISTER_RESPONSE,
         )
-        .with_note(format!("registered {}", wire.as_str())))
+        .with_note(format!("{note} {}", wire.as_str())))
+    }
+
+    /// Mediate `register` for the supplied request.
+    ///
+    /// # Errors
+    /// - `IdentityResolveError::InvalidDid` if `canonical_did` is not a
+    ///   canonical wire form.
+    /// - `IdentityResolveError::AuthorizationFailed` if the root-key proof
+    ///   over the document does not verify under the document-write purpose.
+    /// - `IdentityResolveError::CoordinatorUnavailable` if no coordinator
+    ///   is configured (fail-closed default).
+    /// - `IdentityResolveError::Coordinator` if the coordinator returned
+    ///   a `DidWriteCoordinatorError`.
+    /// - `IdentityResolveError::Storage` if the local registry call
+    ///   fails.
+    pub async fn handle(
+        &self,
+        req: &RegisterRequest,
+    ) -> Result<HandlerOutput, IdentityResolveError> {
+        let doc = req.document();
+        self.write_document(&req.canonical_did, &doc, &req.document_proof, "register")
+            .await
+    }
+
+    /// Publish one verification method as a document-content write
+    /// (RFC-0983 §Implementation Phases Phase 2 item 7).
+    ///
+    /// # Errors
+    /// Same classes as [`RegisterHandler::handle`]. In addition the storage
+    /// boundary refuses an invalid method set (`InvalidMethodSet`) or an epoch
+    /// rule violation (`EpochViolation`), both surfaced as
+    /// `IdentityResolveError::AuthorizationFailed`.
+    pub async fn handle_publication(
+        &self,
+        req: &PublishMethodRequest,
+    ) -> Result<HandlerOutput, IdentityResolveError> {
+        let doc = req.document();
+        self.write_document(&req.canonical_did, &doc, &req.document_proof, "publish")
+            .await
     }
 }
 
@@ -530,15 +641,70 @@ mod tests {
         }
     }
 
+    /// A register request carrying a real root-key proof over its document.
+    fn signed_register_request(seed: u8) -> RegisterRequest {
+        let pk = octo_algo_ed25519::test_helpers::sample_public_key(seed);
+        let doc = octo_ident::DidDocument {
+            public_key: pk,
+            revoked: false,
+            ..Default::default()
+        };
+        octo_ident::register_proof_purpose(octo_ident::document_write_purpose());
+        let _ = octo_algo_ed25519::install();
+        let proof = octo_algo_ed25519::test_helpers::sample_proof_over(
+            seed,
+            &octo_ident::document_write_purpose(),
+            &octo_ident::document_write_context(&doc),
+        );
+        RegisterRequest {
+            canonical_did: octo_ident::did_forms::canonical_did_from_key(&pk).to_string(),
+            public_key: pk,
+            revoked: false,
+            document_proof: proof,
+        }
+    }
+
     #[test]
     fn register_request_borsh_round_trip() {
-        let req = RegisterRequest {
-            canonical_did: sample_did(),
-            public_key: [0xAAu8; 32],
-            revoked: false,
-        };
+        let req = signed_register_request(0x71);
         let bytes = req.to_borsh().unwrap();
         let back = RegisterRequest::from_borsh(&bytes).unwrap();
+        assert_eq!(back, req);
+    }
+
+    #[test]
+    fn publish_method_request_builds_a_document_carrying_the_method() {
+        let seed = 0x72;
+        let pk = octo_algo_ed25519::test_helpers::sample_public_key(seed);
+        let method = octo_ident::VerificationMethod::ed25519_derived(
+            octo_ident::VerificationMethodId::derive("operational:envelope-sign:1"),
+            octo_algo_ed25519::test_helpers::sample_public_key(0x73),
+            octo_ident::operational_key::OperationalPurpose::EnvelopeSign,
+            1,
+            octo_ident::CustodyPosture::Software,
+        );
+        let req = PublishMethodRequest {
+            canonical_did: octo_ident::did_forms::canonical_did_from_key(&pk).to_string(),
+            public_key: pk,
+            verification_method: method.clone(),
+            document_proof: octo_ident::IdentityProof {
+                algorithm: octo_algo_ed25519::ed25519_algorithm_id(),
+                signature: vec![0u8; 64],
+            },
+        };
+        let doc = req.document();
+        assert_eq!(doc.public_key, pk);
+        assert_eq!(doc.verification_methods, vec![method]);
+        assert_eq!(
+            doc.verification_methods[0].derivation,
+            Some(octo_ident::rich_document::OperationalKeyProvenance {
+                purpose: octo_ident::operational_key::OperationalPurpose::EnvelopeSign,
+                key_epoch: 1,
+            }),
+            "the derived method carries RFC-0983 §W6 provenance"
+        );
+        let bytes = req.to_borsh().unwrap();
+        let back = PublishMethodRequest::from_borsh(&bytes).unwrap();
         assert_eq!(back, req);
     }
 
@@ -631,16 +797,73 @@ mod tests {
             None,
             ChainId::new("test-chain").expect("static test literal"),
         );
-        let req = RegisterRequest {
-            canonical_did: sample_did(),
-            public_key: [0xAAu8; 32],
-            revoked: false,
-        };
+        let req = signed_register_request(0x74);
         let err = handler.handle(&req).await.unwrap_err();
         assert!(matches!(
             err,
             IdentityResolveError::CoordinatorUnavailable(_)
         ));
+    }
+
+    #[tokio::test]
+    async fn register_handler_refuses_a_register_without_a_valid_proof() {
+        let registry: Arc<dyn DidRegistry> = Arc::new(InMemoryDidRegistry::default());
+        let handler = RegisterHandler::new(
+            registry,
+            None,
+            ChainId::new("test-chain").expect("static test literal"),
+        );
+        let mut req = signed_register_request(0x75);
+        // A tampered signature is refused before the coordinator step.
+        req.document_proof.signature[0] ^= 0xFF;
+        let err = handler.handle(&req).await.unwrap_err();
+        assert!(
+            matches!(err, IdentityResolveError::AuthorizationFailed(_)),
+            "a register with a bad proof must be refused: {err:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn publication_handler_reaches_the_coordinator_with_a_valid_proof() {
+        let registry: Arc<dyn DidRegistry> = Arc::new(InMemoryDidRegistry::default());
+        let handler = RegisterHandler::new(
+            registry,
+            None,
+            ChainId::new("test-chain").expect("static test literal"),
+        );
+        let seed = 0x76;
+        let pk = octo_algo_ed25519::test_helpers::sample_public_key(seed);
+        let method = octo_ident::VerificationMethod::ed25519_derived(
+            octo_ident::VerificationMethodId::derive("operational:envelope-sign:1"),
+            octo_algo_ed25519::test_helpers::sample_public_key(0x77),
+            octo_ident::operational_key::OperationalPurpose::EnvelopeSign,
+            1,
+            octo_ident::CustodyPosture::Software,
+        );
+        let doc = DidDocument {
+            public_key: pk,
+            revoked: false,
+            verification_methods: vec![method.clone()],
+            ..Default::default()
+        };
+        octo_ident::register_proof_purpose(octo_ident::document_write_purpose());
+        let _ = octo_algo_ed25519::install();
+        let proof = octo_algo_ed25519::test_helpers::sample_proof_over(
+            seed,
+            &octo_ident::document_write_purpose(),
+            &octo_ident::document_write_context(&doc),
+        );
+        let req = PublishMethodRequest {
+            canonical_did: octo_ident::did_forms::canonical_did_from_key(&pk).to_string(),
+            public_key: pk,
+            verification_method: method,
+            document_proof: proof,
+        };
+        let err = handler.handle_publication(&req).await.unwrap_err();
+        assert!(
+            matches!(err, IdentityResolveError::CoordinatorUnavailable(_)),
+            "a valid publication request must reach the coordinator step: {err:?}"
+        );
     }
 
     #[tokio::test]
@@ -669,11 +892,8 @@ mod tests {
             None,
             ChainId::new("test-chain").expect("static test literal"),
         );
-        let req = RegisterRequest {
-            canonical_did: "did:octo:bad".to_owned(),
-            public_key: [0xAAu8; 32],
-            revoked: false,
-        };
+        let mut req = signed_register_request(0x78);
+        req.canonical_did = "did:octo:bad".to_owned();
         let err = handler.handle(&req).await.unwrap_err();
         assert!(matches!(err, IdentityResolveError::InvalidDid(_)));
     }

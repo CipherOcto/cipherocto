@@ -8040,6 +8040,7 @@ dependencies = [
  "borsh",
  "bs58",
  "cipherocto-hkdf-blake3",
+ "ed25519-dalek",
  "hex",
  "octo-determin",
  "octo-time",
@@ -8057,6 +8058,7 @@ version = "0.1.0"
 dependencies = [
  "borsh",
  "ed25519-dalek",
+ "octo-algo-ed25519",
  "octo-cap-macaroon",
  "octo-ident",
  "octo-protocol",

@@ -32,6 +32,8 @@ pub mod rich_document;
 pub mod signable_prefix;
 pub mod signature_algorithm;
 pub mod test_helpers;
+#[cfg(test)]
+pub(crate) mod test_signing;
 pub mod unverified;
 pub mod write_coordinator;
 
@@ -40,16 +42,20 @@ pub use chain::{
     CIPHEROCTO_MAINNET_TAG, MAX_NAMESPACE_LEN, RFC_CHAIN_NAMESPACES,
 };
 pub use derived_identity::{
-    echo_names_this_key, identity_proof_body, proof_purpose_is_registered, register_proof_purpose,
-    request_context, resolve_actor, AuthenticatedIdentity, DerivedIdentity, IdentityError,
-    IdentityProof, ProofContext, ProofPurpose, ProofPurposeRegistry, IDENTITY_PROOF_DOMAIN,
+    document_body, document_write_context, document_write_purpose, echo_names_this_key,
+    identity_proof_body, proof_purpose_is_registered, register_proof_purpose, request_context,
+    resolve_actor, AuthenticatedIdentity, DerivedIdentity, IdentityError, IdentityProof,
+    ProofContext, ProofPurpose, ProofPurposeRegistry, DOCUMENT_WRITE_DOMAIN, IDENTITY_PROOF_DOMAIN,
 };
 pub use did_forms::{
     canonical_did_from_key, identity_dids_equal, identity_dids_equal_checked,
     legacy_hex_did_to_key, parse_identity_did, signature_did_from_key,
 };
 pub use in_memory_did_registry::InMemoryDidRegistry;
-pub use registry::{DidDocument, DidRegistry, DidRegistryError};
+pub use registry::{
+    enforce_epoch_rules, validate_document_write, validate_methods, DidDocument, DidRegistry,
+    DidRegistryError, DocumentWriteAuthorization, EpochRule, MethodSetViolation,
+};
 pub use resolver_backend::{
     BackendResolveOutcome, LocalResolverBackend, PeerDirectory, ResolverBackend,
     ResolverBackendError, ResolverChainContext,

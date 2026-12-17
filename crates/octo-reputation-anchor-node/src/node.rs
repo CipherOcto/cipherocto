@@ -423,6 +423,7 @@ impl ReputationAnchorNode {
             octo_protocol::WireDid::new(format!("did:octo:z{}", bs58::encode(pk).into_string()));
         let bytes = octo_protocol::build_announce_envelope(
             &node_wire,
+            &node_wire,
             REPUTATION_ANNOUNCE,
             &announce,
             ANNOUNCE_TTL_SECS,

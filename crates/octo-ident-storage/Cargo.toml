@@ -74,6 +74,10 @@ tracing.workspace = true
 # Ed25519 signing for the revocation tests: the authority check is a
 # signature check, so the tests must sign (RFC-0977 Amendment 2).
 ed25519-dalek = { version = "2.2", features = ["rand_core"] }
+# Real Ed25519 proofs for the RFC-0983 authorized-write tests: the write
+# boundary verifies a root-key proof, so the fixtures must sign through the
+# substrate's Ed25519 algorithm registration (Layer E test fixture).
+octo-algo-ed25519 = { path = "../octo-algo-ed25519" }
 # The row channel's adapter trait (Layer B). The two-node proofs read the
 # writer's WAL and apply it at the peer through the substrate's own adapter
 # (RFC-0977 §Test Vectors, TV-0977-1).

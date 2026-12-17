@@ -123,6 +123,11 @@ optional = true
 version = "0.12"
 
 [dev-dependencies]
+# Ed25519 signing for the `InMemoryDidRegistry` write-authorization tests
+# (RFC-0983 §W1): a proof must be real, so the tests sign with a real key
+# rather than asserting a fixture. Dev-only: `octo-ident` itself carries no
+# algorithm dependency (Layer E registers into Layer B, not the reverse).
+ed25519-dalek = { version = "2.2", features = ["rand_core"] }
 # serde_json for the identifier serde round-trip tests. The `serde` feature
 # must be enabled for those tests to compile; they are gated the same way the
 # borsh TV suite is.

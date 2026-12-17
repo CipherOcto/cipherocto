@@ -440,6 +440,7 @@ impl CapabilityIssuerNode {
             .clone();
         let bytes = octo_protocol::build_announce_envelope(
             &from_did,
+            &from_did,
             CAPABILITY_ANNOUNCE,
             &announce,
             ANNOUNCE_TTL_SECS,

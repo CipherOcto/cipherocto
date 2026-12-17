@@ -2,7 +2,7 @@
 
 ## Status
 
-Draft, v0.1. Not Accepted. Nothing here may be implemented until it is promoted;
+Draft, v0.7. Not Accepted. Nothing here may be implemented until it is promoted;
 per `docs/BLUEPRINT.md` a mission requires an approved RFC.
 
 **This document is blocked, and the block is not in this document.** Its central
@@ -20,8 +20,8 @@ are the half that waits. **RFC-0981's ten adversarial review rounds are the
 review history of the combined document**; this document inherits the measured
 facts and the corrections, not the disposition tables.
 
-**Why the split, stated because a reader will ask.** RFC-0981's rules D2 and D9b
-are inert without D1: if `Broadcast` is refused at check 6 outright,
+**Why the split, stated because a reader will ask.** This document's rules D2 and
+D9b are inert without D1: if `Broadcast` is refused at check 6 outright,
 `broadcast_admitted_kinds` is never consulted, and no discovery frame ever
 reaches the reservation block, because `Broadcast` is refused before it. So D2
 and D9b travel with D1 rather than staying behind as rules that would look
@@ -41,11 +41,12 @@ while its read of `broadcast_admitted_kinds` travels here.
 
 A quota router's announce **is** its discovery bootstrap: the first frame of the
 mesh protocol cannot name a recipient that does not exist yet. RFC-0875's
-recipient check refuses `RecipientRef::Broadcast`, so today the router's frames
-are refused by the check set the router is meant to run behind. This document
-admits the router's own served kinds under `Broadcast`, and binds the two
-amplifications that admission would otherwise expose — the forward outcome and
-the capacity-request reply — to state the receiver owns.
+recipient check refuses `RecipientRef::Broadcast` at check 6, so once the router
+runs behind the check set (RFC-0981's D11 wires `admit` into `on_receive`), its
+Broadcast frames would be refused there — even the announce that bootstraps
+discovery. This document admits the router's own served kinds under `Broadcast`,
+and binds the two amplifications that admission would otherwise expose — the
+forward outcome and the capacity-request reply — to state the receiver owns.
 
 It admits **nothing** beyond that. No check is relaxed, skipped or reordered.
 The admission is gated on an operator flag that defaults unset and that this
@@ -81,13 +82,19 @@ in full.
 > of the recipient rule. A policy that admits a broadcast buys nothing and opens
 > the handler to mesh-wide traffic.
 
-**The premise — "no node serves an announce kind" — is false for the quota
-router, and that is the whole of this document's justification.**
-`QuotaRouterHandler` routes `QUOTA_ROUTER_ANNOUNCE`, `WALLET_ANNOUNCE`,
-`IDENTITY_ANNOUNCE`, `REPUTATION_ANNOUNCE` and `CAPABILITY_ANNOUNCE` to
-`handle_router_announce`. The router does serve announce kinds. RFC-0875's own
-clause (iii) therefore does not reach the router, and the "buys nothing"
-conclusion does not follow for it.
+**The premise — "no node serves an announce kind in its served-kind set" —
+holds today, and is the declaration D2 corrects for the quota router.**
+`QuotaRouterHandler`'s `New`-branch dispatch table routes `QUOTA_ROUTER_ANNOUNCE`,
+`WALLET_ANNOUNCE`, `IDENTITY_ANNOUNCE`, `REPUTATION_ANNOUNCE` and
+`CAPABILITY_ANNOUNCE` to `handle_router_announce`, and the router builds its own
+announce through `RouterAnnounceBuilder` and `wrap_outbound_envelope`. Its declared
+`ROUTER_SERVED_PAYLOAD_KINDS`, however, lists only three service kinds, and its
+comment says the announce kind "is not a served kind — it is how the announce
+travels". **D2 defines the router's `DispatcherConfig.served_kinds` from the
+`New`-branch dispatch table, which includes the five announce kinds** (see §D2,
+"What populates the router's `served_kinds`"). Once D2 is applied, the router
+serves announce kinds, so RFC-0875's clause (iii) premise does not hold for it
+and the "buys nothing" conclusion does not follow.
 
 **The second half of clause (iii) is the real cost and this document pays it.**
 "Opens the handler to mesh-wide traffic" is a ground for removing the policy,
@@ -103,12 +110,12 @@ bound.
 ```mermaid
 graph TD
     IN[inbound frame] --> CHG[D9 budget charge<br/>first statement of on_receive<br/>before classify_envelope<br/>unconditional, pre-signature]
-    CHG --> C1[check 1 envelope id]
+    CHG --> C1[check 1b envelope id]
     C1 --> C5[check 5 serves]
-    C5 --> C6[check 6 check_recipient<br/>D1 arm + D1c flag<br/>operator assertion, requires RFC-0981's D4 through D10<br/>and FW-0981-7's two bounds]
+    C5 --> C6[check 6 check_recipient<br/>D1 arm + D1c flag<br/>operator assertion, requires RFC-0981's D3, D4 (gated on D4b), D4a, D5, D6, D9, D9a, D10 and D11, D7, D8 and D9b, FW-0981-4's carrier<br/>and FW-0981-7's two bounds]
     C6 --> AD[admit]
     AD --> C8[check 8 reservation<br/>D9b fenced set for the 7 discovery kinds]
-    C8 --> C9[check 9 ttl]
+    C8 --> C9[check 9 nonce window]
     C9 --> C10[check 10 authorization<br/>D3 signature arm<br/>reads broadcast_admitted_kinds]
     C10 --> H[handler]
     H --> OUT[outcome: D7 token binding]
@@ -136,8 +143,9 @@ turns on whether the receiver serves the kind at all:
 **The key is whether the receiver serves the kind, not whether the kind is in
 D2.** A Broadcast `QUOTA_FORWARD_REQUEST` — a **D2** kind — is refused
 `UnknownPayloadKind` at check 5 by the wallet node, because the wallet does not
-serve it. **D1's refusal-variant claim is scoped to a receiver whose
-`served_kinds` is D2's set.** TV-0981-2 is keyed to match.
+serve it. **D1's check-6 admission claim is scoped to a receiver whose
+`served_kinds` is D2's set.** TV-0982-4, TV-0982-5 and TV-0982-6 are keyed to
+match.
 
 > **Rule D1a (served kinds, a precondition of D1).** A receiver admitting a Rule
 > D1 envelope MUST have a **non-empty** `DispatcherConfig::served_kinds` that
@@ -150,8 +158,9 @@ serve it. **D1's refusal-variant claim is scoped to a receiver whose
 > exactly as RFC-0875 Rule G5.12 requires for every other inbound envelope.
 
 > **Rule D1c (the gate on D1).** D1 MUST NOT be enabled on a receiver until
-> RFC-0981's D4, D5, D6, D9, D9a and D10 are enabled on that receiver, and D4 is
-> itself gated on D4b. D1 MUST NOT be enabled until D7 and D8 below are enabled.
+> RFC-0981's D3, D4, D4a, D5, D6, D9, D9a, D10 and D11 are enabled on that
+> receiver, and D4 is itself gated on D4b. D1 MUST NOT be enabled until D7, D8
+> and D9b below are enabled.
 > **D1 MUST NOT be enabled until FW-0981-4's addressed carrier exists and
 > confines delivery to one peer**, because D7 cannot be enabled before it and D1
 > admits the very frames D7 exists to bind.
@@ -194,7 +203,7 @@ that contains only one of the five announce kinds.
 **D2's carrier, stated at the strength it actually has.** D1's arm tests
 `payload_kind ∈ D2`, and D2's set must reach `check_recipient` in
 `octo-protocol`. Hardcoding the eleven kinds in `octo-protocol` is the Layer A/B
-dependency on Layer C that RFC-0981's D9 forbids. **The carrier is a per-receiver
+dependency on Layer C that RFC-0981's D3 forbids. **The carrier is a per-receiver
 set supplied at construction, held in `DispatcherConfig.broadcast_admitted_kinds`.**
 
 **Closure is not enforced, and three attempts to enforce it failed.** Each was
@@ -210,15 +219,16 @@ measured as not delivering an enforcement point:
   broadcast set that D2's router constructor cannot supply.
 - A const assertion against a sealed type is **not adopted**: it would require a
   new type in `octo-protocol` whose only constructor lives in
-  `quota-router-core`, which is the Layer A/B dependency on Layer C that D9
-  forbids, expressed as a type instead of a constant.
+  `quota-router-core`, which is the Layer A/B dependency on Layer C that
+  RFC-0981's D3 forbids, expressed as a type instead of a constant.
 
 **D2 therefore claims the anchor and the set, and does not claim closure.** The
-security property that survives is narrower: D1's arm admits only kinds the
-receiver's own constructor supplied, and D3's arm reads the same field, so a
-receiver cannot admit a broadcast kind it was not built to admit. What a
-deployment can do is build itself with a wider set. **Bounding that is recorded
-as FW-0981-6.**
+security property that survives is narrower: D1's arm admits only kinds present
+in the receiver's `broadcast_admitted_kinds` field, and D3's arm reads the same
+field, so a receiver admits a broadcast kind only when that field contains it —
+and, because the field is `pub`, only until some holder mutates it. What a
+deployment can do is build itself with a wider set, or write the field after
+construction. **Bounding either is recorded as FW-0981-6.**
 
 **Round 10 measured a further consequence of the adopted carrier.**
 `DispatcherConfig` is an exhaustively-literal struct whose fields are all `pub`,
@@ -278,7 +288,7 @@ D7 and D8 rather than by removing kinds.
 > request is emitted addressed — `route()` and `relay_forward()` both wrap with
 > `RecipientRef::Named` — so the token is disclosed to the mesh only by the
 > **outcome**, which `send_forward_response` and `send_forward_reject` broadcast
-> through `send_best`, and only once the legitimate answer has already been
+> through `send_best`, and only once the legitimate outcome has already been
 > produced. A receiver MAY still admit a Broadcast-addressed forward request
 > under D1; D7a constrains emission, not admission.
 >
@@ -292,9 +302,11 @@ D7 and D8 rather than by removing kinds.
 > secrecy argument requires that an addressed send reaches **exactly one peer**.
 > That is **not established by any transport adapter today**: no Layer D sender
 > overrides `send_to_peer`, whose default returns `Unsupported`, and
-> `NodeTransport` then returns `PeerUnbound`, so under the router's default
-> `LocalProviderSender` both emission sites fail closed and the only working
-> carrier is a broadcast-domain `send()` — which D7a forbids. **D7 MUST NOT be
+> `NodeTransport` then returns `PeerUnbound`. Under the router's default
+> `LocalProviderSender` nothing transmits — its `send()` also returns
+> `Unsupported`, which `send_best` turns into `AllTransportsFailed` — and the
+> only working broadcast carrier is an adapter-backed sender such as
+> `PlatformAdapterBridge`, which D7a forbids for the request. **D7 MUST NOT be
 > enabled on a node until a transport adapter provides the addressed carrier and
 > confines delivery to one peer**, which is the work the node-path plan owns as
 > F29, B1b and B2 (FW-0981-4). Until then the token is disclosed by the request
@@ -306,9 +318,10 @@ D7 and D8 rather than by removing kinds.
 with no `#[cfg(test)]` gate, and each selects exactly one inbox by peer id. They
 differ in the error: the integration sender returns `PeerUnbound` for any other
 peer, while the e2e sender returns `Unsupported` for an unknown peer **and** for
-self-delivery. That difference is load-bearing — `NodeTransport::send_to_peer`
-treats `Unsupported` as "try the next sender" and returns `PeerUnbound` only when
-no sender was attempted. They are **not transport adapters**: they exist to make
+self-delivery. Both still fail closed with `PeerUnbound` from
+`NodeTransport::send_to_peer`: the loop skips `Unsupported`, records any other
+error such as `PeerUnbound`, and returns `PeerUnbound` when no sender was
+attempted or when the recorded error is `PeerUnbound`. They are **not transport adapters**: they exist to make
 forwarding testable in-process, they are not a Layer D carrier, and D7c's gate is
 about the adapter a deployment would ship.
 
@@ -389,8 +402,8 @@ not the request.
 
 ### Rule D9b — the discovery-kind reservation fence
 
-> **Rule D9b.** The discovery kinds are exactly the **seven** non-outcome kinds:
-> the five announce kinds (`QUOTA_ROUTER_ANNOUNCE`, `WALLET_ANNOUNCE`,
+> **Rule D9b.** The discovery kinds are exactly these **seven**: the five announce
+> kinds (`QUOTA_ROUTER_ANNOUNCE`, `WALLET_ANNOUNCE`,
 > `IDENTITY_ANNOUNCE`, `REPUTATION_ANNOUNCE`, `CAPABILITY_ANNOUNCE`),
 > `QUOTA_CAPACITY_GOSSIP` and `QUOTA_ROUTER_WITHDRAW`. The **four** non-discovery
 > kinds are `QUOTA_FORWARD_REQUEST`, `QUOTA_FORWARD_RESPONSE`,
@@ -407,7 +420,7 @@ unconditionally.
 **The fence covers seven kinds, not eleven, and the four non-discovery kinds stay
 in the general set.** A flood of `QUOTA_FORWARD_REQUEST` therefore evicts
 **general** reservations. The fence's guarantee is narrow: it stops a discovery
-flood from evicting a general reservation, and nothing more. TV-0981-20 is scoped
+flood from evicting a general reservation, and nothing more. TV-0982-13 is scoped
 to match.
 
 **The fence needs a kind parameter that the cache does not have.**
@@ -464,7 +477,8 @@ satisfy D9b by passing the discovery-kind set through `DispatcherConfig`.
 **Requires.**
 
 - **RFC-0981** — D9b depends on D9's global budget existing, and D1c gates D1 on
-  RFC-0981's D4, D5, D6, D9, D9a and D10. RFC-0981 must be promoted first.
+  RFC-0981's D3, D4, D4a, D5, D6, D9, D9a, D10 and D11. RFC-0981 must be
+  promoted first.
 - RFC-0870, RFC-0871, RFC-0872, RFC-0875, RFC-0876, RFC-0979 — as RFC-0981
   requires them.
 
@@ -473,14 +487,15 @@ satisfy D9b by passing the discovery-kind set through `DispatcherConfig`.
 - **RFC-0876 Rule G5.20** — the recipient rule, which restates RFC-0875's Rule
   G5.11 and itself refuses `Broadcast`. D1 amends G5.20, and RFC-0875's G5.11 as
   the rule G5.20 restates. **G5.20's sentence "The rule has no policy dimension"
-  is qualified**: D1 introduces a kind-scoped exception, which is not a policy
-  dimension because the set is normative and anchored on the router's own
-  dispatch table; closure is not enforced and not claimed (FW-0981-6).
+  is qualified**: D1 introduces a kind-scoped exception, and the admitted set is
+  a caller-supplied `pub` field on `DispatcherConfig` that is writable after
+  construction (FW-0981-6), so a deployment can widen the admitted set without
+  amending this document. The exception is therefore deployment-controlled in
+  substance, and this document declares it as a policy dimension rather than
+  claiming otherwise.
 - **RFC-0872 Rule G5.1, for the two outcome kinds.** A conforming RFC-0872
   responder addresses its response `RecipientRef::Direct` to the requester. D7's
   design broadcasts the outcome.
-- **RFC-0872 Rule G5.2, for the two outcome kinds.** G5.2 binds the response
-  nonce as in A5; the router derives the nonce from the payload body.
 - **RFC-0872 Rule G5.7, for the two outcome kinds.** G5.7 correlates a request
   and its response by the **request's** envelope id. That binding is defeated —
   `relay_forward` re-wraps the cloned request into a new envelope, and
@@ -490,11 +505,13 @@ satisfy D9b by passing the discovery-kind set through `DispatcherConfig`.
   node's role the set of payload kinds it serves, and states that an announce MUST
   NOT travel under a _service_ kind. D2 puts all five announce kinds into the
   router's `served_kinds`, so an announce now travels under a served kind.
-- **RFC-0871, the announce envelope's content-derived nonce.** D1 admits the five
-  announce kinds under `Broadcast`, so the sender nonce MUST covers them.
 
 **Not amended, and the gap is recorded.** RFC-0875's G5.15 and G5.16 are
 displaced by D9b's partition and are not declared. See FW-0982-1.
+
+**RFC-0872's G5.2 and RFC-0871's announce nonce are not amended here.** RFC-0982
+requires RFC-0981, whose D12 displaces both for the two outcome kinds and the
+five announce kinds respectively; RFC-0982's D7 does not touch the nonce.
 
 ## Security Considerations
 
@@ -506,7 +523,7 @@ operator flag that defaults unset and that this document cannot verify.
 `QUOTA_FORWARD_REQUEST` can make every mesh node run a real `provider.completion`
 and broadcast a response mesh-wide. RFC-0981's D9 charges the budget per frame,
 which bounds frame **count**, not work; `max_concurrent_forwards` does not gate
-the local-dispatch branch; and no `max_payload_bytes` ceiling exists anywhere.
+the local-dispatch branch; and no enforced `max_payload_bytes` ceiling exists on the inbound dispatch path.
 This is recorded as an open gap, not closed.
 
 **The fence stops eviction, not replay.** A flood can evict a captured announce's
@@ -520,8 +537,9 @@ requester's own in-flight forward.
 
 **D2's closure is not enforced and not claimed.** The carrier is a caller-supplied
 `pub` field on an exhaustively-literal struct, so it is writable after
-construction. What survives is that a receiver cannot admit a broadcast kind it
-was not built to admit.
+construction. What survives is that D1's arm and D3's arm read that field and
+nothing else — but a holder of the config can write the field after construction
+and widen the admitted set (FW-0981-6).
 
 ## Adversary Analysis
 
@@ -606,12 +624,12 @@ was not built to admit.
   kind**. **`ReferenceDispatcher::new` does not change**: it takes the cache by
   value, so the builder injects the set with no signature change and no call site
   is touched.
-- `crates/quota-router-core/src/node/handler.rs` — D1's per-receiver refusal
-  variant, D7's `request_id` comparison at the outcome handlers, D8's reply
-  refusal and cap, and the announce handlers the nonce precondition covers.
-- `crates/quota-router-core/src/node/mod.rs` — D7's CSPRNG `request_id` at
-  `route()` (the only non-test `pending.insert` site, which is also where D7a's
-  emit-side constraint applies).
+- `crates/quota-router-core/src/node/handler.rs` — D7's `request_id` comparison
+  at the outcome handlers, and D8's reply refusal and cap.
+- `crates/quota-router-core/src/node/mod.rs` — the router's `DispatcherConfig`
+  construction with `served_kinds` derived from the `New`-branch dispatch table
+  (D1a, D2), and D7's CSPRNG `request_id` at `route()` (the only non-test
+  `pending.insert` site, which is also where D7a's emit-side constraint applies).
 - `crates/octo-identity-resolver-node/src/node.rs`,
   `crates/octo-reputation-anchor-node/src/node.rs`,
   `crates/octo-capability-issuer-node/src/node.rs`,
@@ -624,18 +642,20 @@ was not built to admit.
 
 ## Implementation
 
-Path from RFC to missions, once this document is promoted. **Every mission here
-is blocked on FW-0981-4**, because D1 cannot be enabled and D7 cannot be enabled
-before the addressed carrier exists.
+Path from RFC to missions, once this document is promoted. **Promotion Path
+condition 3 requires FW-0981-4's addressed carrier before promotion**; these
+missions therefore assume it exists, and each restates the gate where it applies:
+D1 cannot be enabled and D7 cannot be enabled before the carrier exists.
 
 - **Mission 1 — the broadcast recipient form.** D1, D1a, D1b, D1c, D2, with
   TV-0982-1 through -7. **Blocked by Missions 2, 3 and 4** — D1c's
   `broadcast_admission_enabled` flag stays unset until D7, D8 and D9b have
-  landed, until RFC-0981's D4, D5, D6, D9, D9a and D10 have landed, **and until
-  FW-0981-7's two bounds are closed**.
+  landed, until RFC-0981's D3, D4, D4a, D5, D6, D9, D9a, D10 and D11 have
+  landed, **and until FW-0981-7's two bounds are closed**.
 - **Mission 2 — the outcome token.** D7, D7a, D7b, D7c, with TV-0982-8 through
-  -11. **Blocked by FW-0981-4**, which is a hard external prerequisite and not a
-  disclaimed dependency.
+  -11. D7 and D7a MUST NOT be enabled until FW-0981-4's carrier exists
+  (Promotion Path condition 3), a hard external prerequisite and not a disclaimed
+  dependency.
 - **Mission 3 — the reply bound.** D8, with TV-0982-12. Owns D8's budget state.
 - **Mission 4 — the discovery fence.** D9b, with TV-0982-13 through -15. Owns
   the kind-aware `has_envelope_id` / `record_envelope_id` /
@@ -643,17 +663,24 @@ before the addressed carrier exists.
 
 ## Impact
 
-**Tree changes: four.** A `DispatcherConfig` for the router (D1a); the `pub`
-`broadcast_admitted_kinds` field, supplied at construction (D2 — **no closure is
-enforced or claimed**; the six external struct-literal `DispatcherConfig` sites
-break because a field is added, not because of visibility — FW-0981-6); the CSPRNG
-`request_id` (D7); and the kind-aware `has_envelope_id` / `record_envelope_id` /
-`release_envelope_id` triple the D9b fence requires. D8 adds bounded
-receiver-side state on top.
+**Tree changes: seven.** (1) D1's `Broadcast` arm in `check_recipient`; (2) D3's
+authorization arm reading `broadcast_admitted_kinds`; (3) D2's `pub`
+`broadcast_admitted_kinds` field and D1c's `pub broadcast_admission_enabled`
+field on `DispatcherConfig` — the six external struct-literal sites break because
+a field is added, not because of visibility (FW-0981-6), and **no closure is
+enforced or claimed**; (4) the router's `DispatcherConfig` construction, with
+`served_kinds` derived from the `New`-branch dispatch table (D1a, D2); (5) D7's
+CSPRNG `request_id` in `route()` and the `request_id` comparison at the outcome
+handlers; (6) D8's reply cap, refusal and receiver-owned outbound budget state;
+and (7) D9b's second bounded reservation set, the kind-aware `has_envelope_id` /
+`record_envelope_id` / `release_envelope_id` triple, the `ValidationCache`
+builder that carries the discovery-kind set, and the external caller in
+`tv_0875_admission_check_set.rs`.
 
-**RFC-0872 is amended, and this section says so.** G5.1, G5.2 **and G5.7** are
-displaced for the two outcome kinds. §Dependencies declares all three and
-§Promotion Path carries the re-certification condition.
+**RFC-0872 is amended, and this section says so.** G5.1 and G5.7 are displaced
+for the two outcome kinds. §Dependencies declares both and §Promotion Path
+carries the re-certification condition. G5.2 and RFC-0871's announce nonce are
+RFC-0981's D12 displacement, not this document's.
 
 **Behaviour change.** A router behind `admit` refuses every frame it accepts
 today that does not carry exactly one valid signature authorization and no other
@@ -668,13 +695,15 @@ pre-change sender's outcome naming a `request_id` it did not issue. The tree is
 pre-production, so the disposition is a clean break with no window, no dual-write
 period and no dated retirement, per `docs/BLUEPRINT.md` §Compatibility.
 
-**RFC-0872's response rules are displaced for the two outcome kinds.** A
-conforming RFC-0872 responder addresses its response `Direct` to the requester
-(G5.1) and derives the response nonce as in A5 (G5.2); a router carrying these
-rules broadcasts the outcome and derives the nonce from the payload body. A
-receiver that implements RFC-0872 as written will refuse the router's outcome
-frames. **G5.7 is displaced as well**: it correlates a request and its response by
-the **request's** envelope id, and D7 correlates by `request_id` instead.
+**RFC-0872's response rules G5.1 and G5.7 are displaced for the two outcome
+kinds.** A conforming RFC-0872 responder addresses its response `Direct` to the
+requester (G5.1); a router carrying these rules broadcasts the outcome. **G5.7
+is displaced as well**: it correlates a request and its response by the
+**request's** envelope id, and D7 correlates by `request_id` instead. The
+response nonce is not touched here: RFC-0981's D12, which this document requires,
+displaces G5.2 for the two outcome kinds and requires a CSPRNG or per-emission
+counter rather than the payload body. A receiver that implements RFC-0872 as
+written will refuse the router's outcome frames.
 
 ## Promotion Path
 
@@ -688,10 +717,11 @@ Promotion requires:
    budget.
 5. RFC-0875 and RFC-0876 re-version and re-certify together, and RFC-0875's
    §Status sentence "No other RFC is amended by this document" is corrected.
-6. RFC-0872 re-versions and re-certifies G5.1, G5.2 and G5.7 for the two outcome
+6. RFC-0872 re-versions and re-certifies G5.1 and G5.7 for the two outcome
    kinds, and its own maintainer accepts the displacement.
-7. RFC-0871 re-versions and re-certifies §Node Role and the announce envelope's
-   content-derived nonce, and its own maintainer accepts both displacements.
+7. RFC-0871 re-versions and re-certifies §Node Role, and its own maintainer
+   accepts the displacement. RFC-0872's G5.2 and RFC-0871's announce nonce are
+   RFC-0981's D12 displacement and are carried by RFC-0981's Promotion Path.
 8. RFC-0979 is accepted, or RFC-0981's D4b is re-specified to not depend on it.
 9. **FW-0982-1 is closed** — either the G5.15/G5.16 displacement is declared and
    a condition added, or D9b is specified so that neither rule changes.
@@ -726,9 +756,10 @@ Promotion requires:
   the borsh decode, so a frame of any length costs the same one budget unit, and
   `NodeTransport::dispatch` hands the payload slice to every receiver with no
   length check.
-- **FW-0981-9** — D3's amendment scope is deployment-controlled, because D3's arm
-  reads the mutable `pub` field, so §Promotion Path condition 5 cannot be
-  verified from the RFC alone.
+- **FW-0981-9** — RFC-0981's D3 amendment scope is deployment-controlled, because
+  RFC-0981's D3 arm reads the mutable `pub`
+  `authorization_signature_only_kinds` field, so the RFC-0875 G5.10
+  re-certification carried by RFC-0981 cannot be verified from the RFC alone.
 - **The forward outcome's unbounded amplification** — recorded as an open gap in
   D8, not closed. `max_concurrent_forwards` does not gate the local-dispatch
   branch, and no bound on response size exists.
@@ -737,8 +768,10 @@ Promotion requires:
 
 - RFC-0870 — NodeEnvelope adoption, whose transitional acceptance RFC-0981's D10
   amends away.
-- RFC-0871 — Node Role and the announce nonce, both displaced here.
-- RFC-0872 — the response rules G5.1, G5.2 and G5.7, all displaced here.
+- RFC-0871 — Node Role, displaced here; the announce nonce is displaced by
+  RFC-0981's D12.
+- RFC-0872 — the response rules G5.1 and G5.7, displaced here; G5.2 is
+  displaced by RFC-0981's D12.
 - RFC-0875 — the admission check set this document runs behind.
 - RFC-0876 — the recipient rule G5.20 this document amends.
 - RFC-0981 — the carrier-independent half: signature requirement, signer-derived
@@ -758,8 +791,97 @@ Promotion requires:
 - `docs/reviews/2026-12-04-the-staleness-gate-fault-tolerance.md`
 - `docs/reviews/2026-12-06-adversarial-review-of-the-node-path-plan.md`
 
+## Round-1 Findings and Disposition
+
+The first independent lens on the standalone draft returned **FAIL**:
+CRITICAL=0, HIGH=2, MEDIUM=8, LOW=4 (10 Substantive). Every finding is
+dispositioned here.
+
+| Finding                                                                                                                                   | Severity | Disposition                                                                                                                                                                       |
+| ----------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Amends, Impact, Compatibility, Promotion Path and Related RFCs claimed RFC-0872 G5.2 and the announce nonce, which RFC-0981 D12 displaces | HIGH     | **Fixed** — this document claims only G5.1 and G5.7; G5.2 and the announce nonce are re-attributed to RFC-0981 D12, and Compatibility no longer says the nonce is payload-derived |
+| "A receiver cannot admit a broadcast kind it was not built to admit" contradicted the mutable `pub` field stated two paragraphs later     | HIGH     | **Fixed** — both sentences restated to the field's contents and post-construction mutation                                                                                        |
+| `TV-0981-2` and `TV-0981-20` no longer exist in RFC-0981 after the split                                                                  | MEDIUM   | **Fixed** — repointed to TV-0982-4, TV-0982-5, TV-0982-6 and TV-0982-13                                                                                                           |
+| The no-hardcode-in-`octo-protocol` rule was attributed to RFC-0981's D9 instead of D3                                                     | MEDIUM   | **Fixed** — both citations name RFC-0981's D3                                                                                                                                     |
+| D1c's enablement gate omitted RFC-0981's D3, D4a and D11                                                                                  | MEDIUM   | **Fixed** — the gate, diagram, Dependencies and Mission 1 name D3, D4a and D11                                                                                                    |
+| "The router does serve announce kinds" was false of the declared `ROUTER_SERVED_PAYLOAD_KINDS`                                            | MEDIUM   | **Fixed** — the premise is restated: the handler dispatches announce kinds and D2 defines the router's `served_kinds` from that dispatch table                                    |
+| The architecture diagram labelled check 1 as envelope id and check 9 as ttl                                                               | MEDIUM   | **Fixed** — relabelled check 1b envelope id and check 9 nonce window                                                                                                              |
+| "Tree changes: four" did not match the changes enumerated in Key Files                                                                    | MEDIUM   | **Fixed** — seven tree changes enumerated and aligned with Key Files                                                                                                              |
+| G5.20's "not a policy dimension" was contradicted by the mutable caller-supplied carrier                                                  | MEDIUM   | **Fixed** — the exception is declared deployment-controlled in substance                                                                                                          |
+| Summary said the router's frames are refused today although `admit` is not wired until RFC-0981 D11                                       | MEDIUM   | **Fixed** — restated as conditional on running behind the check set                                                                                                               |
+| "RFC-0981's rules D2 and D9b" named rules that live in this document                                                                      | LOW      | **Fixed** — says this document's rules                                                                                                                                            |
+| D7c said the only working carrier under the default `LocalProviderSender` is broadcast `send()`                                           | LOW      | **Fixed** — `LocalProviderSender::send` also returns `Unsupported`; an adapter-backed sender is named and D7a forbids it for the request                                          |
+| Implementation said every mission is blocked on FW-0981-4 although Promotion Path condition 3 already requires it                         | LOW      | **Fixed** — the sequencing is aligned between condition 3, the mission list and Mission 2's enablement gate                                                                       |
+| FW-0981-9 cited Promotion Path condition 5, which is not the D3/G5.10 condition                                                           | LOW      | **Fixed** — cites the RFC-0875 G5.10 re-certification instead of a condition number                                                                                               |
+
+## Round-2 Findings and Disposition
+
+The second independent lens on v0.2 returned **FAIL**: CRITICAL=0, HIGH=0,
+MEDIUM=1, LOW=4 (1 Substantive). Every finding is dispositioned here.
+
+| Finding                                                                                                                           | Severity | Disposition                                                                                              |
+| --------------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------- |
+| §Motivation said the router builds its own announce through `build_announce_envelope`, which is only a test helper for the router | MEDIUM   | **Fixed** — the sentence names the production path, `RouterAnnounceBuilder` and `wrap_outbound_envelope` |
+| §Key Files to Modify placed D1's refusal variants in `handler.rs`, but they are produced in `dispatch.rs`                         | LOW      | **Fixed** — the clause is removed from the `handler.rs` bullet; `dispatch.rs` already carries D1's arm   |
+| Rule D1's scoping sentence said the refusal-variant claim was scoped to a D2 receiver while its own table covers non-D2 receivers | LOW      | **Fixed** — the sentence scopes the check-6 admission claim                                              |
+| §Security Considerations said no `max_payload_bytes` ceiling exists anywhere, though unenforced fields of that name exist         | LOW      | **Fixed** — says no enforced `max_payload_bytes` ceiling exists on the inbound dispatch path             |
+| FW-0981-9's "D3's arm" could be read as this document's D3 rather than RFC-0981's D3                                              | LOW      | **Fixed** — names RFC-0981's D3 and its `authorization_signature_only_kinds` field                       |
+
+## Round-3 Findings and Disposition
+
+The third independent lens on v0.3 returned **FAIL**: CRITICAL=0, HIGH=0,
+MEDIUM=1, LOW=2 (1 Substantive). Every finding is dispositioned here.
+
+| Finding                                                                                                                      | Severity | Disposition                                                                                        |
+| ---------------------------------------------------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------- |
+| D1c's gate named only D7 and D8 while §Implementation's mission list also blocks D1 on D9b                                   | MEDIUM   | **Fixed** — D1c names D7, D8 and D9b; the architecture diagram's check-6 label adds D7, D8 and D9b |
+| The Round-2 table prefixed Rule D1's possessive with a section sign, which the anchor linter parses as a new dangling anchor | LOW      | **Fixed** — the cell now says "Rule D1's" without an anchor prefix                                 |
+| The fix record's `object` and `acceptance` still named v0.2 after the round-2 and round-3 extensions                         | LOW      | **Fixed** — the record names v0.4 and the round-3 edits                                            |
+
+## Round-4 Findings and Disposition
+
+The fourth independent lens on v0.4 returned **FAIL**: CRITICAL=0, HIGH=0,
+MEDIUM=1, LOW=3 (1 Substantive). Every finding is dispositioned here.
+
+| Finding                                                                                                                                                             | Severity | Disposition                                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The CLAUDE.md round-three rule quoted a section sign and anchor token that the anchor linter parses, failing the lint and falsifying the record's clean-lint claims | MEDIUM   | **Fixed** — the rule describes the section sign without a literal anchor token, and the anchor lint is re-run clean before the record's tooling claims are restored |
+| The fix record's sweep entries for Status and Version History still said v0.3                                                                                       | LOW      | **Fixed** — the record names v0.5                                                                                                                                   |
+| The fix record's acceptance named an Implementation mission-list anchor reword that the RFC's v0.4 row did not record                                               | LOW      | **Fixed** — the record attributes the reword to the Round-3 table cell where it happened                                                                            |
+| D9b called its seven discovery kinds "non-outcome" although QUOTA_CAPACITY_REQUEST is also non-outcome                                                              | LOW      | **Fixed** — D9b now defines its seven discovery kinds by enumeration                                                                                                |
+
+## Round-5 Findings and Disposition
+
+The fifth independent lens on v0.5 returned **FAIL**: CRITICAL=0, HIGH=0,
+MEDIUM=1, LOW=3 (1 Substantive). Every finding is dispositioned here.
+
+| Finding                                                                                                                                                                     | Severity | Disposition                                                                                   |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------- |
+| D9b's gloss said "neither the forward outcomes nor a capacity request", which left QUOTA_FORWARD_REQUEST unexcluded because outcome names the two response and reject kinds | MEDIUM   | **Fixed** — D9b defines its seven discovery kinds by enumeration                              |
+| D7c's "load-bearing" claim about `NodeTransport::send_to_peer` did not match the loop, where both harness senders converge to `PeerUnbound`                                 | LOW      | **Fixed** — D7c describes the loop's actual error handling and both senders' converged result |
+| §Dependencies carried a status and version pin in a cross-reference ("it is Accepted at v0.16")                                                                             | LOW      | **Fixed** — the parenthetical is removed                                                      |
+| The fix record's CLAUDE.md sweep assertion and method did not name the round-four rule                                                                                      | LOW      | **Fixed** — the assertion and method cover the round-one through round-five protocol rules    |
+
+## Round-6 Findings and Disposition
+
+The sixth independent lens on v0.6 returned **FAIL**: CRITICAL=0, HIGH=0,
+MEDIUM=1, LOW=3 (1 Substantive). Every finding is dispositioned here.
+
+| Finding                                                                                                                                     | Severity | Disposition                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------- |
+| The fix record's round-4 case rule and falsification witness still carried the retired D9b gloss that left QUOTA_FORWARD_REQUEST unexcluded | MEDIUM   | **Fixed** — the case rule and witness state the enumerated seven discovery kinds and the four non-discovery kinds |
+| The architecture diagram's check-6 label omitted FW-0981-4's carrier and D4b that D1c's text requires                                       | LOW      | **Fixed** — the label adds D4b and FW-0981-4's carrier                                                            |
+| D7a said the token is disclosed only once the legitimate answer is produced, although reject outcomes are emitted with no answer            | LOW      | **Fixed** — the sentence says legitimate outcome                                                                  |
+| The fix record's Status and Version History sweep assertions still said v0.5 after the v0.6 extension                                       | LOW      | **Fixed** — the assertions name v0.7                                                                              |
+
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                         |
-| ------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| v0.1    | 2026-12-10 | Split out of RFC-0981. Carries D1, D1a, D1b, D1c, D2, D3's read of `broadcast_admitted_kinds`, D7, D7a, D7b, D7c, D8 and D9b — the rules that depend on FW-0981-4's addressed carrier. Recorded blocked on that carrier, and Requires RFC-0981. |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v0.7    | 2026-12-16 | **Round-6 FAIL**, 1 MEDIUM and 3 LOW. The record's round-4 case and witness state the enumerated seven discovery kinds; the check-6 label adds D4b and FW-0981-4's carrier; D7a says legitimate outcome; the record's sweep assertions name v0.7.                                                                                                                                                                                                                                                                                                             |
+| v0.6    | 2026-12-16 | **Round-5 FAIL**, 1 MEDIUM and 3 LOW. D9b defines its seven discovery kinds by enumeration; D7c describes `send_to_peer`'s actual loop and both harness senders' converged `PeerUnbound` result; the Dependencies status pin is removed; the fix record's CLAUDE.md sweep covers the round-four and round-five rules.                                                                                                                                                                                                                                         |
+| v0.5    | 2026-12-16 | **Round-4 FAIL**, 1 MEDIUM and 3 LOW. D9b's discovery-kind membership is stated by enumeration; the CLAUDE.md round-three rule and the fix record's tooling claims are reworded after the anchor lint caught the rule's own example token; the record names v0.5.                                                                                                                                                                                                                                                                                             |
+| v0.4    | 2026-12-16 | **Round-3 FAIL**, 1 MEDIUM and 2 LOW. D1c's gate adds D9b and the diagram's check-6 label names D7, D8 and D9b; the Round-2 table's dangling possessive anchor is reworded; the fix record names v0.4.                                                                                                                                                                                                                                                                                                                                                        |
+| v0.3    | 2026-12-16 | **Round-2 FAIL**, 1 MEDIUM and 4 LOW. The announce build path now names `RouterAnnounceBuilder` and `wrap_outbound_envelope`; D1's refusal variants are removed from the `handler.rs` key-file bullet; D1's scoping sentence is narrowed to check-6 admission; the payload-ceiling wording says enforced on inbound dispatch; FW-0981-9 names RFC-0981's D3 and its field.                                                                                                                                                                                    |
+| v0.2    | 2026-12-16 | **Round-1 FAIL**, 2 HIGH and 8 MEDIUM. RFC-0872 G5.2 and the announce nonce are re-attributed to RFC-0981 D12 and removed from this document's Amends, Impact, Compatibility, Promotion Path and Related RFCs; D2's surviving-property sentences and G5.20's policy-dimension claim restated to match the mutable `pub` carrier; D1c's gate adds RFC-0981's D3, D4a and D11; the announce premise, the diagram's check labels, the seven tree changes and the Summary's D11 condition corrected; stale TV identifiers repointed; the four LOW findings fixed. |
+| v0.1    | 2026-12-10 | Split out of RFC-0981. Carries D1, D1a, D1b, D1c, D2, D3's read of `broadcast_admitted_kinds`, D7, D7a, D7b, D7c, D8 and D9b — the rules that depend on FW-0981-4's addressed carrier. Recorded blocked on that carrier, and Requires RFC-0981.                                                                                                                                                                                                                                                                                                               |

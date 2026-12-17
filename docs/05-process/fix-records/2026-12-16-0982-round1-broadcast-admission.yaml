@@ -1,0 +1,863 @@
+id: 2026-12-16-0982-round1-broadcast-admission
+kind: mechanism
+object: RFC-0982 v0.7 after six independent lens rounds on the standalone draft, and the CLAUDE.md review rules the rounds add.
+acceptance: "In RFC-0982 v0.7: every round-1, round-2 and round-3 finding is fixed (the split's amendments re-attributed to RFC-0981 D12; D2's surviving property restated for the mutable pub carrier; D1c's gate names RFC-0981's D3, D4, D4a, D5, D6, D9, D9a, D10 and D11 and this document's D7, D8 and D9b plus FW-0981-4 and FW-0981-7's bounds; the announce premise, diagram labels, seven tree changes, G5.20 qualification, Summary condition and TV references corrected; the router's announce path names RouterAnnounceBuilder and wrap_outbound_envelope; D1's refusal variants leave the handler.rs key-file bullet; D1's check-6 admission claim is scoped to a D2 receiver; the payload ceiling wording says enforced on inbound dispatch; FW-0981-9 names RFC-0981's D3 and its authorization_signature_only_kinds field). The round-4 findings are fixed in v0.5: D9b defines its seven discovery kinds by enumeration and excludes the four non-discovery kinds; the CLAUDE.md round-three rule no longer writes an anchor token the linter parses; the Round-2 and Round-3 table anchor mentions are reworded; the fix record's sweep entries name v0.7 and its acceptance attributes the anchor reword to the Round-3 table cell where it happened; the anchor lint is re-run clean after the final edit. The round-5 findings are fixed in v0.6: D9b enumerates its seven discovery kinds; D7c describes send_to_peer's loop and both harness senders' converged PeerUnbound result; the Dependencies status pin is removed; the fix record's CLAUDE.md sweep covers the round-four and round-five protocol rules. The round-6 findings are fixed in v0.7: the fix record's round-4 case rule and falsification witness state the enumerated seven discovery kinds and four non-discovery kinds; the check-6 diagram label adds D4b and FW-0981-4's carrier; D7a says legitimate outcome; the Status and Version History sweep assertions name v0.7."
+acceptance_test: "Read every round-1 through round-6 finding against the edited draft and against the primary sources: crates/octo-protocol/src/dispatch.rs, crates/quota-router-core/src/node/{handler,announce,provider,mod,request}.rs, octo-transport/src/{node_transport,adapter_bridge}.rs, RFC-0981 v0.16 (Accepted), RFC-0875 G5.9, RFC-0876 G5.20, RFC-0872 G5.1/G5.2/G5.7 and the six external DispatcherConfig literal sites. Re-ran prettier, fix-protocol check and verify-quotes, and the claim, table, version-row-copy, claim-sweep, anchor and type-ref lints after the final CLAUDE.md and RFC edits; the anchor lint exits clean."
+documents:
+  - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+  - CLAUDE.md
+cases:
+  - id: d12-duplicate-amends
+    trigger: a reader reconciles this document's Amends list, Impact, Compatibility, Promotion Path and Related RFCs with RFC-0981
+    rule: RFC-0872 G5.2 and RFC-0871's announce nonce are displaced by RFC-0981's D12, not by this document; this document amends RFC-0872 G5.1 and G5.7 only
+    scope: Dependencies Amends and Not amended, Impact, Compatibility, Promotion Path conditions 6 and 7, Related RFCs, Round-1 table
+    symbols:
+      - symbol: nonce displacement owner
+        kind: predicate
+        resolves_to: decision
+        resolution: D12's MUST displaces RFC-0872 G5.2 for the two outcome kinds and the announce nonce for the five announce kinds; RFC-0982's D7 binds request_id only
+        authority: RFC-0981 §Rule D12
+        authority_quote: D12's MUST therefore displaces G5.2 for those two kinds.
+      - symbol: announce nonce displacement
+        kind: predicate
+        resolves_to: decision
+        resolution: RFC-0871's content-derived announce nonce is displaced by RFC-0981 D12, not by RFC-0982
+        authority: RFC-0981 §Rule D12
+        authority_quote: RFC-0871 requires the announce envelope to carry a content-derived nonce
+      - symbol: this document's amendment set
+        kind: construction
+        resolves_to: decision
+        resolution: only RFC-0872 G5.1 and G5.7 remain this document's response-rule amendments
+        authority: RFC-0982 §Impact
+        authority_quote: G5.1 and G5.7 are displaced for the two outcome kinds.
+  - id: d2-mutable-carrier
+    trigger: a holder of DispatcherConfig writes broadcast_admitted_kinds after construction or reads what D2 claims survives
+    rule: the field is supplied at construction and is pub, so a holder can mutate it; D2 claims the anchor and the set, and claims nothing about immutability or closure
+    scope: Rule D2 surviving-property paragraph, Round 10 paragraph, Security Considerations
+    symbols:
+      - symbol: DispatcherConfig field visibility
+        kind: predicate
+        resolves_to: source
+        resolution: every DispatcherConfig field, including node_id, is pub, so the struct is mutable after construction
+        authority: crates/octo-protocol/src/dispatch.rs
+        authority_quote: "pub node_id: Option<[u8; 32]>,"
+      - symbol: surviving property
+        kind: predicate
+        resolves_to: decision
+        resolution: D1 and D3 read the field, and the field holds what its holder last wrote, so post-construction mutation widens the admitted set
+        authority: RFC-0982 §Rule D2
+        authority_quote: only until some holder mutates it
+  - id: router-served-kind-premise
+    trigger: a reader checks RFC-0982's answer to RFC-0875 clause (iii) against the router's declared served kinds
+    rule: ROUTER_SERVED_PAYLOAD_KINDS today lists three service kinds and its comment denies the announce is a served kind; the New-branch dispatch table routes five announce kinds and D2 defines served_kinds from that table
+    scope: Motivation premise, Rule D2 What populates the router's served_kinds, Adversary Analysis
+    symbols:
+      - symbol: New-branch announce arms
+        kind: predicate
+        resolves_to: source
+        resolution: handler.rs matches QUOTA_ROUTER_ANNOUNCE, WALLET_ANNOUNCE, IDENTITY_ANNOUNCE, REPUTATION_ANNOUNCE and CAPABILITY_ANNOUNCE to handle_router_announce
+        authority: crates/quota-router-core/src/node/handler.rs
+        authority_quote: k if k == &QUOTA_ROUTER_ANNOUNCE => {
+      - symbol: declared router served kinds
+        kind: predicate
+        resolves_to: source
+        resolution: announce.rs declares three service kinds and its comment says the announce kind is not a served kind
+        authority: crates/quota-router-core/src/node/announce.rs
+        authority_quote: The announce kind itself is not a served kind — it is how the
+      - symbol: D2 served_kinds source
+        kind: predicate
+        resolves_to: decision
+        resolution: D2 requires the router's DispatcherConfig.served_kinds to come from the New-branch dispatch table, not ROUTER_SERVED_PAYLOAD_KINDS
+        authority: RFC-0982 §Rule D2
+        authority_quote: What populates the router's served_kinds.
+  - id: d1c-gate-and-check-labels
+    trigger: an operator enables D1 after closing the gate, or a reader follows the architecture diagram through the check set
+    rule: D1c gates D1 on RFC-0981's D3, D4, D4a, D5, D6, D9, D9a, D10 and D11 as well as D4b, D7, D8 and FW-0981-7; check 1b recomputes the envelope id and check 9 is the nonce window
+    scope: Rule D1c and its diagram label, Dependencies Requires, Implementation Mission 1, System Architecture
+    symbols:
+      - symbol: D1c enablement prerequisites
+        kind: predicate
+        resolves_to: decision
+        resolution: D1 MUST NOT be enabled until every listed RFC-0981 rule is enabled on the receiver, including D3's signature card and D11's admit wiring
+        authority: RFC-0982 §Rule D1
+        authority_quote: RFC-0981's D3, D4, D4a, D5, D6, D9, D9a, D10 and D11 are enabled on that
+      - symbol: check 9 meaning
+        kind: predicate
+        resolves_to: decision
+        resolution: check 9 refuses a repeated (from_did, nonce) pair with NonceReuse; TTL is checks 3 and 4
+        authority: crates/octo-protocol/src/dispatch.rs
+        authority_quote: the `(from_did, nonce)` pair has not been seen
+  - id: impact-tree-changes
+    trigger: a reader counts tree changes in Impact against the Key Files changes
+    rule: Impact enumerates seven tree changes and every change named in Key Files is represented
+    scope: Impact, Key Files to Modify, Round-1 table
+    symbols:
+      - symbol: tree change count
+        kind: predicate
+        resolves_to: decision
+        resolution: Impact names D1's arm, D3's arm, the two new DispatcherConfig fields with six sites, the router config construction, D7's request_id, D8's state and D9b's triple and builder
+        authority: RFC-0982 §Impact
+        authority_quote: "Tree changes: seven. (1) D1's Broadcast arm in check_recipient;"
+      - symbol: router config construction
+        kind: construction
+        resolves_to: decision
+        resolution: Key Files places the router's DispatcherConfig construction in mod.rs with served_kinds from the dispatch table
+        authority: RFC-0982 §Key Files to Modify
+        authority_quote: the router's DispatcherConfig construction with served_kinds derived from the New-branch dispatch table
+  - id: g5-20-policy-and-refs
+    trigger: a reader applies the G5.20 amendment or follows the repointed test vectors
+    rule: the G5.20 exception is declared deployment-controlled in substance because its carrier is a mutable pub field, and TV-0981-2 and TV-0981-20 are replaced by TV-0982-4/5/6 and TV-0982-13
+    scope: Dependencies Amends G5.20, Rule D1 refusal-variant paragraph, Rule D9b fence paragraph, Test Vectors
+    symbols:
+      - symbol: G5.20 policy claim
+        kind: predicate
+        resolves_to: decision
+        resolution: RFC-0876's G5.20 says the recipient rule has no policy dimension; this document qualifies it as a policy dimension in substance
+        authority: RFC-0876
+        authority_quote: "The rule has no policy dimension: there is no Strict and no Relay"
+      - symbol: vector identifiers
+        kind: predicate
+        resolves_to: value
+        resolution: TV-0982-4, TV-0982-5 and TV-0982-6 carry the D1 refusal-variant cases and TV-0982-13 carries the fence case
+        authority: RFC-0982 §Rule D1
+        authority_quote: TV-0982-4, TV-0982-5 and TV-0982-6 are keyed to match.
+  - id: summary-and-low-fixes
+    trigger: a reader checks whether the router's Broadcast frames are refused today, or follows the D7c, sequencing and FW-0981-9 sentences
+    rule: the Summary makes the refusal conditional on RFC-0981 D11 wiring admit; LocalProviderSender::send also returns Unsupported; promotion condition 3 already gates FW-0981-4; FW-0981-9 names the G5.10 re-certification rather than a condition number
+    scope: Summary, Rule D7c, Implementation, Promotion Path, Future Work
+    symbols:
+      - symbol: admit wiring state
+        kind: predicate
+        resolves_to: decision
+        resolution: no committed path in quota-router-core calls admit; RFC-0981 D11 requires it and the Summary's refusal is conditional on it
+        authority: RFC-0981 §Rule D11
+        authority_quote: no committed path in `quota-router-core` runs the check set.
+      - symbol: LocalProviderSender send failure
+        kind: predicate
+        resolves_to: source
+        resolution: LocalProviderSender::send returns Unsupported and send_best converts that to AllTransportsFailed, so nothing transmits under the default
+        authority: crates/quota-router-core/src/node/provider.rs
+        authority_quote: Err(octo_transport::sender::TransportError::Unsupported( "local-provider-placeholder transmits nothing".to_owned(),
+  - id: round2-announce-path-and-low-fixes
+    trigger: a reader checks how the router builds its announce, where D1's refusal variants are produced, how D1's scoping sentence reads, whether max_payload_bytes is enforced, or which D3 FW-0981-9 names
+    rule: the router builds its announce with RouterAnnounceBuilder and wrap_outbound_envelope, not build_announce_envelope; D1's refusal variants are produced in dispatch.rs; D1's check-6 admission claim is scoped to a D2 receiver; no enforced max_payload_bytes ceiling exists on inbound dispatch; FW-0981-9 names RFC-0981's D3 and authorization_signature_only_kinds
+    scope: Motivation, Rule D1, Security Considerations, Key Files to Modify, Future Work, Round-2 table, Version History, Status
+    symbols:
+      - symbol: router announce construction path
+        kind: construction
+        resolves_to: source
+        resolution: the router builds its own announce with RouterAnnounceBuilder and wraps it with wrap_outbound_envelope; build_announce_envelope is only used by integration tests for the router
+        authority: crates/quota-router-core/src/node/mod.rs
+        authority_quote: The announce body is borsh-encoded
+      - symbol: D1 refusal variant site
+        kind: predicate
+        resolves_to: source
+        resolution: UnknownPayloadKind for check 5 and InvalidRecipient for check 6 are returned inside admit and check_recipient in dispatch.rs, not in handler.rs
+        authority: crates/octo-protocol/src/dispatch.rs
+        authority_quote: the recipient is this receiver (RFC-0876 Rule G5.20)
+      - symbol: payload ceiling enforcement
+        kind: predicate
+        resolves_to: source
+        resolution: max_payload_bytes exists as an unenforced field on the forward request config, and no inbound dispatch path checks payload length
+        authority: crates/quota-router-core/src/node/request.rs
+        authority_quote: "pub forward_timeout: Duration, pub max_payload_bytes: usize,"
+      - symbol: RFC-0981 D3 carrier field
+        kind: predicate
+        resolves_to: decision
+        resolution: RFC-0981's D3 reads the mutable pub authorization_signature_only_kinds field, distinct from RFC-0982's broadcast_admitted_kinds
+        authority: RFC-0981 §Rule D3
+        authority_quote: D3's kind set is supplied at construction and is not hardcoded.
+  - id: d1c-gate-adds-d9b
+    trigger: an implementer applies Rule D1c and checks whether D9b is a precondition of enabling D1
+    rule: D1c's gate names RFC-0981's D3, D4, D4a, D5, D6, D9, D9a, D10 and D11, and D7, D8 and D9b of this document, plus FW-0981-4's carrier and FW-0981-7's two bounds
+    scope: Rule D1c, System Architecture diagram check-6 label, Implementation Mission 1, Round-3 table
+    symbols:
+      - symbol: D1c gate includes D9b
+        kind: predicate
+        resolves_to: decision
+        resolution: D9b is a modeled defense for adversary A4 and a precondition of D1, matching Mission 1
+        authority: RFC-0982 §Rule D1
+        authority_quote: D1 MUST NOT be enabled until D7, D8
+      - symbol: D9b discovery fence
+        kind: predicate
+        resolves_to: decision
+        resolution: D9b partitions the reservation into a fenced set for the seven discovery kinds and a general set for the four non-discovery kinds
+        authority: RFC-0982 §Rule D9b
+        authority_quote: The discovery kinds are exactly these seven
+  - id: round4-anchor-token-and-d9b-label
+    trigger: a reader runs the anchor lint after the round-three CLAUDE.md rule, or reads D9b's discovery-kind characterization
+    rule: the CLAUDE.md round-three rule describes the section sign without writing an anchor the linter parses, and D9b enumerates its seven discovery kinds with the four non-discovery kinds excluded
+    scope: CLAUDE.md round-three rule, Rule D9b, Round-2 and Round-3 tables, Version History
+    symbols:
+      - symbol: D9b discovery-kind label
+        kind: predicate
+        resolves_to: decision
+        resolution: the seven discovery kinds are the five announce kinds, QUOTA_CAPACITY_GOSSIP and QUOTA_ROUTER_WITHDRAW, excluding the four non-discovery kinds including QUOTA_CAPACITY_REQUEST
+        authority: RFC-0982 §Rule D9b
+        authority_quote: The discovery kinds are exactly these seven
+      - symbol: anchor-lint rule wording
+        kind: predicate
+        resolves_to: decision
+        resolution: the CLAUDE.md rule warns about a section sign before a possessive without writing a literal anchor token that the linter parses
+        authority: CLAUDE.md
+        authority_quote: a possessive reference drops the section sign or keeps the anchor separate from the possessive.
+  - id: round5-d9b-enumeration-and-d7c-loop
+    trigger: a reader checks D9b's discovery-kind definition against its two membership lists, or D7c's claim about how NodeTransport::send_to_peer handles the two harness senders
+    rule: D9b defines its seven discovery kinds by enumeration; NodeTransport::send_to_peer skips Unsupported and records other errors, so both harness senders return PeerUnbound for an unbound peer
+    scope: Rule D9b, Rule D7c, Dependencies, Round-4 and Round-5 tables, Version History, CLAUDE.md round-five rules
+    symbols:
+      - symbol: D9b seven discovery kinds
+        kind: predicate
+        resolves_to: decision
+        resolution: the rule enumerates the five announce kinds, QUOTA_CAPACITY_GOSSIP and QUOTA_ROUTER_WITHDRAW as the seven discovery kinds
+        authority: RFC-0982 §Rule D9b
+        authority_quote: The discovery kinds are exactly these seven
+      - symbol: send_to_peer loop convergence
+        kind: predicate
+        resolves_to: source
+        resolution: send_to_peer skips Unsupported, records any other error and returns the recorded error or PeerUnbound, so both harness senders fail closed with PeerUnbound
+        authority: octo-transport/src/node_transport.rs
+        authority_quote: No healthy sender can address that peer, so the envelope was
+  - id: round6-record-gloss-and-diagram-label
+    trigger: a reader checks the record's round-4 case rule against D9b, the check-6 diagram label against D1c, or D7a's disclosure rationale against the reject path
+    rule: D9b enumerates its seven discovery kinds; the check-6 diagram label names D4b and FW-0981-4's carrier with the rest of D1c's gate; D7a says the token is disclosed by the outcome, including reject outcomes with no provider answer
+    scope: Rule D7a, System Architecture diagram, Round-4 case rule, Round-6 table, Version History, sweep assertions
+    symbols:
+      - symbol: D9b enumerated discovery kinds
+        kind: predicate
+        resolves_to: decision
+        resolution: the seven discovery kinds are the five announce kinds, QUOTA_CAPACITY_GOSSIP and QUOTA_ROUTER_WITHDRAW; the four non-discovery kinds include QUOTA_FORWARD_REQUEST
+        authority: RFC-0982 §Rule D9b
+        authority_quote: The discovery kinds are exactly these seven
+      - symbol: D7a disclosure rationale
+        kind: predicate
+        resolves_to: decision
+        resolution: the token is disclosed by response and reject outcomes, and a reject can be emitted without a provider answer
+        authority: RFC-0982 §Rule D7
+        authority_quote: so the token is disclosed to the mesh only by the
+      - symbol: D1c diagram gate members
+        kind: predicate
+        resolves_to: decision
+        resolution: D1c requires FW-0981-4's carrier and D4b via D4, and the check-6 label names both
+        authority: RFC-0982 §Rule D1
+        authority_quote: D1 MUST NOT be enabled until FW-0981-4's addressed carrier exists and
+closure:
+  universe: Every section of RFC-0982 that states or consumes a claim the round-1 findings correct, from Status through Version History, plus the CLAUDE.md rule the round adds.
+  derivation: Read the document from top through the version table with its heading list; for each round-1 finding grepped its claim, field name, rule identifier, vector identifier, diagram label, count and restatement phrase across the document and against the tree and sibling documents; every hit whose text or adjacent prose stated the finding became a swept site.
+  result: 30 members, all RFC-0982 sections the sweep reached, and one non-member location, the CLAUDE.md review rules added outside the RFC document.
+  count: 30
+  members:
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Status
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Summary
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Motivation
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §System Architecture
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D1
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D2
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D3
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D7
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D8
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D9b
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Dependencies
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Security Considerations
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Adversary Analysis
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Implicit Assumptions Audit
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Test Vectors
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Key Files to Modify
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Implementation
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Impact
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Compatibility
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Promotion Path
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Future Work
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Related RFCs
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §References
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Round-1 Findings and Disposition
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Version History
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Round-2 Findings and Disposition
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Round-3 Findings and Disposition
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Round-4 Findings and Disposition
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Round-5 Findings and Disposition
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Round-6 Findings and Disposition
+  derivation_output:
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Status
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Summary
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Motivation
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §System Architecture
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D1
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D2
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D3
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D7
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D8
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D9b
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Dependencies
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Security Considerations
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Adversary Analysis
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Implicit Assumptions Audit
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Test Vectors
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Key Files to Modify
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Implementation
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Impact
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Compatibility
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Promotion Path
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Future Work
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Related RFCs
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §References
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Round-1 Findings and Disposition
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Version History
+    - CLAUDE.md RFC-0982 review rules
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Round-2 Findings and Disposition
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Round-3 Findings and Disposition
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Round-4 Findings and Disposition
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Round-5 Findings and Disposition
+    - rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Round-6 Findings and Disposition
+  non_members:
+    - location: CLAUDE.md RFC-0982 review rules
+      reason: the review rule added to CLAUDE.md records what the round learned and is outside the RFC-0982 document population
+  layers_note: The edit changes no implementation obligation beyond what the rules already state; it corrects claims about existing enforcement points and the wrong sibling attribution, so no layer table is named.
+claims:
+  - claim: RFC-0981 D12 displaces RFC-0872 G5.2 and RFC-0871's announce nonce; RFC-0982's D7 does not touch the nonce
+    document: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+    authority: RFC-0981 §Rule D12
+    authority_quote: D12's MUST therefore displaces G5.2 for those two kinds.
+    document_quote: whose D12 displaces both for the two outcome kinds and the
+    measurement: read RFC-0981 D12's displacement paragraph and RFC-0982 D7 against the edited Dependencies and Compatibility paragraphs
+  - claim: The New-branch dispatch table routes five announce kinds while the declared router served kinds list three service kinds
+    document: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: k if k == &QUOTA_ROUTER_ANNOUNCE => {
+    document_quote: lists only three service kinds
+    measurement: read handler.rs lines 165-188 and announce.rs lines 53-62; counted the match arms and the const entries
+  - claim: DispatcherConfig fields are all pub so the broadcast set is mutable after construction
+    document: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+    authority: crates/octo-protocol/src/dispatch.rs
+    authority_quote: "pub node_id: Option<[u8; 32]>,"
+    document_quote: only until some holder mutates it
+    measurement: read DispatcherConfig's declaration and its three fields in dispatch.rs
+  - claim: No committed path in quota-router-core runs the check set; admit is not wired today
+    document: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+    authority: RFC-0981 §Rule D11
+    authority_quote: no committed path in `quota-router-core` runs the check set.
+    document_quote: RFC-0981's D11 wires `admit` into `on_receive`
+    measurement: read handler.rs on_receive and searched quota-router-core for an admit call
+  - claim: Check 9 is the (from_did, nonce) window, not the TTL check
+    document: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+    authority: crates/octo-protocol/src/dispatch.rs
+    authority_quote: the `(from_did, nonce)` pair has not been seen
+    document_quote: check 9 nonce window
+    measurement: read the RFC-0875 G5.9 check table and dispatch.rs's acceptance check table
+  - claim: LocalProviderSender::send returns Unsupported so under the default router nothing transmits
+    document: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+    authority: crates/quota-router-core/src/node/provider.rs
+    authority_quote: Err(octo_transport::sender::TransportError::Unsupported( "local-provider-placeholder transmits nothing".to_owned(),
+    document_quote: its `send()` also returns
+    measurement: read provider.rs LocalProviderSender::send and node_transport.rs send_best
+  - claim: The router builds its announce through RouterAnnounceBuilder and wrap_outbound_envelope, and build_announce_envelope is only a test helper
+    document: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+    authority: crates/quota-router-core/src/node/mod.rs
+    authority_quote: The announce body is borsh-encoded
+    document_quote: the router builds its own announce through `RouterAnnounceBuilder` and `wrap_outbound_envelope`
+    measurement: read QuotaRouterNode::broadcast_announce in mod.rs and grepped build_announce_envelope callers across the crate
+  - claim: D1's refusal variants are produced in dispatch.rs's admit and check_recipient, not handler.rs
+    document: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+    authority: crates/octo-protocol/src/dispatch.rs
+    authority_quote: the recipient is this receiver (RFC-0876 Rule G5.20)
+    document_quote: D1's check-6 admission claim is scoped to a receiver whose `served_kinds` is D2's set
+    measurement: read check 5 and check_recipient in dispatch.rs and the Key Files handler.rs bullet
+  - claim: no enforced max_payload_bytes ceiling exists on the inbound dispatch path
+    document: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+    authority: crates/quota-router-core/src/node/request.rs
+    authority_quote: "pub forward_timeout: Duration, pub max_payload_bytes: usize,"
+    document_quote: no enforced `max_payload_bytes` ceiling exists on the inbound dispatch path
+    measurement: searched the tree for max_payload_bytes and read NodeTransport::dispatch for a length check
+  - claim: FW-0981-9 names RFC-0981's D3 and its authorization_signature_only_kinds field
+    document: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+    authority: RFC-0981 §Rule D3
+    authority_quote: D3's kind set is supplied at construction and is not hardcoded.
+    document_quote: RFC-0981's D3 amendment scope is deployment-controlled, because RFC-0981's D3 arm reads the mutable `pub` `authorization_signature_only_kinds` field
+    measurement: read RFC-0981 D3 and RFC-0982 Future Work FW-0981-9
+  - claim: D1c's gate names D9b and agrees with §Implementation Mission 1
+    document: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+    authority: RFC-0982 §Rule D1
+    authority_quote: D1 MUST NOT be enabled until D7, D8
+    document_quote: D1c's broadcast_admission_enabled flag stays unset until D7, D8 and D9b have landed
+    measurement: read Rule D1c, the diagram check-6 label and Mission 1 after the v0.4 edit
+  - claim: D9b defines its seven discovery kinds by enumeration
+    document: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+    authority: RFC-0982 §Rule D9b
+    authority_quote: The discovery kinds are exactly these seven
+    document_quote: "The discovery kinds are exactly these `seven`: the five announce"
+    measurement: read D9b and compared both membership lists with the seven and four kinds counted in the rule
+  - claim: D9b defines its seven discovery kinds by enumeration, excluding QUOTA_FORWARD_REQUEST
+    document: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+    authority: RFC-0982 §Rule D9b
+    authority_quote: The discovery kinds are exactly these seven
+    document_quote: "The discovery kinds are exactly these `seven`: the five announce"
+    measurement: read D9b's two membership lists and counted the seven discovery kinds and four non-discovery kinds
+  - claim: NodeTransport::send_to_peer fails closed with PeerUnbound for both harness senders
+    document: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+    authority: octo-transport/src/node_transport.rs
+    authority_quote: No healthy sender can address that peer, so the envelope was
+    document_quote: returns `PeerUnbound` when no sender was attempted or when the recorded error is `PeerUnbound`
+    measurement: read the send_to_peer loop in node_transport.rs and the two harness senders
+  - claim: D7a describes the token disclosure as following the legitimate outcome, covering reject outcomes emitted without an answer
+    document: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+    authority: RFC-0982 §Rule D7
+    authority_quote: so the token is disclosed to the mesh only by the
+    document_quote: only once the legitimate outcome has already been
+    measurement: read D7a against send_forward_response and send_forward_reject paths in handler.rs
+  - claim: the check-6 diagram label names D4b and FW-0981-4's carrier with the rest of D1c's gate
+    document: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+    authority: RFC-0982 §Rule D1
+    authority_quote: D1 MUST NOT be enabled until FW-0981-4's addressed carrier exists and
+    document_quote: requires RFC-0981's D3, D4 (gated on D4b), D4a
+    measurement: read the diagram check-6 label against Rule D1c
+falsification:
+  - case: d12-duplicate-amends
+    check: grep the edited RFC-0982 for G5.2 and announce nonce in Amends, Impact, Compatibility, Promotion Path and Related RFCs and read each hit
+    witness: every hit either re-attributes the displacement to RFC-0981 D12 or no longer names this document as its owner
+    outcome: with the duplicate removed, the only remaining G5.2 and announce-nonce ownership language is RFC-0981's D12
+  - case: d2-mutable-carrier
+    check: read every sentence in RFC-0982 that says what survives the broadcast-set carrier against dispatch.rs's pub fields
+    witness: the surviving-property sentences name post-construction mutation instead of claiming the receiver cannot be widened
+    outcome: with the old sentence restored the text contradicts its own Round 10 paragraph and dispatch.rs
+  - case: router-served-kind-premise
+    check: compare the premise sentence with announce.rs's ROUTER_SERVED_PAYLOAD_KINDS and handler.rs's New-branch arms
+    witness: the premise says the declaration holds today and D2 corrects it from the dispatch table, naming both objects
+    outcome: with the claim that the router already serves announce kinds restored, it is false against ROUTER_SERVED_PAYLOAD_KINDS
+  - case: d1c-gate-and-check-labels
+    check: list D1c's enumerated RFC-0981 rules against the adversary row and check table, and read the diagram labels against dispatch.rs
+    witness: D3, D4, D4a, D5, D6, D9, D9a, D10 and D11 are listed, and the diagram says check 1b and check 9 nonce window
+    outcome: with D3 or D11 removed the adversary row's A1 defense and the admit precondition have no gate
+  - case: impact-tree-changes
+    check: walk the Key Files bullets and mark each change in Impact's enumeration
+    witness: all seven enumerated items cover every Key Files bullet and exclude the struct-literal breakage as a separate item
+    outcome: with the old four-item list restored, the D1 and D3 arms, the D1c flag and D8 state are absent
+  - case: g5-20-policy-and-refs
+    check: read G5.20's sentence in RFC-0876 and the carrier's mutability, and grep for the stale TV ids
+    witness: the amendment declares the exception deployment-controlled in substance and no TV-0981-2 or TV-0981-20 remains
+    outcome: with the old policy-dimension wording restored it contradicts the mutable pub carrier
+  - case: summary-and-low-fixes
+    check: read Summary's today sentence against handler.rs, provider.rs and send_best, and read the Implementation and FW-0981-9 sentences
+    witness: Summary is conditional on D11, D7c names nothing transmits under LocalProviderSender, and FW-0981-9 cites the G5.10 re-certification
+    outcome: with the old Summary restored it claims the check set refuses frames today although no admit call exists
+  - case: round2-announce-path-and-low-fixes
+    check: grep RFC-0982 for build_announce_envelope, handler.rs D1 refusal wording, max_payload_bytes and D3 attribution in Future Work
+    witness: the Motivation prose names RouterAnnounceBuilder and wrap_outbound_envelope; the handler.rs bullet no longer claims D1 refusal variants; the ceiling wording says enforced; FW-0981-9 names RFC-0981 D3
+    outcome: with the test helper removed from the production-path sentence, only the historical Round-2 table mentions build_announce_envelope
+  - case: d1c-gate-adds-d9b
+    check: grep RFC-0982 for D1c gate enumerations and compare them with Mission 1 and the D9b defense row
+    witness: Rule D1c, the diagram check-6 label and Mission 1 all name D7, D8 and D9b; the anchor lint reports no new dangling anchor
+    outcome: with D9b removed from D1c the implementer could enable D1 before the A4 fence exists, contradicting Mission 1
+  - case: round4-anchor-token-and-d9b-label
+    check: run lint-rfc-anchors.py and compare D9b's discovery-kind list with its characterization
+    witness: the anchor lint exits with no new dangling anchor, and D9b defines its seven discovery kinds by enumeration, excluding the four non-discovery kinds
+    outcome: with the anchor token removed from the CLAUDE.md rule the lint is clean, and the D9b label excludes the four non-discovery kinds including QUOTA_CAPACITY_REQUEST
+  - case: round5-d9b-enumeration-and-d7c-loop
+    check: compare D9b's defining clause with its four non-discovery kinds and read send_to_peer's loop against D7c
+    witness: D9b defines the seven discovery kinds by enumeration, so QUOTA_FORWARD_REQUEST is excluded; send_to_peer returns PeerUnbound for both harness senders
+    outcome: with the gloss removed the seven-member enumeration matches the four-kind complement, and D7c matches the loop
+  - case: round6-record-gloss-and-diagram-label
+    check: compare the record's round-4 case rule with D9b, the diagram check-6 label with D1c, and D7a with the reject paths
+    witness: the round-4 case and witness state the enumerated seven discovery kinds; the check-6 label names D4b and FW-0981-4's carrier; D7a says legitimate outcome
+    outcome: with the retired gloss removed the record and D9b agree, and the diagram label carries every gate member D1c names
+surface_added:
+  - surface: D1c's enablement gate enumeration
+    kind: precondition
+    purpose: state every RFC-0981 rule D1 depends on when D1 is enabled
+    bypass_attempted: checked whether D1's A1 adversary row or admit precondition relies on a rule outside the gate; A1 relies on D3 and D1 presupposes D11's admit wiring, so both and D4a were added
+  - surface: D2 surviving-property statements
+    kind: state
+    purpose: describe what remains true when broadcast_admitted_kinds is a pub field
+    bypass_attempted: attempted to read the field as immutable or constructor-only; dispatch.rs shows DispatcherConfig's fields are pub, so the text names post-construction mutation
+  - surface: G5.20 policy-dimension qualification
+    kind: other
+    purpose: declare the kind-scoped exception honestly against the carrier's mutability
+    bypass_attempted: attempted to keep the no-policy-dimension claim while closure is unenforced and the set is caller-supplied and mutable; the two cannot both hold
+  - surface: seven-tree-change enumeration in Impact
+    kind: other
+    purpose: match every change named in Key Files
+    bypass_attempted: walked Key Files bullet by bullet; the D1 and D3 arms, D1c flag and D8 state were absent from the old four-item list
+  - surface: RFC-0872 G5.2 and announce-nonce re-attribution
+    kind: other
+    purpose: remove amendments this document does not make
+    bypass_attempted: checked RFC-0981 D12 against RFC-0982 D7; D12 owns the nonce and D7 owns request_id only
+defect_class: "Stale or overbroad claims left by a rule split: an amendment attributed to the wrong sibling, a surviving-property statement contradicted by the carrier's mutability, a precondition gate missing rules its own defense uses, and counts, labels and identifiers that do not match the sources."
+class_sweep:
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Dependencies
+    class: Substantive
+    method: compared Amends with RFC-0981 D12 and RFC-0872
+    finding: G5.2 and the announce nonce were claimed here as well as RFC-0981 D12
+    disposition: superseded
+    disposition_note: Dependencies is a changed closure member
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D1
+    class: Substantive
+    method: checked D1c's gate against the adversary row and admit precondition
+    finding: D1c omitted RFC-0981's D3, D4a and D11
+    disposition: superseded
+    disposition_note: Rule D1 is a changed closure member
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Summary
+    class: Substantive
+    method: read Summary against handler.rs on_receive
+    finding: Summary claimed the check set refuses the router's frames today
+    disposition: superseded
+    disposition_note: Summary is a changed closure member
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Motivation
+    class: Substantive
+    method: read the announce premise against announce.rs
+    finding: the premise claimed the router does serve announce kinds under the current declaration
+    disposition: superseded
+    disposition_note: Motivation is a changed closure member
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D2
+    class: Substantive
+    method: read the surviving-property sentences against dispatch.rs's pub fields
+    finding: the text said a receiver cannot admit a kind it was not built to admit beside a mutable pub field
+    disposition: superseded
+    disposition_note: Rule D2 is a changed closure member
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D9b
+    class: Substantive
+    method: grep TV-0981 ids against RFC-0981's Test Vectors
+    finding: TV-0981-20 no longer exists in RFC-0981
+    disposition: superseded
+    disposition_note: Rule D9b is a changed closure member
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §System Architecture
+    class: Substantive
+    method: compared diagram labels with RFC-0875 G5.9 and dispatch.rs
+    finding: check 1 was called envelope id and check 9 ttl
+    disposition: superseded
+    disposition_note: System Architecture is a changed closure member
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Impact
+    class: Substantive
+    method: compared the tree-change count with Key Files
+    finding: four changes named against seven in Key Files
+    disposition: superseded
+    disposition_note: Impact is a changed closure member
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Compatibility
+    class: Substantive
+    method: read the nonce sentence against RFC-0981 D12
+    finding: Compatibility said the router derives the response nonce from the payload body
+    disposition: superseded
+    disposition_note: Compatibility is a changed closure member
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D7
+    class: LOW
+    method: read D7c against provider.rs and node_transport.rs
+    finding: D7c said broadcast send works under LocalProviderSender
+    disposition: superseded
+    disposition_note: Rule D7 is a changed closure member
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Future Work
+    class: LOW
+    method: read FW-0981-9's condition number against Promotion Path
+    finding: FW-0981-9 cited condition 5 which is not the D3/G5.10 condition
+    disposition: superseded
+    disposition_note: Future Work is a changed closure member
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Dependencies
+    class: Drift
+    method: read RFC-0981's cross-document note against this round's amended Amends list
+    finding: RFC-0981 still says RFC-0982's Amends list names G5.2 and the announce nonce, which this round removed
+    disposition: out_of_scope
+    disposition_note: RFC-0981 is Accepted and not edited this round; recorded as Drift
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implicit Assumptions Audit
+    class: Drift
+    method: grep FW-0981-12 against RFC-0982's Future Work
+    finding: RFC-0981 says the broadcast flag's tension with G3's metric is recorded in RFC-0982 as FW-0981-12, which RFC-0982 does not contain
+    disposition: out_of_scope
+    disposition_note: pre-existing in an Accepted document not edited this round; recorded as Drift
+sweep_method: Read RFC-0982 from Status through Version History with its heading list and grepped across the document for each finding's rule identifier, field name, vector identifier, diagram label, count and restatement phrase; compared each hit against the tree sources (handler.rs, dispatch.rs, provider.rs, node_transport.rs, announce.rs), RFC-0981 v0.16, RFC-0875 G5.9, RFC-0876 G5.20 and RFC-0872, and swept CLAUDE.md for the rules the round adds. The second round re-read the edited sections against the tree and added the round-2 review table as a swept site. The third round re-read the D1c gate against Mission 1 and the adversary table, added the round-3 review table as a swept site, and re-ran the anchor lint after rewording the Round-2 cell. The fourth round re-ran the anchor lint after the CLAUDE.md rule edit, added the round-4 review table as a swept site, and updated the Status and Version History sweep assertions to v0.5. The fifth round re-read D9b against its complement and D7c against send_to_peer, added the round-5 review table as a swept site, updated the Dependencies assertion, and extended the CLAUDE.md sweep to the round-four and round-five rules. The sixth round re-read the record's round-4 case and witness against D9b, compared the diagram label with D1c, added the round-6 review table as a swept site, and updated the Status and Version History sweep assertions to v0.7.
+objects_touched:
+  - RFC-0872 G5.2 and announce nonce attribution
+  - D2 mutable pub carrier property
+  - Router served-kind declaration vs dispatch table
+  - D1c enablement gate
+  - Architecture diagram check labels
+  - Impact tree-change enumeration
+  - G5.20 policy-dimension qualification
+  - Summary admit-today condition
+  - Test-vector references
+  - D7c sender failure evidence
+  - Promotion Path and Implementation sequencing
+  - FW-0981-9 condition reference
+  - Round-1 review record
+  - Version history and status
+  - D3 broadcast-field read
+  - Round-2 review record
+  - Round-3 review record
+  - Round-4 review record
+  - Round-5 review record
+  - Round-6 review record
+sweep:
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Status
+    asserts: Draft v0.7; the split preamble and blocked status
+    object: Version history and status
+    rule_subject: the document's version and split preamble
+    qualifiers_present: "yes"
+    method: read Status against the version history row
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Summary
+    asserts: the Broadcast refusal is conditional on the router running behind the check set (RFC-0981 D11)
+    object: Summary admit-today condition
+    rule_subject: the refusal condition on RFC-0981 D11
+    qualifiers_present: "yes"
+    method: read Summary against handler.rs on_receive and RFC-0981 D11
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Motivation
+    asserts: ROUTER_SERVED_PAYLOAD_KINDS excludes announce kinds today; D2 defines served_kinds from the New-branch dispatch table; the router builds its announce through RouterAnnounceBuilder and wrap_outbound_envelope
+    object: Router served-kind declaration vs dispatch table
+    rule_subject: the RFC-0875 clause (iii) premise
+    qualifiers_present: "yes"
+    method: read the premise against announce.rs and handler.rs
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §System Architecture
+    asserts: check 1b envelope id, check 9 nonce window, and D1c's gate enumerates RFC-0981's D3, D4 (gated on D4b), D4a, D5, D6, D9, D9a, D10 and D11, D7, D8 and D9b, FW-0981-4's carrier and FW-0981-7's two bounds
+    object: Architecture diagram check labels
+    rule_subject: the RFC-0875 G5.9 check numbering
+    qualifiers_present: "yes"
+    method: compared each label with dispatch.rs's acceptance check table
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D1
+    asserts: D1c's gate names RFC-0981's D3, D4, D4a, D5, D6, D9, D9a, D10 and D11 and D7, D8 and D9b; the refusal-variant paragraph points at TV-0982-4/5/6 and scopes D1's check-6 admission claim to a D2 receiver
+    object: D1c enablement gate
+    rule_subject: Rule D1c's gate enumeration
+    qualifiers_present: "yes"
+    method: read D1c against RFC-0981's rule list and the D1 adversary row
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D2
+    asserts: the surviving property is the field's contents, and the pub field can be mutated after construction
+    object: D2 mutable pub carrier property
+    rule_subject: D2's claim about closure and immutability
+    qualifiers_present: "yes"
+    method: read D2 against dispatch.rs's pub DispatcherConfig fields
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D3
+    asserts: D3's arm reads broadcast_admitted_kinds and must not read served_kinds; RFC-0981's D3 applies unchanged
+    object: D3 broadcast-field read
+    rule_subject: D3's broadcast-field read
+    qualifiers_present: "yes"
+    method: read D3 against RFC-0981 D3's cross-reference and the round's edits
+    status: unchanged
+    note: no round-1 finding touched D3's text; the paragraph names the field correctly
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D7
+    asserts: D7c's sender evidence says both harness senders converge to PeerUnbound, and D7a says the token is disclosed by the legitimate outcome
+    object: D7c sender failure evidence
+    rule_subject: D7c's sender evidence
+    qualifiers_present: "yes"
+    method: read D7c against provider.rs and node_transport.rs send_best
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D8
+    asserts: D8 owns its outbound budget and caps known_peers; the unbounded forward outcome remains an open gap
+    object: D8 reply bound
+    rule_subject: D8's outbound bound
+    qualifiers_present: "yes"
+    method: read D8 against handler.rs's capacity request handler and known_peers cap
+    status: unchanged
+    note: no round-1 finding touched D8's text
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Rule D9b
+    asserts: D9b defines its seven discovery kinds by enumeration and the four non-discovery kinds stay in the general seen-id set
+    object: Test-vector references
+    rule_subject: D9b's fence scope and vector mapping
+    qualifiers_present: "yes"
+    method: read D9b against the Test Vectors table and RFC-0981's moved list
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Dependencies
+    asserts: the Amends list is this document's only; the RFC-0981 dependency carries no status or version pin
+    object: G5.20 policy-dimension qualification
+    rule_subject: the Amends list and G5.20's policy dimension
+    qualifiers_present: "yes"
+    method: compared the Amends list with RFC-0981 D12 and RFC-0876 G5.20
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Security Considerations
+    asserts: the mutable pub carrier is stated and no enforced max_payload_bytes ceiling exists on the inbound dispatch path
+    object: D2 mutable pub carrier property
+    rule_subject: D2's surviving property
+    qualifiers_present: "yes"
+    method: read the paragraph against Rule D2 and dispatch.rs
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Adversary Analysis
+    asserts: A1's defense rests on RFC-0981 D3 at check 10 and A4 on D9b's fence
+    object: D1c enablement gate
+    rule_subject: the A1 and A4 defenses
+    qualifiers_present: "yes"
+    method: read A1 and A4 against D1c's amended gate and D3's rule
+    status: unchanged
+    note: A1 already named RFC-0981 D3; no text change was needed and D1c now matches it
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Implicit Assumptions Audit
+    asserts: the configuration row is false because the carrier is a mutable pub field; the time-source row is false for D7
+    object: D2 mutable pub carrier property
+    rule_subject: the audit's carrier rows
+    qualifiers_present: "yes"
+    method: read the rows against Rule D2 and dispatch.rs
+    status: unchanged
+    note: the rows already said false; no text change was needed
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Test Vectors
+    asserts: TV-0982-1 through -15 cover D1a, D1b, D1c, D1 refusal variants, D2 probe, D7, D8 and D9b
+    object: Test-vector references
+    rule_subject: the TV-0982 vectors
+    qualifiers_present: "yes"
+    method: read the table against the round's corrected references
+    status: unchanged
+    note: no vector text changed; the two stale external references were in Rule D1 and Rule D9b
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Key Files to Modify
+    asserts: the seven tree changes match Impact and the handler.rs bullet carries only D7's request_id comparison and D8's reply refusal and cap
+    object: Impact tree-change enumeration
+    rule_subject: the Key Files change set
+    qualifiers_present: "yes"
+    method: walked every Key Files bullet against Impact's seven items
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Implementation
+    asserts: promotion condition 3 supplies the carrier; Mission 1 names D3, D4a and D11; Mission 2 gates D7/D7a on the carrier
+    object: Promotion Path and Implementation sequencing
+    rule_subject: the mission enablement sequencing
+    qualifiers_present: "yes"
+    method: read Implementation against Promotion Path condition 3 and D1c
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Impact
+    asserts: seven tree changes enumerated matching Key Files; G5.2 and announce nonce attributed to RFC-0981 D12
+    object: Impact tree-change enumeration
+    rule_subject: the tree-change count
+    qualifiers_present: "yes"
+    method: counted and compared each item with Key Files
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Compatibility
+    asserts: RFC-0872 G5.1 and G5.7 displaced here; RFC-0981 D12 displaces G5.2 for the two outcome kinds
+    object: RFC-0872 G5.2 and announce nonce attribution
+    rule_subject: the response-rule displacement
+    qualifiers_present: "yes"
+    method: read Compatibility against RFC-0981 D12 and RFC-0872's response rules
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Promotion Path
+    asserts: conditions 6 and 7 cover G5.1 and G5.7 and Node Role; G5.2 and the announce nonce are RFC-0981 D12's
+    object: Promotion Path and Implementation sequencing
+    rule_subject: the re-certification conditions
+    qualifiers_present: "yes"
+    method: read conditions 6 and 7 against RFC-0981's promotion path and D12
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Future Work
+    asserts: FW-0981-9 names RFC-0981's D3 and its authorization_signature_only_kinds field and the G5.10 re-certification
+    object: FW-0981-9 condition reference
+    rule_subject: FW-0981-9's citation
+    qualifiers_present: "yes"
+    method: read FW-0981-9 against RFC-0981's G5.10 re-certification condition
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Related RFCs
+    asserts: RFC-0871 Node Role is displaced here and its nonce by RFC-0981 D12; RFC-0872 G5.1 and G5.7 here and G5.2 by RFC-0981 D12
+    object: RFC-0872 G5.2 and announce nonce attribution
+    rule_subject: the related-RFC attributions
+    qualifiers_present: "yes"
+    method: read Related RFCs against the amended Amends list
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §References
+    asserts: the cited files and documents the rules rest on
+    object: References list
+    rule_subject: related document list
+    qualifiers_present: n/a
+    method: read References against the tree and the amended text
+    status: unchanged
+    note: states no rule; no cited path or document changed this round
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Round-1 Findings and Disposition
+    asserts: the ten Substantive and four LOW findings are dispositioned
+    object: Round-1 review record
+    rule_subject: the round-1 disposition record
+    qualifiers_present: "yes"
+    method: checked each lens finding against the disposition row
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Version History
+    asserts: Version History carries the v0.1 through v0.7 rows matching Status
+    object: Version history and status
+    rule_subject: the version history rows
+    qualifiers_present: "yes"
+    method: read the new row against the round-1 finding list
+    status: changed
+    note: ""
+  - site: CLAUDE.md RFC-0982 review rules
+    asserts: the round-one through round-six protocol rules are stated with their reasons
+    object: Review protocol rules
+    rule_subject: the review protocol additions
+    qualifiers_present: n/a
+    method: read the new paragraphs beside the RFC-0981 review rules
+    status: changed
+    note: states the rules the round learned; outside the RFC-0982 document
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Round-2 Findings and Disposition
+    asserts: the round-2 table dispositions every finding as fixed and its Rule D1 cell is reworded without a dangling anchor
+    object: Round-2 review record
+    rule_subject: the round-2 findings table
+    qualifiers_present: "yes"
+    method: read the round-2 lens report against the v0.3 edits
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Round-3 Findings and Disposition
+    asserts: the round-3 table dispositions the D1c gate and anchor findings as fixed
+    object: Round-3 review record
+    rule_subject: the round-3 findings table
+    qualifiers_present: "yes"
+    method: read the round-3 lens report against the v0.4 edits
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Round-4 Findings and Disposition
+    asserts: the round-4 table dispositions the CLAUDE.md anchor token, record wording and D9b label findings as fixed
+    object: Round-4 review record
+    rule_subject: the round-4 findings table
+    qualifiers_present: "yes"
+    method: read the round-4 lens report against the v0.5 edits and the anchor lint
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Round-5 Findings and Disposition
+    asserts: the round-5 table dispositions the D9b enumeration, D7c loop, Dependencies pin and record sweep findings as fixed
+    object: Round-5 review record
+    rule_subject: the round-5 findings table
+    qualifiers_present: "yes"
+    method: read the round-5 lens report against the v0.6 edits
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Round-6 Findings and Disposition
+    asserts: the round-6 table dispositions the record gloss, diagram label, D7a wording and sweep assertion findings as fixed
+    object: Round-6 review record
+    rule_subject: the round-6 findings table
+    qualifiers_present: "yes"
+    method: read the round-6 lens report against the v0.7 edits
+    status: changed
+    note: ""
+conflicts_checked:
+  - rule: RFC-0981 D12 displaces RFC-0872 G5.2 and RFC-0871's announce nonce; RFC-0982 D7 does not touch the nonce
+    verdict: compatible
+    counterexample: attempted to read RFC-0982 D7 as also binding the nonce; D7 binds request_id and pending entries, and D12's MUST is on the envelope nonce at the outbound builder
+  - rule: RFC-0876 G5.20's no-policy-dimension sentence
+    verdict: compatible
+    counterexample: attempted to keep the no-policy-dimension claim while the set is a mutable pub field on DispatcherConfig; a deployment can widen the set without amending the document, so the exception is deployment-controlled in substance
+  - rule: RFC-0875 G5.9 check numbering (check 1b envelope id, check 9 nonce window)
+    verdict: compatible
+    counterexample: attempted to read TTL as check 9; dispatch.rs and RFC-0875 put expiry checks at 3 and 4 and check 9 is the nonce window
+  - rule: RFC-0981 D1c's gate depends on RFC-0981 D3, D4, D4a, D5, D6, D9, D9a, D10 and D11
+    verdict: compatible
+    counterexample: attempted to leave D3 and D11 out as already implied by D4 or D10; the D1 A1 row relies on check 10's D3 and D11 is what wires admit, so both are named
+  - rule: Key Files' changes equal Impact's seven-item enumeration
+    verdict: compatible
+    counterexample: attempted to count the six struct-literal sites as separate changes; they break because item 3 adds two fields, not as an independent change
+  - rule: RFC-0982 Requires RFC-0981 promoted first
+    verdict: compatible
+    counterexample: attempted to keep the wording without noting current status; the requirement is unchanged and the status parenthetical agrees with RFC-0981's Accepted path
+  - rule: RFC-0981 D3's authorization_signature_only_kinds field
+    verdict: compatible
+    counterexample: attempted to read FW-0981-9's D3 as RFC-0982's D3; the two read different fields (authorization_signature_only_kinds versus broadcast_admitted_kinds), so naming RFC-0981's D3 and its field removes the ambiguity
+divergence:
+  answer: "no"
+  evidence: Every change is a deterministic textual claim about the tree, the sibling rules, or the document's own labels and counts; no implementation can reach two outcomes from the same input, and every quoted authority is re-read by the quote verifier.
+out_of_scope:
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Dependencies
+    reason: its sentence saying RFC-0982's Amends list also names G5.2 and the announce nonce is stale after this round removed the duplicate; RFC-0981 is Accepted and not edited this round, so it is recorded as Drift for its own next revision
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Implicit Assumptions Audit
+    reason: cites FW-0981-12 as recorded in RFC-0982, which has no such entry; pre-existing in an Accepted document not edited this round

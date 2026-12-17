@@ -1,0 +1,2084 @@
+id: 2026-12-17-0980-canonical-time-home-review
+kind: mechanism
+object: RFC-0980 through v0.11 after nine independent lenses on the standalone draft, the linter guard and docstring corrections, and the CLAUDE.md review rules the rounds add.
+acceptance:
+  "In RFC-0980 through v0.6: fail-soft unix_millis is stated as fail-open for Before and NotAfter caveats with the consumer zero rejection or refusing form required; the alternatives entry states octo-coordinator-types is shared Layer B substrate that octo-network depends on; both unix_nanos helpers are named; Rule 1's return-type regex matches Option<u64> as stated, Rule 2 fires only when the re-export path does not name octo_time, the scan skips octo-time and tests-path files, and Rule 3 alone skips cfg(test) module bodies; Rules 1 and 3 state their scanner edge behavior, a one-line trait neither leaves state open nor reports and a one-line or body-less helper does not spill into following lines; the guards name self or &self, unsafe trait, async and unsafe methods, and async, const and unsafe functions; Design Goals is measurable; Lifecycle, Determinism, Execution Class Mapping, Error Handling, Performance Targets, Test Vectors, Implementation Phases and Related Use Cases are
+  present; the role table uses the five columns; Key Files and Related RFCs are complete; the three traits are described as sharing one shape rather than identical; Rules 1 and 3 state their name lists, return types and SystemTime::now body guard; both try_unix_millis consumers are named; TimeBounds::admit is qualified by its variants in the RFC and in the CLAUDE.md rule; Dependencies, Key Files, out-of-scope roles and the ACCEPTED RISK deadline use the template forms; Test Vectors separates the gate capability from the clean run; the linter docstring reports three rules, the shared trait shape and the five return types; and Motivation names the linter's docstring and comments; and in v0.7: Rule 1 tracks the trait body by brace depth so a default method's closing brace does not end the trait, treats a declaration line with a top-level brace closing on the same line as a one-line trait, joins method headers across lines and matches generic, lifetime, mutable and trailing-comma receiver
+  forms; all three rules run on comment- and literal-stripped lines; declaration heads scan to the first top-level brace or semicolon with no line cap and a head reaching neither is body-less; a one-line body is a top-level brace whose matching close is on the same line; Rule 2 joins a multi-line pub use statement through its top-level semicolon; Rule 3 matches extern C and generic declarations; the record claims quote their own guards; and the CLAUDE.md round-four rule includes TIME_METHOD and its receiver and method qualifiers; and in v0.8: _code_lines blanks raw string literals and multi-line ordinary strings, generic parameter lists are balanced (nested angles, arrow bounds and const-generic braces) before the guards match, angle tracking ignores shifts and const-generic braces and signature joining scans the full declaration head, Rule 1 matches a method header starting on the trait declaration line, Rule 2 accepts visibility-restricted pub use statements, Rule 3 accepts same-line attributes
+  and extern functions with or without an ABI string, the cfg(test) mod skip accepts the attribute on the mod line, the flagged record claims quote one guard each, and closure.derivation_output lists the linter script as a non-member location; and CLAUDE.md carries the fix protocol as a concise general behavioral procedure within the instruction budget, with the field reference, lens protocol, validator-limit pointer and historical rationale in docs/05-process/fix-protocol.md.; and in v0.9: Rule 3 joins the declaration head across lines and removes a balanced generic parameter list from a head carrying visibility or extern so wrapped generic helpers are reported, Rule 1 scans a method header that starts on a later line opening the trait body, Rule 3 skips a cfg(test) mod block whose opening brace is on a later line, escaped quote char literals blank their content and keep one closing quote, the flagged bundled record claims are split to one guard each, CLAUDE.md states the combination-testing
+  rule, and docs/05-process/fix-protocol.md archives the round-seven rules.; and in v0.10: long escaped char literals strip cleanly, Rule 3 searches text after the opening brace on its line, a later-brace trait whose method and closing brace share that line is scanned, Rule 2 joins a pub/use prefix split across two lines, the cited bundled record claims are split per guard, the CLAUDE.md measurement is re-run, and the Round-7 record references name claims by guard.; and in v0.11: Rule 1 matches every method header on a trait opening-brace line, the char-literal escape rule is scoped to the literal scanner, residual bundled record claims are split, the one-line-helper claim says opening line, and the two-guard protocol wording is consistent between CLAUDE.md and docs/05-process/fix-protocol.md."
+acceptance_test:
+  "Read every round finding against the edited draft and the primary sources: crates/octo-cap-macaroon/src/caveat/{evaluator,mod}.rs, crates/octo-time/src/{wall,lib,calendar,clock,epoch,finality}.rs, crates/octo-adapter-whatsapp/src/events.rs, crates/octo-matrix-onboard/src/logging.rs, crates/octo-reputation/src/migrations.rs, crates/octo-network/Cargo.toml, crates/octo-coordinator-types/Cargo.toml, scripts/lint-parallel-clock.py, docs/BLUEPRINT.md template headings and table columns. Verified the TIME_METHOD, HELPER_FN and OS_CLOCK guards, the two try_unix_millis call sites, every match arm of TimeBounds::admit, and the template forms in Dependencies, Key Files, Roles and Implicit Assumptions. Ran the parallel-clock linter on the tree and on temporary fixtures declaring a trait with try_unix_millis returning Option<u64>, a one-line trait followed by an impl method, a one-line helper followed by a function reading SystemTime::now(), a single-line and a multi-line body-less
+  trait method, an array-return helper, a by-value self method, an unsafe trait, and async, const and unsafe helpers; checked that test_lines is consulted only in the Rule 3 loop, and checked the CLAUDE.md protocol rules against the scan loops and fixtures. Ran prettier, fix-protocol check and verify-quotes, and the claim-sweep, table, version-row-copy, anchor, type-ref and status/VH lints. Ran a round-5 fixture battery for a trait with a multi-line and a one-line default method before the clock method, a trait declaration with a comment or const-generic brace, a one-line trait followed by an impl method, a trait whose opening brace is on the next line, multi-line method headers and receivers self, mut self, &self, &mut self, &'a self and &'a mut self, a helper with a comment or const-generic brace on its declaration line, a comment with an unbalanced parenthesis and a body-less declaration, extern C and unsafe extern C helpers, a generic helper, a multi-line pub use re-export and a canonical
+  one, and clock text inside comments and strings; checked fix-protocol check and verify-quotes and all repository lints. Ran a round-6 fixture battery for raw strings with embedded quotes, multi-line ordinary and raw strings containing SystemTime::now text, nested generic bounds on a trait method and a helper, a same-line cfg(test) mod block, shift and comparison const-generic expressions, a const-generic trait method header, pub(crate) use, a same-line attribute helper and a bare extern fn; checked that one-line traits and one-line bodies remain undetected and the tree run stays clean. Checked the CLAUDE.md split against the instruction budget and the self-test's CLAUDE.md quote witness: CLAUDE.md is under 32768 bytes, retains the stop-growing-the-author-side sentence, and the moved reference and archive live in docs/05-process/fix-protocol.md; re-ran verify-quotes, self-test and the anchor and markdown linters. Ran a round-7 fixture battery for pub, pub(crate), pub extern C and extern
+  C generic helpers, a multi-line generic parameter list, an impl method generic helper, a header wrapped across lines, a trait whose opening brace is on the next line with an inline method on that line, a cfg(test) mod whose opening brace is on the next line, and an escaped quote char literal; checked that the helper and trait fixtures are reported, the cfg(test) helper is skipped, the one-line body remains undetected and the stripped char literal keeps one closing quote; re-read the split claims and ran fix-protocol check, verify-quotes, self-test and all repository lints. Ran a round-8 fixture battery for a long escaped unicode char literal, a helper whose clock read is on its opening brace line, a trait with a later opening brace and a one-line method body, a pub/use re-export split across two lines, and a one-line helper body that must stay undetected; checked the CLAUDE.md byte and line measurement after the final edit and re-ran fix-protocol check, verify-quotes, self-test and all
+  repository lints. Ran a round-9 fixture battery for two method headers on a trait declaration line, on a later trait-brace line and in a trait body, a one-line default method before the clock method on the same line, a one-line helper body that stays undetected, and a long escaped char literal; re-verified the record's claim splits and the protocol wording, and ran fix-protocol check, verify-quotes, self-test and all repository lints."
+documents:
+  - rfcs/draft/networking/0980-canonical-time-home.md
+  - CLAUDE.md
+  - scripts/lint-parallel-clock.py
+  - docs/05-process/fix-protocol.md
+cases:
+  - id: failsoft-zero-admits-caveat
+    trigger: a consumer evaluates a Before/NotAfter caveat or freshness gate with a pre-epoch clock
+    rule: unix_millis returns 0 before the Unix epoch; a time caveat comparing now against a deadline admits at zero, so the RFC requires consumer zero rejection or the refusing form
+    scope: Wall-clock observation, Security Considerations, Implicit Assumptions Audit, Adversary Analysis
+    symbols:
+      - symbol: BeforeEvaluator zero comparison
+        kind: predicate
+        resolves_to: source
+        resolution: BeforeEvaluator computes now_secs from unix_millis and returns Ok when now_secs <= deadline, so zero admits the caveat
+        authority: crates/octo-cap-macaroon/src/caveat/evaluator.rs
+        authority_quote: let now_secs = ctx.clock.unix_millis() / 1_000;
+      - symbol: TimeBounds admit zero
+        kind: predicate
+        resolves_to: source
+        resolution: NotAfter admits when now_unix <= deadline_unix and the other variants admit zero when their lower bound is zero
+        authority: crates/octo-cap-macaroon/src/caveat/mod.rs
+        authority_quote: "pub fn admit(&self, now_unix: u64) -> Result<(), String> {"
+      - symbol: wall clock pre-epoch zero
+        kind: predicate
+        resolves_to: source
+        resolution: WallClock unix_millis is documented as zero when the host clock is before the Unix epoch
+        authority: crates/octo-time/src/wall.rs
+        authority_quote: Current Unix time in milliseconds.
+  - id: coordinator-layer-direction
+    trigger: a reader checks the layer direction of octo-coordinator-types against octo-network
+    rule: octo-coordinator-types is shared Layer B substrate that octo-network depends on, and the clock vocabulary belongs in a lower crate depending on nothing above it
+    scope: Alternatives Considered
+    symbols:
+      - symbol: octo-network dependency on coordinator types
+        kind: predicate
+        resolves_to: source
+        resolution: octo-network Cargo.toml lists octo-coordinator-types as a path dependency
+        authority: crates/octo-network/Cargo.toml
+        authority_quote: octo-coordinator-types = { path = "../octo-coordinator-types" }
+      - symbol: coordinator substrate layer
+        kind: predicate
+        resolves_to: decision
+        resolution: octo-coordinator-types is shared Layer B substrate lifted from octo-network local Layer-C surface, not above it
+        authority: crates/octo-coordinator-types/Cargo.toml
+        authority_quote: Shared coordinator substrate types (Layer B per CLAUDE.md
+  - id: unix-nanos-two-helpers
+    trigger: a reader counts the consumers that need sub-millisecond time
+    rule: "two named helpers consume unix_nanos: octo-adapter-whatsapp now_mono_ns and octo-matrix-onboard format_rfc3339_now"
+    scope: Wall-clock observation, Implicit Assumptions Audit
+    symbols:
+      - symbol: whatsapp now_mono_ns
+        kind: predicate
+        resolves_to: source
+        resolution: now_mono_ns delegates to SystemClock.unix_nanos
+        authority: crates/octo-adapter-whatsapp/src/events.rs
+        authority_quote: Wall-clock read delegated to the canonical clock.
+      - symbol: matrix format_rfc3339_now
+        kind: predicate
+        resolves_to: source
+        resolution: format_rfc3339_now reads SystemClock.unix_nanos to format nine fractional digits
+        authority: crates/octo-matrix-onboard/src/logging.rs
+        authority_quote: let total_nanos = octo_time::wall::SystemClock.unix_nanos();
+  - id: linter-rule2-and-exemptions
+    trigger: a reader checks what scripts/lint-parallel-clock.py reports and what it deliberately skips
+    rule: Rule 2 fires only when the re-export path does not name octo_time; the scan skips octo-time and tests-path files; Rule 3 alone skips cfg(test) module bodies
+    scope: What is deliberately not gated
+    symbols:
+      - symbol: Rule 2 canonical source exemption
+        kind: predicate
+        resolves_to: source
+        resolution: the re-export finding is emitted only when the canonical source regex does not match
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "if match and not CANONICAL_SOURCE.search(match.group(1)):"
+      - symbol: tests path skip
+        kind: predicate
+        resolves_to: source
+        resolution: any file whose path has a tests component is skipped
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: 'if "tests" in parts:'
+      - symbol: cfg test module skip
+        kind: predicate
+        resolves_to: source
+        resolution: Rule 3 skips lines inside a cfg(test) module block
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: after = stripped[len("#[cfg(test)]") :].strip()
+      - symbol: canonical crate skip
+        kind: predicate
+        resolves_to: source
+        resolution: the scan skips paths under crates/octo-time
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "if len(parts) > 1 and parts[1] == CANONICAL_CRATE:"
+  - id: template-role-and-links
+    trigger: a reader checks RFC-0980 against the BLUEPRINT template headings and table columns
+    rule: the document carries the required template sections, the five-column Role/Authority Coverage Table, the missing module files and the policy-owning related RFCs
+    scope: Design Goals, Roles and Authorities, Lifecycle Requirements, Determinism Requirements, RFC-0008 Execution Class Mapping, Error Handling, Performance Targets, Test Vectors, Implementation Phases, Key Files to Modify, Related RFCs, Related Use Cases
+    symbols:
+      - symbol: no stateful actors
+        kind: predicate
+        resolves_to: decision
+        resolution: the RFC has no stateful actors and says so
+        authority: RFC-0980 §Lifecycle Requirements
+        authority_quote: No stateful actors in this RFC.
+      - symbol: class C operations
+        kind: predicate
+        resolves_to: decision
+        resolution: wall-clock observation and calendar conversion are local Class C operations
+        authority: RFC-0980 §RFC-0008 Execution Class Mapping
+        authority_quote: Local host read; not consensus or proof material
+      - symbol: stateless role lifecycle
+        kind: predicate
+        resolves_to: decision
+        resolution: the canonical time home role is stateless with pure types and traits
+        authority: RFC-0980 §Role/Authority Coverage Table
+        authority_quote: stateless crate (pure types and traits; no persistent role state)
+  - id: identical-traits-wording
+    trigger: a reader checks the historical claim about the three hand-rolled traits
+    rule: the three traits shared the same single-method wall-clock shape; their names and units differed
+    scope: Motivation, Alternatives Considered
+    symbols:
+      - symbol: three traits shape
+        kind: predicate
+        resolves_to: decision
+        resolution: the traits had one-method wall-clock shapes but different names and units, so the document no longer calls them identical
+        authority: RFC-0980 §Motivation
+        authority_quote: The three traits shared the same single-method wall-clock shape
+  - id: linter-rule1-rule3-guards
+    trigger: a reader checks what the parallel-clock linter Rules 1 and 3 actually match
+    rule: Rule 1 matches a fixed time-query method name list returning an integer or Option<u64> type; Rule 3 matches a fixed helper name list whose body reads SystemTime::now()
+    scope: What is deliberately not gated
+    symbols:
+      - symbol: Rule 1 time-query method name list
+        kind: predicate
+        resolves_to: source
+        resolution: TIME_METHOD matches a fixed time-query method name list with receiver, generic, lifetime and qualifier forms
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: '# A method that reads as "what time is it now", taking a receiver of the'
+      - symbol: Rule 1 integer return type
+        kind: predicate
+        resolves_to: source
+        resolution: TIME_METHOD requires the return type to be u64, i64, u32, i32 or Option<u64>
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "# `&'a mut self` and returning `u64`, `i64`, `u32`, `i32` or `Option<u64>`."
+      - symbol: Rule 3 time-query helper name list
+        kind: predicate
+        resolves_to: source
+        resolution: HELPER_FN matches the helper names now, now_*, *_now, *unix_now*, current_unix*, unix_millis, epoch_millis, now_ms, unix_secs_now and format_rfc3339_now
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "# called `now_unix`, `epoch_millis` or `unix_secs_now` that reads the clock"
+      - symbol: Rule 3 body OS clock guard
+        kind: predicate
+        resolves_to: source
+        resolution: Rule 3 reports a named helper only when its body contains SystemTime::now()
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: '# "what time is it" and whose BODY reads the operating system clock.'
+  - id: try-unix-millis-two-consumers
+    trigger: a reader counts the tree consumers that call the refusing form
+    rule: two named helpers call try_unix_millis, octo-reputation migrations and octo-matrix-onboard format_rfc3339_now
+    scope: Adversary Analysis
+    symbols:
+      - symbol: reputation migration refusing read
+        kind: predicate
+        resolves_to: source
+        resolution: migrations.rs reads SystemClock.try_unix_millis and expects Some, refusing on None
+        authority: crates/octo-reputation/src/migrations.rs
+        authority_quote: '.expect("internal time error: clock out of range");'
+      - symbol: matrix-onboard logging refusing read
+        kind: predicate
+        resolves_to: source
+        resolution: format_rfc3339_now returns unknown-ts when try_unix_millis is None before reading unix_nanos
+        authority: crates/octo-matrix-onboard/src/logging.rs
+        authority_quote: // The read comes from the canonical clock. Its refusing form is what
+  - id: timebounds-variant-zero
+    trigger: a reader asks whether TimeBounds::admit refuses a zero timestamp for every variant
+    rule: NotAfter admits a zero reading because zero is below any deadline; NotBefore and Range refuse a zero reading when their lower bound is positive
+    scope: Wall-clock observation, Security Considerations
+    symbols:
+      - symbol: NotAfter admits zero
+        kind: predicate
+        resolves_to: source
+        resolution: the NotAfter arm errors only when now_unix exceeds deadline_unix, so zero is admitted
+        authority: crates/octo-cap-macaroon/src/caveat/mod.rs
+        authority_quote: Self::NotAfter { deadline_unix } if now_unix > deadline_unix => {
+      - symbol: NotBefore refuses zero
+        kind: predicate
+        resolves_to: source
+        resolution: the NotBefore arm errors when now_unix is below a positive not_before_unix, so zero is refused
+        authority: crates/octo-cap-macaroon/src/caveat/mod.rs
+        authority_quote: Self::NotBefore { not_before_unix } if now_unix < not_before_unix => {
+      - symbol: Range refuses zero
+        kind: predicate
+        resolves_to: source
+        resolution: the Range arm errors when now_unix is below valid_after_unix, so a positive lower bound refuses zero
+        authority: crates/octo-cap-macaroon/src/caveat/mod.rs
+        authority_quote: Err(format!("not yet valid; starts at {valid_after_unix}"));
+  - id: template-forms-round2
+    trigger: a reader checks the v0.4 template form fixes
+    rule: Dependencies carries Requires and Optional headings, Key Files is a File/Change table, the out-of-scope roles paragraph is stated, the ACCEPTED RISK closure deadline is a date, Test Vectors separates the gate capability from the clean run, and Motivation names the linter's docstring and comments
+    scope: Dependencies, Motivation, Roles and Authorities, Implicit Assumptions Audit, Test Vectors, Key Files to Modify
+    symbols:
+      - symbol: Dependencies Requires heading
+        kind: predicate
+        resolves_to: decision
+        resolution: Dependencies states Requires and Optional as template headings
+        authority: RFC-0980 §Dependencies
+        authority_quote: "**Requires:** None. `octo-time` is substrate: it depends on nothing above it,"
+      - symbol: out-of-scope roles paragraph
+        kind: predicate
+        resolves_to: decision
+        resolution: Roles and Authorities states the out-of-scope roles paragraph
+        authority: RFC-0980 §Roles and Authorities
+        authority_quote: "**Out-of-scope roles.** This RFC grants no authority to a human or automated"
+      - symbol: Key Files File/Change table
+        kind: predicate
+        resolves_to: decision
+        resolution: Key Files to Modify is a two-column File/Change table
+        authority: RFC-0980 §Key Files to Modify
+        authority_quote: "| `crates/octo-time/src/finality.rs` | the finalized-head vocabulary and depth comparison |"
+      - symbol: ACCEPTED RISK dated closure
+        kind: predicate
+        resolves_to: decision
+        resolution: the accepted risk carries a closure deadline date of 2027-03-31
+        authority: RFC-0980 §Implicit Assumptions Audit
+        authority_quote: "closure deadline: 2027-03-31, by which every time gate must reject zero or use the refusing form"
+      - symbol: Test Vectors clean-run separation
+        kind: predicate
+        resolves_to: decision
+        resolution: Test Vectors states the gate capability and the clean tree run as separate clauses
+        authority: RFC-0980 §Test Vectors
+        authority_quote: the gate reports a trait, a re-export path and a named helper, skips a bare `SystemTime::now()` call, and the tree run exits clean with an empty baseline
+      - symbol: docstring and comments wording
+        kind: predicate
+        resolves_to: decision
+        resolution: Motivation says the linter rules lived in a docstring and comments
+        authority: RFC-0980 §Motivation
+        authority_quote: same place, and the enforced rules in a linter's docstring and comments.
+  - id: linter-option-u64-match
+    trigger: a trait declares a wall-clock method returning Option<u64>
+    rule: Rule 1's return-type group matches u64, i64, u32, i32 and Option<u64>; no word boundary is placed after the > of Option<u64>
+    scope: What is deliberately not gated
+    symbols:
+      - symbol: Rule 1 return-type guard
+        kind: predicate
+        resolves_to: source
+        resolution: TIME_METHOD matches the four integer types with a word boundary and Option<u64> without a word boundary after >
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "# `&'a mut self` and returning `u64`, `i64`, `u32`, `i32` or `Option<u64>`."
+  - id: linter-cfg-test-scope
+    trigger: a reader checks whether the cfg(test) exemption applies to every rule
+    rule: only Rule 3 skips lines inside a cfg(test) mod block; Rules 1 and 2 still scan it; files in a tests path are skipped for all rules
+    scope: What is deliberately not gated
+    symbols:
+      - symbol: test_lines consulted only in Rule 3
+        kind: predicate
+        resolves_to: source
+        resolution: the scan builds test_lines and checks index in test_lines only inside the Rule 3 loop
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "if index in test_lines:"
+      - symbol: tests path skip all rules
+        kind: predicate
+        resolves_to: source
+        resolution: files whose path has a tests component are skipped before every rule loop
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: 'if "tests" in parts:'
+  - id: claude-md-timebounds-cfgtest
+    trigger: a reader checks the CLAUDE.md review rules against the corrected RFC and the linter
+    rule: the fix-protocol review rules qualify TimeBounds::admit to the NotAfter form and say only Rule 3 skips cfg(test) blocks
+    scope: Fix-protocol review rules
+    symbols:
+      - symbol: Fix-protocol NotAfter qualifier
+        kind: predicate
+        resolves_to: decision
+        resolution: the round-one rule names the NotAfter form and says NotBefore and Range refuse zero with a positive lower bound
+        authority: docs/05-process/fix-protocol.md
+        authority_quote: the `NotAfter` form of `TimeBounds::admit` compare `now <= deadline`
+      - symbol: Fix-protocol Rule 3-only cfg test
+        kind: predicate
+        resolves_to: decision
+        resolution: the round-one rule says only Rule 3 skips lines inside cfg(test) mod blocks while Rules 1 and 2 still scan them
+        authority: docs/05-process/fix-protocol.md
+        authority_quote: only Rule 3 skips lines inside `#[cfg(test)] mod` blocks (Rules 1 and 2 still scan them)
+  - id: guard-edge-behavior
+    trigger: a reader checks what Rule 1 and Rule 3 leave out at the edges
+    rule: Rule 1 compares lines after a trait declaration so a one-line trait is missed; Rule 3 matches free functions and impl methods, searches body text after the opening brace on its opening line plus up to 39 following lines, and does not search the declaration head
+    scope: What is deliberately not gated
+    symbols:
+      - symbol: Rule 3 body window
+        kind: predicate
+        resolves_to: source
+        resolution: the Rule 3 body scan reads text after the opening brace on head_end plus lines head_end+1 through head_end+39 until a closing brace at the declaration indent
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "for follow in lines[head_end + 1 : head_end + 40]:"
+      - symbol: Rule 3 helper match
+        kind: predicate
+        resolves_to: source
+        resolution: HELPER_FN matches any fn line including an impl method, and the declaration head is not part of the body search
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: '# "what time is it" and whose BODY reads the operating system clock.'
+  - id: one-line-declarations-no-spill
+    trigger: a one-line trait is followed by an impl method and a one-line helper is followed by another function that reads the clock
+    rule: a one-line trait does not open trait state and a one-line or body-less helper does not scan following lines, so neither is reported and neither spills
+    scope: What is deliberately not gated
+    symbols:
+      - symbol: Rule 1 one-line trait reset
+        kind: predicate
+        resolves_to: source
+        resolution: a trait declaration line containing a closing brace leaves open_trait unset
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "# A one-line trait declaration is not scanned, and it"
+      - symbol: Rule 3 one-line body skip
+        kind: predicate
+        resolves_to: source
+        resolution: a helper whose top-level opening brace matches a closing brace on the same stripped line continues without scanning following lines
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "# A one-line body closes on its opening line: it is not"
+      - symbol: Rule 3 body-less declaration skip
+        kind: predicate
+        resolves_to: source
+        resolution: a declaration whose depth-0 terminator is a semicolon rather than an opening brace continues without scanning a body
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "# A body-less declaration (for example a trait method ending"
+  - id: linter-receiver-and-qualifiers
+    trigger: a reader checks which receivers, traits and function qualifiers the scanner matches
+    rule: Rule 1 matches by-value self and &self, unsafe trait, async and unsafe methods; Rule 3 matches async, const and unsafe functions
+    scope: What is deliberately not gated
+    symbols:
+      - symbol: Rule 1 receiver and qualifiers
+        kind: predicate
+        resolves_to: source
+        resolution: TIME_METHOD allows async, const and unsafe before fn, generic parameter lists, mut and lifetime receivers and an optional trailing comma, and TRAIT_DECL matches unsafe trait
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "# `&'a mut self` and returning `u64`, `i64`, `u32`, `i32` or `Option<u64>`."
+      - symbol: Rule 3 function qualifiers
+        kind: predicate
+        resolves_to: source
+        resolution: HELPER_FN allows const, async, unsafe and extern functions with or without an ABI string, same-line attributes and a balanced generic parameter list
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "`extern` functions whether or not an ABI string is written, an optional"
+  - id: linter-docstring-return-types
+    trigger: a reader checks the linter docstring and comment return-type summary
+    rule: the docstring and the TIME_METHOD comment list u64, i64, u32, i32 or Option<u64>
+    scope: What is deliberately not gated
+    symbols:
+      - symbol: docstring return-type list
+        kind: predicate
+        resolves_to: source
+        resolution: the docstring item 1 lists the four integer types and Option<u64>
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: reads as "the time now" and whose return type is `u64`, `i64`,
+      - symbol: comment return-type list
+        kind: predicate
+        resolves_to: source
+        resolution: the TIME_METHOD comment lists the four integer types and Option<u64>
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "# `&'a mut self` and returning `u64`, `i64`, `u32`, `i32` or `Option<u64>`."
+  - id: trait-depth-and-one-line-trait
+    trigger: a trait declares a multi-line default method before its clock method, or a one-line trait is followed by other code, or a brace appears in a comment or const-generic on the trait declaration line
+    rule: Rule 1 tracks the trait body by brace depth and treats a declaration line with a top-level brace that closes on the same line as a one-line trait, so a nested body close does not end the trait and a comment or const-generic brace does not open or close it
+    scope: What is deliberately not gated
+    symbols:
+      - symbol: Rule 1 trait brace depth
+        kind: predicate
+        resolves_to: source
+        resolution: the open trait carries a brace depth updated on each line and closes only when the depth returns to zero
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: trait_depth += code.count("{") - code.count("}")
+      - symbol: Rule 1 one-line trait test
+        kind: predicate
+        resolves_to: source
+        resolution: a trait declaration line with a top-level opening brace whose brace delta is at most zero is a one-line trait and opens no trait state
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "if _top_level_brace(code) and delta <= 0:"
+  - id: stripped-lines-declaration-head
+    trigger: a comment contains an unbalanced parenthesis or brace, a const-generic expression contains a brace, or a body-less declaration ends far from its start
+    rule: all three rules run on comment- and literal-stripped lines; a declaration head is scanned across lines to its first top-level brace or semicolon with no line cap, and a head reaching neither before end of file is body-less
+    scope: What is deliberately not gated
+    symbols:
+      - symbol: comment and literal stripping
+        kind: predicate
+        resolves_to: source
+        resolution: each file's lines are passed through _code_lines before any rule runs, removing comments and literal contents while keeping line count
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: '"""Strip comments and literal contents from `lines`, keeping one per line.'
+      - symbol: declaration head top-level terminator
+        kind: predicate
+        resolves_to: source
+        resolution: _declaration_kind delegates to _header_span, which joins lines to the first depth-zero opening brace or semicolon and returns none for a body-less head
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: _, _, terminator = _header_span(code_lines, index)
+  - id: one-line-body-top-level-brace
+    trigger: a helper declaration line has a closing brace inside a comment or a const-generic expression, or a trait declaration line has one
+    rule: a one-line body or one-line trait is a top-level opening brace whose matching close is on the same stripped line; a brace inside a comment or const-generic is not that close
+    scope: What is deliberately not gated
+    symbols:
+      - symbol: _one_line_body top-level matching brace
+        kind: predicate
+        resolves_to: source
+        resolution: _one_line_body tracks nested braces after the first top-level opening brace and returns true only when the matching close is on the same line
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "def _one_line_body(code: str) -> bool:"
+      - symbol: Rule 3 one-line body guard
+        kind: predicate
+        resolves_to: source
+        resolution: the Rule 3 loop skips a helper when _one_line_body is true for its opening brace line
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: '"""True when a top-level `{` on `code` closes on that same line."""'
+  - id: joined-signature-reexport-and-extern
+    trigger: a method header wraps across lines, a receiver carries a lifetime or mut, a re-export tree spans lines, or a helper is extern C or generic
+    rule: Rule 1 joins a method header through its first top-level brace or semicolon and matches generic, lifetime, mutable and trailing-comma receiver forms; Rule 2 joins a pub use statement through its top-level semicolon; Rule 3 matches extern C and generic declarations
+    scope: What is deliberately not gated
+    symbols:
+      - symbol: method header join
+        kind: predicate
+        resolves_to: source
+        resolution: the Rule 1 loop matches TIME_METHOD against _signature(lines, index), which joins the declaration through its first top-level brace or semicolon
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: '"""Join a fn header across lines up to its first top-level `{` or `;`."""'
+      - symbol: re-export statement join
+        kind: predicate
+        resolves_to: source
+        resolution: Rule 2 joins a pub use statement across lines through its top-level semicolon with _use_statement before applying REEXPORT
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: statement, end = _use_statement(lines, index)
+      - symbol: extern C and generic helper guard
+        kind: predicate
+        resolves_to: source
+        resolution: HELPER_FN allows an optional extern C qualifier and generic parameter list before the parameter list
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "`extern` functions whether or not an ABI string is written, an optional"
+  - id: record-claim-guards-and-claude-qualifier
+    trigger: a record claim has two conjuncts and quotes one guard, or a reader checks the CLAUDE.md qualifier rule against the linter
+    rule: each record claim quotes the guard it is about, or is split into one claim per guard; the CLAUDE.md round-four rule names TIME_METHOD and the receiver and method qualifiers
+    scope: CLAUDE.md review-protocol rules
+    symbols:
+      - symbol: record per-guard quotes
+        kind: predicate
+        resolves_to: decision
+        resolution: the round-3 guard claims are split so the one-line trait claim quotes its reset guard and the one-line helper claim quotes its body guard
+        authority: docs/05-process/fix-protocol.md
+        authority_quote: A record claim that names two guards is split into one claim per guard.
+      - symbol: CLAUDE.md TIME_METHOD qualifier
+        kind: predicate
+        resolves_to: source
+        resolution: the round-four CLAUDE.md bullet names TIME_METHOD with the receiver and method qualifier forms from the regex
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "# `&'a mut self` and returning `u64`, `i64`, `u32`, `i32` or `Option<u64>`."
+  - id: raw-and-multiline-literal-stripping
+    trigger: a raw string contains an embedded quote and a brace, or a raw or ordinary string body spans lines and contains SystemTime::now text
+    rule: all three rules run on lines where raw strings and ordinary multi-line strings are blanked, so braces and clock text inside them are not code
+    scope: What is deliberately not gated
+    symbols:
+      - symbol: raw string literals blanked
+        kind: predicate
+        resolves_to: source
+        resolution: _code_lines tracks raw string hash delimiters for r, br and cr forms across lines and blanks their contents until the matching quote and hashes
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: raw string literals (`r"..."`, `r#"..."#` and the `br`/`cr` forms)
+      - symbol: multi-line ordinary strings blanked
+        kind: predicate
+        resolves_to: source
+        resolution: _code_lines carries an in_string state across lines, blanking an ordinary string body until its closing quote
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: ordinary string literals are blanked including multi-line bodies
+  - id: balanced-generics-and-angle-recovery
+    trigger: a method or helper has a nested generic list, an arrow bound or a const-generic brace; a where clause has a shift or a const-generic expression has a comparison; a method header starts on the trait declaration line
+    rule: generic parameter lists are balanced before the guards match; top-level brace and semicolon detection tracks angles only at paren/bracket depth zero, ignores shifts and skips const-generic brace expressions; a method header may start on the trait declaration line
+    scope: What is deliberately not gated
+    symbols:
+      - symbol: balanced generic removal
+        kind: predicate
+        resolves_to: source
+        resolution: _drop_generics balances angles, skips arrow bounds and const-generic brace expressions and removes the list before TIME_METHOD and HELPER_FN match
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: '"""Remove a balanced generic parameter list after a fn name.'
+      - symbol: angle-aware top-level scan
+        kind: predicate
+        resolves_to: source
+        resolution: _top_level_targets tracks angles only at paren/bracket depth zero, treats << at angle zero as a shift, skips const-generic brace expressions and ignores ->
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: '"""Return indices of target chars at paren, bracket and angle depth zero.'
+      - symbol: inline trait method header
+        kind: predicate
+        resolves_to: source
+        resolution: the Rule 1 declaration branch joins the remainder of the trait declaration line after its opening brace with the following lines and matches every top-level method header on it
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: brace_index = _top_level_targets(code, "{")[0]
+  - id: same-line-cfg-test-and-guard-forms
+    trigger: a cfg(test) mod block puts the attribute on the mod line; a re-export is pub(crate) use; a helper has a same-line attribute or is a bare extern fn
+    rule: Rule 3 skips a cfg(test) mod block in either attribute layout; Rule 2 accepts any visibility restriction; the guards accept same-line attributes and extern functions with or without an ABI string
+    scope: What is deliberately not gated
+    symbols:
+      - symbol: same-line cfg(test) mod skip
+        kind: predicate
+        resolves_to: source
+        resolution: "the test_lines builder reads any text after #[cfg(test)] on the same line and accepts a mod block opening on that line"
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: after = stripped[len("#[cfg(test)]") :].strip()
+      - symbol: visibility-restricted re-export
+        kind: predicate
+        resolves_to: source
+        resolution: Rule 2 and REEXPORT accept pub followed by an optional visibility restriction before use
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "`pub use` statement (with any visibility restriction, such as"
+      - symbol: attributes and extern forms
+        kind: predicate
+        resolves_to: source
+        resolution: TIME_METHOD, FN_START and HELPER_FN allow a leading attribute, and HELPER_FN allows extern with an optional ABI string
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "`extern` functions whether or not an ABI string is written, an optional"
+  - id: record-split-claims-and-derivation-output
+    trigger: a reader checks that each record claim quotes one guard and that derivation_output lists the linter script
+    rule: a record claim names one guard and quotes it; derivation_output lists every location the derivation yielded, including non-member locations named in non_members
+    scope: CLAUDE.md review-protocol rules
+    symbols:
+      - symbol: record claim names one guard
+        kind: predicate
+        resolves_to: decision
+        resolution: the claims about method header joining, one-line trait detection, receiver matching, one-line helper skipping and free-function matching each name one guard and quote it
+        authority: docs/05-process/fix-protocol.md
+        authority_quote: A record claim names one guard, and `derivation_output` lists every location the derivation yielded.
+      - symbol: derivation output lists the script
+        kind: predicate
+        resolves_to: decision
+        resolution: closure.derivation_output lists scripts/lint-parallel-clock.py beside the member locations, matching its non_members entry
+        authority: docs/05-process/fix-protocol.md
+        authority_quote: A record claim names one guard, and `derivation_output` lists every location the derivation yielded.
+  - id: fix-protocol-summary-and-reference
+    trigger: a reader checks whether CLAUDE.md is instruction-sized and general, and where the detailed fix-protocol reference and history live
+    rule: CLAUDE.md carries the short behavioral procedure, quote anchors are evidence not a store, and docs/05-process/fix-protocol.md holds the field reference, lens protocol, limits pointer and archived history
+    scope: Fix-protocol review rules
+    symbols:
+      - symbol: CLAUDE.md protocol pointer
+        kind: predicate
+        resolves_to: decision
+        resolution: CLAUDE.md keeps the trigger, commands, ten-step procedure, general behavioral rules and stop-growing-the-author-side sentence, and points to docs/05-process/fix-protocol.md for the reference and history
+        authority: CLAUDE.md
+        authority_quote: Full field reference, the independent-lens brief, the validator's limits
+      - symbol: dedicated reference document
+        kind: predicate
+        resolves_to: decision
+        resolution: docs/05-process/fix-protocol.md holds the record field table, procedure, independent lens protocol, KNOWN_LIMITS pointer and the archived round-by-round rationale
+        authority: docs/05-process/fix-protocol.md
+        authority_quote: This document holds the full record reference, the independent-review protocol, the validator's limits and
+  - id: round-seven-guard-combinations-and-later-lines
+    trigger: a helper declaration carries pub or extern with a wrapped generic list; a method header starts on a later trait-brace line; a cfg(test) mod puts its brace on a later line; a char literal escapes a quote
+    rule: Rule 3 joins the declaration head and removes a balanced generic list from a head carrying visibility or extern; Rule 1 scans a method starting on the line that opens the trait body; Rule 3 skips a cfg(test) mod whose opening brace is on a later line; escaped quote char literals keep one closing quote
+    scope: What is deliberately not gated
+    symbols:
+      - symbol: joined helper head with qualifiers
+        kind: predicate
+        resolves_to: source
+        resolution: _header_span joins the head across lines, _drop_generics admits pub and extern before removing the generic list, and the Rule 3 loop matches HELPER_FN against it
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: The declaration head may carry visibility and `extern` qualifiers, so
+      - symbol: later trait-brace line method header
+        kind: predicate
+        resolves_to: source
+        resolution: the later-brace branch of Rule 1 checks the remainder after the opening brace with FN_START and _signature_text
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: matched, and a method header may start on the line that opens the trait
+      - symbol: cfg(test) mod opening brace on a later line
+        kind: predicate
+        resolves_to: source
+        resolution: _mod_body_line finds the opening brace on the mod line or a later line and the test_lines span starts at the mod line
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: is on its own line or on the `mod` line, and whether the opening brace is
+      - symbol: escaped quote char literal
+        kind: predicate
+        resolves_to: source
+        resolution: the char escape scan starts at i + 3 so the escaped quote character is content and the closing quote ends the literal
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "# closing quote starts no earlier than `i + 3`; an"
+  - id: round-eight-precision-edges
+    trigger: a helper reads the clock on its opening brace line; a long escaped unicode char literal precedes code; a trait puts its brace on a later line with a one-line body; a pub/use re-export splits across two lines
+    rule: Rule 3 searches body text after the opening brace on its line, scans a helper with a long escaped char literal blanked, Rule 1 scans a later-brace one-line trait method, and Rule 2 joins a pub/use prefix split across two lines
+    scope: What is deliberately not gated
+    symbols:
+      - symbol: opening-line body remainder
+        kind: predicate
+        resolves_to: source
+        resolution: the Rule 3 body scan appends text after the opening brace on head_end unless the body is one-line
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "# Body text after the opening brace on that line is part of"
+      - symbol: escaped char literal scan window
+        kind: predicate
+        resolves_to: source
+        resolution: the char-literal escape scan runs from i+3 to the closing quote with no length cap
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "Scan to the closing quote with no length cap: a valid"
+      - symbol: later-brace one-line trait method
+        kind: predicate
+        resolves_to: source
+        resolution: the later-brace branch checks the remainder after the brace before resetting on a same-line close
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: matched, and a method header may start on the line that opens the trait
+      - symbol: pub/use split prefix
+        kind: predicate
+        resolves_to: source
+        resolution: _is_pub_use_start accepts a line holding only pub or pub(...) when the next non-empty line starts with use
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "`pub` or `pub(...)` may share a line with `use` or sit on the line"
+  - id: round-nine-multi-method-and-wording
+    trigger: a trait opening-brace line declares a non-clock method before the clock method on the same line; a one-line helper body opens on a later line than its declaration start; a record claim and the protocol wording are checked for single-guard and scope agreement
+    rule: Rule 1 matches every top-level method header on a trait body line, not only the first; a one-line body is one whose top-level brace closes on its opening line; the literal escape rule is scoped to the char-literal scanner; a two-guard claim is split into one claim per guard in both CLAUDE.md and fix-protocol.md
+    scope: What is deliberately not gated
+    symbols:
+      - symbol: every method header on a trait body line
+        kind: predicate
+        resolves_to: source
+        resolution: _trait_clock_method scans every fn at brace, paren and bracket depth zero in the body fragment and matches each joined signature
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: Every `fn` at brace, paren and bracket depth zero is considered, so a
+      - symbol: one-line helper opening line
+        kind: predicate
+        resolves_to: source
+        resolution: _one_line_body is called with lines[head_end], the line that opens the body, not the declaration start line
+        authority: scripts/lint-parallel-clock.py
+        authority_quote: "# A one-line body closes on its opening line: it is not"
+      - symbol: scoped literal escape rule
+        kind: predicate
+        resolves_to: decision
+        resolution: the round-eight protocol rule names the char-literal escape scan rather than every scan window
+        authority: docs/05-process/fix-protocol.md
+        authority_quote: A literal escape scan is not bounded by an arbitrary constant.
+      - symbol: two-guard claim split rule
+        kind: predicate
+        resolves_to: decision
+        resolution: CLAUDE.md and fix-protocol.md both require a two-guard claim to be split into one claim per guard
+        authority: docs/05-process/fix-protocol.md
+        authority_quote: A record claim that names two guards is split into one claim per guard.
+closure:
+  universe: Every section of RFC-0980 from Status through Related Use Cases that states or consumes a claim the round-1 through round-9 findings correct, plus the fix-protocol review rules and the linter guard the rounds add or correct.
+  derivation: Read the document from top through the end with its heading list; for each round-1 through round-9 finding grepped its claim, symbol, crate path, count, table heading, template form, linter regex, guard and protocol rule across the document and against the tree and BLUEPRINT; every hit whose text stated a finding or needed reconciliation became a swept site. The fix-protocol review rules were also checked in CLAUDE.md and, after the protocol split, in docs/05-process/fix-protocol.md.
+  result: 37 members, all RFC-0980 sections the sweep reached, and three non-member locations, the fix-protocol review rules in docs/05-process/fix-protocol.md, the CLAUDE.md fix protocol summary and scripts/lint-parallel-clock.py, outside the RFC-0980 section population.
+  count: 37
+  members:
+    - rfcs/draft/networking/0980-canonical-time-home.md §Status
+    - rfcs/draft/networking/0980-canonical-time-home.md §Summary
+    - rfcs/draft/networking/0980-canonical-time-home.md §Dependencies
+    - rfcs/draft/networking/0980-canonical-time-home.md §Design Goals
+    - rfcs/draft/networking/0980-canonical-time-home.md §Motivation
+    - rfcs/draft/networking/0980-canonical-time-home.md §Roles and Authorities
+    - rfcs/draft/networking/0980-canonical-time-home.md §Wall-clock observation
+    - rfcs/draft/networking/0980-canonical-time-home.md §Epoch and finality vocabulary
+    - rfcs/draft/networking/0980-canonical-time-home.md §Calendar arithmetic
+    - rfcs/draft/networking/0980-canonical-time-home.md §What is deliberately not gated
+    - rfcs/draft/networking/0980-canonical-time-home.md §Lifecycle Requirements
+    - rfcs/draft/networking/0980-canonical-time-home.md §Determinism Requirements
+    - rfcs/draft/networking/0980-canonical-time-home.md §RFC-0008 Execution Class Mapping
+    - rfcs/draft/networking/0980-canonical-time-home.md §Error Handling
+    - rfcs/draft/networking/0980-canonical-time-home.md §Performance Targets
+    - rfcs/draft/networking/0980-canonical-time-home.md §Implicit Assumptions Audit
+    - rfcs/draft/networking/0980-canonical-time-home.md §Security Considerations
+    - rfcs/draft/networking/0980-canonical-time-home.md §Adversary Analysis
+    - rfcs/draft/networking/0980-canonical-time-home.md §Compatibility
+    - rfcs/draft/networking/0980-canonical-time-home.md §Alternatives Considered
+    - rfcs/draft/networking/0980-canonical-time-home.md §Test Vectors
+    - rfcs/draft/networking/0980-canonical-time-home.md §Implementation Phases
+    - rfcs/draft/networking/0980-canonical-time-home.md §Key Files to Modify
+    - rfcs/draft/networking/0980-canonical-time-home.md §Future Work
+    - rfcs/draft/networking/0980-canonical-time-home.md §Rationale
+    - rfcs/draft/networking/0980-canonical-time-home.md §Round-1 Findings and Disposition
+    - rfcs/draft/networking/0980-canonical-time-home.md §Round-2 Findings and Disposition
+    - rfcs/draft/networking/0980-canonical-time-home.md §Round-3 Findings and Disposition
+    - rfcs/draft/networking/0980-canonical-time-home.md §Round-4 Findings and Disposition
+    - rfcs/draft/networking/0980-canonical-time-home.md §Version History
+    - rfcs/draft/networking/0980-canonical-time-home.md §Related RFCs
+    - rfcs/draft/networking/0980-canonical-time-home.md §Related Use Cases
+    - rfcs/draft/networking/0980-canonical-time-home.md §Round-5 Findings and Disposition
+    - rfcs/draft/networking/0980-canonical-time-home.md §Round-6 Findings and Disposition
+    - rfcs/draft/networking/0980-canonical-time-home.md §Round-7 Findings and Disposition
+    - rfcs/draft/networking/0980-canonical-time-home.md §Round-8 Findings and Disposition
+    - rfcs/draft/networking/0980-canonical-time-home.md §Round-9 Findings and Disposition
+  derivation_output:
+    - rfcs/draft/networking/0980-canonical-time-home.md §Status
+    - rfcs/draft/networking/0980-canonical-time-home.md §Summary
+    - rfcs/draft/networking/0980-canonical-time-home.md §Dependencies
+    - rfcs/draft/networking/0980-canonical-time-home.md §Design Goals
+    - rfcs/draft/networking/0980-canonical-time-home.md §Motivation
+    - rfcs/draft/networking/0980-canonical-time-home.md §Roles and Authorities
+    - rfcs/draft/networking/0980-canonical-time-home.md §Wall-clock observation
+    - rfcs/draft/networking/0980-canonical-time-home.md §Epoch and finality vocabulary
+    - rfcs/draft/networking/0980-canonical-time-home.md §Calendar arithmetic
+    - rfcs/draft/networking/0980-canonical-time-home.md §What is deliberately not gated
+    - rfcs/draft/networking/0980-canonical-time-home.md §Lifecycle Requirements
+    - rfcs/draft/networking/0980-canonical-time-home.md §Determinism Requirements
+    - rfcs/draft/networking/0980-canonical-time-home.md §RFC-0008 Execution Class Mapping
+    - rfcs/draft/networking/0980-canonical-time-home.md §Error Handling
+    - rfcs/draft/networking/0980-canonical-time-home.md §Performance Targets
+    - rfcs/draft/networking/0980-canonical-time-home.md §Implicit Assumptions Audit
+    - rfcs/draft/networking/0980-canonical-time-home.md §Security Considerations
+    - rfcs/draft/networking/0980-canonical-time-home.md §Adversary Analysis
+    - rfcs/draft/networking/0980-canonical-time-home.md §Compatibility
+    - rfcs/draft/networking/0980-canonical-time-home.md §Alternatives Considered
+    - rfcs/draft/networking/0980-canonical-time-home.md §Test Vectors
+    - rfcs/draft/networking/0980-canonical-time-home.md §Implementation Phases
+    - rfcs/draft/networking/0980-canonical-time-home.md §Key Files to Modify
+    - rfcs/draft/networking/0980-canonical-time-home.md §Future Work
+    - rfcs/draft/networking/0980-canonical-time-home.md §Rationale
+    - rfcs/draft/networking/0980-canonical-time-home.md §Round-1 Findings and Disposition
+    - rfcs/draft/networking/0980-canonical-time-home.md §Round-2 Findings and Disposition
+    - rfcs/draft/networking/0980-canonical-time-home.md §Round-3 Findings and Disposition
+    - rfcs/draft/networking/0980-canonical-time-home.md §Round-4 Findings and Disposition
+    - rfcs/draft/networking/0980-canonical-time-home.md §Version History
+    - rfcs/draft/networking/0980-canonical-time-home.md §Related RFCs
+    - rfcs/draft/networking/0980-canonical-time-home.md §Related Use Cases
+    - docs/05-process/fix-protocol.md RFC-0980 review rules
+    - rfcs/draft/networking/0980-canonical-time-home.md §Round-5 Findings and Disposition
+    - rfcs/draft/networking/0980-canonical-time-home.md §Round-6 Findings and Disposition
+    - scripts/lint-parallel-clock.py
+    - CLAUDE.md fix protocol section
+    - rfcs/draft/networking/0980-canonical-time-home.md §Round-7 Findings and Disposition
+    - rfcs/draft/networking/0980-canonical-time-home.md §Round-8 Findings and Disposition
+    - rfcs/draft/networking/0980-canonical-time-home.md §Round-9 Findings and Disposition
+  non_members:
+    - location: docs/05-process/fix-protocol.md RFC-0980 review rules
+      reason: the review rules the rounds added moved from CLAUDE.md to the dedicated fix-protocol document and are outside the RFC-0980 section population
+    - location: CLAUDE.md fix protocol section
+      reason: CLAUDE.md was condensed to the short behavioral protocol and pointer; it is a record document and swept site but outside the RFC-0980 section population
+    - location: scripts/lint-parallel-clock.py
+      reason: the linter script is edited to correct the Rule 1 and Rule 2 and Rule 3 guards, receiver and qualifier matching and its docstring, and is a record document, but it is outside the RFC-0980 section population
+  layers_note: The RFC defines substrate vocabulary and contract prose; the edits change no executable implementation layer and add no stateful actor, so no layer table is named.
+claims:
+  - claim: BeforeEvaluator admits a zero timestamp for a Before caveat
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: crates/octo-cap-macaroon/src/caveat/evaluator.rs
+    authority_quote: // `Before` carries seconds; the clock speaks milliseconds.
+    document_quote: every deadline; the tree's `BeforeEvaluator` and the `NotAfter` form of
+    measurement: read BeforeEvaluator::evaluate and compared its unix_millis comparison with the fail-soft contract
+  - claim: TimeBounds::admit admits a zero timestamp for NotAfter
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: crates/octo-cap-macaroon/src/caveat/mod.rs
+    authority_quote: Self::NotAfter { deadline_unix } if now_unix > deadline_unix => {
+    document_quote: "`TimeBounds::admit` admit at zero, while `NotBefore` and `Range` refuse a zero"
+    measurement: read the NotAfter arm of TimeBounds::admit and its callers
+  - claim: octo-adapter-whatsapp now_mono_ns consumes unix_nanos
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: crates/octo-adapter-whatsapp/src/events.rs
+    authority_quote: // Wall-clock read delegated to the canonical clock.
+    document_quote: "helpers that read sub-millisecond time: `octo-adapter-whatsapp`'s `now_mono_ns`"
+    measurement: grepped unix_nanos across crates and found the octo-adapter-whatsapp helper
+  - claim: octo-matrix-onboard format_rfc3339_now consumes unix_nanos
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: crates/octo-matrix-onboard/src/logging.rs
+    authority_quote: let total_nanos = octo_time::wall::SystemClock.unix_nanos();
+    document_quote: and `octo-matrix-onboard`'s `format_rfc3339_now`. It **saturates** rather than
+    measurement: grepped unix_nanos across crates and found the octo-matrix-onboard helper
+  - claim: Rule 2 of the parallel-clock gate joins a pub use statement across lines
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: statement, end = _use_statement(lines, index)
+    document_quote: joined across lines through its top-level `;` — whose path does not name
+    measurement: read _use_statement and the Rule 2 loop
+  - claim: Rule 2 fires only when the re-export path does not name octo_time
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: "if match and not CANONICAL_SOURCE.search(match.group(1)):"
+    document_quote: "`octo_time`; a direct `pub use octo_time::wall::WallClock;` is not a"
+    measurement: read the REEXPORT and CANONICAL_SOURCE guards
+  - claim: octo-coordinator-types is shared Layer B substrate that octo-network depends on
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: crates/octo-network/Cargo.toml
+    authority_quote: octo-coordinator-types = { path = "../octo-coordinator-types" }
+    document_quote: shared Layer B substrate that `octo-network` depends on
+    measurement: read the two Cargo manifests and the coordinator types package description
+  - claim: the RFC has no stateful actors and all its operations are Class C
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: RFC-0980 §Lifecycle Requirements
+    authority_quote: No stateful actors in this RFC.
+    document_quote: No stateful actors in this RFC.
+    measurement: read the new Lifecycle and Execution Class Mapping sections against docs/BLUEPRINT.md
+  - claim: the three hand-rolled traits shared one single-method wall-clock shape rather than being identical
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: RFC-0980 §Motivation
+    authority_quote: The three traits shared the same single-method wall-clock shape
+    document_quote: The three traits shared the same single-method wall-clock shape
+    measurement: read the old trait declarations in the tree history and the rewording in Motivation and Alternatives
+  - claim: Rule 1 matches a fixed time-query method name list
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: '# A method that reads as "what time is it now", taking a receiver of the'
+    document_quote: whose name matches the time-query list (`now`, `now_unix`,
+    measurement: read the TIME_METHOD regular expression name list and compared it with the RFC time-query list
+  - claim: Rule 1 matches an integer or Option<u64> return type
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: "# `&'a mut self` and returning `u64`, `i64`, `u32`, `i32` or `Option<u64>`."
+    document_quote: is `u64`, `i64`, `u32`, `i32` or `Option<u64>` (spaces and a generic
+    measurement: read the TIME_METHOD return-type group against the RFC return-type sentence
+  - claim: Rule 3 matches a fixed helper name list
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: "# called `now_unix`, `epoch_millis` or `unix_secs_now` that reads the clock"
+    document_quote: matches the time-query helper list
+    measurement: read HELPER_FN and compared its name list with the RFC
+  - claim: Rule 3 matches a helper whose body reads SystemTime::now()
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: lines contain `SystemTime::now()`. The declaration head is scanned
+    document_quote: "`SystemTime::now()`. The declaration head is scanned across lines to its"
+    measurement: read OS_CLOCK and the body search in the Rule 3 loop
+  - claim: octo-reputation migrations calls try_unix_millis
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: crates/octo-reputation/src/migrations.rs
+    authority_quote: fail-soft by default; `try_unix_millis` is the refusing form and
+    document_quote: The consumer must actually use the refusing form; two tree helpers do
+    measurement: grepped try_unix_millis across crates and found the octo-reputation migrations call site
+  - claim: octo-matrix-onboard logging calls try_unix_millis
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: crates/octo-matrix-onboard/src/logging.rs
+    authority_quote: // The read comes from the canonical clock. Its refusing form is what
+    document_quote: The consumer must actually use the refusing form; two tree helpers do
+    measurement: grepped try_unix_millis across crates and found the octo-matrix-onboard logging call site
+  - claim: TimeBounds::admit admits zero for NotAfter
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: crates/octo-cap-macaroon/src/caveat/mod.rs
+    authority_quote: Self::NotAfter { deadline_unix } if now_unix > deadline_unix => {
+    document_quote: "`TimeBounds::admit` admit at zero, while `NotBefore` and `Range` refuse a zero"
+    measurement: read the NotAfter arm of TimeBounds::admit
+  - claim: TimeBounds::admit refuses zero for NotBefore when its lower bound is positive
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: crates/octo-cap-macaroon/src/caveat/mod.rs
+    authority_quote: Self::NotBefore { not_before_unix } if now_unix < not_before_unix => {
+    document_quote: "`TimeBounds::admit` admit at zero, while `NotBefore` and `Range` refuse a zero"
+    measurement: read the NotBefore arm of TimeBounds::admit
+  - claim: TimeBounds::admit refuses zero for Range when its lower bound is positive
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: crates/octo-cap-macaroon/src/caveat/mod.rs
+    authority_quote: if now_unix < valid_after_unix {
+    document_quote: "`TimeBounds::admit` admit at zero, while `NotBefore` and `Range` refuse a zero"
+    measurement: read the Range arm of TimeBounds::admit
+  - claim: Dependencies carries the template Requires and Optional headings
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: RFC-0980 §Dependencies
+    authority_quote: "**Requires:** None. `octo-time` is substrate: it depends on nothing above it,"
+    document_quote: "**Requires:** None. `octo-time` is substrate: it depends on nothing above it,"
+    measurement: compared Dependencies with the BLUEPRINT template headings
+  - claim: Key Files is the template File and Change table
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: RFC-0980 §Key Files to Modify
+    authority_quote: "| `crates/octo-time/src/wall.rs`     | the `WallClock` contract                           |"
+    document_quote: "| `crates/octo-time/src/wall.rs`     | the `WallClock` contract                           |"
+    measurement: compared Key Files with the BLUEPRINT File and Change table columns
+  - claim: Roles states the out-of-scope roles required by the template
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: RFC-0980 §Roles and Authorities
+    authority_quote: "**Out-of-scope roles.** This RFC grants no authority to a human or automated"
+    document_quote: "**Out-of-scope roles.** This RFC grants no authority to a human or automated"
+    measurement: compared the Roles section with the BLUEPRINT out-of-scope roles requirement
+  - claim: The ACCEPTED RISK row carries the closure deadline date 2027-03-31
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: RFC-0980 §Implicit Assumptions Audit
+    authority_quote: "closure deadline: 2027-03-31, by which every time gate must reject zero or use the refusing form"
+    document_quote: "closure deadline: 2027-03-31, by which every time gate must reject zero or use the refusing form"
+    measurement: read the ACCEPTED RISK row against the BLUEPRINT deadline guidance
+  - claim: Test Vectors separates the rule capability from the clean tree run
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: RFC-0980 §Test Vectors
+    authority_quote: and the tree run exits clean with an empty baseline.
+    document_quote: and the tree run exits clean with an empty baseline.
+    measurement: read the Test Vectors section against the gate run behavior
+  - claim: Motivation says the enforced rules live in the linter docstring and comments
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: RFC-0980 §Motivation
+    authority_quote: the enforced rules in a linter's docstring and comments
+    document_quote: the enforced rules in a linter's docstring and comments
+    measurement: read Motivation against the linter docstring and comments
+  - claim: "the fix-protocol review rules state: the quote verifier collapses the document's whitespace before stripping emphasis pairs, so a verbatim quote with a bare asterisk can verify absent"
+    document: docs/05-process/fix-protocol.md
+    authority: scripts/fix-protocol.py
+    authority_quote: s = re.sub(r"\*(.+?)\*", r"\1", s)
+    document_quote: The quote verifier collapses the document's whitespace before stripping balanced emphasis pairs
+    measurement: read _normalise in scripts/fix-protocol.py and observed a verbatim quote containing current_unix* reported absent by verify-quotes
+  - claim: Rule 1's return-type guard matches Option<u64> after the linter regex boundary is fixed
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: "# `&'a mut self` and returning `u64`, `i64`, `u32`, `i32` or `Option<u64>`."
+    document_quote: return type is `u64`, `i64`, `u32`, `i32` or `Option<u64>` (spaces and a
+    measurement: ran TIME_METHOD on a fixture trait declaring try_unix_millis(&self) -> Option<u64> and observed the linter report it after the boundary fix; the tree run stays clean
+  - claim: Rule 1 joins each method header across lines before applying TIME_METHOD
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: '"""Join a fn header across lines up to its first top-level `{` or `;`."""'
+    document_quote: The method header is joined across lines
+    measurement: read _signature and the Rule 1 loop and ran fixtures with a multi-line header, a header starting on the trait declaration line and a lifetime receiver; the method fixtures are reported
+  - claim: Rule 3 matches free functions and impl methods
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: "# Rule 3. A free function or impl method whose NAME says it answers"
+    document_quote: free function or impl method (including `async`, `const`, `unsafe` and
+    measurement: ran an impl method fixture and read the Rule 3 loop over every line
+  - claim: only Rule 3 skips cfg(test) module bodies in both attribute layouts while Rules 1 and 2 still scan them
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: "if index in test_lines:"
+    document_quote: line), while Rules 1 and 2 still scan them. It deliberately
+    measurement: read the three scan loops and ran a fixture with a trait and a re-export inside a cfg(test) block
+  - claim: the fix-protocol review rules qualify TimeBounds::admit to the NotAfter form
+    document: docs/05-process/fix-protocol.md
+    authority: crates/octo-cap-macaroon/src/caveat/mod.rs
+    authority_quote: Self::NotAfter { deadline_unix } if now_unix > deadline_unix => {
+    document_quote: the `NotAfter` form of `TimeBounds::admit` compare `now <= deadline`
+    measurement: compared the CLAUDE.md round-one bullets with the TimeBounds::admit arms
+  - claim: the fix-protocol review rules assign the cfg(test) exemption to Rule 3 only
+    document: docs/05-process/fix-protocol.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: "if index in test_lines:"
+    document_quote: only Rule 3 skips lines inside `#[cfg(test)] mod` blocks
+    measurement: compared the CLAUDE.md round-three bullets with the Rule 3 loop
+  - claim: the linter docstring reports three rules measured rather than asserted
+    document: scripts/lint-parallel-clock.py
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: reports three things, and all three are measured rather than asserted.
+    document_quote: reports three things, and all three are measured rather than asserted.
+    measurement: read the docstring items against the three scan loops
+  - claim: the linter docstring reports the shared single-method trait shape
+    document: scripts/lint-parallel-clock.py
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: three shared the same single-method wall-clock shape (their names and
+    document_quote: three shared the same single-method wall-clock shape (their names and
+    measurement: read the docstring trait history against the old trait declarations
+  - claim: a one-line helper is a top-level brace whose matching close is on its opening line and does not spill into following lines
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: "# A one-line body closes on its opening line: it is not"
+    document_quote: does not spill into the next function, so a one-line helper is not
+    measurement: read _one_line_body and the Rule 3 loop and ran fixtures with a one-line body, a comment brace and a const-generic brace on the opening line; the helpers are reported and a following function is not misattributed
+  - claim: TIME_METHOD matches self, mut self, &self, &mut self and lifetime receiver forms
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: "# `&'a mut self` and returning `u64`, `i64`, `u32`, `i32` or `Option<u64>`."
+    document_quote: taking a receiver of the form `self`, `mut self`, `&self`,
+    measurement: ran fixture roots with by-value self, &self, mut self, &mut self and &'a mut self receivers
+  - claim: Rule 1 matches an unsafe trait
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: "Detected by shape, not by name: a trait (including `unsafe trait`)"
+    document_quote: a trait (including an `unsafe trait`) outside `octo-time` that declares a
+    measurement: ran a fixture with an unsafe trait declaring an Option<u64> wall-clock method
+  - claim: Rule 1 matches async, const and unsafe methods
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: declaring a parameterless method (including `async`, `const` and
+    document_quote: parameterless method (including `async`, `const` and `unsafe` methods, an
+    measurement: ran fixture roots with async, const and unsafe methods and read the qualifier group in TIME_METHOD and FN_START
+  - claim: Rule 3 matches async, const and unsafe functions
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: function or impl method (including `async`, `const`, `unsafe` and
+    document_quote: free function or impl method (including `async`, `const`, `unsafe` and
+    measurement: ran an async impl method and a const function fixture and read the qualifier group in HELPER_FN
+  - claim: the linter docstring and TIME_METHOD comment list u64, i64, u32, i32 or Option<u64>
+    document: scripts/lint-parallel-clock.py
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: reads as "the time now" and whose return type is `u64`, `i64`,
+    document_quote: "# `&'a mut self` and returning `u64`, `i64`, `u32`, `i32` or `Option<u64>`."
+    measurement: read both text blocks against the TIME_METHOD return-type group
+  - claim: the fix-protocol round-four rules state that an edge-case claim is tested with a following construct
+    document: docs/05-process/fix-protocol.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: "# A one-line trait declaration is not scanned, and it"
+    document_quote: An edge-case claim is tested with a following construct, not only in isolation.
+    measurement: checked the new protocol rules against the round-4 fixtures
+  - claim: Rule 1 tracks the trait body by brace depth so a default method's closing brace does not end the trait
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: trait_depth += code.count("{") - code.count("}")
+    document_quote: by brace depth from its declaration, so a `}` that closes a default method
+    measurement: read the Rule 1 loop and ran a fixture with a two-line default method before fn unix_millis; the trait is reported
+  - claim: Rule 1 treats a trait declaration with a top-level brace closing on the same line as a one-line trait and does not leave it open
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: "if _top_level_brace(code) and delta <= 0:"
+    document_quote: trait open for later lines;
+    measurement: ran fixtures with a one-line trait followed by an impl method and a trait declaration with a comment or block-comment brace followed by a clock method; the first is not reported and the second is
+  - claim: all three rules strip comments and literal contents before matching
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: '"""Strip comments and literal contents from `lines`, keeping one per line.'
+    document_quote: Before the three rules run, comments and literal contents are stripped from
+    measurement: read _code_lines and the scan entry; ran fixtures with SystemTime::now text inside comments and strings, and with a parenthesis inside a comment; the tree run stays clean
+  - claim: a declaration head is scanned on stripped lines to its first top-level brace or semicolon with no line cap and a head reaching neither is body-less
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: The declaration head is scanned across lines to its first top-level `{`
+    document_quote: The declaration head is scanned across lines to its
+    measurement: read _declaration_kind and ran fixtures with an unbalanced parenthesis in a comment, a const-generic brace, and a body-less declaration followed by a clock-reading function; no false body or spill occurs
+  - claim: a one-line body is a top-level brace whose matching close is on the same line after stripping
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: '"""True when a top-level `{` on `code` closes on that same line."""'
+    document_quote: top-level `{` whose matching `}` is on the same line) does not spill into
+    measurement: read _one_line_body and ran fixtures with a comment brace, a const-generic brace and a real one-line body before a clock-reading function
+  - claim: Rule 1 joins a method header across lines before matching the receiver and return type
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: '"""Join a fn header across lines up to its first top-level `{` or `;`."""'
+    document_quote: through its first top-level `{` or `;` and may start on the line that opens
+    measurement: read _signature and ran fixtures with a wrapped receiver, a wrapped return type, a trait inline opening and generic parameter lists; all are reported
+  - claim: Rule 2 joins a multi-line pub use statement through its top-level semicolon
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: statement, end = _use_statement(lines, index)
+    document_quote: joined across lines through its top-level `;` — whose path does not name
+    measurement: ran a fixture with a multi-line pub use of WallClock from another crate and a multi-line pub use from octo_time; only the first is reported
+  - claim: Rule 3 matches extern functions with or without an ABI string
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: "`extern` functions whether or not an ABI string is written, an optional"
+    document_quote: "`extern` functions whether or not an ABI string is written, an optional"
+    measurement: ran fixtures for pub extern C fn, unsafe extern C fn and bare extern fn; all are reported
+  - claim: Rule 3 matches an optional same-line attribute
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: same-line attribute and an optional balanced generic parameter list
+    document_quote: visibility qualifier such as `pub` or `pub(crate)`, an optional same-line
+    measurement: ran a helper fixture with a same-line attribute and read the attribute group in HELPER_FN
+  - claim: Rule 3 matches a generic parameter list
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: whose angles may nest and contain `->` bounds or const-generic brace
+    document_quote: nest and contain `->` bounds or const-generic brace expressions) whose name
+    measurement: ran a nested-generic helper fixture and read the comment describing the balanced generic list
+  - claim: the fix-protocol round-four qualifier rule includes TIME_METHOD and the receiver and method qualifiers
+    document: docs/05-process/fix-protocol.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: "# `&'a mut self` and returning `u64`, `i64`, `u32`, `i32` or `Option<u64>`."
+    document_quote: "`TIME_METHOD` admits `self`, `mut self`, `&self`, `&mut self`, `&'a self` and `&'a mut self` and the `async`/`unsafe`/`const` method qualifiers"
+    measurement: compared the CLAUDE.md round-four bullet with TIME_METHOD, TRAIT_DECL and HELPER_FN
+  - claim: the fix-protocol round-five rule states brace depth closes a body at its own depth
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: A brace that ends a body closes the enclosing block only at its own depth.
+    document_quote: A brace that ends a body closes the enclosing block only at its own depth.
+    measurement: read the round-five archived rule in docs/05-process/fix-protocol.md
+  - claim: the fix-protocol round-five rule states guards run on stripped lines
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: Guards run on comment- and literal-stripped lines.
+    document_quote: Guards run on comment- and literal-stripped lines.
+    measurement: read the round-five archived rule in docs/05-process/fix-protocol.md
+  - claim: the fix-protocol round-five rule states a one-line body is a matching top-level brace
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: A one-line body or trait is a top-level `{` whose matching `}` is on the same line.
+    document_quote: A one-line body or trait is a top-level `{` whose matching `}` is on the same line.
+    measurement: read the round-five archived rule in docs/05-process/fix-protocol.md
+  - claim: the fix-protocol round-five rule states a two-guard claim is split per guard
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: A record claim that names two guards is split into one claim per guard.
+    document_quote: A record claim that names two guards is split into one claim per guard.
+    measurement: read the round-five archived rule in docs/05-process/fix-protocol.md
+  - claim: Rule 1 matches a method header that starts on the trait declaration line
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: brace_index = _top_level_targets(code, "{")[0]
+    document_quote: the trait body, whether that is the declaration line or a later line
+    measurement: ran a fixture with pub trait T { fn now( on the declaration line and the receiver on following lines; the trait is reported
+  - claim: Rule 1 matches generic parameter lists, lifetime and mutable receiver forms and an optional trailing comma
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: "# form `self`, `mut self`, `&self`, `&mut self`, `&'a self` or"
+    document_quote: "`&mut self`, `&'a self` or `&'a mut self` (with an optional trailing"
+    measurement: read TIME_METHOD and the receiver comment and ran fixtures for self, mut self, &self, &mut self, &'a self, &'a mut self, nested generic lists and a trailing comma
+  - claim: Rule 3 does not search the declaration head
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: The declaration head is not searched; text after the opening brace on that
+    document_quote: the declaration head is not searched, while text after the
+    measurement: read the Rule 3 body loop and the declaration-head exclusion
+  - claim: Rule 3 scans up to 39 following lines after the body opening line
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: "for follow in lines[head_end + 1 : head_end + 40]:"
+    document_quote: the declaration's indentation or after 39 lines — contain
+    measurement: read the Rule 3 body loop; the span stops at head_end+40 and at a same-indent closing brace
+  - claim: raw string literals and ordinary multi-line string bodies are blanked before the rules run
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: raw string literals (`r"..."`, `r#"..."#` and the `br`/`cr` forms)
+    document_quote: raw string literals (`r"..."`, `r#"..."#` and the `br`/`cr` forms)
+    measurement: ran fixtures with a raw string containing an embedded quote and brace before a trait clock method, and with SystemTime::now text inside raw and ordinary multi-line strings; the trait is reported and the string-only helpers are not
+  - claim: generic parameter lists are balanced with nested angles, arrow bounds and const-generic braces before the guards match
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: '"""Remove a balanced generic parameter list after a fn name.'
+    document_quote: optional same-line attribute and an optional balanced generic parameter
+    measurement: ran fixtures with trait methods and helpers carrying Into<u64> and Fn() -> u64 bounds and a const-generic bound; all are reported
+  - claim: top-level brace detection ignores shifts and const-generic brace expressions
+    document: scripts/lint-parallel-clock.py
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: closures are tracked only at paren/bracket depth zero; `<<` at angle zero
+    document_quote: A brace inside an angle list (a const-generic argument such as
+    measurement: ran fixtures with 1 << 3 in a where clause and a comparison inside a const-generic return type
+  - claim: signature joining scans the full declaration head to its first top-level brace or semicolon
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: The header starts at `start` and is joined across lines through the first
+    document_quote: first top-level `{` or `;` and the balanced generic parameter list is
+    measurement: ran a fixture with a const-generic bound on a wrapped method header and a helper head wrapped across lines
+  - claim: Rule 2 matches visibility-restricted pub use re-exports
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: "`pub use` statement (with any visibility restriction, such as"
+    document_quote: statement — with any visibility restriction such as `pub(crate) use`,
+    measurement: ran a pub(crate) use fixture naming WallClock; it is reported
+  - claim: Rule 3 skips a same-line cfg(test) mod block
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: after = stripped[len("#[cfg(test)]") :].strip()
+    document_quote: line), while Rules 1 and 2 still scan them. It deliberately
+    measurement: ran a same-line cfg(test) mod fixture containing a clock-reading helper; it is skipped, and the own-line attribute form stays skipped
+  - claim: the fix-protocol round-six rule states a stripping claim names every literal form
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: A stripping claim names every literal form it strips.
+    document_quote: A stripping claim names every literal form it strips.
+    measurement: read the round-six archived rules in docs/05-process/fix-protocol.md
+  - claim: the fix-protocol round-six rule states a generic parameter list is balanced
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: A guard that says "an optional generic parameter list" must handle nested angles
+    document_quote: A guard that says "an optional generic parameter list" must handle nested angles
+    measurement: read the round-six archived rules in docs/05-process/fix-protocol.md
+  - claim: the fix-protocol round-six rule states angle brackets are not comparisons or shifts
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: Angle brackets are not comparisons or shifts.
+    document_quote: Angle brackets are not comparisons or shifts.
+    measurement: read the round-six archived rules in docs/05-process/fix-protocol.md
+  - claim: the fix-protocol round-six rule states a keyword guard admits the forms valid Rust takes
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: A keyword guard admits the forms the keyword takes in valid Rust.
+    document_quote: A keyword guard admits the forms the keyword takes in valid Rust.
+    measurement: read the round-six archived rules in docs/05-process/fix-protocol.md
+  - claim: the fix-protocol round-six rule states derivation_output lists every location
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: A record claim names one guard, and `derivation_output` lists every location the derivation yielded.
+    document_quote: A record claim names one guard, and `derivation_output` lists every location the derivation yielded.
+    measurement: read the round-six archived rules in docs/05-process/fix-protocol.md
+  - claim: CLAUDE.md carries the fix protocol as a short general behavioral procedure within the instruction budget
+    document: CLAUDE.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: CLAUDE.md carries the short protocol to follow.
+    document_quote: Add a general behavioral rule only when it changes what a future fix must do
+    measurement: read the CLAUDE.md fix protocol procedure and measured the file at 26506 bytes and 395 lines
+  - claim: CLAUDE.md points to docs/05-process/fix-protocol.md for the field reference, lens protocol, limits and history
+    document: CLAUDE.md
+    authority: CLAUDE.md
+    authority_quote: Full field reference, the independent-lens brief, the validator's limits
+    document_quote: Full field reference, the independent-lens brief, the validator's limits
+    measurement: read the pointer sentence in CLAUDE.md and checked docs/05-process/fix-protocol.md holds the reference, limits pointer and archived rationale
+  - claim: Rule 3 joins the declaration head across lines to its first top-level brace or semicolon
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: across lines to its first top-level `{` or `;` and the generic parameter
+    document_quote: first top-level `{` or `;` and the balanced generic parameter list is
+    measurement: read _header_span and the Rule 3 loop and ran fixtures with a generic list and a return type wrapped onto following lines
+  - claim: _drop_generics admits visibility and extern qualifiers before removing the generic list
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: The declaration head may carry visibility and `extern` qualifiers, so
+    document_quote: visibility qualifier such as `pub` or `pub(crate)`, an optional same-line
+    measurement: ran pub, pub(crate), pub extern C and extern C generic helper fixtures and read _FN_HEAD
+  - claim: Rule 1 matches a method header that starts on a later line opening the trait body
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: matched, and a method header may start on the line that opens the trait
+    document_quote: the trait body, whether that is the declaration line or a later line
+    measurement: ran a fixture with the trait opening brace on a later line and an inline method header on that brace line
+  - claim: Rule 3 skips a cfg(test) mod block whose opening brace is on a later line
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: is on its own line or on the `mod` line, and whether the opening brace is
+    document_quote: "`mod` line, and whether the opening brace is on the `mod` line or a later"
+    measurement: "ran a fixture with #[cfg(test)] then mod tests then the opening brace on the next line; the helper is skipped"
+  - claim: escaped quote char literals blank their content and keep the closing quote
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: "# closing quote starts no earlier than `i + 3`; an"
+    document_quote: contents of char literals are replaced by spaces while the quote characters of
+    measurement: imported _code_lines and checked that a line with an escaped quote char literal strips to one blanked literal
+  - claim: CLAUDE.md states the combined-qualifier rule for guards
+    document: CLAUDE.md
+    authority: CLAUDE.md
+    authority_quote: A guard is tested on the combinations it admits.
+    document_quote: exercise them combined and wrapped
+    measurement: read the new Behavioral rules bullet in CLAUDE.md
+  - claim: CLAUDE.md states the escaped-delimiter rule for literal strippers
+    document: CLAUDE.md
+    authority: CLAUDE.md
+    authority_quote: include escaped-delimiter literals when testing a literal stripper
+    document_quote: include escaped-delimiter literals when testing a literal stripper
+    measurement: read the new Behavioral rules bullet in CLAUDE.md
+  - claim: the fix-protocol round-seven rule states a guard is tested on its combinations
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: A guard is tested on the combinations it admits.
+    document_quote: A guard is tested on the combinations it admits.
+    measurement: read the round-seven archived rules in docs/05-process/fix-protocol.md
+  - claim: the fix-protocol round-seven rule states a later-line alternative is tested with a construct on that line
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: A later-line alternative is tested with a construct starting on that line.
+    document_quote: A later-line alternative is tested with a construct starting on that line.
+    measurement: read the round-seven archived rules in docs/05-process/fix-protocol.md
+  - claim: the fix-protocol round-seven rule states a literal stripper is tested with escaped-delimiter literals
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: A literal stripper is tested with escaped-delimiter literals.
+    document_quote: A literal stripper is tested with escaped-delimiter literals.
+    measurement: read the round-seven archived rules in docs/05-process/fix-protocol.md
+  - claim: escaped quote and long escaped char literals scan to their closing quote with no length cap
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: "Scan to the closing quote with no length cap: a valid"
+    document_quote: contents of char literals are replaced by spaces while the quote characters of
+    measurement: imported _code_lines and checked that escaped quote, escaped backslash and long unicode escape char literals strip to one blanked literal
+  - claim: Rule 3 searches text after the opening brace on its opening line
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: "# Body text after the opening brace on that line is part of"
+    document_quote: opening brace on that line is body and is searched unless the body is a
+    measurement: ran a fixture with SystemTime::now() on the opening brace line of a multi-line helper; it is reported
+  - claim: Rule 1 scans a later trait-brace line whose method and closing brace share the line
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: matched, and a method header may start on the line that opens the trait
+    document_quote: (including a later line that holds both the method header and the closing
+    measurement: ran a fixture with a trait declaration, then a later line holding the opening brace, the clock method and the closing brace; the trait is reported
+  - claim: Rule 2 joins a pub use prefix split across two lines
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: "`pub` or `pub(...)` may share a line with `use` or sit on the line"
+    document_quote: whether `pub` and `use` are on one line or split across two, joined across
+    measurement: ran fixtures with pub and use split across two lines, including a canonical octo_time path that is not reported
+  - claim: CLAUDE.md states that a reference is by name rather than a shifting line number
+    document: CLAUDE.md
+    authority: CLAUDE.md
+    authority_quote: A reference is by name, not by shifting line number.
+    document_quote: A reference is by name, not by shifting line number.
+    measurement: read the new Behavioral rules bullet in CLAUDE.md and measured the file under the instruction budget
+  - claim: CLAUDE.md states that a not-searched claim names the exact lines the scanner excludes
+    document: CLAUDE.md
+    authority: CLAUDE.md
+    authority_quote: a "not searched" claim names the exact lines the scanner excludes
+    document_quote: a "not searched" claim names the exact lines the scanner excludes
+    measurement: read the new Behavioral rules bullet in CLAUDE.md
+  - claim: the fix-protocol round-eight rule states a literal escape scan is not bounded by an arbitrary constant
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: A literal escape scan is not bounded by an arbitrary constant.
+    document_quote: A literal escape scan is not bounded by an arbitrary constant.
+    measurement: read the round-eight archived rules in docs/05-process/fix-protocol.md
+  - claim: the fix-protocol round-eight rule states a not-searched claim names the exact lines the scanner excludes
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: A "not searched" claim names the exact lines the scanner excludes.
+    document_quote: A "not searched" claim names the exact lines the scanner excludes.
+    measurement: read the round-eight archived rules in docs/05-process/fix-protocol.md
+  - claim: the fix-protocol round-eight rule states a declaration entry predicate admits one-line and split keywords
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: A declaration entry predicate admits its keywords on one line or split across lines.
+    document_quote: A declaration entry predicate admits its keywords on one line or split across lines.
+    measurement: read the round-eight archived rules in docs/05-process/fix-protocol.md
+  - claim: the fix-protocol round-eight rule states a later-line alternative includes a same-line closing brace
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: A later-line alternative includes a same-line closing brace.
+    document_quote: A later-line alternative includes a same-line closing brace.
+    measurement: read the round-eight archived rules in docs/05-process/fix-protocol.md
+  - claim: the fix-protocol round-eight rule states a disposition names the claim by its guard not a line number
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: A disposition names the claim by its guard, not by a record line number
+    document_quote: A disposition names the claim by its guard, not by a record line number
+    measurement: read the round-eight archived rules in docs/05-process/fix-protocol.md
+  - claim: the fix-protocol round-eight rule states a claimed measurement is re-run after the final edit
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: a claimed measurement is re-run after the final edit
+    document_quote: a claimed measurement is re-run after the final edit
+    measurement: read the round-eight archived rules in docs/05-process/fix-protocol.md
+  - claim: Rule 1 matches every method header on a trait body line, not only the first
+    document: rfcs/draft/networking/0980-canonical-time-home.md
+    authority: scripts/lint-parallel-clock.py
+    authority_quote: Every `fn` at brace, paren and bracket depth zero is considered, so a
+    document_quote: every method header on such a line is matched, not only the first,
+    measurement: ran fixtures with two method headers on the trait declaration line, on a later trait-brace line and in a trait body; the clock method is reported
+falsification:
+  - case: failsoft-zero-admits-caveat
+    check: compare the fail-soft paragraph with BeforeEvaluator::evaluate and TimeBounds::admit
+    witness: both admit a zero timestamp; the RFC now states fail-soft zero is fail-open and requires consumer zero rejection or try_unix_millis
+    outcome: with the old refusal claim restored the paragraph would contradict evaluator.rs line 680 and caveat mod.rs admit
+  - case: coordinator-layer-direction
+    check: read octo-network/Cargo.toml against the Alternatives paragraph
+    witness: octo-network depends on octo-coordinator-types and the text calls it shared Layer B substrate below, not above
+    outcome: the old above-the-network-layer sentence contradicts the manifest dependency
+  - case: unix-nanos-two-helpers
+    check: grep unix_nanos across crates
+    witness: two named helpers call SystemClock.unix_nanos
+    outcome: the old one-helper wording omits octo-matrix-onboard format_rfc3339_now
+  - case: linter-rule2-and-exemptions
+    check: read scripts/lint-parallel-clock.py REEXPORT, CANONICAL_SOURCE, tests-path and cfg(test) guards and run the linter
+    witness: the document describes the exact guards and the gate runs clean with an empty baseline
+    outcome: the old three-things sentence overstated Rule 2 and omitted the built-in exemptions
+  - case: template-role-and-links
+    check: compare the RFC headings and role table columns with docs/BLUEPRINT.md template and check Key Files and Related RFCs against the tree
+    witness: required headings, five role columns, clock.rs epoch.rs finality.rs, RFC-0858 and RFC-0955-R1 are present
+    outcome: without these the document could not be checked against the template
+  - case: identical-traits-wording
+    check: read the three old trait declarations against the Motivation wording
+    witness: the names now_ms and now_unix and units seconds differ; the text says shared shape instead of identical
+    outcome: the old identical sentence is literally false of the old declarations
+  - case: linter-rule1-rule3-guards
+    check: read TIME_METHOD, HELPER_FN and OS_CLOCK in scripts/lint-parallel-clock.py against the Rules 1 and 3 text and run the linter
+    witness: the regexes match the stated name lists, require the integer return types and search the body for SystemTime::now
+    outcome: with the name-list and body-guard sentences deleted the section would again describe the rules only by intent
+  - case: try-unix-millis-two-consumers
+    check: grep try_unix_millis across crates and read both call sites
+    witness: octo-reputation migrations expects Some and octo-matrix-onboard logging checks is_none
+    outcome: with one consumer named the Adversary residual-risk row omits the other refusing read
+  - case: timebounds-variant-zero
+    check: read every match arm of TimeBounds::admit against the Wall-clock observation sentence
+    witness: NotAfter admits zero while NotBefore and Range refuse zero with a positive lower bound
+    outcome: without the variant qualifier the sentence reads as if TimeBounds::admit refused zero in every form
+  - case: template-forms-round2
+    check: compare Dependencies, Key Files, Roles, Implicit Assumptions, Test Vectors and Motivation with the BLUEPRINT template forms
+    witness: Requires and Optional headings, File/Change table, out-of-scope roles paragraph, dated closure deadline and separated clean-run clause are present
+    outcome: without the form changes the document would meet the template headings only by content and not by structure
+  - case: linter-option-u64-match
+    check: run TIME_METHOD and the linter on a fixture trait declaring try_unix_millis(&self) -> Option<u64>
+    witness: the fixed regex matches Option<u64> without a boundary after > and the fixture trait is reported; the tree run stays clean
+    outcome: with the old trailing \b restored the fixture is silent and Rule 1 states a return type it cannot match
+  - case: linter-cfg-test-scope
+    check: read the three scan loops and run a fixture with a trait, a re-export and a helper inside a cfg(test) block
+    witness: test_lines is consulted only in the Rule 3 loop; the trait and re-export are reported there and the helper is skipped
+    outcome: without the Rule 3-only wording the protocol rule and record claim a scan-wide exemption the linter does not implement
+  - case: claude-md-timebounds-cfgtest
+    check: compare both CLAUDE.md bullets with every TimeBounds::admit arm and the Rule 3 loop
+    witness: the round-one bullet names the NotAfter form and says NotBefore and Range refuse zero with a positive lower bound; the linter bullet says only Rule 3 skips cfg(test) blocks
+    outcome: the old round-one bullet contradicted the round-two bullet and the caveat match arms
+  - case: guard-edge-behavior
+    check: run Rule 1 and Rule 3 fixtures for a one-line trait, an impl method, a one-line helper and a helper past 39 lines
+    witness: the one-line trait and one-line helper are not reported; the impl method is reported; the body scan stops at index+40
+    outcome: without the edge sentences the section reads as a complete gate authority while three shapes evade the stated rule
+  - case: one-line-declarations-no-spill
+    check: run fixtures where a one-line trait is followed by an impl method and a one-line helper by a function reading SystemTime::now()
+    witness: the one-line trait leaves open_trait unset and the one-line helper skips to the next line pair, so neither fixture produces a finding or misattributes the following function
+    outcome: with the round-3 linter, the one-line trait was reported against a later impl method and the one-line helper was reported against the next function's clock read
+  - case: linter-receiver-and-qualifiers
+    check: run fixtures for by-value self, an unsafe trait with an Option<u64> method, an async impl method and a const function
+    witness: TRAIT_DECL matches unsafe trait, TIME_METHOD matches self and async/unsafe fn, and HELPER_FN matches const/async/unsafe fn
+    outcome: without the qualifiers the stated general trait and function wording omits shapes the linter now catches, and by-value self reads as excluded by &self wording
+  - case: linter-docstring-return-types
+    check: read the linter docstring item 1 and the TIME_METHOD comment against the return-type group
+    witness: both list u64, i64, u32, i32 or Option<u64>, and the regex matches all five types
+    outcome: with the old "an integer" wording the stated summary omits Option<u64> that Rule 1 matches
+  - case: trait-depth-and-one-line-trait
+    check: run Rule 1 on fixtures with a multi-line default method before a clock method, a one-line trait followed by an impl method, and a declaration-line brace inside a comment or const-generic
+    witness: the multi-line default trait and the comment-brace trait are reported; the one-line trait followed by an impl method is not
+    outcome: with the old line.strip() == '}' close restored the multi-line default trait fixture yields no finding; with the old any-brace reset restored the comment-brace trait fixture is skipped
+  - case: stripped-lines-declaration-head
+    check: run Rule 3 on fixtures with a parenthesis inside a comment, a constant-generic brace in a where clause and a body-less declaration before a clock-reading function
+    witness: the comment-parenthesis and const-generic helpers are reported; the body-less declaration is skipped without spilling
+    outcome: with the old raw-line guard the comment parenthesis leaves the declaration depth unbalanced and returns body, and the 40-line cap misclassifies a distant terminator
+  - case: one-line-body-top-level-brace
+    check: run Rule 1 and Rule 3 on fixture declaration lines whose only closing brace is inside a comment or a const-generic expression
+    witness: the multi-line helpers and traits following those declaration lines are reported
+    outcome: with the old substring brace test the comment and const-generic fixtures are skipped and their bodies or traits are not reported
+  - case: joined-signature-reexport-and-extern
+    check: run fixtures for wrapped method headers, lifetime and mutable receivers, a multi-line pub use, extern C functions and a generic helper
+    witness: every fixture is reported once
+    outcome: with the old line-local TIME_METHOD, line-local REEXPORT and qualifier-free HELPER_FN each fixture is silent
+  - case: record-claim-guards-and-claude-qualifier
+    check: read each round-3 guard claim against the guard it quotes and the CLAUDE.md round-four bullet against TIME_METHOD
+    witness: the trait and one-line-helper claims each quote their own guard, and the CLAUDE.md bullet names TIME_METHOD with the receiver and method qualifiers
+    outcome: with the old two-conjunct claims one claim quoted only the body guard and the CLAUDE.md bullet omitted TIME_METHOD
+  - case: raw-and-multiline-literal-stripping
+    check: run Rule 1 and Rule 3 on fixtures with raw strings containing quotes and braces, and multi-line raw and ordinary string bodies containing SystemTime::now text
+    witness: the trait after a raw-string default method is reported and the string-only helpers are not
+    outcome: with a single-line quote scanner the raw-string trait drops trait depth at the embedded quote and is unreported, and the multi-line string helper is falsely reported
+  - case: balanced-generics-and-angle-recovery
+    check: run Rule 1 and Rule 3 on nested generic bounds, arrow bounds, const-generic bounds, shift and comparison expressions and an inline trait method header
+    witness: every fixture is reported once
+    outcome: with flat <[^>]*> and the naive angle counter the nested and arrow generics are silent, the shift and const-generic fixtures misclassify a top-level brace, and an inline header stops at a const-generic brace
+  - case: same-line-cfg-test-and-guard-forms
+    check: run fixtures for a same-line cfg(test) mod block, pub(crate) use, a same-line attribute helper and a bare extern fn
+    witness: the cfg(test) helper is skipped and the other three fixtures are reported
+    outcome: with the own-line-only attribute guard, the pub use prefix and the extern ABI-only guard the first is falsely reported and the other three are silent
+  - case: record-split-claims-and-derivation-output
+    check: read every record claim against its authority_quote and closure.derivation_output against non_members and the sweep method
+    witness: each claim names one guard and quotes it, and the script appears in derivation_output as a non-member location
+    outcome: with the previous round-5 record two claims named two guards while quoting one, and the script was missing from derivation_output
+  - case: fix-protocol-summary-and-reference
+    check: read CLAUDE.md against the 32768-byte instruction budget, the self-test CLAUDE.md quote witness and the dedicated document
+    witness: CLAUDE.md is 26506 bytes and keeps the stop-growing-the-author-side sentence; docs/05-process/fix-protocol.md carries the moved reference and archive; self-test passes
+    outcome: before the split CLAUDE.md was 151157 bytes, far over the instruction budget, and its Fix Protocol section was a chronological incident log; self-test would fail if the witness sentence left CLAUDE.md
+  - case: round-seven-guard-combinations-and-later-lines
+    check: run Rule 1 and Rule 3 fixtures for pub, pub(crate), pub extern C and extern C generic helpers with a wrapped generic list, a later trait-brace line with an inline method, a cfg(test) mod with its brace on the next line and an escaped quote char literal
+    witness: every helper and trait fixture is reported, the cfg(test) helper is skipped, the one-line body stays undetected and the escaped quote char literal strips to one blanked literal
+    outcome: with a single-line generic strip and a qualifier-free _FN_HEAD the visible and extern generic helpers are silent and the wrapped generic list is missed; without the later-brace remainder check the inline trait method is silent; without the later-brace cfg(test) lookup the test helper is falsely reported; with the close scan starting at i + 2 the escaped quote leaves a stray quote
+  - case: round-eight-precision-edges
+    check: run Rule 1, Rule 2 and Rule 3 fixtures for an opening-line clock read, a long escaped char literal before code, a later-brace one-line trait method and a pub/use split across lines
+    witness: the opening-line helper, later-brace trait and split pub/use are reported, and the long escaped literal is blanked so following code is parsed
+    outcome: with a 12-character escape window the long char literal is left intact; with the body scan starting at head_end+1 the opening-line helper is silent; with the later-brace delta reset the one-line trait is silent; with the single-line entry regex the split pub/use is silent
+  - case: round-nine-multi-method-and-wording
+    check: run Rule 1 fixtures with two method headers on a trait opening-brace line and a trait body line, and read the record and protocol wording against the linter
+    witness: the clock method after a preceding non-clock method on the same line is reported, and the record and protocol state the one-line, scoped-escape and one-guard rules the linter implements
+    outcome: with only the first method header matched the second clock method is silent; with the old wording the one-line claim names declaration line, the escape rule overstates scan bounds, and the protocol allows quoting both guards without splitting
+defect_class:
+  Stated-intent claims about substrate helpers, layer direction, consumer counts and a linter that were not checked against the consumer call sites, manifests, grep or the linter guards; plus template conformance left unchecked section by section, and in round 2 the same class at lower severity where a linter was described by intent rather than regex guards, a consumer count was not re-grepped in a second table, a named function's contract omitted its variant branches, and template fixes kept the old structural shape; in round 3 a stated guard was not exercised against its own example (a trailing boundary made Option<u64> unmatchable), an exemption's scope was taken as scan-wide instead of read from the loop that consults it, a corrected contract was not swept into the protocol rules, and scanner edge behavior was omitted from the guard statement; in round 4 an edge-case claim was tested only on an isolated fixture rather than with a following construct (state leaked and a body
+  scan spilled), the receiver/qualifier wording was narrower than the regexes, the docstring's type summary did not move with the regex, and two record claims quoted the wrong guard and a stale non-member count; in round 5, guards were written without nesting or lexical awareness and matched declarations on one line only (a brace in a default method or comment ended a trait, a comment parenthesis or long head confused the declaration-kind test, a comment or const-generic brace triggered the one-line skips, and multi-line method headers, re-exports, extern C functions and generic parameter lists slipped past), and two record claims quoted only one guard of a two-conjunct claim while the CLAUDE.md qualifier list omitted TIME_METHOD; in round 6, a stripping guard was written with a single-line quote scanner that missed raw and multi-line literals, a generic-list guard used a flat angle pattern that missed nested and arrow bounds, the angle heuristic and signature join misread shifts, comparisons
+  and const-generic braces, the keyword guards missed valid Rust forms (pub(crate) use, same-line attributes, bare extern, same-line cfg(test) mod), and the record still paired two guards in one claim and omitted the script from derivation_output.; in round 7, a guard was exercised on each optional qualifier separately rather than combined and wrapped (visibility, extern, and a generic list split across lines slipped past Rule 3), a later-line alternative did not place a following construct on the line the scanner resumed from (an inline trait method and a cfg(test) brace on a later line were missed), an escaped-delimiter literal confused the char-literal close scan, and four record claims still bundled guards.; in round 8, a literal scan carried an arbitrary length cap that contradicted the stripping guarantee, a not-searched sentence omitted the opening-line body remainder, a later-line alternative was not exercised with a same-line closing brace, a keyword entry predicate did not admit
+  the split-line form, the claimed CLAUDE.md measurement was not re-run after the final edit, a disposition cited shifting record line numbers, and several record claims still bundled guards.; in round 9, a trait opening-brace line was matched for only its first method header, the char-literal escape rule was stated wider than the linter, a one-line-helper definition still said declaration line, CLAUDE.md and fix-protocol.md disagreed on quoting two guards, and three residual record claims still bundled behaviors.
+class_sweep:
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Wall-clock observation
+    class: Substantive
+    method: compared fail-soft and refusing behavior with the caveat evaluator and reputation gate, and read every TimeBounds::admit arm
+    finding: fail-soft zero was claimed to make a caveat evaluator refuse and is fail-open at zero; and TimeBounds::admit was stated without the NotAfter and NotBefore/Range variant qualifier
+    disposition: superseded
+    disposition_note: Wall-clock observation is a changed closure member
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Implicit Assumptions Audit
+    class: Substantive
+    method: read every row against the tree
+    finding: row 2 claimed fail-soft refusal and row 3 claimed one helper
+    disposition: superseded
+    disposition_note: Implicit Assumptions Audit is a changed closure member
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Adversary Analysis
+    class: Substantive
+    method: read the defense column against BeforeEvaluator and TimeBounds, and grepped try_unix_millis across crates
+    finding: fail-soft row claimed refusal is the safe direction and the table lacked cost and false-positive columns; the residual risk said one consumer of the refusing form while two helpers call try_unix_millis
+    disposition: superseded
+    disposition_note: Adversary Analysis is a changed closure member
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Alternatives Considered
+    class: Substantive
+    method: read the dependency manifests against the layer sentence
+    finding: the coordinator-types layer direction was inverted and the traits were called identical
+    disposition: superseded
+    disposition_note: Alternatives Considered is a changed closure member
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §What is deliberately not gated
+    class: Substantive
+    method: read the linter guards and ran the gate, then read TIME_METHOD, HELPER_FN and OS_CLOCK against the section text and ran fixture roots for the edge shapes including a following impl method and a following clock-reading function, and ran round-5 fixtures for a default method inside a trait, comment and const-generic braces, multi-line headers and re-exports, and extern C and generic helpers, and ran round-6 fixtures for each literal and generic form, shift and const-generic expressions and keyword variants
+    finding: Rule 2 overstated and the test and canonical-crate exemptions were omitted; Rules 1 and 3 were then described by intent without their name lists and return-type/body guards, Option<u64> was stated but unmatchable in the regex, the cfg(test) exemption was stated as scan-wide, the scanner edges were omitted, and the one-line trait and helper edges were false in the presence of a following construct; receiver and qualifier wording missed by-value self, unsafe trait and const/async/unsafe functions; in round 5, the stated guards still omitted brace-depth trait tracking, comment and literal stripping, the top-level declaration-head and one-line tests, multi-line header and re-export joining, and extern C and generic declarations; in round 6, the stated guards did not cover raw and multi-line literals, balanced generic lists, shift and const-generic braces, inline trait headers, visibility-restricted re-exports, same-line attributes, bare extern and same-line cfg(test) mod blocks
+    disposition: superseded
+    disposition_note: What is deliberately not gated is a changed closure member
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Dependencies
+    class: Substantive
+    method: compared Dependencies, Key Files, Roles, Implicit Assumptions and Test Vectors with the BLUEPRINT template forms
+    finding: Dependencies lacked Requires and Optional headings, Key Files was a bullet list rather than a File/Change table, out-of-scope roles were not stated, the accepted-risk deadline was a condition, Test Vectors implied the clean run reports findings and Motivation omitted the linter comments
+    disposition: superseded
+    disposition_note: these template sections are changed closure members
+  - site: crates/octo-time/src/wall.rs
+    class: Drift
+    method: read the WallClock doc comment against the corrected RFC rationale and the unix_nanos helper count
+    finding: the module doc repeats the claim that fail-soft zero makes a caveat evaluator refuse and its unix_nanos paragraph says one named helper where two call it
+    disposition: out_of_scope
+    disposition_note: the source doc comment is outside this RFC document review and is recorded as Drift for a later code batch
+  - site: scripts/lint-parallel-clock.py
+    class: Substantive
+    method: tested TIME_METHOD against Option<u64> and one-line declaration fixtures, ran a one-line trait followed by an impl method and a one-line helper followed by a clock-reading function, and read the three scan loops and the docstring against the section text, and ran the round-5 fixture battery for nested trait bodies, comments and strings, const-generics, multi-line signatures and re-exports, extern C and generic declarations, and ran the round-6 fixture battery for raw and multi-line literals, nested generics, shifts, const-generics, inline trait headers and keyword variants and the round-7 fixture battery for combined qualifiers, later brace lines and escaped quote char literals and the round-8 fixture battery for long escaped literals, opening-line body text, later-brace one-line traits and split pub/use prefixes and the round-9 fixture battery for multiple method headers on a trait line
+    finding:
+      the TIME_METHOD return-type group could not match Option<u64> because a trailing word boundary followed >; one-line trait state leaked into following lines and a one-line helper body scan spilled into the next function; the receiver/qualifier wording was narrower than the regexes; the docstring and comment said an integer and omitted Option<u64>; test_lines was consulted only in Rule 3 while the protocol rule called the exemption scan-wide; the docstring called the traits identical and reported two things where the gate has three rules; in round 5, the trait close was not nesting-aware, the declaration and one-line guards were not comment or literal aware and had a 40-line fallback, extern C functions and multi-line headers and re-exports were missed, and generic parameter lists and lifetime receivers were not matched; in round 6, _code_lines missed raw and multi-line strings, the generic guard matched flat angles, the angle heuristic and signature join misread shifts, comparisons
+      and const-generic braces, Rule 2 missed pub(crate) use, Rule 3 missed same-line attributes, bare extern and same-line cfg(test) mod blocks; in round 7 Rule 3 missed generic helpers with visibility or extern and wrapped generic lists, a method on a later trait-brace line and a cfg(test) mod brace on a later line were missed, and an escaped quote char literal left a stray quote; in round 8 the char-literal escape scan had a 12-character cap, opening-line body text was not searched, a later-brace one-line trait method and a split pub/use prefix were missed; in round 9 Rule 1 matched only the first method header on a trait opening-brace line
+    disposition: superseded
+    disposition_note: scripts/lint-parallel-clock.py is a document of this record and its regex, loops, docstring and comments were edited
+  - site: docs/05-process/fix-protocol.md RFC-0980 review rules
+    class: Substantive
+    method: compared the CLAUDE.md review-rule paragraphs with the caveat match arms, the linter scan loops and fixture roots with following constructs and the round-5 fixtures and the round-6 fixtures, and measured the CLAUDE.md split and the round-8 archived rules block and the round-9 wording consistency check
+    finding: the round-one rule quoted TimeBounds::admit unqualified and assigned the cfg(test) exemption to a scan-wide scope while the linter applies it only in Rule 3; the protocol rules did not state that an edge-case fixture needs a following construct or that the receiver and qualifiers come from the regex; in round 5, the round-four receiver and qualifier rule omitted TIME_METHOD and the new guard mechanisms were not stated; in round 6, the protocol rules did not require naming literal forms, balancing generics, angle-aware scanning, keyword forms or per-guard claims with derivation_output; the fix-protocol material lived in CLAUDE.md as a 131 KB round-by-round incident log, exceeding the instruction budget before the split; in round 9 the round-eight literal escape rule was overbroad and the two-guard claim rule differed from CLAUDE.md
+    disposition: superseded
+    disposition_note: CLAUDE.md RFC-0980 review rules is a changed swept site
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-5 Findings and Disposition
+    class: Substantive
+    method: read the round-5 lens report against the v0.7 linter, docstring, RFC section and CLAUDE.md edits and the round-5 fixture battery
+    finding: the round-5 lens returned one MEDIUM and eight LOW findings on brace depth, stripped lines, one-line guards, declaration joining and record claim guards; all are dispositioned in the round-5 table
+    disposition: superseded
+    disposition_note: Round-5 Findings and Disposition is a changed closure member
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-6 Findings and Disposition
+    class: Substantive
+    method: read the round-6 lens report against the v0.8 linter, docstring, RFC section and CLAUDE.md edits and the round-6 fixture battery
+    finding: the round-6 lens returned two MEDIUM and five LOW findings on literal stripping, generic matching, angle handling, keyword forms and record claims; all are dispositioned in the round-6 table
+    disposition: superseded
+    disposition_note: Round-6 Findings and Disposition is a changed closure member
+  - site: CLAUDE.md fix protocol section
+    class: Substantive
+    method: measured CLAUDE.md bytes against the 32768-byte instruction budget and read the Fix Protocol section for past-tense incident logs versus general behavioral rules and re-read the added combination-testing rule for guards and literal strippers and re-read the added reference-by-name rule and the updated measurement
+    finding: the Fix Protocol section was 131037 of 151157 bytes and consisted largely of chronological round narratives and validator-limit prose, so most of it was truncated from injected instructions and read as a record of the past rather than a protocol to follow
+    disposition: superseded
+    disposition_note: "CLAUDE.md fix protocol section is a changed swept site: the protocol is condensed to general rules and the reference and archive moved to docs/05-process/fix-protocol.md"
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-7 Findings and Disposition
+    class: Substantive
+    method: read the round-7 lens report against the v0.9 linter, docstring, RFC section, CLAUDE.md rule and round-7 fixture battery
+    finding: the round-7 lens returned one MEDIUM and four LOW findings on combined qualifiers and wrapped generic heads, a later trait-brace line method, a later-line cfg(test) brace, an escaped quote char literal and four still-bundled record claims; all are dispositioned in the round-7 table
+    disposition: superseded
+    disposition_note: Round-7 Findings and Disposition is a changed closure member
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-8 Findings and Disposition
+    class: Substantive
+    method: read the round-8 lens report against the v0.10 linter, docstring, RFC section, CLAUDE.md rule and round-8 fixture battery
+    finding: the round-8 lens returned PASS with seven LOW findings on an arbitrary char-literal scan cap, opening-line body text, a later-brace one-line trait method, a split pub/use prefix, a stale CLAUDE.md measurement, stale record line numbers and remaining bundled claims; all are dispositioned in the round-8 table
+    disposition: superseded
+    disposition_note: Round-8 Findings and Disposition is a changed closure member
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-9 Findings and Disposition
+    class: Substantive
+    method: read the round-9 lens report against the v0.11 linter, docstring, RFC section, record claims and protocol files and the round-9 fixture battery
+    finding: the round-9 lens returned PASS with five LOW findings on residual bundled claims, a multi-method trait opening line, the scoped literal escape rule, a stale one-line-helper definition and a two-guard protocol wording mismatch; all are dispositioned in the round-9 table
+    disposition: superseded
+    disposition_note: Round-9 Findings and Disposition is a changed closure member
+surface_added:
+  - surface: consumer zero rejection or refusing form before a comparison
+    kind: must
+    party: a consumer evaluating a time caveat
+    party_holds: the clock reading and the caveat deadline
+    party_holds_object: zero reading rejection at time-caveat gate
+    purpose: close the fail-open zero path the fail-soft contract leaves
+    bypass_attempted: attempted to rely on the fail-soft zero being a refusal; BeforeEvaluator returns Ok at zero, so the RFC requires the consumer-side rejection
+  - surface: fail-soft zero documented as fail-open
+    kind: other
+    purpose: state the true outcome of unix_millis returning zero
+    bypass_attempted: attempted to keep the caveat-evaluator-refuses rationale; the evaluator comparison admits zero
+  - surface: Role/Authority Coverage Table schema
+    kind: other
+    purpose: meet the BLUEPRINT role table columns
+    bypass_attempted: checked every role against identifier, scope, lifecycle and source columns
+  - surface: template sections and execution class mapping
+    kind: other
+    purpose: meet the BLUEPRINT template for a substrate RFC
+    bypass_attempted: checked each missing heading and table column against docs/BLUEPRINT.md
+  - surface: Key Files and Related RFC list
+    kind: other
+    purpose: name every module and policy-owning RFC the specification references
+    bypass_attempted: walked the modules in crates/octo-time/src and the policy owners in epoch.rs and finality.rs
+  - surface: Rules 1 and 3 guard statements
+    kind: other
+    purpose: state the linter's actual name lists, integer return type and SystemTime::now body guard
+    bypass_attempted: read the TIME_METHOD and HELPER_FN regexes and OS_CLOCK search; the stated lists and guards match them
+  - surface: two named try_unix_millis consumers
+    kind: other
+    purpose: name both tree consumers of the refusing form in the Adversary residual-risk row
+    bypass_attempted: grepped try_unix_millis across crates; only migrations.rs and logging.rs call it, and both refuse on None
+  - surface: TimeBounds::admit variant qualifier
+    kind: other
+    purpose: bound the zero-admission claim to the NotAfter variant while NotBefore and Range refuse with a positive lower bound
+    bypass_attempted: read every match arm; NotAfter admits zero, NotBefore and Range error when now_unix is below a positive lower bound
+  - surface: template form conversions
+    kind: other
+    purpose: use the BLUEPRINT structural forms in Dependencies, Key Files, Roles, Implicit Assumptions and Test Vectors
+    bypass_attempted: compared each changed section against docs/BLUEPRINT.md template headings and table columns
+  - surface: Rule 1 return-type guard with Option<u64>
+    kind: other
+    purpose: make the linter's stated Option<u64> return-type alternative match a method signature instead of failing on the boundary after >
+    bypass_attempted: ran TIME_METHOD and the linter on a fixture trait declaring try_unix_millis(&self) -> Option<u64>; the fixed guard reports it and the tree run remains clean
+  - surface: linter docstring rule count and exemptions
+    kind: other
+    purpose: align the linter docstring with the three rules, the shared trait shape and the Rule 3-only cfg(test) skip
+    bypass_attempted: read the docstring against the three scan loops and ran the linter on the tree and fixture roots
+  - surface: CLAUDE.md protocol rules for TimeBounds and cfg(test)
+    kind: other
+    purpose: make the protocol rules repeat the qualified variant contract and the Rule 3-only exemption scope
+    bypass_attempted: compared both CLAUDE.md bullets with every TimeBounds::admit arm and with the scan loops
+  - surface: one-line trait and helper guard state
+    kind: other
+    purpose: keep a one-line trait from leaving trait state open and a one-line or body-less helper from spilling into following lines
+    bypass_attempted: ran fixtures with a one-line trait followed by an impl method and a one-line helper followed by a function reading SystemTime::now(); both produced no finding, while an unsafe trait and async and const helpers were reported
+  - surface: receiver, qualifier and return-type wording
+    kind: other
+    purpose: make the stated guards and the linter docstring match the regexes for self or &self, unsafe trait, async/const/unsafe functions and Option<u64>
+    bypass_attempted: ran fixtures for by-value self, unsafe trait, async impl method and const function, and read the docstring and comment against the return-type group
+  - surface: Rule 1 brace-depth trait body tracking
+    kind: other
+    purpose: end a trait body only at its own brace depth so a default method body closing brace does not close the trait
+    bypass_attempted: ran a fixture with a multi-line default method before a clock method; the old line-only closure missed the trait and the brace-depth loop reports it
+  - surface: comment and literal stripping before the three rules
+    kind: other
+    purpose: keep braces, parentheses and semicolons inside comments and literals from affecting guards
+    bypass_attempted: ran fixtures with clock text in comments and strings and a parenthesis in a comment; the stripped scan stays silent on the text and still reports the helpers
+  - surface: top-level declaration-head scan and one-line body or trait test
+    kind: other
+    purpose: scan a declaration head to its first top-level brace or semicolon without a fixed cap and recognise a one-line body only when a top-level opening brace matches a close on the same line
+    bypass_attempted: ran fixtures with a comment parenthesis, a const-generic brace and a helper whose declaration line has a comment brace; the multi-line helper is reported and a following clock-reading function is not misattributed
+  - surface: multi-line method header and re-export joining, and extern C and generic guards
+    kind: other
+    purpose: match wrapped signatures, lifetime and mutable receivers, generic parameter lists, multi-line pub use trees and extern C functions
+    bypass_attempted: ran fixtures for each shape; every one is reported and the tree run remains clean with an empty baseline
+  - surface: per-guard record claims and the CLAUDE.md TIME_METHOD qualifier
+    kind: other
+    purpose: quote the guard each record claim is about and state the method receiver and qualifier forms in the CLAUDE.md rule
+    bypass_attempted: read every round-3 guard claim against its authority_quote and the CLAUDE.md bullet against TIME_METHOD and TRAIT_DECL
+  - surface: raw and multi-line literal stripping in _code_lines
+    kind: other
+    purpose: blank the contents of raw string literals and ordinary multi-line strings so braces and clock text in them are not code
+    bypass_attempted: ran fixtures with raw strings embedding quotes and braces and multi-line raw and ordinary strings containing SystemTime::now text; the trait is still reported and the string-only helpers are silent
+  - surface: balanced generic removal and angle-aware top-level brace detection
+    kind: other
+    purpose: match nested generic parameter lists with arrow and const-generic bounds and keep shifts, comparisons and const-generic braces from misreading the declaration head
+    bypass_attempted: ran fixtures with nested and arrow generic bounds, a shift where clause, a comparison in a const-generic return type, a const-generic bound on a wrapped header and an inline trait method header; all are reported
+  - surface: keyword and literal-form guards for re-exports, helpers and cfg(test) blocks
+    kind: other
+    purpose: accept visibility-restricted pub use, same-line attributes, bare extern functions and cfg(test) mod blocks in either attribute layout
+    bypass_attempted: ran fixtures for pub(crate) use, a same-line attribute helper, a bare extern fn and a same-line cfg(test) mod block; the first three are reported and the cfg(test) helper is skipped
+  - surface: single-guard record claims and derivation_output listing the script
+    kind: other
+    purpose: keep each record claim to one quoted guard and keep derivation_output consistent with non_members and the sweep method
+    bypass_attempted: read every claim's authority_quote against the guard it names and checked the script appears in derivation_output and non_members
+  - surface: combined-qualifier, later-line and escaped-literal handling in the parallel-clock linter
+    kind: other
+    purpose: match a helper head carrying visibility or extern with a wrapped generic list, scan a method on a later trait-brace line, skip a cfg(test) mod whose brace is on a later line, and blank an escaped quote char literal cleanly
+    bypass_attempted: ran fixtures for pub, pub(crate), pub extern C and extern C generic helpers, a multi-line generic list, an impl method generic helper, a header wrapped across lines, a trait with a brace on the next line and an inline method, a cfg(test) mod with its brace on the next line, and an escaped quote char literal; every helper and trait fixture was reported, the test helper was skipped, and the stripped char literal kept one closing quote
+  - surface: round-eight precision edges in the parallel-clock linter and protocol
+    kind: other
+    purpose: remove the char-literal scan length cap, search opening-line body text, scan a later-brace one-line trait method, join a split pub/use prefix, and state exact not-searched lines and non-line-number references in the protocol
+    bypass_attempted: ran fixtures for a long unicode escape char literal, an opening-line clock read, a later-brace one-line trait, and a split pub/use re-export; checked the one-line helper body stays undetected and re-ran the tree scan
+  - surface: round-nine multi-method trait header scan and wording alignment
+    kind: other
+    purpose: match every top-level method header on a trait body line, scope the literal escape rule to the char-literal scanner, correct the one-line-helper definition and align the two-guard claim rule
+    bypass_attempted: ran fixtures with two method headers on the declaration line, on a later trait-brace line and in a trait body, plus a one-line default method before the clock method; all are reported and the one-line helper and declaration-line one-line trait stay undetected
+sweep_method:
+  "Read RFC-0980 with its heading list and grepped each round finding across the document and against the sources: the caveat evaluator and TimeBounds, wall.rs, the unix_nanos callers, the try_unix_millis callers, the two Cargo manifests, scripts/lint-parallel-clock.py and docs/BLUEPRINT.md template headings; compared every section heading and table column against the BLUEPRINT template, swept CLAUDE.md for the rules the rounds add, exercised TIME_METHOD and the linter on fixture roots for Option<u64>, single-line traits followed by impl methods, impl methods, cfg(test) blocks, one-line helpers followed by clock-reading functions, body-less declarations, by-value self and unsafe/async/const declarations, and read every scan loop and docstring line. In round 5 the same sweep was repeated for brace-depth trait scanning, comment and literal stripping, top-level declaration-head and one-line brace tests, multi-line method headers and pub use statements, extern C and generic helpers,
+  receiver forms and the split record claims. In round 6 the same sweep was repeated for raw and multi-line literal stripping, balanced generic lists, angle-aware top-level scanning, inline trait method headers, visibility-restricted re-exports, same-line attributes, bare extern functions, same-line cfg(test) mod blocks and single-guard record claims. The fix-protocol review rules were also re-read after moving them from CLAUDE.md to docs/05-process/fix-protocol.md, and the CLAUDE.md summary was measured against the instruction budget. In round 7 the same sweep was repeated for combined visibility, extern and wrapped generic heads, a method on a later trait-brace line, a cfg(test) mod brace on a later line and an escaped quote char literal, and the four still-bundled record claims were split one guard each. In round 8 the same sweep was repeated for the char-literal escape window, the opening-line body remainder, the later-brace one-line trait, the split pub/use prefix, the CLAUDE.md measurement
+  and the cited bundled claims, and the Round-7 disposition was re-read for stale line references. In round 9 the same sweep was repeated for every method header on a trait opening-brace line, the scoped literal escape rule, the opening-line one-line helper definition and the two-guard protocol wording."
+objects_touched:
+  - Version history and status
+  - Summary vocabulary claim
+  - Dependencies template forms
+  - Template sections and measurable goals
+  - Three-traits historical wording
+  - Role and authority table schema
+  - zero reading rejection at time-caveat gate
+  - Epoch finality vocabulary boundary
+  - Calendar rule boundary
+  - Linter rule guard statements and exemptions
+  - Parallel-clock linter regex and docstring
+  - Fail-soft zero caveat admission
+  - Two try_unix_millis consumers
+  - Coordinator-types layer direction
+  - Key files and related RFC references
+  - Future work items
+  - Rationale placement criteria
+  - Round-1 review record
+  - Round-2 review record
+  - Round-3 review record
+  - Round-4 review record
+  - Fix-protocol review rules
+  - Round-5 review record
+  - Round-6 review record
+  - CLAUDE.md fix protocol section
+  - Round-7 review record
+  - Round-8 review record
+  - Round-9 review record
+sweep:
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Status
+    asserts: Draft v0.11 dated 2026-12-17; matches the latest version history row
+    object: Version history and status
+    rule_subject: the document version
+    qualifiers_present: "yes"
+    method: read Status against the version history row
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Summary
+    asserts: the summary names octo-time, the four criteria, the WallClock contract and the gate rules
+    object: Summary vocabulary claim
+    rule_subject: the document summary
+    qualifiers_present: "yes"
+    method: read Summary against the edited specification
+    status: unchanged
+    note: no round-1 finding changed the summary; its list matches the specification
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Dependencies
+    asserts: Dependencies carries the Requires and Optional headings and states octo-time depends on nothing above it
+    object: Dependencies template forms
+    rule_subject: criterion 3 dependency discipline and the BLUEPRINT Dependencies template
+    qualifiers_present: "yes"
+    method: read Dependencies against the template and crates/octo-time/Cargo.toml
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Design Goals
+    asserts: Design Goals is a measurable Goal/Target/Metric table with four goals
+    object: Template sections and measurable goals
+    rule_subject: the BLUEPRINT Design Goals template
+    qualifiers_present: "yes"
+    method: read the table against docs/BLUEPRINT.md Design Goals
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Motivation
+    asserts: the three hand-rolled traits shared the same single-method wall-clock shape, with different names and units, and the enforced rules lived in a linter's docstring and comments
+    object: Three-traits historical wording
+    rule_subject: the historical trait claim and the linter documentation reference
+    qualifiers_present: "yes"
+    method: read the paragraph against the old traits in the tree history and the linter docstring and comments
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Roles and Authorities
+    asserts: the role table carries identifier, authority scope, lifecycle and source, the decision ownership table stays separate, and the out-of-scope roles paragraph is stated
+    object: Role and authority table schema
+    rule_subject: the BLUEPRINT Role/Authority Coverage Table and out-of-scope roles
+    qualifiers_present: "yes"
+    method: read the table and paragraph against docs/BLUEPRINT.md Roles and Authorities
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Wall-clock observation
+    asserts: fail-soft unix_millis returns zero and is fail-open for Before/NotAfter caveats; NotAfter admits at zero while NotBefore and Range refuse zero with a positive lower bound; consumers must reject zero or use try_unix_millis; unix_nanos serves two named helpers
+    object: zero reading rejection at time-caveat gate
+    rule_subject: the fail-soft and refusing clock contract and the TimeBounds::admit variant rules
+    qualifiers_present: "yes"
+    method: read the section against BeforeEvaluator, every TimeBounds::admit arm, wall.rs and the two unix_nanos callers
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Epoch and finality vocabulary
+    asserts: the section states octo-time holds vocabulary and no finality gadget or policy constant
+    object: Epoch finality vocabulary boundary
+    rule_subject: the vocabulary versus policy boundary
+    qualifiers_present: "yes"
+    method: read the section against epoch.rs and finality.rs
+    status: unchanged
+    note: no round-1 finding changed the epoch and finality vocabulary paragraph
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Calendar arithmetic
+    asserts: the calendar section states the day-count rule and leaves formatting to callers
+    object: Calendar rule boundary
+    rule_subject: the calendar rule versus formatting boundary
+    qualifiers_present: "yes"
+    method: read the section against crates/octo-time/src/calendar.rs
+    status: unchanged
+    note: no round-1 finding changed the calendar paragraph
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §What is deliberately not gated
+    asserts:
+      Before the rules, comments, raw string literals and multi-line ordinary strings are stripped with quotes and lifetimes kept; Rule 1 matches unsafe trait, a parameterless method including async, const and unsafe methods, same-line attributes, balanced generic parameter lists, receivers self, mut self, &self, &mut self, &'a self or &'a mut self with optional trailing comma, return types u64, i64, u32, i32 or Option<u64>, joins the method header across lines including an inline trait open, tracks the trait body by brace depth and treats a one-line trait as a top-level brace closing on the same line; Rule 2 joins a pub use statement with any visibility restriction across lines through its top-level semicolon and fires only when the path does not name octo_time; the scan skips octo-time and tests-path files; Rule 3 matches free functions and impl methods including async, const, unsafe, extern, attribute and balanced generic declarations, scans the head to its first top-level brace
+      or semicolon, uses a 39-line body window without searching the declaration line, skips a one-line body whose top-level brace closes on the same line and a body-less declaration, and only Rule 3 skips cfg(test) mod blocks in either attribute layout while Rules 1 and 2 still scan them; round 7 states the joined generic helper head with visibility or extern, the later trait-brace inline method, the later-line cfg(test) mod brace and the escaped quote char literal; round 8 states the opening-line body remainder, the later-brace one-line trait method, the split pub/use prefix and long escaped char literals; round 9 states that every method header on a trait body line is matched and scopes the literal escape rule
+    object: Linter rule guard statements and exemptions
+    rule_subject: the lint-parallel-clock three rules, their guard regexes, scanner edges and exemptions
+    qualifiers_present: "yes"
+    method: read the section against _code_lines, _RAW_START, _top_level_targets, _one_line_body, _declaration_kind, _signature_text, _drop_generics, _use_statement, TIME_METHOD, FN_START, TRAIT_DECL, HELPER_FN, OS_CLOCK and the scan loops in scripts/lint-parallel-clock.py, ran the linter on the tree and on the round-1 through round-6 fixture battery and ran the round-7 fixture battery and ran the round-8 fixture battery and ran the round-9 fixture battery
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Lifecycle Requirements
+    asserts: Lifecycle Requirements states no stateful actors in this RFC
+    object: Template sections and measurable goals
+    rule_subject: BLUEPRINT Lifecycle Requirements
+    qualifiers_present: "yes"
+    method: read the new section against docs/BLUEPRINT.md Lifecycle Requirements
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Determinism Requirements
+    asserts: Determinism Requirements separates pure calendar and numbering rules from the non-deterministic SystemClock
+    object: Template sections and measurable goals
+    rule_subject: BLUEPRINT Determinism Requirements
+    qualifiers_present: "yes"
+    method: read the new section against docs/BLUEPRINT.md Determinism Requirements
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §RFC-0008 Execution Class Mapping
+    asserts: all three operations map to Class C with rationales
+    object: Template sections and measurable goals
+    rule_subject: BLUEPRINT RFC-0008 Execution Class Mapping
+    qualifiers_present: "yes"
+    method: read the table against docs/BLUEPRINT.md Execution Class Mapping
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Error Handling
+    asserts: the error handling states zero, None and saturation semantics and the consumer rejection
+    object: Template sections and measurable goals
+    rule_subject: BLUEPRINT Error Handling
+    qualifiers_present: "yes"
+    method: read the new section against docs/BLUEPRINT.md Error Handling
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Performance Targets
+    asserts: Performance Targets states O(1) wall-clock and calendar costs and no consensus overhead
+    object: Template sections and measurable goals
+    rule_subject: BLUEPRINT Performance Targets
+    qualifiers_present: "yes"
+    method: read the table against docs/BLUEPRINT.md Performance Targets
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Implicit Assumptions Audit
+    asserts: the audit rows carry where-relied, blast radius and mitigation; row 3 names two helpers; the accepted risk has a closure deadline date of 2027-03-31
+    object: Fail-soft zero caveat admission
+    rule_subject: the BLUEPRINT Implicit Assumptions columns
+    qualifiers_present: "yes"
+    method: read the table against docs/BLUEPRINT.md Implicit Assumptions Audit
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Security Considerations
+    asserts: the security paragraph says fail-soft zero does not refuse and a time caveat admitting zero needs consumer rejection or try_unix_millis
+    object: Fail-soft zero caveat admission
+    rule_subject: the zero-timestamp security property
+    qualifiers_present: "yes"
+    method: read the section against BeforeEvaluator and TimeBounds::admit
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Adversary Analysis
+    asserts: the decision table has cost-to-legitimate-operation and false-positive-rate columns, fail-soft zero is fail-open and the residual risk names both try_unix_millis consumers, octo-reputation migrations and octo-matrix-onboard logging, with severity corrected
+    object: Two try_unix_millis consumers
+    rule_subject: the 5-Question Adversary Test and the refusing-form consumer count
+    qualifiers_present: "yes"
+    method: read the tables against docs/BLUEPRINT.md 5-Question Adversary Test and grepped try_unix_millis across crates
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Compatibility
+    asserts: Compatibility states the tree is pre-production and the move was a clean break
+    object: Compatibility clean break
+    rule_subject: the compatibility position
+    qualifiers_present: "yes"
+    method: read the section against the tree state
+    status: unchanged
+    note: no round-1 finding changed Compatibility
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Alternatives Considered
+    asserts: octo-coordinator-types is shared Layer B substrate that octo-network depends on, and the discarded traits shared one shape rather than being identical
+    object: Coordinator-types layer direction
+    rule_subject: the layer direction and identical-traits alternatives
+    qualifiers_present: "yes"
+    method: read the section against the two Cargo manifests and the old traits
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Test Vectors
+    asserts: Test Vectors names the calendar, wall, epoch and finality unit tests, states the gate rule capability and separates the clean tree run with an empty baseline
+    object: Template sections and measurable goals
+    rule_subject: BLUEPRINT Test Vectors
+    qualifiers_present: "yes"
+    method: read the section against the test functions in crates/octo-time/src and the linter run
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Implementation Phases
+    asserts: Implementation Phases records the vocabulary and consolidation phases as complete
+    object: Template sections and measurable goals
+    rule_subject: BLUEPRINT Implementation Phases
+    qualifiers_present: "yes"
+    method: read the new section against docs/BLUEPRINT.md Implementation Phases
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Key Files to Modify
+    asserts: Key Files is a File/Change table naming wall.rs, lib.rs, calendar.rs, clock.rs, epoch.rs, finality.rs and the linter
+    object: Key files and related RFC references
+    rule_subject: the BLUEPRINT Key Files File/Change table
+    qualifiers_present: "yes"
+    method: read the table against the BLUEPRINT template and the modules in crates/octo-time/src
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Future Work
+    asserts: Future Work keeps F1 and F2 open
+    object: Future work items
+    rule_subject: the future work table
+    qualifiers_present: "yes"
+    method: read the table against the missions named in the tree
+    status: unchanged
+    note: no round-1 finding changed Future Work
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Rationale
+    asserts: Rationale explains criteria and the refusing form placement
+    object: Rationale placement criteria
+    rule_subject: the criteria rationale
+    qualifiers_present: "yes"
+    method: read the section against the four criteria
+    status: unchanged
+    note: no round-1 finding changed Rationale
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-1 Findings and Disposition
+    asserts: the round-1 table dispositions the HIGH, MEDIUM and LOW findings as fixed
+    object: Round-1 review record
+    rule_subject: the round-1 findings table
+    qualifiers_present: "yes"
+    method: read the round-1 lens report against the v0.3 edits
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-2 Findings and Disposition
+    asserts: the round-2 table dispositions the 3 MEDIUM and 7 LOW findings as fixed or recorded
+    object: Round-2 review record
+    rule_subject: the round-2 findings table
+    qualifiers_present: "yes"
+    method: read the round-2 lens report against the v0.4 edits
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-3 Findings and Disposition
+    asserts: the round-3 table dispositions the 3 MEDIUM and 1 LOW findings as fixed
+    object: Round-3 review record
+    rule_subject: the round-3 findings table
+    qualifiers_present: "yes"
+    method: read the round-3 lens report against the v0.5 edits
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-4 Findings and Disposition
+    asserts: the round-4 table dispositions the 1 MEDIUM and 4 LOW findings as fixed
+    object: Round-4 review record
+    rule_subject: the round-4 findings table
+    qualifiers_present: "yes"
+    method: read the round-4 lens report against the v0.6 edits
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Version History
+    asserts: Version History carries rows 0.1 through 0.11 matching Status
+    object: Version history and status
+    rule_subject: the version history table
+    qualifiers_present: "yes"
+    method: read the table against Status
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Related RFCs
+    asserts: Related RFCs lists the policy-owning RFCs 0858 and 0955-R1 and uses the title form
+    object: Key files and related RFC references
+    rule_subject: the BLUEPRINT Related RFCs heading
+    qualifiers_present: "yes"
+    method: read the list against epoch.rs, finality.rs and the RFC headings
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Related Use Cases
+    asserts: Related Use Cases states no use-case document is tied to this substrate RFC
+    object: Template sections and measurable goals
+    rule_subject: the BLUEPRINT Related Use Cases heading
+    qualifiers_present: "yes"
+    method: read the section against docs/use-cases
+    status: changed
+    note: ""
+  - site: docs/05-process/fix-protocol.md RFC-0980 review rules
+    asserts: the fix-protocol review rules from the rounds are stated with their general behavioral patterns, with TimeBounds::admit qualified to the NotAfter form, the cfg(test) exemption assigned to Rule 3 only, the round-four qualifier rule naming TIME_METHOD, the round-five rules stating brace depth, stripped lines, top-level one-line braces, declaration joining, literal forms, balanced generics, angle handling, keyword forms and per-guard record claims, the round-seven rules stating combined-qualifier testing, later-line constructs and escaped-delimiter literals, the round-eight rules stating a literal escape scan with no arbitrary cap, exact not-searched lines, split keyword entry predicates, same-line closing braces on later lines and no shifting line numbers, and quotes framed as evidence anchors rather than a quote store; round 9 makes the two-guard claim rule split per guard to match CLAUDE.md
+    object: Fix-protocol review rules
+    rule_subject: the fix-protocol review rules and history
+    qualifiers_present: "yes"
+    method: read the dedicated document's procedure, review rules and archived rationale against the caveat match arms, scan loops and round-1 through round-9 fixture battery
+    status: changed
+    note: ""
+  - site: CLAUDE.md fix protocol section
+    asserts: CLAUDE.md carries the trigger, commands, ten-step procedure, general behavioral rules including combined-qualifier, escaped-delimiter and reference-by-name testing, lens essentials and the stop-growing-the-author-side sentence within the 32768-byte instruction budget, and points to docs/05-process/fix-protocol.md for the field reference, limits and history
+    object: CLAUDE.md fix protocol section
+    rule_subject: the fix-protocol summary and pointer in CLAUDE.md
+    qualifiers_present: "yes"
+    method: measured CLAUDE.md at 26506 bytes and 395 lines and read the section against the dedicated document and scripts/fix-protocol.py self-test
+    status: changed
+    note: ""
+  - site: scripts/lint-parallel-clock.py
+    asserts:
+      all three rules run on lines with comments, raw strings, multi-line strings and escaped quote or long unicode escape char literals stripped; TIME_METHOD matches Option<u64>, balanced generic parameter lists, wrapped headers, inline trait opens on the declaration line or a later brace line including a one-line later-brace body, and receivers self, mut self, &self, &mut self, &'a self and &'a mut self; Rule 1 tracks the trait body by brace depth and treats a one-line declaration-line trait by a top-level brace closing on the same line; Rule 2 joins a visibility-restricted or plain pub use, including a pub/use prefix split across two lines, through its top-level semicolon; Rule 3 joins the declaration head across lines, drops a balanced generic list from a head carrying visibility or extern, searches body text after the opening brace on its opening line, matches extern with or without an ABI string, attributes, generic and async, const and unsafe functions, and skips a cfg(test)
+      mod block in either attribute layout and with its brace on the mod line or a later line; _top_level_targets ignores shifts and const-generic braces; one-line bodies use a top-level matching brace; the docstring reports three rules, the shared trait shape, the five return types, stripping and the Rule 3-only cfg(test) skip; round 9 states that every top-level method header on a trait body line is matched, not only the first
+    object: Parallel-clock linter regex and docstring
+    rule_subject: the parallel-clock linter guards, docstring, scanner edges and exemptions
+    qualifiers_present: "yes"
+    method: read the regexes, helper functions, loops and docstring against the round-1 through round-9 fixture battery and ran the linter on the tree
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-5 Findings and Disposition
+    asserts: the round-5 table dispositions the 1 MEDIUM and 8 LOW findings as fixed
+    object: Round-5 review record
+    rule_subject: the round-5 findings table
+    qualifiers_present: "yes"
+    method: read the round-5 lens report against the v0.7 edits and the round-5 fixture battery
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-6 Findings and Disposition
+    asserts: the round-6 table dispositions the 2 MEDIUM and 5 LOW findings as fixed
+    object: Round-6 review record
+    rule_subject: the round-6 findings table
+    qualifiers_present: "yes"
+    method: read the round-6 lens report against the v0.8 edits and the round-6 fixture battery
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-7 Findings and Disposition
+    asserts: the round-7 table dispositions the 1 MEDIUM and 4 LOW findings as fixed and names the bundled claims by guard rather than record line number
+    object: Round-7 review record
+    rule_subject: the round-7 findings table
+    qualifiers_present: "yes"
+    method: read the round-7 lens report against the v0.9 edits and the round-7 fixture battery
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-8 Findings and Disposition
+    asserts: the round-8 table dispositions the 7 LOW findings as fixed and the later round-9 fixes keep its rows current
+    object: Round-8 review record
+    rule_subject: the round-8 findings table
+    qualifiers_present: "yes"
+    method: read the round-8 lens report against the v0.10 edits and the round-8 fixture battery
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-9 Findings and Disposition
+    asserts: the round-9 table dispositions the 5 LOW findings as fixed
+    object: Round-9 review record
+    rule_subject: the round-9 findings table
+    qualifiers_present: "yes"
+    method: read the round-9 lens report against the v0.11 edits and the round-9 fixture battery
+    status: changed
+    note: ""
+conflicts_checked:
+  - rule: RFC-0980 fail-soft unix_millis contract with BeforeEvaluator and TimeBounds::admit
+    verdict: compatible
+    counterexample: attempted to read a zero timestamp as a refusal; BeforeEvaluator returns Ok when now_secs <= deadline and TimeBounds::admit admits zero, so the RFC states the consumer rejection instead
+  - rule: BLUEPRINT RFC template headings and table columns
+    verdict: compatible
+    counterexample: checked each added heading and column against docs/BLUEPRINT.md template and 5-Question Adversary Test sections; no policy value moved and no new required section is missing
+  - rule: scripts/lint-parallel-clock.py Rule 2 and scan guards
+    verdict: compatible
+    counterexample: read the REEXPORT and CANONICAL_SOURCE guards and the path and cfg(test) skips and ran the gate; the document states exactly those guards
+  - rule: octo-time dependency-free Layer B placement criteria
+    verdict: compatible
+    counterexample: read octo-network/Cargo.toml depending on octo-coordinator-types and octo-time Cargo.toml; the corrected direction preserves criteria 1 and 3
+  - rule: scripts/lint-parallel-clock.py Rule 1 and Rule 3 guards
+    verdict: compatible
+    counterexample: read TIME_METHOD, HELPER_FN and OS_CLOCK; the stated name lists, integer return types and SystemTime::now body guard match the regexes and the linter runs clean
+  - rule: Adversary residual-risk consumer count for try_unix_millis
+    verdict: compatible
+    counterexample: grepped try_unix_millis across crates; exactly two callers, octo-reputation migrations and octo-matrix-onboard logging, and neither is a duplicate of the other
+  - rule: TimeBounds::admit variant branches
+    verdict: compatible
+    counterexample: read all match arms; NotAfter admits zero while NotBefore and Range refuse zero when their lower bound is positive, so the qualified sentence holds for every variant
+  - rule: BLUEPRINT template forms for Dependencies, Key Files, Roles and ACCEPTED RISK
+    verdict: compatible
+    counterexample: compared each changed heading and column with docs/BLUEPRINT.md template sections; no policy value moved and every required form is present
+  - rule: Rule 1 TIME_METHOD return-type guard with Option<u64>
+    verdict: compatible
+    counterexample: ran TIME_METHOD and the linter on a fixture trait declaring try_unix_millis(&self) -> Option<u64>; the trait is reported after the boundary fix and the tree run stays clean with an empty baseline
+  - rule: cfg(test) exemption scope across the linter scan loops
+    verdict: compatible
+    counterexample: read the three scan loops; test_lines is consulted only in Rule 3, and a fixture trait and re-export inside a cfg(test) block are reported while a helper there is skipped
+  - rule: CLAUDE.md protocol rules and the qualified TimeBounds::admit contract
+    verdict: compatible
+    counterexample: compared both CLAUDE.md bullets with each other and with the caveat match arms; NotAfter admits zero and NotBefore and Range refuse zero with a positive lower bound
+  - rule: linter docstring and the gate's rule count and exemption statement
+    verdict: compatible
+    counterexample: read the docstring items against scan(); the three items match Rules 1, 2 and 3 and the listed exemptions match the loops
+  - rule: one-line and body-less declaration handling in Rule 1 and Rule 3
+    verdict: compatible
+    counterexample: ran fixtures where a one-line trait is followed by an impl method and a one-line helper by a function reading SystemTime::now(); both produce no finding, and a body-less trait method is skipped before its following lines
+  - rule: receiver and qualifier coverage of TIME_METHOD, TRAIT_DECL and HELPER_FN
+    verdict: compatible
+    counterexample: ran fixtures for by-value self, unsafe trait, async impl method and const function; all are reported as stated and the tree run stays clean
+  - rule: linter docstring return-type summary and the TIME_METHOD comment
+    verdict: compatible
+    counterexample: read both against the regex; both list u64, i64, u32, i32 or Option<u64> and the regex matches all five types
+  - rule: Rule 1 brace-depth trait tracking and one-line trait top-level brace test
+    verdict: compatible
+    counterexample: attempted to end the trait at a line that is only a closing brace; a fixture with a multi-line default method before the clock method now reports the trait because the default method closes only its own body depth
+  - rule: comment and literal stripping against the existing Rule 1, Rule 2 and Rule 3 guards
+    verdict: compatible
+    counterexample: attempted to hide a documented guard behind a comment or literal; clock text in a comment or string is not reported as a body read, while a real SystemTime::now call and a real declaration remain reported
+  - rule: multi-line header and re-export joining against the Option<u64>, receiver and canonical-source guards
+    verdict: compatible
+    counterexample: attempted to split a parallel trait method header or a non-canonical re-export across lines to evade the gate; the joined signature and pub use statement are still matched, while a canonical multi-line re-export is not reported
+  - rule: per-guard record claims and CLAUDE.md qualifier rule against the linter guards
+    verdict: compatible
+    counterexample: read each claim's authority_quote against the guard line it names and every receiver and qualifier the CLAUDE.md bullet lists against TIME_METHOD, TRAIT_DECL and HELPER_FN; projected quotes match the current file bytes and no claim names a guard it does not quote
+  - rule: raw and multi-line literal stripping against the three rules
+    verdict: compatible
+    counterexample: attempted to hide a brace or SystemTime::now text in a raw string or multi-line string; the stripped scan keeps the trait open after a raw-string default method and does not report string-only helpers
+  - rule: balanced generic removal and angle-aware top-level scan against the guard claims
+    verdict: compatible
+    counterexample: attempted to evade with a nested generic bound, an arrow bound, a const-generic bound, a shift where clause or a comparison inside a const-generic expression; each fixture is reported or skipped exactly as stated
+  - rule: keyword and literal-form guards against existing Rule 2 and Rule 3 claims
+    verdict: compatible
+    counterexample: attempted to evade with pub(crate) use, a same-line attribute, a bare extern fn or a same-line cfg(test) mod block; the first three are reported and the cfg(test) helper is skipped, matching the stated rules
+  - rule: single-guard record claims and derivation_output against the CLAUDE.md rules and non_members
+    verdict: compatible
+    counterexample: read each split claim's authority_quote against its own guard line, and checked that the script in non_members is also in derivation_output and has a sweep site
+  - rule: CLAUDE.md instruction budget and self-test CLAUDE.md quote witness against the Fix Protocol split
+    verdict: compatible
+    counterexample: measured CLAUDE.md at 26506 bytes (< 32768) and ran self-test; the witness quote Stop growing the author side remains in CLAUDE.md and every moved reference is in docs/05-process/fix-protocol.md
+  - rule: combined-qualifier and later-line fixture coverage against existing guard statements
+    verdict: compatible
+    counterexample: attempted to evade Rule 3 with pub, pub(crate), pub extern C and extern C generic helpers, a wrapped generic list and a wrapped return type, Rule 1 with a later trait-brace inline method, and Rule 3 with a cfg(test) mod whose brace is on the next line; every helper and trait fixture is reported and the cfg(test) helper is skipped
+  - rule: round-eight linter edges and record claim splits against existing guard statements
+    verdict: compatible
+    counterexample: attempted to evade with a long escaped unicode char literal before code, a helper clock read on its opening brace line, a later-brace trait whose method and closing brace share the line, and a pub/use re-export split across two lines; all four are reported or blanked as stated, and a one-line helper body remains undetected
+  - rule: round-nine multi-method trait scanning and protocol wording against the record and linter
+    verdict: compatible
+    counterexample: attempted to evade Rule 1 with a non-clock method before the clock method on the same trait declaration or later brace line, and with a one-line default method on that line; all are reported; read the two-guard and literal-escape rules against the linter and found them consistent
+divergence:
+  answer: "no"
+  evidence:
+    "The edits correct prose, tables, protocol rules and linter guards; the only new obligation is the consumer zero rejection or refusing-form requirement, which states what two existing time gates already need to enforce. The round-2 fixes state existing linter guards and variant branches of existing code, the round-3 regex fix removes an unintentional mismatch between the stated return types and the matcher, and the round-4 guards stop one-line declarations from leaking state or spilling into following lines and extend the guards to the qualifiers the text states. Each rule has one implementation and one stated scope, so no implementation can reach two outcomes from the same input because of this text. The round-5 edits make the linter's guards lexical- and nesting-aware and join wrapped declarations, remove false one-line skips and missed declaration shapes, and split record claims; each guard remains a single implementation with one stated scope, so no implementation can reach
+    two outcomes from the same input because of this text. The round-6 edits make literal stripping and generic matching track the forms valid Rust writes and align the record with the protocol rule; each guard remains a single implementation with one stated scope, so no implementation can reach two outcomes from the same input because of this text. The fix-protocol split is documentation-only: it moves reference and history out of CLAUDE.md and keeps one stated protocol with no implementation change. The round-7 edits align the generic head matching, later-brace and cfg(test) branches and escaped char scan with the stated rules; the round-8 edits remove the char-literal length cap, search opening-line body text, scan a later-brace one-line method, join a split pub/use prefix and split record claims. Each guard remains a single implementation with one stated scope, so no implementation can reach two outcomes from the same input because of this text. The round-9 edits make Rule 1 consider
+    every method header on a trait body line, scope the literal escape rule to the char-literal scanner, align the one-line-helper claim and the two-guard protocol wording, and split residual bundled claims. Each guard remains a single implementation with one stated scope, so no implementation can reach two outcomes from the same input because of this text."
+out_of_scope:
+  - site: crates/octo-time/src/wall.rs
+    reason: its doc comment repeats the claim that fail-soft zero makes a caveat evaluator refuse and its unix_nanos paragraph says one named helper where two call it; the RFC document is the review target and the source comment is recorded as Drift for a later code batch

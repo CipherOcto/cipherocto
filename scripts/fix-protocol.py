@@ -3851,7 +3851,7 @@ def cmd_self_test(fixtures=None, _witnesses=True) -> int:
         print(
             "FAIL: the comparison now sees a table whose fixtures carry the same labels and "
             "assert the same rules as the shape. The digest covers more than it did, so the "
-            "documented limit has changed - update the record and CLAUDE.md deliberately rather "
+            "documented limit has changed - update the record and docs/05-process/fix-protocol.md deliberately rather "
             "than letting the boundary drift."
         )
         return 2
@@ -4363,7 +4363,7 @@ def cmd_self_test(fixtures=None, _witnesses=True) -> int:
     print(
         f"self-test ok: all {len(_rule_messages())} rules the validator can report are exercised "
         "by a fixture, by the message they produce - two rules may not share that message, so "
-        "every rule has one of its own, and the limits are written down in CLAUDE.md"
+        "every rule has one of its own, and the limits are written down in KNOWN_LIMITS and docs/05-process/fix-protocol.md"
     )
     print(f"self-test ok: all {len(CITATION_FIXTURES)} citation fixtures held")
     print(f"self-test ok: the landed/pending classifier returned all {len(expected)} expected states")

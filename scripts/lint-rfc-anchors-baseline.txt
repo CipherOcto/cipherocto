@@ -513,7 +513,6 @@ envelope inspect	missions/archived/0011-h-s-a-envelope-inspector.md:66
 envelope inspect	missions/archived/0011-h-s-a-envelope-inspector.md:72
 error envelope	missions/open/the-anchor-linter-checks-that-a-section-exists-somewhere-not-in-the-rfc-it-cites.md:72
 error envelope (canonical	rfcs/accepted/process/0016-audit-receipt-api.md:176
-error handling's	CLAUDE.md:240
 error handling's	missions/open/0858b-layered-onion-cryptographic-remediation.md:1156
 error handling's	missions/open/0858b-layered-onion-cryptographic-remediation.md:2207
 error handling's	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:1388

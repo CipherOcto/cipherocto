@@ -20,7 +20,7 @@ metadata:
 
 ## Status
 
-Open. Created 2026-12-17 from Accepted RFC-0985 v0.3.5 and RFC-0984 v0.3.12.
+Claimed 2026-12-17 by @mmacedoeu. Created 2026-12-17 from Accepted RFC-0985 v0.3.5 and RFC-0984 v0.3.12.
 This mission is the pair owner for the RFC-0984 / RFC-0985 2-cycle and the
 fourth mission in the post-0981 precedence order.
 

@@ -20,7 +20,7 @@ metadata:
 
 ## Status
 
-Open. Created 2026-12-17 from Accepted RFC-0984 v0.3.12 and RFC-0985 v0.3.5.
+Claimed 2026-12-17 by @mmacedoeu. Created 2026-12-17 from Accepted RFC-0984 v0.3.12 and RFC-0985 v0.3.5.
 Sister mission to `0985-the-configuration-carrier` (the pair owner) and last in
 the post-0981 precedence order, since RFC-0984 requires RFC-0985, RFC-0983,
 RFC-0979 and RFC-0978.

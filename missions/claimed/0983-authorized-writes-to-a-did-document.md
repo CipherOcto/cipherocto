@@ -18,7 +18,7 @@ metadata:
 
 ## Status
 
-Open. Created 2026-12-17 from Accepted RFC-0983 v0.8.0. Part of the post-0981
+Claimed 2026-12-17 by @mmacedoeu. Created 2026-12-17 from Accepted RFC-0983 v0.8.0. Part of the post-0981
 precedence order: RFC-0983 depends on the accepted identity substrate
 (RFC-0975, RFC-0976, RFC-0010, RFC-0009), and RFC-0985 and RFC-0984 both require
 this mission's write path.

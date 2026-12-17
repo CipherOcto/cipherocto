@@ -21,7 +21,7 @@ metadata:
 
 ## Status
 
-Open. Created 2026-12-17 from Accepted RFC-0981 v0.16. First mission in the
+Claimed 2026-12-17 by @mmacedoeu. Created 2026-12-17 from Accepted RFC-0981 v0.16. First mission in the
 0981 to 0982 precedence order: RFC-0982 requires RFC-0981, and its
 `broadcast_admitted_kinds` read has no purpose until this mission's D3, D4, D4a,
 D5, D6, D9, D9a, D10 and D11 have landed.

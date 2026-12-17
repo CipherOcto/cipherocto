@@ -8014,7 +8014,9 @@ name = "octo-governance"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "ed25519-dalek",
  "lru 0.16.4",
+ "octo-algo-ed25519",
  "octo-governance-core",
  "octo-ident",
  "octo-time",
@@ -8026,6 +8028,9 @@ dependencies = [
 name = "octo-governance-core"
 version = "0.1.0"
 dependencies = [
+ "blake3",
+ "octo-determin",
+ "octo-ident",
  "schemars 0.8.22",
  "serde",
  "thiserror 2.0.21",
@@ -8043,6 +8048,7 @@ dependencies = [
  "ed25519-dalek",
  "hex",
  "octo-determin",
+ "octo-scope",
  "octo-time",
  "parking_lot 0.12.5",
  "serde",
@@ -8062,6 +8068,7 @@ dependencies = [
  "octo-cap-macaroon",
  "octo-ident",
  "octo-protocol",
+ "octo-scope",
  "octo-storage",
  "octo-storage-core",
  "octo-sync",
@@ -8197,6 +8204,7 @@ dependencies = [
  "octo-cap-macaroon",
  "octo-coordinator-types",
  "octo-determin",
+ "octo-governance",
  "octo-governance-core",
  "octo-ident",
  "octo-ident-storage",

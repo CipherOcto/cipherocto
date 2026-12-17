@@ -51,6 +51,9 @@ pub mod tally;
 pub use capability::CapabilityToken;
 pub use error::GovernanceError;
 pub use policy::{EmergencyAuthority, GovernanceModel, GovernancePolicy};
-pub use proposal::{DecisionType, GovernanceProposal, ProposalState};
+pub use proposal::{
+    proposal_id, proposal_id_preimage, DecisionType, GovernanceProposal, PayloadKind,
+    ProposalIdentityInput, ProposalPayload, ProposalState, PROPOSAL_ID_DOMAIN,
+};
 pub use receipt::{AttestationDidMigration, AttestationReceipt, VoteReceipt};
-pub use tally::{tally_quorum, voting_weight};
+pub use tally::{approval_bps_met, quorum_bps_met, tally_quorum, voting_weight};

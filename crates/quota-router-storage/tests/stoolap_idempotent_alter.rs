@@ -58,21 +58,22 @@ fn apply_pending_is_idempotent_on_re_run_after_partial_migration() {
         .get(0)
         .unwrap_or(0);
     assert_eq!(
-        version_after_first, 23,
-        "first apply reaches v023 (current max migration version; v023 = the unverified identity markers)"
+        version_after_first, 24,
+        "first apply reaches v024 (current max migration version; v024 = the RFC-0984 retention fields and marks)"
     );
 
-    // Simulate partial-v010 crash: drop the v010 + v011 + v012 + v013 + v014 + v015 + v016 + v017 + v018 + v019 + v020 version rows
-    // (so re-apply_pending will attempt v010–v020 again) AND drop
-    // capability_delegations column (so v010's first statement —
-    // ADD COLUMN verification_methods — fails as "duplicate
-    // column" → caught as no-op, second statement re-adds
-    // capability_delegations successfully).
+    // Simulate partial-v010 crash: drop the v010 + v011 + v012 + ... + v024
+    // version rows (so re-apply_pending will attempt v010–v024 again) AND
+    // drop capability_delegations column (so v010's first statement —
+    // ADD COLUMN verification_methods — fails as "duplicate column" →
+    // caught as no-op, second statement re-adds capability_delegations
+    // successfully). v024 must be included: if its row stayed, the current
+    // MAX(version) would be 24 and the runner would skip every migration.
     db.execute(
-        "DELETE FROM cipherocto_schema_version WHERE version IN (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23)",
+        "DELETE FROM cipherocto_schema_version WHERE version IN (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24)",
         (),
     )
-    .expect("delete v010 through v023 version rows");
+    .expect("delete v010 through v024 version rows");
 
     // Drop the capability_delegations column so v010 statement 2
     // can re-add it after the "duplicate column" catch on
@@ -101,8 +102,8 @@ fn apply_pending_is_idempotent_on_re_run_after_partial_migration() {
         .get(0)
         .unwrap_or(0);
     assert_eq!(
-        version_after_retry, 23,
-        "retry apply_pending must record v023 (current max; v023 = the unverified identity markers)"
+        version_after_retry, 24,
+        "retry apply_pending must record v024 (current max; v024 = the RFC-0984 retention fields and marks)"
     );
 
     // Both v010 columns must be present and queryable.
@@ -144,7 +145,7 @@ fn apply_pending_swallows_v009_dup_column_on_retry() {
         .get(0)
         .unwrap_or(0);
     assert_eq!(
-        version, 23,
-        "v009 dup must be swallowed; catalog still at v023 (current max)"
+        version, 24,
+        "v009 dup must be swallowed; catalog still at v024 (current max)"
     );
 }

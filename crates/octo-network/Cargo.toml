@@ -82,7 +82,9 @@ libloading = "0.8"
 # Note: `octo-ident` was named in this manifest only inside a comment about a
 # future codec swap, which reads at a glance exactly like a dependency. It was
 # not one until this line.
-octo-ident = { path = "../octo-ident" }
+# `serde` is enabled because MON structs serialise `MissionId` (moved into
+# octo-ident) and the governance carrier serialises `ChainId` / `GovernanceModelId`.
+octo-ident = { path = "../octo-ident", features = ["serde"] }
 octo-algo-ed25519 = { path = "../octo-algo-ed25519" }
 # The WebAssembly runtime for the optional `wasm` feature: the Layer C
 # execution node's sandbox. It is optional and off by default, because
@@ -138,6 +140,12 @@ octo-time = { path = "../octo-time" }
 # EmergencyAuthority + GovernanceProposal + ProposalState +
 # DecisionType + voting_weight + tally_quorum.
 octo-governance-core = { path = "../octo-governance-core" }
+# RFC-0985 §C5 `Approved → Executed` caller: the executor, applier registry and
+# `PayloadKind::CHAIN_PARAMS` applier live in the Layer B governance facade.
+# Layer C (network) → Layer B is permitted; the facade does not depend on this
+# crate, so there is no cycle. The caller forwards to the executor and adds no
+# authority of its own.
+octo-governance = { path = "../octo-governance" }
 
 [dev-dependencies]
 serde_json = "1.0"

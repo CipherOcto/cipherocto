@@ -436,6 +436,14 @@ mod tests {
     use async_trait::async_trait;
     use octo_ident::{DidDocument, InMemoryDidRegistry};
 
+    /// An in-memory registry with a `ChainFixed`/`METHOD_SET_ONLY` genesis
+    /// bound for the default namespace, so RFC-0984 write admission passes.
+    fn test_registry() -> Arc<InMemoryDidRegistry> {
+        Arc::new(InMemoryDidRegistry::default().with_chain_config(
+            octo_ident::test_helpers::chain_fixed_chain_config(octo_ident::ChainId::default()),
+        ))
+    }
+
     fn sample_did_bytes(seed: u8) -> [u8; 32] {
         octo_algo_ed25519::test_helpers::sample_public_key(seed)
     }
@@ -513,7 +521,7 @@ mod tests {
 
     #[tokio::test]
     async fn handle_empty_hops_chain_resolves_locally() {
-        let registry = Arc::new(InMemoryDidRegistry::default());
+        let registry = test_registry();
         let custom_pubkey = register_seed(&registry, 11);
         let handler = ResolveChainHandler::new_local(registry);
         let req = ChainResolveRequest {
@@ -532,7 +540,7 @@ mod tests {
 
     #[tokio::test]
     async fn handle_rejects_invalid_target_did() {
-        let registry = Arc::new(InMemoryDidRegistry::default());
+        let registry = test_registry();
         let handler = ResolveChainHandler::new_local(registry);
         let req = ChainResolveRequest {
             target: "did:octo:bad".into(),
@@ -545,7 +553,7 @@ mod tests {
 
     #[tokio::test]
     async fn handle_rejects_legacy_bare_target() {
-        let registry = Arc::new(InMemoryDidRegistry::default());
+        let registry = test_registry();
         let handler = ResolveChainHandler::new_local(registry);
         let legacy = "did:octo:babcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwxyz2345";
         let req = ChainResolveRequest {
@@ -583,7 +591,7 @@ mod tests {
     /// `resolve_via` was called.
     #[tokio::test]
     async fn chain_handler_uses_injected_backend() {
-        let registry = Arc::new(InMemoryDidRegistry::default());
+        let registry = test_registry();
         let target_pk = register_seed(&registry, 11);
         let local = LocalResolverBackend::new(registry.clone());
         let spy = Arc::new(SpyBackend::new(local.clone() as Arc<dyn ResolverBackend>));
@@ -632,7 +640,7 @@ mod tests {
     /// replay defense).
     #[tokio::test]
     async fn chain_handler_propagates_envelope_id() {
-        let registry = Arc::new(InMemoryDidRegistry::default());
+        let registry = test_registry();
         register_seed(&registry, 11);
         let handler = ResolveChainHandler::new_local(registry);
         let envelope_id = [0x42u8; 32];
@@ -661,7 +669,7 @@ mod tests {
     /// compile-time smoke test.
     #[tokio::test(flavor = "multi_thread")]
     async fn resolver_backend_send_across_thread_boundary() {
-        let registry = Arc::new(InMemoryDidRegistry::default());
+        let registry = test_registry();
         let target_pk = register_seed(&registry, 11);
         let backend: Arc<dyn ResolverBackend> = LocalResolverBackend::new(registry);
         let handler = ResolveChainHandler::new(backend);

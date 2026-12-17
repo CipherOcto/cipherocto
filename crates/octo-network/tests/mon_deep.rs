@@ -9,8 +9,8 @@ use octo_network::mon::execution::{
     SwarmCoordinator, TaskResult,
 };
 use octo_network::mon::governance::{
-    default_dao_policy, is_approval_met, is_quorum_met, DecisionType, ProposalState, VotingTally,
-    VotingTallyError,
+    default_dao_policy, is_approval_met, is_quorum_met, DecisionType, EmergencyAuthority,
+    PayloadKind, ProposalPayload, ProposalState, VotingTally, VotingTallyError,
 };
 use octo_network::mon::lifecycle::{
     min_participants_for_state_transition, tolerance_threshold, MissionState, TransitionTrigger,
@@ -240,14 +240,23 @@ fn test_governance_proposal_full_lifecycle() {
     assert_eq!(tally.total_against(), 50);
     // Convert to canonical substrate GovernanceProposal.
     let proposal = tally.into_canonical(
-        0xAA_u64,
+        octo_ident::ChainId::new("cipherocto-mainnet").unwrap(),
         "did:cipherocto:test",
         DecisionType::Admission,
+        ProposalPayload {
+            kind: PayloadKind::CHAIN_PARAMS,
+            body: Vec::new(),
+        },
+        octo_ident::GovernanceModelId::DAO,
+        6_667,
+        5_001,
+        EmergencyAuthority::Coordinator,
         ProposalState::Voting,
         100_000,
         200_000,
         1000,
     );
+    assert_eq!(proposal.proposal_id, proposal.derived_proposal_id());
     assert_eq!(proposal.state, ProposalState::Voting);
     assert_eq!(proposal.approval_tally_bps, 3_000);
     assert_eq!(proposal.rejection_tally_bps, 500);

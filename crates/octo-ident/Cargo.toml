@@ -93,6 +93,13 @@ octo-determin = { path = "../../determin", version = "0.1.0" }
 # use; the alternative is a duplicated constant.
 octo-time = { path = "../octo-time", version = "0.1.0" }
 
+# The scope identifier carried by `RetentionSelection::Scope` (RFC-0984 §R6 /
+# RFC-0985 §C10). Layer B peer, and `octo-scope` depends only on Layer A
+# primitives (`blake3`, `borsh`), so there is no cycle. RFC-0984 §R6 pins the
+# `ScopeId` DCS encoding inside `document_body`, which is why the identity
+# substrate needs the type itself rather than a duplicated `(u16, [u8; 32])`.
+octo-scope = { path = "../octo-scope", version = "0.1.0" }
+
 [features]
 default = []
 # Enables long-running legacy-form parsing for environments still mid-migration.

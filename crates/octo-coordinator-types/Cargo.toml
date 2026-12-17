@@ -29,7 +29,11 @@ ed25519-dalek = { version = "2.1", features = ["serde"] }
 octo-algo-ed25519 = { path = "../octo-algo-ed25519" }
 # RFC-0009 AC#11: the governance key set names the algorithm each adjudicator
 # key speaks. Layer B identity substrate, reached for `AlgorithmId`.
-octo-ident = { path = "../octo-ident" }
+# `GovernanceModelId` now lives in octo-ident (re-exported from
+# `crate::governance`) so the RFC-0985 chain carrier can name it without a
+# cycle. Enable the borsh feature to preserve the unconditional borsh impls
+# this crate previously derived for the type.
+octo-ident = { path = "../octo-ident", features = ["borsh"] }
 # Typed-discriminator serialization helpers (Borsh canonical BE bytes per
 # RFC-0126). Used by HandoverReasonTypeId canonical_ser.
 borsh = { version = "=1.6.0", features = ["derive"] }

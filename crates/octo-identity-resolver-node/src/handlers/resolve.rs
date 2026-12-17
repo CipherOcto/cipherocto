@@ -129,6 +129,14 @@ mod tests {
         octo_algo_ed25519::test_helpers::sample_public_key(0x41)
     }
 
+    /// An in-memory registry with a `ChainFixed`/`METHOD_SET_ONLY` genesis
+    /// bound for the default namespace, so RFC-0984 write admission passes.
+    fn test_registry() -> Arc<InMemoryDidRegistry> {
+        Arc::new(InMemoryDidRegistry::default().with_chain_config(
+            octo_ident::test_helpers::chain_fixed_chain_config(octo_ident::ChainId::default()),
+        ))
+    }
+
     fn sample_did() -> String {
         let pk = sample_did_bytes();
         let raw = octo_ident::CanonicalCodec::mint(&pk);
@@ -170,7 +178,7 @@ mod tests {
 
     #[test]
     fn handle_rejects_invalid_did() {
-        let registry = Arc::new(InMemoryDidRegistry::default());
+        let registry = test_registry();
         let handler = ResolveHandler::new(registry);
         let req = ResolveRequest("did:octo:bad".into());
         let err = handler.handle(&req).unwrap_err();
@@ -180,7 +188,7 @@ mod tests {
     #[test]
     fn handle_rejects_legacy_bare_form() {
         // `allow_legacy_bare=false` must reject legacy `did:octo:b<base32>` form.
-        let registry = Arc::new(InMemoryDidRegistry::default());
+        let registry = test_registry();
         let handler = ResolveHandler::new(registry);
         let legacy = "did:octo:babcdefghijklmnopqrstuvwxyz234567abcdefghijklmnopqrstuvwxyz2345";
         let req = ResolveRequest(legacy.into());
@@ -192,7 +200,7 @@ mod tests {
     fn handle_returns_storage_error_for_unregistered_did() {
         // No register() call — registry returns None → handler surfaces
         // `IdentityResolveError::Storage("unknown DID")` (fail-closed).
-        let registry = Arc::new(InMemoryDidRegistry::default());
+        let registry = test_registry();
         let handler = ResolveHandler::new(registry);
         let req = ResolveRequest(sample_did());
         let err = handler.handle(&req).unwrap_err();
@@ -203,7 +211,7 @@ mod tests {
     fn handle_returns_canonical_did_and_registry_pubkey() {
         // Register a custom public_key; handler returns THAT key, not
         // the placeholder hash derived from the DID itself.
-        let registry = Arc::new(InMemoryDidRegistry::default());
+        let registry = test_registry();
         let did_str = sample_did();
         // RFC-0975 Rule G1: the registry's write path takes the **key**,
         // and the row's key is derived from it. The fixture registers the
@@ -234,7 +242,7 @@ mod tests {
         // old shape survives only in rows a pre-cutover store wrote,
         // and the artifacts' migration rewrites those onto the derived
         // key.
-        let registry = Arc::new(InMemoryDidRegistry::default());
+        let registry = test_registry();
         let raw = octo_ident::CanonicalCodec::mint(&sample_did_bytes());
         // RFC-0983 §W1: a document whose key is the placeholder hash cannot be
         // written through the authorized write path — no root key corresponds

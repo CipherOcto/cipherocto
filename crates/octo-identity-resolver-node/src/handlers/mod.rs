@@ -270,6 +270,27 @@ impl From<DidRegistryError> for IdentityResolveError {
                     "registry epoch rule violated: {rule}"
                 ))
             }
+            // RFC-0984 / RFC-0985 retention and chain-configuration refusals.
+            // Every one is a fail-closed refusal of the write (an unconfigured
+            // chain, a regressed epoch, a below-floor or downgrade selection,
+            // or a policy admission refusal), so they surface in the
+            // authorization class alongside the RFC-0983 write refusals.
+            DidRegistryError::ChainConfig(error) => IdentityResolveError::AuthorizationFailed(
+                format!("registry chain configuration refused: {error}"),
+            ),
+            DidRegistryError::RetentionSelection(error) => {
+                IdentityResolveError::AuthorizationFailed(format!(
+                    "registry retention selection refused: {error}"
+                ))
+            }
+            DidRegistryError::Retention(error) => IdentityResolveError::AuthorizationFailed(
+                format!("registry retention policy refused: {error}"),
+            ),
+            DidRegistryError::EpochUnavailable(reason) => {
+                IdentityResolveError::AuthorizationFailed(format!(
+                    "registry chain epoch unavailable: {reason}"
+                ))
+            }
             DidRegistryError::Storage(msg) => IdentityResolveError::Storage(msg),
         }
     }

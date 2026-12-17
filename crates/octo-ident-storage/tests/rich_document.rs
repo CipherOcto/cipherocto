@@ -74,12 +74,23 @@ fn rich_doc(seed: u8) -> DidDocument {
             CapabilityDelegation::new(sample_hash(seed)),
             CapabilityDelegation::new(sample_hash(seed.wrapping_add(1))),
         ],
+        ..Default::default()
     }
+}
+
+/// A registry with a `ChainFixed`/`METHOD_SET_ONLY` genesis bound for the
+/// default (mainnet) namespace so the retention boundary admits writes.
+fn configured_registry() -> StoolapDidRegistry {
+    StoolapDidRegistry::open_in_memory()
+        .expect("open")
+        .with_chain_config(octo_ident::test_helpers::chain_fixed_chain_config(
+            octo_ident::ChainId::default(),
+        ))
 }
 
 #[test]
 fn register_resolve_round_trip_preserves_rich_fields() {
-    let reg = StoolapDidRegistry::open_in_memory().expect("open");
+    let reg = configured_registry();
     let hash = sample_hash(0x10);
     let doc = rich_doc(0x10);
     reg.register(&sample_pk(0x10), doc.clone(), Some(&auth(0x10, &doc)))
@@ -97,7 +108,7 @@ fn migrated_document_still_resolves_with_a_verification_method() {
     // Resolver level, not just codec level: a document whose methods decode
     // must come back with those methods intact, including the per-key fields
     // the migration path is responsible for.
-    let reg = StoolapDidRegistry::open_in_memory().expect("open");
+    let reg = configured_registry();
     let hash = sample_hash(0x30);
     let mut doc = rich_doc(0x30);
     let mut first = doc.verification_methods[0].clone();
@@ -124,7 +135,7 @@ fn listed_documents_carry_their_verification_methods() {
     // every document from `public_key` alone via `..Default::default()`,
     // returning zero verification methods for every row — the same silent
     // downgrade as the resolver path, reached by a shorter route.
-    let reg = StoolapDidRegistry::open_in_memory().expect("open");
+    let reg = configured_registry();
     let doc = rich_doc(0x40);
     reg.register(&sample_pk(0x40), doc.clone(), Some(&auth(0x40, &doc)))
         .expect("register");
@@ -146,7 +157,7 @@ fn listed_documents_report_per_key_revocation() {
     // Once `revoked_at` exists per key, an enumeration that returns no keys
     // also returns nothing to revoke. This pins that `list` surfaces the
     // per-key state a revocation cascade would act on.
-    let reg = StoolapDidRegistry::open_in_memory().expect("open");
+    let reg = configured_registry();
     let mut doc = rich_doc(0x50);
     let mut revoked_first = doc.verification_methods[0].clone();
     revoked_first.revoked_at = Some(1_700_000_000);
@@ -161,7 +172,7 @@ fn listed_documents_report_per_key_revocation() {
 
 #[test]
 fn register_upsert_overwrites_rich_fields() {
-    let reg = StoolapDidRegistry::open_in_memory().expect("open");
+    let reg = configured_registry();
     let hash = sample_hash(0x20);
     let first_doc = rich_doc(0x20);
     reg.register(
@@ -240,7 +251,7 @@ fn resolve_legacy_row_returns_empty_vecs() {
 #[test]
 fn register_with_max_service_endpoints() {
     use octo_ident::MAX_SERVICE_ENDPOINTS;
-    let reg = StoolapDidRegistry::open_in_memory().expect("open");
+    let reg = configured_registry();
     let mut doc = DidDocument {
         public_key: sample_pk(0x40),
         revoked: false,
@@ -268,7 +279,7 @@ fn register_with_max_service_endpoints() {
 #[test]
 fn register_with_max_verification_methods() {
     use octo_ident::MAX_VERIFICATION_METHODS;
-    let reg = StoolapDidRegistry::open_in_memory().expect("open");
+    let reg = configured_registry();
     let mut doc = DidDocument {
         public_key: sample_pk(0x50),
         revoked: false,

@@ -50,8 +50,9 @@
 //! yet — when added, they MUST live here, not in `octo-governance-core`.
 
 pub use octo_governance_core::{
-    DecisionType, EmergencyAuthority, GovernanceError, GovernanceModel, GovernancePolicy,
-    GovernanceProposal, ProposalState,
+    proposal_id, DecisionType, EmergencyAuthority, GovernanceError, GovernanceModel,
+    GovernancePolicy, GovernanceProposal, PayloadKind, ProposalIdentityInput, ProposalPayload,
+    ProposalState, PROPOSAL_ID_DOMAIN,
 };
 // Note: substrate `voting_weight` + `tally_quorum` are NOT re-exported
 // here to avoid clashing with the domain-side `voting_weight`
@@ -59,6 +60,7 @@ pub use octo_governance_core::{
 // formula). Import directly via `octo_governance_core::voting_weight`
 // when needed.
 
+use octo_ident::{ChainId, GovernanceModelId};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -134,6 +136,9 @@ impl VotingTally {
     /// Convert tally to a canonical `GovernanceProposal` snapshot
     /// with BPS totals computed from the BTreeMap vote weights.
     ///
+    /// The proposal identity is derived per RFC-0985 §C4.1 over the supplied
+    /// fields; `proposal_id` is no longer accepted as a counter.
+    ///
     /// `total_eligible_weight` is the SUM of all eligible voter
     /// weights (the divisor for BPS conversion). If zero, the
     /// resulting BPS values are 0 (defensive — caller must supply a
@@ -141,80 +146,60 @@ impl VotingTally {
     #[allow(clippy::too_many_arguments)]
     pub fn into_canonical(
         self,
-        proposal_id: u64,
+        chain_id: ChainId,
         issuer: &str,
         decision: DecisionType,
+        payload: ProposalPayload,
+        governance_model: GovernanceModelId,
+        quorum_bps: u32,
+        approval_bps: u32,
+        emergency_authority: EmergencyAuthority,
         state: ProposalState,
         voting_opens_at_millis: u64,
         voting_closes_at_millis: u64,
         total_eligible_weight: u64,
     ) -> GovernanceProposal {
-        let approval_bps = if total_eligible_weight > 0 {
+        let approval_tally_bps = if total_eligible_weight > 0 {
             ((self.total_for() as u128 * 10_000) / total_eligible_weight as u128).min(10_000) as u32
         } else {
             0
         };
-        let rejection_bps = if total_eligible_weight > 0 {
+        let rejection_tally_bps = if total_eligible_weight > 0 {
             ((self.total_against() as u128 * 10_000) / total_eligible_weight as u128).min(10_000)
                 as u32
         } else {
             0
         };
+        let identity = ProposalIdentityInput {
+            chain_id: &chain_id,
+            issuer,
+            decision,
+            payload: &payload,
+            governance_model,
+            quorum_bps,
+            approval_bps,
+            voting_opens_at_millis,
+            voting_closes_at_millis,
+            emergency_authority,
+        };
+        let derived_id = proposal_id(&identity);
         GovernanceProposal {
-            proposal_id,
+            proposal_id: derived_id,
+            chain_id,
             issuer: issuer.to_string(),
             decision,
+            payload,
+            governance_model,
+            quorum_bps,
+            approval_bps,
+            emergency_authority,
             state,
             voting_opens_at_millis,
             voting_closes_at_millis,
-            approval_tally_bps: approval_bps,
-            rejection_tally_bps: rejection_bps,
+            approval_tally_bps,
+            rejection_tally_bps,
         }
     }
-}
-
-/// BLAKE3 domain prefix for governance proposal canonical-bytes
-/// derivation. Per RFC-0126 §3.2 — domain separation via prefix.
-/// Pinned string (not derived from any runtime state) so the
-/// canonical_bytes hash is byte-stable across processes / nodes.
-pub const BLAKE3_GOVERNANCE_PROPOSAL_DOMAIN: &[u8] = b"cipherocto/governance/proposal/v1";
-
-/// Canonical-bytes derivation for [`GovernanceProposal`] per
-/// RFC-0011-k §Substrate-Additions Companion Missions row G3b.
-///
-/// Returns `BLAKE3(BLAKE3_GOVERNANCE_PROPOSAL_DOMAIN || serde_json_canonical(self))`
-/// truncated to 32 bytes (BLAKE3 native output). The domain prefix
-/// provides keyless domain separation per RFC-0126 §3.2.
-///
-/// Substrate-faithful: the helper lives in the Layer-B mon module
-/// (NOT on `GovernanceProposal` directly) because Layer-A
-/// `octo-governance-core` is RFC-frozen per
-/// `docs/architecture/design-principles.md` §Stable Abstractions Principle.
-/// The Layer-B wrapper IS the canonical entry point per the
-/// `VotingTally::into_canonical` pattern at this same module.
-///
-/// `serde_json` is used (not `borsh`) because `octo-network` does
-/// not depend on `borsh` directly; JSON serialization with
-/// field-order preservation is the substrate-faithful canonical
-/// form per RFC-0855 §11 governance substrate migration note
-/// (BTreeMap-keyed tally + JSON canonical encoding).
-#[must_use]
-pub fn governance_proposal_canonical_bytes(p: &GovernanceProposal) -> [u8; 32] {
-    let buf = borsh_compat_bytes(p);
-    let mut hasher = blake3::Hasher::new();
-    hasher.update(BLAKE3_GOVERNANCE_PROPOSAL_DOMAIN);
-    hasher.update(&buf);
-    let hash = hasher.finalize();
-    *hash.as_bytes()
-}
-
-/// Substrate-faithful canonical-bytes encoding for
-/// `GovernanceProposal`. Uses `serde_json` to_vec (NOT pretty)
-/// for byte-stable output. Field order matches the struct
-/// declaration order in `octo-governance-core::proposal::GovernanceProposal`
-/// (Serde respects declaration order for named structs).
-fn borsh_compat_bytes(p: &GovernanceProposal) -> Vec<u8> {
-    serde_json::to_vec(p).expect("GovernanceProposal serde_json always succeeds")
 }
 
 /// Adapter: default DAO policy at the substrate canonical shape.
@@ -247,13 +232,33 @@ pub fn default_dao_policy(issuer: &str) -> GovernancePolicy {
 /// exactly the malformed input a quorum check exists to catch.
 #[must_use]
 pub fn is_quorum_met(policy: &GovernancePolicy, approval_bps: u32, rejection_bps: u32) -> bool {
-    u64::from(approval_bps) + u64::from(rejection_bps) >= u64::from(policy.quorum_bps)
+    octo_governance_core::quorum_bps_met(policy.quorum_bps, approval_bps, rejection_bps)
 }
 
 /// Adapter: BPS-based approval threshold check.
 #[must_use]
 pub fn is_approval_met(policy: &GovernancePolicy, approval_bps: u32) -> bool {
-    approval_bps >= policy.approval_bps
+    octo_governance_core::approval_bps_met(approval_bps, policy.approval_bps)
+}
+
+/// Execute an `Approved` proposal through the RFC-0985 §C5 executor
+/// (`Approved → Executed`).
+///
+/// The executor re-derives the proposal identity over the stored fields and
+/// `payload`, checks the preconditions against the proposal's own snapshot,
+/// calls the registered applier while the proposal is still `Approved`, and
+/// transitions it to `Executed` only after the applier returns `Ok`. This
+/// adapter forwards to the executor and introduces no authority of its own.
+///
+/// # Errors
+/// The executor's [`octo_ident::ChainConfigError`] refusal, unchanged.
+pub fn execute_approved_proposal(
+    executor: &dyn octo_governance::ProposalExecutor,
+    proposal: &GovernanceProposal,
+    payload: &ProposalPayload,
+    epoch: u64,
+) -> Result<octo_governance::AppliedAmendment, octo_ident::ChainConfigError> {
+    executor.execute(proposal, payload, epoch)
 }
 
 /// Migrate a legacy local `GovernancePolicy::new(...)` call to the
@@ -430,6 +435,17 @@ mod tests {
         assert_eq!(t.total_against(), 0);
     }
 
+    fn sample_chain() -> ChainId {
+        ChainId::new("cipherocto-mainnet").unwrap()
+    }
+
+    fn sample_payload() -> ProposalPayload {
+        ProposalPayload {
+            kind: PayloadKind::CHAIN_PARAMS,
+            body: Vec::new(),
+        }
+    }
+
     #[test]
     fn voting_tally_into_canonical_computes_bps() {
         let mut t = VotingTally::default();
@@ -437,15 +453,21 @@ mod tests {
         t.cast_vote([0x02; 32], 30, false).expect("non-zero weight");
         // total eligible = 100; 70/100 = 70%; 30/100 = 30%.
         let p = t.into_canonical(
-            42,
+            sample_chain(),
             &sample_did(3),
             DecisionType::Admission,
+            sample_payload(),
+            GovernanceModelId::DAO,
+            6_667,
+            5_001,
+            EmergencyAuthority::Coordinator,
             ProposalState::Voting,
             0,
             0,
             100,
         );
-        assert_eq!(p.proposal_id, 42);
+        assert_eq!(p.proposal_id, p.derived_proposal_id());
+        assert!(p.stored_id_matches_derivation());
         assert_eq!(p.issuer, sample_did(3));
         assert_eq!(p.decision, DecisionType::Admission);
         assert_eq!(p.state, ProposalState::Voting);
@@ -459,9 +481,14 @@ mod tests {
         let mut t = VotingTally::default();
         t.cast_vote([0x01; 32], 70, true).expect("non-zero weight");
         let p = t.into_canonical(
-            1,
+            sample_chain(),
             &sample_did(4),
             DecisionType::Admission,
+            sample_payload(),
+            GovernanceModelId::DAO,
+            6_667,
+            5_001,
+            EmergencyAuthority::None,
             ProposalState::Voting,
             0,
             0,
@@ -471,45 +498,37 @@ mod tests {
         assert_eq!(p.rejection_tally_bps, 0);
     }
 
-    // -- governance_proposal_canonical_bytes helper (G3b companion) --
+    // -- derived proposal identity is deterministic --
 
     #[test]
-    fn governance_proposal_canonical_bytes_round_trip() {
-        // Same proposal twice → same hash (deterministic).
-        let p = GovernanceProposal {
-            proposal_id: 42,
-            issuer: sample_did(5),
-            decision: DecisionType::Admission,
-            state: ProposalState::Voting,
-            voting_opens_at_millis: 1_000,
-            voting_closes_at_millis: 2_000,
-            approval_tally_bps: 6_000,
-            rejection_tally_bps: 1_000,
+    fn derived_proposal_id_is_deterministic_and_content_bound() {
+        let build = || {
+            let mut t = VotingTally::default();
+            t.cast_vote([0x01; 32], 70, true).expect("non-zero weight");
+            t.into_canonical(
+                sample_chain(),
+                &sample_did(5),
+                DecisionType::PolicyModification,
+                sample_payload(),
+                GovernanceModelId::DAO,
+                6_667,
+                5_001,
+                EmergencyAuthority::Coordinator,
+                ProposalState::Voting,
+                1_000,
+                2_000,
+                100,
+            )
         };
-        let h1 = governance_proposal_canonical_bytes(&p);
-        let h2 = governance_proposal_canonical_bytes(&p);
-        assert_eq!(h1, h2, "canonical_bytes must be deterministic");
-    }
+        let p1 = build();
+        let p2 = build();
+        assert_eq!(p1.proposal_id, p2.proposal_id);
 
-    #[test]
-    fn governance_proposal_canonical_bytes_changes_with_state() {
-        // Different state → different hash.
-        let mut p = GovernanceProposal {
-            proposal_id: 42,
-            issuer: sample_did(6),
-            decision: DecisionType::Admission,
-            state: ProposalState::Voting,
-            voting_opens_at_millis: 1_000,
-            voting_closes_at_millis: 2_000,
-            approval_tally_bps: 6_000,
-            rejection_tally_bps: 1_000,
-        };
-        let h_voting = governance_proposal_canonical_bytes(&p);
-        p.state = ProposalState::Approved;
-        let h_approved = governance_proposal_canonical_bytes(&p);
+        let mut different_payload = p1.clone();
+        different_payload.payload.body = vec![0x01];
         assert_ne!(
-            h_voting, h_approved,
-            "canonical_bytes must change when proposal state changes"
+            p1.derived_proposal_id(),
+            different_payload.derived_proposal_id()
         );
     }
 
@@ -522,5 +541,67 @@ mod tests {
         assert!(ProposalState::Approved.can_transition_to(ProposalState::Executed));
         // Illegal: cannot skip voting.
         assert!(!ProposalState::Created.can_transition_to(ProposalState::Approved));
+    }
+
+    // -- RFC-0985 §C5 Approved -> Executed caller ---------------------------
+
+    struct FixedExecutor {
+        result: Result<octo_governance::AppliedAmendment, octo_ident::ChainConfigError>,
+        seen_epoch: std::sync::Mutex<Option<u64>>,
+    }
+
+    impl octo_governance::ProposalExecutor for FixedExecutor {
+        fn execute(
+            &self,
+            proposal: &GovernanceProposal,
+            payload: &ProposalPayload,
+            epoch: u64,
+        ) -> Result<octo_governance::AppliedAmendment, octo_ident::ChainConfigError> {
+            assert_eq!(payload.kind, proposal.payload.kind);
+            *self.seen_epoch.lock().unwrap() = Some(epoch);
+            self.result.clone()
+        }
+    }
+
+    #[test]
+    fn execute_approved_proposal_forwards_to_executor() {
+        let mut t = VotingTally::default();
+        t.cast_vote([0x01; 32], 70, true).expect("non-zero weight");
+        let proposal = t.into_canonical(
+            sample_chain(),
+            &sample_did(6),
+            DecisionType::PolicyModification,
+            sample_payload(),
+            GovernanceModelId::DAO,
+            6_667,
+            5_001,
+            EmergencyAuthority::Coordinator,
+            ProposalState::Approved,
+            1_000,
+            2_000,
+            100,
+        );
+        let expected = octo_governance::AppliedAmendment {
+            proposal_id: proposal.proposal_id,
+            applies_at_epoch: 13,
+            kind: PayloadKind::CHAIN_PARAMS,
+        };
+        let executor = FixedExecutor {
+            result: Ok(expected.clone()),
+            seen_epoch: std::sync::Mutex::new(None),
+        };
+        let applied =
+            execute_approved_proposal(&executor, &proposal, &proposal.payload, 10).unwrap();
+        assert_eq!(applied, expected);
+        assert_eq!(*executor.seen_epoch.lock().unwrap(), Some(10));
+
+        let refusing = FixedExecutor {
+            result: Err(octo_ident::ChainConfigError::NoApprovedProposal),
+            seen_epoch: std::sync::Mutex::new(None),
+        };
+        assert_eq!(
+            execute_approved_proposal(&refusing, &proposal, &proposal.payload, 10).unwrap_err(),
+            octo_ident::ChainConfigError::NoApprovedProposal
+        );
     }
 }

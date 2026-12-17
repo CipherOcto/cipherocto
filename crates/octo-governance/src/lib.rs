@@ -26,6 +26,7 @@
 pub mod attest;
 pub mod cache;
 pub mod error;
+pub mod executor;
 pub mod session;
 pub mod snapshot;
 pub mod vote;
@@ -36,7 +37,13 @@ pub use attest::{
 };
 pub use cache::{OctoGovernanceSnapshotCache, SnapshotCacheKey, SNAPSHOT_CACHE_CAPACITY};
 pub use error::GovernanceSnapshotError;
+pub use executor::{
+    AppliedAmendment, ChainParamsApplier, GovernanceProposalExecutor, InMemoryProposalStore,
+    PayloadApplier, PayloadApplierRegistry, PayloadApplierRegistryError, ProposalExecutor,
+    ProposalStore, ProposalStoreError, ProposalStoreSource,
+};
 // Explicit curated re-export (RFC-0013 §Module Layout).
+pub use octo_governance_core::proposal_id;
 pub use octo_governance_core::tally_quorum;
 pub use octo_governance_core::voting_weight;
 pub use octo_governance_core::AttestationReceipt;
@@ -47,8 +54,12 @@ pub use octo_governance_core::GovernanceError;
 pub use octo_governance_core::GovernanceModel;
 pub use octo_governance_core::GovernancePolicy;
 pub use octo_governance_core::GovernanceProposal;
+pub use octo_governance_core::PayloadKind;
+pub use octo_governance_core::ProposalIdentityInput;
+pub use octo_governance_core::ProposalPayload;
 pub use octo_governance_core::ProposalState;
 pub use octo_governance_core::VoteReceipt;
+pub use octo_governance_core::PROPOSAL_ID_DOMAIN;
 pub use session::GovernanceSession;
 pub use snapshot::{
     snapshot, ProposalFilter, ProposalSummary, SnapshotRef, SnapshotView, TTL_SNAPSHOT_SECONDS,

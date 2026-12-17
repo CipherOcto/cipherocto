@@ -102,11 +102,13 @@ use octo_reputation::ReputationStore;
 // governance canonical-bytes helper + `CoordinatorAdmin` typed dispatch
 // live in `octo-network` Layer B.
 use octo_coordinator_types::state::CoordinatorRecord;
+use octo_ident::{ChainId, GovernanceModelId};
 use octo_network::dot::adapters::coordinator_admin::{
     dispatch_coordinator_admin_action, CoordinatorAdminAction, CoordinatorAdminActionError, GroupId,
 };
 use octo_network::mon::governance::{
-    governance_proposal_canonical_bytes, DecisionType, GovernanceProposal, ProposalState,
+    DecisionType, EmergencyAuthority, GovernanceProposal, PayloadKind, ProposalPayload,
+    ProposalState,
 };
 
 // Phase 4 (RFC-0011-l) substrate additions (LANDED at `next edcdc47a`
@@ -367,8 +369,8 @@ pub enum NetworkGovernanceAction {
         #[command(subcommand)]
         action: NetworkGovernanceRotationAction,
     },
-    /// Governance tally read surface (RFC-0011-k Phase 3 substrate
-    /// `governance_proposal_canonical_bytes`).
+    /// Governance tally read surface (RFC-0011-k Phase 3; RFC-0985 §C4.1
+    /// derived proposal identity).
     Tally(GovernanceTallyArgs),
 }
 
@@ -2357,22 +2359,35 @@ fn slash_show(args: &SlashShowArgs, cli: &Octo) -> Result<(), OctoCliError> {
 }
 
 fn governance_tally(args: &GovernanceTallyArgs, cli: &Octo) -> Result<(), OctoCliError> {
-    // Substrate-faithful: canonical-bytes hash of the canonical
-    // zero-default proposal at `args.proposal_id`. Substrate persistence
-    // adapter is the Phase 6 follow-on; today the substrate exposes
-    // only the canonical-bytes helper (G3b) so the CLI projects the
-    // tally surface from a deterministic zero-default proposal.
-    let proposal = GovernanceProposal {
-        proposal_id: args.proposal_id,
+    // Substrate-faithful: derived proposal identity (RFC-0985 §C4.1) of a
+    // deterministic default proposal. Persistence is the Phase 6 follow-on;
+    // the CLI projects the tally surface from a proposal whose remaining
+    // snapshot fields are fixed defaults: empty issuer/payload body, the
+    // default mainnet ChainId, `GovernanceModelId::DAO`, the default DAO
+    // thresholds (6667/5001 bps) and `EmergencyAuthority::Coordinator`. The
+    // CLI's `--proposal-id` remains an opaquely echoed u64; `canonical_hash_hex`
+    // is the derived 32-byte proposal identity.
+    let mut proposal = GovernanceProposal {
+        proposal_id: [0u8; 32],
+        chain_id: ChainId::default(),
         issuer: String::new(),
         decision: DecisionType::Admission,
+        payload: ProposalPayload {
+            kind: PayloadKind::CHAIN_PARAMS,
+            body: Vec::new(),
+        },
+        governance_model: GovernanceModelId::DAO,
+        quorum_bps: 6_667,
+        approval_bps: 5_001,
+        emergency_authority: EmergencyAuthority::Coordinator,
         state: ProposalState::Voting,
         voting_opens_at_millis: 0,
         voting_closes_at_millis: 0,
         approval_tally_bps: 0,
         rejection_tally_bps: 0,
     };
-    let canonical_hash_hex = hex::encode(governance_proposal_canonical_bytes(&proposal));
+    proposal.proposal_id = proposal.derived_proposal_id();
+    let canonical_hash_hex = hex::encode(proposal.derived_proposal_id());
     let env = OutputEnvelope::new(
         "octo.network.governance.tally.v1",
         NetworkGovernanceTallyOutput {

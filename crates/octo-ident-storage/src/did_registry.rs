@@ -56,8 +56,10 @@ use std::sync::Arc;
 
 use octo_ident::DidDocument;
 use octo_ident::{
-    AlgorithmId, CapabilityDelegation, ChainId, ControllerReference, CustodyPosture,
-    ServiceEndpoint, VerificationMethod, VerificationMethodId,
+    AlgorithmId, CapabilityDelegation, ChainConfigStore, ChainId, ControllerReference,
+    CustodyPosture, EpochRetentionPolicyRegistry, RetainedEpochsSource, RetentionBoundary,
+    RetentionHighWater, RetentionMarkRecord, RetentionSelection, ServiceEndpoint,
+    VerificationMethod, VerificationMethodId,
 };
 use uuid::Uuid;
 
@@ -237,6 +239,7 @@ pub enum DidRegistryStorageError {
 #[derive(Clone)]
 pub struct StoolapDidRegistry {
     db: Arc<octo_storage_core::Database>,
+    boundary: Arc<RetentionBoundary>,
 }
 
 impl std::fmt::Debug for StoolapDidRegistry {
@@ -246,6 +249,12 @@ impl std::fmt::Debug for StoolapDidRegistry {
 }
 
 impl StoolapDidRegistry {
+    /// A fresh boundary with the canonical policies and an unconfigured chain
+    /// store (RFC-0984, RFC-0985 §C11).
+    fn default_boundary() -> Arc<RetentionBoundary> {
+        Arc::new(RetentionBoundary::new())
+    }
+
     /// Open a fresh in-memory database with the `did_registry` schema
     /// applied. Test + single-process convenience.
     /// # Errors
@@ -255,7 +264,10 @@ impl StoolapDidRegistry {
             .map_err(|e| DidRegistryStorageError::Storage(format!("open_in_memory: {e}")))?;
         migrations::apply_pending(&db)
             .map_err(|e| DidRegistryStorageError::Storage(format!("apply_pending: {e}")))?;
-        Ok(Self { db: Arc::new(db) })
+        Ok(Self {
+            db: Arc::new(db),
+            boundary: Self::default_boundary(),
+        })
     }
 
     /// Open a file-backed database at `path` with the `did_registry`
@@ -268,7 +280,10 @@ impl StoolapDidRegistry {
             .map_err(|e| DidRegistryStorageError::Storage(format!("open({path}): {e}")))?;
         migrations::apply_pending(&db)
             .map_err(|e| DidRegistryStorageError::Storage(format!("apply_pending: {e}")))?;
-        Ok(Self { db: Arc::new(db) })
+        Ok(Self {
+            db: Arc::new(db),
+            boundary: Self::default_boundary(),
+        })
     }
 
     /// Wrap an already-open `Database` that already carries the
@@ -288,7 +303,10 @@ impl StoolapDidRegistry {
     /// legacy shape" expressible at all.
     #[must_use]
     pub fn from_database(db: octo_storage_core::Database) -> Self {
-        Self { db: Arc::new(db) }
+        Self {
+            db: Arc::new(db),
+            boundary: Self::default_boundary(),
+        }
     }
 
     /// Borrow the underlying database.
@@ -301,6 +319,153 @@ impl StoolapDidRegistry {
     pub fn database(&self) -> &octo_storage_core::Database {
         &self.db
     }
+
+    /// Replace the retention boundary wiring (RFC-0984, RFC-0985).
+    #[must_use]
+    pub fn with_retention_boundary(&self, boundary: Arc<RetentionBoundary>) -> Self {
+        Self {
+            db: Arc::clone(&self.db),
+            boundary,
+        }
+    }
+
+    /// Share `chain_config` as the chain-configuration store the write
+    /// boundary resolves active params through (RFC-0985 §C2, §C11).
+    #[must_use]
+    pub fn with_chain_config(&self, chain_config: Arc<ChainConfigStore>) -> Self {
+        self.with_retention_boundary(Arc::new(self.boundary.with_chain_config(chain_config)))
+    }
+
+    /// Replace the retention-policy registry (RFC-0984 §R4), e.g. to register
+    /// an extension-range policy for tests.
+    #[must_use]
+    pub fn with_policies(&self, policies: Arc<EpochRetentionPolicyRegistry>) -> Self {
+        self.with_retention_boundary(Arc::new(self.boundary.with_policies(policies)))
+    }
+
+    /// Inject the epoch source whose epoch index selects the active chain
+    /// params (RFC-0985 §Determinism 2; `octo_time::epoch::ChainEpochSource`).
+    #[must_use]
+    pub fn with_epoch_source(&self, epoch_source: Arc<dyn octo_time::clock::EpochSource>) -> Self {
+        self.with_retention_boundary(Arc::new(self.boundary.with_epoch_source(epoch_source)))
+    }
+
+    /// Inject the retained-epochs provider (RFC-0984 §Determinism
+    /// Requirements; RFC-0985 §C7).
+    #[must_use]
+    pub fn with_retained_epochs(&self, retained_epochs: Arc<dyn RetainedEpochsSource>) -> Self {
+        self.with_retention_boundary(Arc::new(
+            self.boundary.with_retained_epochs(retained_epochs),
+        ))
+    }
+
+    /// The retention boundary this registry writes through.
+    #[must_use]
+    pub fn retention_boundary(&self) -> &Arc<RetentionBoundary> {
+        &self.boundary
+    }
+
+    /// Read the marks persisted beside the document row for `(chain_id,
+    /// canonical_hash)` (RFC-0984 §R6).
+    ///
+    /// # Errors
+    /// [`octo_ident::DidRegistryError::Storage`] on a storage query failure.
+    pub fn retention_marks(
+        &self,
+        chain_id: &ChainId,
+        canonical_hash: &[u8; 32],
+    ) -> Result<Vec<RetentionMarkRecord>, octo_ident::DidRegistryError> {
+        let chain_bytes = chain_id_to_canonical_bytes(chain_id)?;
+        let rows = self.db.query(
+            "SELECT identity, epoch, gap FROM did_retention_marks \
+             WHERE canonical_hash = ? AND chain_id = ? \
+             ORDER BY epoch ASC, gap ASC",
+            (canonical_hash.to_vec(), chain_bytes.to_vec()),
+        );
+        let iter = rows.map_err(|e| {
+            octo_ident::DidRegistryError::Storage(format!("retention_marks query: {e}"))
+        })?;
+        let mut records = Vec::new();
+        for row_result in iter {
+            let row = row_result.map_err(|e| {
+                octo_ident::DidRegistryError::Storage(format!("retention_marks iter: {e}"))
+            })?;
+            let identity_bytes: Vec<u8> = row.get(0).unwrap_or_default();
+            let identity = String::from_utf8(identity_bytes).map_err(|e| {
+                octo_ident::DidRegistryError::Storage(format!("retention_marks identity utf8: {e}"))
+            })?;
+            let epoch: i64 = row.get(1).unwrap_or(0);
+            let gap_byte: i64 = row.get(2).unwrap_or(0);
+            let gap = decode_retention_gap(gap_byte)?;
+            records.push(RetentionMarkRecord {
+                identity,
+                mark: octo_ident::RetentionMark {
+                    epoch: u64::try_from(epoch).unwrap_or(0),
+                    gap,
+                },
+            });
+        }
+        Ok(records)
+    }
+}
+
+/// Decode a stored `RetentionGap` discriminant (RFC-0984 §R6).
+fn decode_retention_gap(
+    byte: i64,
+) -> Result<octo_ident::RetentionGap, octo_ident::DidRegistryError> {
+    use octo_ident::RetentionGap;
+    match byte {
+        1 => Ok(RetentionGap::EvictedEpochReuse),
+        2 => Ok(RetentionGap::RecordLoss),
+        3 => Ok(RetentionGap::HolderMisreporting),
+        4 => Ok(RetentionGap::WholeChainRewrite),
+        other => Err(octo_ident::DidRegistryError::Storage(format!(
+            "retention_marks gap discriminant {other} is not allocated"
+        ))),
+    }
+}
+
+/// Decode the `retention_selection` column (RFC-0984 §R6).
+///
+/// A NULL or empty column is a legacy row / absent selection and yields
+/// `None`; a non-empty blob that does not decode is corruption and is an
+/// error rather than a silent `None`.
+fn decode_retention_selection(
+    bytes: Option<Vec<u8>>,
+    context: &str,
+) -> Result<Option<RetentionSelection>, octo_ident::DidRegistryError> {
+    let Some(bytes) = bytes else {
+        return Ok(None);
+    };
+    if bytes.is_empty() {
+        return Ok(None);
+    }
+    borsh::from_slice::<Option<RetentionSelection>>(&bytes).map_err(|e| {
+        octo_ident::DidRegistryError::Storage(format!(
+            "{context}: retention_selection column undecodable: {e}"
+        ))
+    })
+}
+
+/// Decode the `retention_high_water` column (RFC-0984 §R6).
+///
+/// A NULL or empty column is a legacy row / empty vector and yields an empty
+/// `Vec`; a non-empty blob that does not decode is corruption and is an error.
+fn decode_retention_high_water(
+    bytes: Option<Vec<u8>>,
+    context: &str,
+) -> Result<Vec<RetentionHighWater>, octo_ident::DidRegistryError> {
+    let Some(bytes) = bytes else {
+        return Ok(Vec::new());
+    };
+    if bytes.is_empty() {
+        return Ok(Vec::new());
+    }
+    borsh::from_slice::<Vec<RetentionHighWater>>(&bytes).map_err(|e| {
+        octo_ident::DidRegistryError::Storage(format!(
+            "{context}: retention_high_water column undecodable: {e}"
+        ))
+    })
 }
 
 /// Helper: current Unix epoch in milliseconds (`i64`; saturates).
@@ -328,7 +493,8 @@ fn select_stored_document_for_write(
 ) -> Result<Option<DidDocument>, octo_ident::DidRegistryError> {
     let rows = db.query(
         "SELECT revoked, public_key, service_endpoints, controllers, \
-                verification_methods, capability_delegations \
+                verification_methods, capability_delegations, \
+                retention_selection, retention_high_water \
          FROM did_registry \
          WHERE canonical_hash = ? AND chain_id = ? LIMIT 1",
         (canonical_hash.to_vec(), chain_bytes.to_vec()),
@@ -374,6 +540,14 @@ fn select_stored_document_for_write(
                     borsh::from_slice::<Vec<CapabilityDelegation>>(&bytes).unwrap_or_default()
                 })
                 .unwrap_or_default();
+            let retention_selection = decode_retention_selection(
+                row.get::<Vec<u8>>(6).ok(),
+                "select_stored_document_for_write",
+            )?;
+            let retention_high_water = decode_retention_high_water(
+                row.get::<Vec<u8>>(7).ok(),
+                "select_stored_document_for_write",
+            )?;
             Ok(Some(DidDocument {
                 public_key: stored_pk,
                 revoked: false,
@@ -381,6 +555,8 @@ fn select_stored_document_for_write(
                 controllers,
                 verification_methods,
                 capability_delegations,
+                retention_selection,
+                retention_high_water,
             }))
         }
         Some(Err(e)) => Err(octo_ident::DidRegistryError::Storage(format!(
@@ -388,6 +564,44 @@ fn select_stored_document_for_write(
         ))),
         None => Ok(None),
     }
+}
+
+/// Persist one `RetentionMarkRecord` beside the document row (RFC-0984
+/// §R6). Stoolap has no `INSERT OR REPLACE`, so the composite key is
+/// deleted first and the row inserted, making a repeated mark idempotent
+/// without touching the signed `document_body`.
+fn persist_retention_mark(
+    db: &octo_storage_core::Database,
+    canonical_hash: &[u8; 32],
+    chain_bytes: &[u8],
+    record: &octo_ident::RetentionMarkRecord,
+) -> Result<(), octo_ident::DidRegistryError> {
+    db.execute(
+        "DELETE FROM did_retention_marks \
+         WHERE canonical_hash = ? AND chain_id = ? AND epoch = ? AND gap = ?",
+        (
+            canonical_hash.to_vec(),
+            chain_bytes.to_vec(),
+            i64::try_from(record.mark.epoch).unwrap_or(i64::MAX),
+            i64::from(record.mark.gap as u8),
+        ),
+    )
+    .map_err(|e| octo_ident::DidRegistryError::Storage(format!("retention mark delete: {e}")))?;
+    db.execute(
+        "INSERT INTO did_retention_marks \
+         (canonical_hash, chain_id, identity, epoch, gap, recorded_at_unix_ms) \
+         VALUES (?, ?, ?, ?, ?, ?)",
+        (
+            canonical_hash.to_vec(),
+            chain_bytes.to_vec(),
+            record.identity.as_bytes().to_vec(),
+            i64::try_from(record.mark.epoch).unwrap_or(i64::MAX),
+            i64::from(record.mark.gap as u8),
+            now_ms(),
+        ),
+    )
+    .map_err(|e| octo_ident::DidRegistryError::Storage(format!("retention mark insert: {e}")))?;
+    Ok(())
 }
 
 impl DidRegistry for StoolapDidRegistry {
@@ -414,7 +628,8 @@ impl DidRegistry for StoolapDidRegistry {
         let rows = self.db.query(
             "SELECT public_key, revoked, \
                     service_endpoints, controllers, \
-                    verification_methods, capability_delegations \
+                    verification_methods, capability_delegations, \
+                    retention_selection, retention_high_water \
              FROM did_registry \
              WHERE canonical_hash = ? AND chain_id = ? LIMIT 1",
             (canonical_hash.to_vec(), MAINNET_CHAIN_ID_BYTES.to_vec()),
@@ -470,6 +685,10 @@ impl DidRegistry for StoolapDidRegistry {
                         borsh::from_slice::<Vec<CapabilityDelegation>>(&bytes).unwrap_or_default()
                     })
                     .unwrap_or_default();
+                let retention_selection =
+                    decode_retention_selection(row.get::<Vec<u8>>(6).ok(), "resolve")?;
+                let retention_high_water =
+                    decode_retention_high_water(row.get::<Vec<u8>>(7).ok(), "resolve")?;
                 Ok(Some(DidDocument {
                     public_key: pk,
                     revoked: false,
@@ -477,6 +696,8 @@ impl DidRegistry for StoolapDidRegistry {
                     controllers,
                     verification_methods,
                     capability_delegations,
+                    retention_selection,
+                    retention_high_water,
                 }))
             }
             Some(Err(e)) => Err(octo_ident::DidRegistryError::Storage(format!(
@@ -532,7 +753,8 @@ impl DidRegistry for StoolapDidRegistry {
         // iteration.
         let rows = self.db.query(
             "SELECT canonical_hash, public_key, service_endpoints, controllers, \
-                    verification_methods, capability_delegations FROM did_registry \
+                    verification_methods, capability_delegations, \
+                    retention_selection, retention_high_water FROM did_registry \
              WHERE revoked = 0 AND chain_id = ? \
              ORDER BY canonical_hash ASC",
             (MAINNET_CHAIN_ID_BYTES.to_vec(),),
@@ -589,6 +811,10 @@ impl DidRegistry for StoolapDidRegistry {
                     borsh::from_slice::<Vec<CapabilityDelegation>>(&bytes).unwrap_or_default()
                 })
                 .unwrap_or_default();
+            let retention_selection =
+                decode_retention_selection(row.get::<Vec<u8>>(6).ok(), "list")?;
+            let retention_high_water =
+                decode_retention_high_water(row.get::<Vec<u8>>(7).ok(), "list")?;
             docs.push(DidDocument {
                 public_key: pk,
                 revoked: false,
@@ -596,6 +822,8 @@ impl DidRegistry for StoolapDidRegistry {
                 controllers,
                 verification_methods,
                 capability_delegations,
+                retention_selection,
+                retention_high_water,
             });
         }
         Ok(docs)
@@ -637,6 +865,14 @@ impl DidRegistry for StoolapDidRegistry {
             borsh::to_vec(&doc.capability_delegations).map_err(|e| {
                 octo_ident::DidRegistryError::Storage(format!("borsh capability_delegations: {e}"))
             })?;
+        // RFC-0984 §R6 — the two document-carried retention fields persist as
+        // borsh blobs in their own columns.
+        let retention_selection_blob = borsh::to_vec(&doc.retention_selection).map_err(|e| {
+            octo_ident::DidRegistryError::Storage(format!("borsh retention_selection: {e}"))
+        })?;
+        let retention_high_water_blob = borsh::to_vec(&doc.retention_high_water).map_err(|e| {
+            octo_ident::DidRegistryError::Storage(format!("borsh retention_high_water: {e}"))
+        })?;
         // SELECT the stored row for this write's own `(canonical_hash,
         // chain_id)` namespace. RFC-0983 §W7: E2 and E3 read the stored
         // document, and a document on another chain is a different document,
@@ -650,12 +886,19 @@ impl DidRegistry for StoolapDidRegistry {
                 rule,
             }
         })?;
+        // RFC-0984 §R4/§R5/§R6 — resolve the chain's regime/policy at the
+        // current epoch, enforce the selection, and admit the write through
+        // the shared boundary.
+        let mark =
+            self.boundary
+                .enforce_write(chain_id, canonical_hash, existing.as_ref(), &doc)?;
         let result = if existing.is_some() {
             self.db.execute(
                 "UPDATE did_registry \
                  SET public_key = ?, revoked = 0, updated_at_unix_ms = ?, \
                      service_endpoints = ?, controllers = ?, \
-                     verification_methods = ?, capability_delegations = ? \
+                     verification_methods = ?, capability_delegations = ?, \
+                     retention_selection = ?, retention_high_water = ? \
                  WHERE canonical_hash = ? AND chain_id = ?",
                 (
                     doc.public_key.to_vec(),
@@ -664,6 +907,8 @@ impl DidRegistry for StoolapDidRegistry {
                     controllers_blob,
                     verification_methods_blob,
                     capability_delegations_blob,
+                    retention_selection_blob,
+                    retention_high_water_blob,
                     canonical_hash.to_vec(),
                     chain_bytes.to_vec(),
                 ),
@@ -673,8 +918,9 @@ impl DidRegistry for StoolapDidRegistry {
                 "INSERT INTO did_registry \
                  (canonical_hash, public_key, revoked, updated_at_unix_ms, \
                   service_endpoints, controllers, \
-                  verification_methods, capability_delegations, chain_id) \
-                 VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?)",
+                  verification_methods, capability_delegations, chain_id, \
+                  retention_selection, retention_high_water) \
+                 VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     canonical_hash.to_vec(),
                     doc.public_key.to_vec(),
@@ -684,12 +930,17 @@ impl DidRegistry for StoolapDidRegistry {
                     verification_methods_blob,
                     capability_delegations_blob,
                     chain_bytes.to_vec(),
+                    retention_selection_blob,
+                    retention_high_water_blob,
                 ),
             )
         };
         result.map_err(|e| {
             octo_ident::DidRegistryError::Storage(format!("register_in_chain persist: {e}"))
         })?;
+        if let Some(record) = mark {
+            persist_retention_mark(&self.db, canonical_hash, &chain_bytes, &record)?;
+        }
         Ok(())
     }
 
@@ -702,7 +953,8 @@ impl DidRegistry for StoolapDidRegistry {
         let rows = self.db.query(
             "SELECT public_key, revoked, \
                     service_endpoints, controllers, \
-                    verification_methods, capability_delegations \
+                    verification_methods, capability_delegations, \
+                    retention_selection, retention_high_water \
              FROM did_registry \
              WHERE canonical_hash = ? AND chain_id = ? LIMIT 1",
             (canonical_hash.to_vec(), chain_bytes.to_vec()),
@@ -752,6 +1004,10 @@ impl DidRegistry for StoolapDidRegistry {
                         borsh::from_slice::<Vec<CapabilityDelegation>>(&bytes).unwrap_or_default()
                     })
                     .unwrap_or_default();
+                let retention_selection =
+                    decode_retention_selection(row.get::<Vec<u8>>(6).ok(), "resolve_in_chain")?;
+                let retention_high_water =
+                    decode_retention_high_water(row.get::<Vec<u8>>(7).ok(), "resolve_in_chain")?;
                 Ok(Some(DidDocument {
                     public_key: pk,
                     revoked: false,
@@ -759,6 +1015,8 @@ impl DidRegistry for StoolapDidRegistry {
                     controllers,
                     verification_methods,
                     capability_delegations,
+                    retention_selection,
+                    retention_high_water,
                 }))
             }
             Some(Err(e)) => Err(octo_ident::DidRegistryError::Storage(format!(
@@ -823,9 +1081,19 @@ mod tests {
             .expect("a root-key proof authorizes the write");
     }
 
+    /// A registry with a `ChainFixed`/`METHOD_SET_ONLY` genesis bound for the
+    /// default (mainnet) namespace.
+    fn configured_registry() -> StoolapDidRegistry {
+        StoolapDidRegistry::open_in_memory()
+            .expect("open")
+            .with_chain_config(octo_ident::test_helpers::chain_fixed_chain_config(
+                ChainId::default(),
+            ))
+    }
+
     #[test]
     fn register_resolve_round_trip() {
-        let r = StoolapDidRegistry::open_in_memory().expect("open");
+        let r = configured_registry();
         let h = sample_hash(1);
         let d = sample_doc(1);
         register_ok(&r, 1, d.clone());
@@ -834,7 +1102,7 @@ mod tests {
 
     #[test]
     fn register_upsert_overwrites_existing() {
-        let r = StoolapDidRegistry::open_in_memory().expect("open");
+        let r = configured_registry();
         let h = sample_hash(2);
         register_ok(&r, 2, sample_doc(2));
         let new_doc = DidDocument {
@@ -848,13 +1116,13 @@ mod tests {
 
     #[test]
     fn resolve_unknown_returns_none() {
-        let r = StoolapDidRegistry::open_in_memory().expect("open");
+        let r = configured_registry();
         assert_eq!(r.resolve(&sample_hash(99)).unwrap(), None);
     }
 
     #[test]
     fn revoke_marks_resolve_none() {
-        let r = StoolapDidRegistry::open_in_memory().expect("open");
+        let r = configured_registry();
         let h = sample_hash(3);
         register_ok(&r, 3, sample_doc(3));
         r.revoke(&sample_key(3)).unwrap();
@@ -864,14 +1132,14 @@ mod tests {
 
     #[test]
     fn revoke_unknown_errors() {
-        let r = StoolapDidRegistry::open_in_memory().expect("open");
+        let r = configured_registry();
         let err = r.revoke(&sample_key(42)).unwrap_err();
         assert_eq!(err, octo_ident::DidRegistryError::UnknownDid);
     }
 
     #[test]
     fn register_after_revoke_errors() {
-        let r = StoolapDidRegistry::open_in_memory().expect("open");
+        let r = configured_registry();
         register_ok(&r, 4, sample_doc(4));
         r.revoke(&sample_key(4)).unwrap();
         let doc = sample_doc(4);
@@ -882,7 +1150,7 @@ mod tests {
 
     #[test]
     fn list_returns_all_active_dids_sorted() {
-        let r = StoolapDidRegistry::open_in_memory().expect("open");
+        let r = configured_registry();
         register_ok(&r, 10, sample_doc(10));
         register_ok(&r, 11, sample_doc(11));
         register_ok(&r, 12, sample_doc(12));
@@ -901,7 +1169,7 @@ mod tests {
 
     #[test]
     fn revoke_is_idempotent_for_already_revoked() {
-        let r = StoolapDidRegistry::open_in_memory().expect("open");
+        let r = configured_registry();
         register_ok(&r, 5, sample_doc(5));
         r.revoke(&sample_key(5)).unwrap();
         // Second revoke: row IS present, just marked revoked. UPDATE
@@ -913,7 +1181,7 @@ mod tests {
     #[test]
     fn register_resolve_concurrent_load() {
         // Atomicity TV: 20 threads × 100 register+resolve ops each, no races.
-        let r = Arc::new(StoolapDidRegistry::open_in_memory().expect("open"));
+        let r = Arc::new(configured_registry());
         let mut handles = vec![];
         for t in 0..20u8 {
             let r = r.clone();
@@ -1131,7 +1399,7 @@ mod tests {
     /// the row is not written.
     #[test]
     fn register_refuses_without_proof() {
-        let r = StoolapDidRegistry::open_in_memory().expect("open");
+        let r = configured_registry();
         let err = r
             .register(&sample_key(1), sample_doc(1), None)
             .expect_err("an unproved write must be refused");
@@ -1152,7 +1420,7 @@ mod tests {
     /// `register_in_chain` call with no proof is refused, on any chain.
     #[test]
     fn register_in_chain_refuses_without_proof() {
-        let r = StoolapDidRegistry::open_in_memory().expect("open");
+        let r = configured_registry();
         let chain = ChainId::default();
         let err = r
             .register_in_chain(&chain, &sample_key(1), sample_doc(1), None)
@@ -1191,8 +1459,8 @@ mod tests {
 
         // Case 1: no proof at all.
         let doc_no_proof = sample_doc(1);
-        let r1 = StoolapDidRegistry::open_in_memory().expect("open");
-        let r2 = StoolapDidRegistry::open_in_memory().expect("open");
+        let r1 = configured_registry();
+        let r2 = configured_registry();
         let e1 = r1
             .register(&sample_key(1), doc_no_proof.clone(), None)
             .unwrap_err();
@@ -1204,8 +1472,8 @@ mod tests {
         // Case 2: a document that belongs to another key.
         let doc_other = sample_doc(2);
         let a1 = sample_auth(1, &doc_other);
-        let r1 = StoolapDidRegistry::open_in_memory().expect("open");
-        let r2 = StoolapDidRegistry::open_in_memory().expect("open");
+        let r1 = configured_registry();
+        let r2 = configured_registry();
         let e1 = r1
             .register(&sample_key(1), doc_other.clone(), Some(&a1))
             .unwrap_err();
@@ -1232,8 +1500,8 @@ mod tests {
                 CustodyPosture::Software,
             ));
         let a1 = sample_auth(1, &doc_dup);
-        let r1 = StoolapDidRegistry::open_in_memory().expect("open");
-        let r2 = StoolapDidRegistry::open_in_memory().expect("open");
+        let r1 = configured_registry();
+        let r2 = configured_registry();
         let e1 = r1
             .register(&sample_key(1), doc_dup.clone(), Some(&a1))
             .unwrap_err();
@@ -1259,8 +1527,8 @@ mod tests {
         incoming.verification_methods.push(derived_method(3, 3));
         let a_stored = sample_auth(1, &stored);
         let a_incoming = sample_auth(1, &incoming);
-        let r1 = StoolapDidRegistry::open_in_memory().expect("open");
-        let r2 = StoolapDidRegistry::open_in_memory().expect("open");
+        let r1 = configured_registry();
+        let r2 = configured_registry();
         r1.register(&sample_key(1), stored.clone(), Some(&a_stored))
             .expect("seed r1");
         r2.register_in_chain(&chain, &sample_key(1), stored, Some(&a_stored))
@@ -1290,7 +1558,25 @@ mod tests {
     fn epoch_rules_are_chain_scoped_at_the_write_boundary() {
         let mainnet = ChainId::default();
         let partner = ChainId::new("partner-mainnet").expect("valid partner chain");
-        let r = StoolapDidRegistry::open_in_memory().expect("open");
+        let config = std::sync::Arc::new(octo_ident::ChainConfigStore::new());
+        let snapshot = octo_ident::EpochRetentionPolicySnapshot::of(
+            &octo_ident::EpochRetentionPolicyRegistry::new(),
+        );
+        config
+            .bind_genesis(
+                octo_ident::test_helpers::chain_fixed_genesis(mainnet.clone()),
+                &snapshot,
+            )
+            .expect("mainnet genesis");
+        config
+            .bind_genesis(
+                octo_ident::test_helpers::chain_fixed_genesis(partner.clone()),
+                &snapshot,
+            )
+            .expect("partner genesis");
+        let r = StoolapDidRegistry::open_in_memory()
+            .expect("open")
+            .with_chain_config(config);
 
         let mut mainnet_doc = sample_doc(1);
         mainnet_doc.verification_methods.push(derived_method(2, 5));
@@ -1331,7 +1617,7 @@ mod tests {
     /// storage boundary itself, not only in a handler above it.
     #[test]
     fn register_refuses_a_proof_under_another_purpose() {
-        let r = StoolapDidRegistry::open_in_memory().expect("open");
+        let r = configured_registry();
         let doc = sample_doc(1);
         octo_algo_ed25519::install().expect("install");
         let other = octo_ident::ProofPurpose::derive("some-other-purpose/v1");

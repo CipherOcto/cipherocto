@@ -22,12 +22,17 @@ use thiserror::Error;
 use borsh::{BorshDeserialize, BorshSerialize};
 
 pub mod chain;
+pub mod chain_config;
 pub mod derived_identity;
 pub mod did_forms;
+pub mod governance_model;
 pub mod in_memory_did_registry;
+pub mod mission;
 pub mod operational_key;
 pub mod registry;
 pub mod resolver_backend;
+pub mod retention;
+pub mod retention_record;
 pub mod rich_document;
 pub mod signable_prefix;
 pub mod signature_algorithm;
@@ -38,8 +43,17 @@ pub mod unverified;
 pub mod write_coordinator;
 
 pub use chain::{
-    ChainId, ChainNamespace, ChainNamespaceError, NamespaceVariant, CIPHEROCTO_MAINNET,
-    CIPHEROCTO_MAINNET_TAG, MAX_NAMESPACE_LEN, RFC_CHAIN_NAMESPACES,
+    amendment_context, chain_params_amendment_purpose, decode_chain_params_dcs,
+    encode_chain_params_dcs, encode_mission_bounds_dcs, encode_scope_id_dcs, AmendmentAuthority,
+    ChainConfig, ChainConfigError, ChainGenesis, ChainId, ChainNamespace, ChainNamespaceError,
+    ChainParams, MissionBounds, MissionConfigError, MissionParams, NamespaceVariant,
+    ParamsDecodeError, ParamsValidationContext, ParamsViolation, PayloadKind, PendingAmendment,
+    ProposalPayload, CHAIN_PARAMS_AMENDMENT_DOMAIN, CIPHEROCTO_MAINNET, CIPHEROCTO_MAINNET_TAG,
+    MAX_NAMESPACE_LEN, RFC_CHAIN_NAMESPACES,
+};
+pub use chain_config::{
+    AmendmentAuthorization, ChainConfigStore, GenesisBindError, ParamsAmendment, ProposalRecord,
+    ProposalSource,
 };
 pub use derived_identity::{
     document_body, document_write_context, document_write_purpose, echo_names_this_key,
@@ -51,14 +65,35 @@ pub use did_forms::{
     canonical_did_from_key, identity_dids_equal, identity_dids_equal_checked,
     legacy_hex_did_to_key, parse_identity_did, signature_did_from_key,
 };
+pub use governance_model::GovernanceModelId;
 pub use in_memory_did_registry::InMemoryDidRegistry;
+pub use mission::{MissionId, MissionIdError};
 pub use registry::{
     enforce_epoch_rules, validate_document_write, validate_methods, DidDocument, DidRegistry,
-    DidRegistryError, DocumentWriteAuthorization, EpochRule, MethodSetViolation,
+    DidRegistryError, DocumentWriteAuthorization, EpochRule, MethodSetViolation, NoRetainedEpochs,
+    RetainedEpochsSource, RetentionBoundary,
 };
 pub use resolver_backend::{
     BackendResolveOutcome, LocalResolverBackend, PeerDirectory, ResolverBackend,
     ResolverBackendError, ResolverChainContext,
+};
+pub use retention::{
+    canonical_strength, enforce_scope_mapped_selection, validate_high_water, AppendOnlyLedger,
+    BindingRegime, DocumentHighWater, EnforcementClass, EpochAdmission, EpochAdmissionInput,
+    EpochRetentionError, EpochRetentionPolicy, EpochRetentionPolicyId,
+    EpochRetentionPolicyRegistry, EpochRetentionPolicySnapshot, MarkAndReport, MethodSetOnly,
+    RetentionGap, RetentionHighWater, RetentionMark, RetentionMarkRecord, RetentionRegistryError,
+    RetentionSelection, RetentionSelectionError, RetentionStrength,
+};
+pub use retention_record::{
+    anchor_signature_preimage, append_epoch_record, build_proof, empty_leaf,
+    encode_epoch_retention_record_dcs, encode_retention_anchor_dcs,
+    epoch_record_signature_preimage, expected_previous, genesis_previous, record_leaf, record_link,
+    retention_merkle_root, verify_consistency_proof, verify_presented_ledger,
+    verify_retention_anchor, verify_retention_ledger, verify_signed_epoch_record, ConsistencyProof,
+    EpochRetentionRecord, RetentionAnchor, RetentionRecordError, SignedEpochRecord,
+    RETENTION_ANCHOR_DOMAIN, RETENTION_CHAIN_DOMAIN, RETENTION_LEAF_DOMAIN, RETENTION_NODE_DOMAIN,
+    RETENTION_RECORD_SIGNATURE_DOMAIN,
 };
 pub use rich_document::{
     check_controller_cycles, CapabilityDelegation, ControllerCycleError, ControllerReference,

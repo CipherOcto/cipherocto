@@ -40,14 +40,16 @@ use uuid::Uuid;
 
 use crate::did_forms::{canonical_did_from_key, signature_did_from_key};
 use crate::registry::DidDocument;
+use crate::retention::{RetentionHighWater, RetentionSelection};
 use crate::rich_document::{
     CapabilityDelegation, ControllerReference, CustodyPosture, ServiceEndpoint, VerificationMethod,
 };
 use crate::signature_algorithm::{AlgorithmId, AlgorithmRegistryError, IdBytes, SignatureError};
 use crate::WireDid;
 use octo_determin::dcs::{
-    dcs_serialize_bytes, dcs_serialize_option_none, dcs_serialize_option_some,
-    dcs_serialize_string, dcs_serialize_struct, dcs_serialize_u64, dcs_serialize_u8,
+    dcs_serialize_bytes, dcs_serialize_enum, dcs_serialize_option_none, dcs_serialize_option_some,
+    dcs_serialize_string, dcs_serialize_struct, dcs_serialize_u32, dcs_serialize_u64,
+    dcs_serialize_u8,
 };
 
 /// The domain separator for the key-holder proof body.
@@ -428,6 +430,42 @@ fn verification_method_body(method: &VerificationMethod) -> Vec<u8> {
     ])
 }
 
+fn retention_selection_body(selection: Option<&RetentionSelection>) -> Vec<u8> {
+    match selection {
+        None => dcs_serialize_option_none(),
+        Some(RetentionSelection::Policy(id)) => {
+            let encoded = dcs_serialize_enum(1, &id.0.to_be_bytes());
+            dcs_serialize_option_some(&encoded)
+        }
+        Some(RetentionSelection::Scope(scope)) => {
+            let scope_struct = dcs_struct(vec![
+                (1, scope.kind.0.to_be_bytes().to_vec()),
+                (2, dcs_bytes(&scope.subject)),
+            ]);
+            let encoded = dcs_serialize_enum(2, &scope_struct);
+            dcs_serialize_option_some(&encoded)
+        }
+    }
+}
+
+fn retention_high_water_body(entries: &[RetentionHighWater]) -> Vec<u8> {
+    // DVEC elements are ordered ascending by the UTF-8 bytes of `purpose`;
+    // `sort_by` is stable, and duplicate purposes are kept so the policy —
+    // not the encoder — refuses a malformed vector.
+    let mut sorted: Vec<&RetentionHighWater> = entries.iter().collect();
+    sorted.sort_by(|a, b| a.purpose.as_bytes().cmp(b.purpose.as_bytes()));
+    let count = u32::try_from(sorted.len()).unwrap_or(u32::MAX);
+    let mut out = Vec::with_capacity(4 + sorted.len() * 16);
+    out.extend(dcs_serialize_u32(count));
+    for entry in sorted {
+        out.extend(dcs_struct(vec![
+            (1, dcs_string(&entry.purpose)),
+            (2, dcs_serialize_u64(entry.high_epoch)),
+        ]));
+    }
+    out
+}
+
 /// The canonical bytes a document write's proof authorizes (RFC-0983 Q1).
 ///
 /// **The layout pinned by this implementation** (Q1 requires the bytes be
@@ -435,7 +473,8 @@ fn verification_method_body(method: &VerificationMethod) -> Vec<u8> {
 ///
 /// - The document is a DCS struct with one field per document field at its
 ///   declaration index: `0 public_key`, `1 revoked`, `2 service_endpoints`,
-///   `3 controllers`, `4 verification_methods`, `5 capability_delegations`.
+///   `3 controllers`, `4 verification_methods`, `5 capability_delegations`,
+///   `6 retention_selection`, `7 retention_high_water`.
 /// - Every collection is a DCS struct with one field per element at its
 ///   index. An empty collection is an empty struct (zero bytes).
 /// - `public_key` is DCS bytes; `revoked` is DCS bytes of its single byte.
@@ -448,6 +487,14 @@ fn verification_method_body(method: &VerificationMethod) -> Vec<u8> {
 ///   `4 derivation` (DCS option: `0x00` absent, `0x01 ‖ struct { 0 purpose
 ///   bytes, 1 key_epoch u64 }` present), `5 custody` (discriminant byte
 ///   `0x01` Hardware / `0x02` Software / `0x03` Threshold).
+/// - `retention_selection` (RFC-0984 §R6 field 6) is a DCS option: `0x00`
+///   absent, `0x01 ‖ tag ‖ payload` present, where `Policy = 1` carries the
+///   `u16` policy id big-endian and `Scope = 2` carries the `ScopeId` struct
+///   `{ 1 kind: u16 big-endian, 2 subject: DCS bytes (u32_be(32) + 32) }`.
+/// - `retention_high_water` (RFC-0984 §R6 field 7) is a `DVEC`:
+///   `u32_be(count)` followed by each `RetentionHighWater` as a DCS struct
+///   `{ 1 purpose: string, 2 high_epoch: u64 big-endian }` in ascending
+///   `purpose` UTF-8 byte order.
 ///
 /// The field order is the landed type's declared order, because each field's
 /// id is its declaration index.
@@ -469,6 +516,11 @@ pub fn document_body(doc: &DidDocument) -> Vec<u8> {
             5,
             dcs_collection(&doc.capability_delegations, capability_delegation_body),
         ),
+        (
+            6,
+            retention_selection_body(doc.retention_selection.as_ref()),
+        ),
+        (7, retention_high_water_body(&doc.retention_high_water)),
     ])
 }
 
@@ -718,8 +770,10 @@ pub enum ProofSignatureError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::retention::{EpochRetentionPolicyId, RetentionHighWater, RetentionSelection};
     use crate::signature_algorithm::AlgorithmId;
     use crate::OperationalKeyProvenance;
+    use octo_scope::{ScopeId, ScopeKind};
 
     fn key() -> [u8; 32] {
         let mut k = [0u8; 32];
@@ -976,16 +1030,18 @@ mod tests {
                 custody: CustodyPosture::Software,
             }],
             capability_delegations: vec![CapabilityDelegation::new([0x11; 32])],
+            retention_selection: None,
+            retention_high_water: Vec::new(),
         };
         let body = document_body(&doc);
         assert_eq!(
             hex(&body),
-            "0000000000000020000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000001000000010000000002000000000000000000000008686f6d6570616765000000010000001868747470733a2f2f6578616d706c652e6f72672f6f63746f000000030000000000000000000000146469643a6f63746f3a7a636f6e74726f6c6c657200000004000000000000000000000010000102030405060708090a0b0c0d0e0f0000000100000010101112131415161718191a1b1c1d1e1f0000000200000020aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa000000030100000000000000020000000401000000000000000d656e76656c6f70652d7369676e0000000100000000000000070000000502000000050000000000000000000000201111111111111111111111111111111111111111111111111111111111111111"
+            "0000000000000020000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000001000000010000000002000000000000000000000008686f6d6570616765000000010000001868747470733a2f2f6578616d706c652e6f72672f6f63746f000000030000000000000000000000146469643a6f63746f3a7a636f6e74726f6c6c657200000004000000000000000000000010000102030405060708090a0b0c0d0e0f0000000100000010101112131415161718191a1b1c1d1e1f0000000200000020aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa000000030100000000000000020000000401000000000000000d656e76656c6f70652d7369676e000000010000000000000007000000050200000005000000000000000000000020111111111111111111111111111111111111111111111111111111111111111100000006000000000700000000"
         );
         assert_eq!(document_body(&doc), body, "the encoding is deterministic");
         assert_eq!(
             hex(document_write_context(&doc).digest()),
-            "43869050fc4ecdf63bcd0ad087e34708aa429cade2055dcf94101623f465e31d"
+            "163dd22fe98cf7684dd859287690f6feea29a1a41c2ffe68a2b548442f13e5c2"
         );
         // The empty document: no collections, so each collection field is an
         // empty struct (zero bytes after its field id).
@@ -996,7 +1052,93 @@ mod tests {
         };
         assert_eq!(
             hex(&document_body(&empty)),
-            "0000000000000020000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000001000000010000000002000000030000000400000005"
+            "0000000000000020000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0000000100000001000000000200000003000000040000000500000006000000000700000000"
         );
+    }
+
+    /// RFC-0984 §R6 — the two new `document_body` fields are pinned byte for
+    /// byte: field 6 `retention_selection` (option, enum tags, `ScopeId`
+    /// field ids) and field 7 `retention_high_water` (DVEC of DCS structs in
+    /// ascending purpose order).
+    #[test]
+    fn document_body_pins_retention_fields() {
+        let empty_prefix = concat!(
+            "0000000000000020",
+            "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+            "000000010000000100",
+            "00000002000000030000000400000005"
+        );
+
+        // Field 6: Some(Policy(0x0002)) -> 01 (Some) 01 (Policy) 0002 (BE u16).
+        let policy_doc = DidDocument {
+            public_key: key(),
+            revoked: false,
+            retention_selection: Some(RetentionSelection::Policy(
+                EpochRetentionPolicyId::DOCUMENT_HIGH_WATER,
+            )),
+            ..Default::default()
+        };
+        let expected_policy = format!("{empty_prefix}00000006010100020000000700000000");
+        assert_eq!(hex(&document_body(&policy_doc)), expected_policy);
+
+        // Field 6: Some(Scope(ScopeId { kind: IDENTITY, subject: [0x11; 32] }))
+        // -> 01 (Some) 02 (Scope) + ScopeId struct fields:
+        //    1 kind (u16 BE 0004), 2 subject (bytes: 00000020 + 32 x 11).
+        let subject = [0x11u8; 32];
+        let scope_doc = DidDocument {
+            public_key: key(),
+            revoked: false,
+            retention_selection: Some(RetentionSelection::Scope(ScopeId::new(
+                ScopeKind::IDENTITY,
+                subject,
+            ))),
+            ..Default::default()
+        };
+        let subject_hex: String = subject.iter().map(|b| format!("{b:02x}")).collect();
+        let expected_scope = format!(
+            "{empty_prefix}0000000601020000000100040000000200000020{subject_hex}0000000700000000"
+        );
+        assert_eq!(hex(&document_body(&scope_doc)), expected_scope);
+
+        // Field 7: one high-water entry purpose "envelope-sign" (13 bytes)
+        // epoch 7 -> DVEC count 1, struct { 1 string, 2 u64 BE }.
+        let high_water_doc = DidDocument {
+            public_key: key(),
+            revoked: false,
+            retention_high_water: vec![RetentionHighWater {
+                purpose: "envelope-sign".to_owned(),
+                high_epoch: 7,
+            }],
+            ..Default::default()
+        };
+        let purpose_hex: String = "envelope-sign"
+            .bytes()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let expected_high_water = format!(
+            "{empty_prefix}00000006000000000700000001000000010000000d{purpose_hex}000000020000000000000007"
+        );
+        assert_eq!(hex(&document_body(&high_water_doc)), expected_high_water);
+
+        // Sorting: the DVEC orders entries by purpose UTF-8 bytes regardless of
+        // the document's declaration order.
+        let unsorted = DidDocument {
+            public_key: key(),
+            revoked: false,
+            retention_high_water: vec![
+                RetentionHighWater {
+                    purpose: "key-agreement".to_owned(),
+                    high_epoch: 3,
+                },
+                RetentionHighWater {
+                    purpose: "envelope-sign".to_owned(),
+                    high_epoch: 7,
+                },
+            ],
+            ..Default::default()
+        };
+        let mut sorted = unsorted.clone();
+        sorted.retention_high_water.reverse();
+        assert_eq!(document_body(&unsorted), document_body(&sorted));
     }
 }

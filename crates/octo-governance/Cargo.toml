@@ -41,6 +41,15 @@ thiserror = "2.0"
 # iteration order.
 lru = "0.16"
 
+[dev-dependencies]
+# The RFC-0985 §C5 executor tests exercise the real `PayloadKind::CHAIN_PARAMS`
+# applier, whose amendment write verifies a real root-key proof. `octo-algo-ed25519`
+# is the Layer E Ed25519 implementation (Layer E → Layer B is permitted) and
+# its fixture provides deterministic keys; `ed25519-dalek` signs the proof body.
+# Dev-only: this facade carries no algorithm dependency at runtime.
+octo-algo-ed25519 = { path = "../octo-algo-ed25519" }
+ed25519-dalek = { version = "2.2", features = ["rand_core"] }
+
 [lints.rust]
 unsafe_code = "forbid"
 

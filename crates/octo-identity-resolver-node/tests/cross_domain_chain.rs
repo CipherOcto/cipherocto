@@ -45,6 +45,16 @@ fn canonical_did(seed: u8) -> String {
         .to_owned()
 }
 
+/// An in-memory registry with a `ChainFixed`/`METHOD_SET_ONLY` genesis bound
+/// for the default namespace, so RFC-0984 write admission passes.
+fn configured_test_registry() -> Arc<octo_ident::InMemoryDidRegistry> {
+    Arc::new(
+        octo_ident::InMemoryDidRegistry::default().with_chain_config(
+            octo_ident::test_helpers::chain_fixed_chain_config(octo_ident::ChainId::default()),
+        ),
+    )
+}
+
 /// Register a DID against `registry`, and return the key it is stored under.
 ///
 /// RFC-0975 Rule G1: the registry's write path takes the **key**, and the
@@ -76,7 +86,7 @@ fn register_custom(registry: &Arc<InMemoryDidRegistry>, seed: u8) -> [u8; 32] {
 /// TV-1 chain_single_hop_resolves — chain = [hop A]; target at local.
 #[tokio::test]
 async fn chain_single_hop_resolves() {
-    let registry = Arc::new(InMemoryDidRegistry::default());
+    let registry = configured_test_registry();
     let custom_pubkey = register_custom(&registry, 11);
 
     let handler = ResolveChainHandler::new_local(registry);
@@ -109,7 +119,7 @@ async fn chain_single_hop_resolves() {
 /// registry. All hops valid canonical DIDs.
 #[tokio::test]
 async fn chain_three_hops_resolves_end_to_end() {
-    let registry = Arc::new(InMemoryDidRegistry::default());
+    let registry = configured_test_registry();
     let custom_pubkey = register_custom(&registry, 33);
 
     let handler = ResolveChainHandler::new_local(registry);
@@ -143,7 +153,7 @@ async fn chain_three_hops_resolves_end_to_end() {
 /// 3 hops × 10 ms would require TTL ≥ 30 ms.
 #[tokio::test]
 async fn chain_ttl_expiry_returns_error() {
-    let registry = Arc::new(InMemoryDidRegistry::default());
+    let registry = configured_test_registry();
     let handler = ResolveChainHandler::new_local(registry);
     let target = canonical_did(44);
     let hops = vec![
@@ -170,7 +180,7 @@ async fn chain_ttl_expiry_returns_error() {
 /// hop whose `hop_did` equals the target trips cycle detection.
 #[tokio::test]
 async fn chain_cycle_detection_aborts() {
-    let registry = Arc::new(InMemoryDidRegistry::default());
+    let registry = configured_test_registry();
     let handler = ResolveChainHandler::new_local(registry);
     let target = canonical_did(55);
     let hops = vec![
@@ -194,7 +204,7 @@ async fn chain_cycle_detection_aborts() {
 /// before any registry I/O.
 #[tokio::test]
 async fn chain_invalid_hop_rejected() {
-    let registry = Arc::new(InMemoryDidRegistry::default());
+    let registry = configured_test_registry();
     let handler = ResolveChainHandler::new_local(registry);
     let target = canonical_did(66);
     let hops = vec![
@@ -219,7 +229,7 @@ async fn chain_invalid_hop_rejected() {
 /// after the subtraction).
 #[tokio::test]
 async fn chain_ttl_exactly_one_hop_succeeds() {
-    let registry = Arc::new(InMemoryDidRegistry::default());
+    let registry = configured_test_registry();
     register_custom(&registry, 77);
 
     let handler = ResolveChainHandler::new_local(registry);
@@ -242,7 +252,7 @@ async fn chain_ttl_exactly_one_hop_succeeds() {
 /// resolves locally without walking any hops.
 #[tokio::test]
 async fn chain_empty_hops_resolves_locally() {
-    let registry = Arc::new(InMemoryDidRegistry::default());
+    let registry = configured_test_registry();
     let custom_pubkey = register_custom(&registry, 88);
 
     let handler = ResolveChainHandler::new_local(registry);

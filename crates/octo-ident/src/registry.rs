@@ -59,12 +59,23 @@
 
 #![forbid(unsafe_code)]
 
+use std::sync::Arc;
+
 use thiserror::Error;
 
+use crate::chain::{ChainConfigError, ChainId};
+use crate::chain_config::ChainConfigStore;
 use crate::derived_identity::{
     document_write_context, document_write_purpose, resolve_actor, IdentityError, IdentityProof,
 };
+use crate::did_forms::canonical_did_from_key;
 use crate::operational_key::OperationalPurpose;
+use crate::retention::{
+    selection_policy_id, selection_scope, validate_high_water, BindingRegime, EpochAdmission,
+    EpochAdmissionInput, EpochRetentionError, EpochRetentionPolicy, EpochRetentionPolicyId,
+    EpochRetentionPolicyRegistry, EpochRetentionPolicySnapshot, RetentionHighWater,
+    RetentionMarkRecord, RetentionSelection, RetentionSelectionError,
+};
 use crate::rich_document::{
     CapabilityDelegation, ControllerReference, ServiceEndpoint, VerificationMethod,
     MAX_PUBLIC_KEY_LEN, MAX_VERIFICATION_METHODS,
@@ -114,6 +125,19 @@ pub struct DidDocument {
     /// v1.5: typed capability delegation hashes.
     /// Bounded by [`MAX_CAPABILITY_DELEGATIONS`](crate::rich_document::MAX_CAPABILITY_DELEGATIONS).
     pub capability_delegations: Vec<CapabilityDelegation>,
+    /// RFC-0984 §R6: how the document names its retention policy.
+    ///
+    /// `None` under [`BindingRegime::ChainFixed`],
+    /// `Some(RetentionSelection::Policy(id))` under
+    /// [`BindingRegime::DocumentNamed`], and
+    /// `Some(RetentionSelection::Scope(scope))` under
+    /// [`BindingRegime::ScopeMapped`]. The regime-checked shape rule lives in
+    /// `EpochRetentionPolicyRegistry::resolve_for_document`.
+    pub retention_selection: Option<RetentionSelection>,
+    /// RFC-0984 §R6: per-purpose high-water epochs for the
+    /// `DOCUMENT_HIGH_WATER` policy. Entries are ascending by purpose UTF-8
+    /// bytes and unique per purpose; `DocumentHighWater::admit` validates them.
+    pub retention_high_water: Vec<RetentionHighWater>,
 }
 
 /// The registry's key for an identity: the canonical hash **derived** from
@@ -246,6 +270,24 @@ pub enum DidRegistryError {
         /// The epoch rule that refused.
         rule: EpochRule,
     },
+
+    /// The chain configuration refused the write (RFC-0985 §C11, §C3.1.1):
+    /// an unconfigured chain, a regressed epoch, or any other configuration
+    /// refusal surfaces here rather than defaulting.
+    #[error("chain configuration refused the write: {0}")]
+    ChainConfig(ChainConfigError),
+
+    /// The retention-policy selection refused the write (RFC-0984 §R4, §R5).
+    #[error("retention selection refused: {0}")]
+    RetentionSelection(RetentionSelectionError),
+
+    /// The resolved retention policy refused the write (RFC-0984 §R2).
+    #[error("retention policy refused: {0}")]
+    Retention(EpochRetentionError),
+
+    /// No chain epoch could be read for the write (RFC-0985 §Determinism 2).
+    #[error("chain epoch unavailable: {0}")]
+    EpochUnavailable(String),
 
     /// Underlying storage failure (e.g. Stoolap error).
     #[error("storage error: {0}")]
@@ -398,6 +440,366 @@ pub fn validate_document_write(
         }
     })?;
     Ok(())
+}
+
+/// A source of an identity's retained epoch records (RFC-0984 §R2,
+/// §Determinism Requirements; RFC-0985 §C7).
+///
+/// `APPEND_ONLY_LEDGER`'s admission decision reads the epochs already retained
+/// for the identity. The ledger's persistent substrate is RFC-0984 §Future Work
+/// and RFC-0985 Q3 (a deployment choice), so this boundary injects a provider
+/// and ships [`NoRetainedEpochs`] as the default: no record is held for any
+/// identity, which is the honest state when no ledger storage exists. The
+/// slice is agreed state supplied to the pure policy — a policy never reads a
+/// record outside [`EpochAdmissionInput`].
+pub trait RetainedEpochsSource: Send + Sync {
+    /// The retained epochs for the identity whose canonical hash is
+    /// `canonical_hash`, in any order (policies test membership).
+    ///
+    /// # Errors
+    /// A storage error surfaced as [`DidRegistryError::Storage`].
+    fn retained_epochs(&self, canonical_hash: &[u8; 32]) -> Result<Vec<u64>, DidRegistryError>;
+}
+
+/// The default [`RetainedEpochsSource`]: no retained records exist.
+///
+/// Persistent ledger storage is not implemented here (RFC-0984 §Future Work);
+/// a deployment that holds RFC-0985 §C7's chained records injects its own
+/// provider through the registry builders.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NoRetainedEpochs;
+
+impl RetainedEpochsSource for NoRetainedEpochs {
+    fn retained_epochs(&self, _canonical_hash: &[u8; 32]) -> Result<Vec<u64>, DidRegistryError> {
+        Ok(Vec::new())
+    }
+}
+
+/// The write boundary's retention wiring (RFC-0984 §R4, §R5, §R6; RFC-0985
+/// §C10.4, §C11).
+///
+/// Held by both `InMemoryDidRegistry` and `StoolapDidRegistry` so both
+/// implementations resolve and admit a write through the exact same code path:
+///
+/// - the chain's **one** active-params read at the current epoch yields the
+///   regime, the chain floor (`retention_policy`) and the `ScopeMapped`
+///   mapping (`retention_scope_policy`);
+/// - a frozen [`EpochRetentionPolicySnapshot`] is taken at the call and every
+///   policy/id lookup after that reads the snapshot, never the live registry
+///   (RFC-0985 §Determinism 1);
+/// - an unconfigured chain refuses with
+///   `DidRegistryError::ChainConfig(ChainConfigError::UnconfiguredChain)`;
+/// - the resolved policy's pure `admit` is evaluated over agreed state and a
+///   mark, when returned, becomes a [`RetentionMarkRecord`] for the storage to
+///   persist beside the document row.
+///
+/// ## Epoch source choice
+///
+/// The epoch index comes from an injected [`octo_time::clock::EpochSource`] —
+/// in a deployment, a `ChainEpochSource` (finalized height divided by
+/// `blocks_per_epoch`). No duplicate epoch abstraction is introduced: the
+/// existing `EpochSource` trait is used directly, read at the identity's
+/// [`ScopeId`](octo_scope::ScopeId) of `ScopeKind::IDENTITY` with the canonical
+/// hash as subject (RFC-0985 §C10.2). When no source is injected, the boundary
+/// resolves at the bound `ChainGenesis::genesis_epoch`; that is the chain's
+/// declared first epoch, not a wall clock and not a default regime, and an
+/// unconfigured chain still refuses.
+pub struct RetentionBoundary {
+    policies: Arc<EpochRetentionPolicyRegistry>,
+    chain_config: Arc<ChainConfigStore>,
+    epoch_source: Option<Arc<dyn octo_time::clock::EpochSource>>,
+    retained_epochs: Arc<dyn RetainedEpochsSource>,
+}
+
+impl std::fmt::Debug for RetentionBoundary {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RetentionBoundary")
+            .field("policies", &self.policies)
+            .field("chain_config", &self.chain_config)
+            .field("has_epoch_source", &self.epoch_source.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for RetentionBoundary {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl RetentionBoundary {
+    /// A boundary with the four canonical policies, an empty (unconfigured)
+    /// chain-config store, no injected epoch source and no retained epochs.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            policies: Arc::new(EpochRetentionPolicyRegistry::new()),
+            chain_config: Arc::new(ChainConfigStore::new()),
+            epoch_source: None,
+            retained_epochs: Arc::new(NoRetainedEpochs),
+        }
+    }
+
+    /// Clone this boundary's wiring with a replacement policy registry
+    /// (RFC-0984 §R4). Used to register extension-range policies in tests.
+    #[must_use]
+    pub fn with_policies(&self, policies: Arc<EpochRetentionPolicyRegistry>) -> Self {
+        Self {
+            policies,
+            chain_config: Arc::clone(&self.chain_config),
+            epoch_source: self.epoch_source.clone(),
+            retained_epochs: Arc::clone(&self.retained_epochs),
+        }
+    }
+
+    /// Clone this boundary's wiring with a replacement shared chain-config
+    /// store (RFC-0985 §C2). Because the store is `Arc`-shared, a caller that
+    /// binds a genesis or amends params through its handle is seen by every
+    /// write at this boundary.
+    #[must_use]
+    pub fn with_chain_config(&self, chain_config: Arc<ChainConfigStore>) -> Self {
+        Self {
+            policies: Arc::clone(&self.policies),
+            chain_config,
+            epoch_source: self.epoch_source.clone(),
+            retained_epochs: Arc::clone(&self.retained_epochs),
+        }
+    }
+
+    /// Clone this boundary's wiring with an injected epoch source.
+    #[must_use]
+    pub fn with_epoch_source(&self, epoch_source: Arc<dyn octo_time::clock::EpochSource>) -> Self {
+        Self {
+            policies: Arc::clone(&self.policies),
+            chain_config: Arc::clone(&self.chain_config),
+            epoch_source: Some(epoch_source),
+            retained_epochs: Arc::clone(&self.retained_epochs),
+        }
+    }
+
+    /// Clone this boundary's wiring with an injected retained-epochs provider.
+    #[must_use]
+    pub fn with_retained_epochs(&self, retained_epochs: Arc<dyn RetainedEpochsSource>) -> Self {
+        Self {
+            policies: Arc::clone(&self.policies),
+            chain_config: Arc::clone(&self.chain_config),
+            epoch_source: self.epoch_source.clone(),
+            retained_epochs,
+        }
+    }
+
+    /// The policy registry this boundary reads policies from.
+    #[must_use]
+    pub fn policies(&self) -> &Arc<EpochRetentionPolicyRegistry> {
+        &self.policies
+    }
+
+    /// The shared chain-configuration store this boundary resolves active
+    /// params through.
+    #[must_use]
+    pub fn chain_config(&self) -> &Arc<ChainConfigStore> {
+        &self.chain_config
+    }
+
+    /// Resolve the epoch index for a write.
+    ///
+    /// Reads the injected [`octo_time::clock::EpochSource`] at the identity's
+    /// `ScopeKind::IDENTITY` scope, or — with no source injected — uses the
+    /// bound genesis epoch. An unconfigured chain refuses with
+    /// `UnconfiguredChain` in both cases.
+    fn current_epoch(
+        &self,
+        chain_id: &ChainId,
+        canonical_hash: &[u8; 32],
+    ) -> Result<u64, DidRegistryError> {
+        if let Some(source) = &self.epoch_source {
+            let scope = octo_scope::ScopeId::new(octo_scope::ScopeKind::IDENTITY, *canonical_hash);
+            let reading = source
+                .read(&scope)
+                .map_err(|error| DidRegistryError::EpochUnavailable(error.to_string()))?;
+            return Ok(reading.epoch);
+        }
+        self.chain_config
+            .genesis(chain_id)
+            .map(|genesis| genesis.genesis_epoch)
+            .ok_or_else(|| {
+                DidRegistryError::ChainConfig(ChainConfigError::UnconfiguredChain {
+                    chain: chain_id.clone(),
+                })
+            })
+    }
+
+    /// Resolve and enforce the retention policy for one document write
+    /// (RFC-0984 §R4, §R5, §R6, §Determinism Requirements).
+    ///
+    /// The caller has already applied RFC-0983's authorization, hash/key,
+    /// method-set and epoch-rule checks and supplies the stored document for
+    /// the write's chain namespace (`None` on a first write). Returns the mark
+    /// to persist beside the document row when the policy returned
+    /// [`EpochAdmission::AdmittedWithMark`]; `None` for
+    /// [`EpochAdmission::Admitted`]. A refusal is an error and the write must
+    /// not land.
+    ///
+    /// # Errors
+    /// - [`DidRegistryError::ChainConfig`] for an unconfigured chain or a
+    ///   regressed epoch.
+    /// - [`DidRegistryError::RetentionSelection`] for a shape, floor,
+    ///   downgrade, extension or unmapped-scope refusal.
+    /// - [`DidRegistryError::Retention`] for a policy admission refusal or a
+    ///   malformed high-water vector.
+    /// - [`DidRegistryError::EpochUnavailable`] when the epoch source refuses.
+    pub fn enforce_write(
+        &self,
+        chain_id: &ChainId,
+        canonical_hash: &[u8; 32],
+        stored: Option<&DidDocument>,
+        incoming: &DidDocument,
+    ) -> Result<Option<RetentionMarkRecord>, DidRegistryError> {
+        // Freeze the policy registry at the call: no later lookup reads the
+        // live registry (RFC-0985 §Determinism 1).
+        let snapshot = EpochRetentionPolicySnapshot::of(&self.policies);
+        let epoch = self.current_epoch(chain_id, canonical_hash)?;
+        // ONE read of the active params at the current epoch. Both sides of
+        // any comparison — the chain floor and the ScopeMapped mapping — come
+        // from this one read (RFC-0985 §C10.4).
+        let config = self
+            .chain_config
+            .resolve_active(chain_id, epoch)
+            .map_err(DidRegistryError::ChainConfig)?;
+        let params = &config.active;
+
+        let policy: Arc<dyn EpochRetentionPolicy> = match params.retention_regime {
+            BindingRegime::ChainFixed => {
+                let chain_policy = params.retention_policy;
+                snapshot
+                    .resolve_for_document(
+                        BindingRegime::ChainFixed,
+                        stored,
+                        incoming,
+                        Some(chain_policy),
+                        chain_policy,
+                        None,
+                    )
+                    .map_err(DidRegistryError::RetentionSelection)?
+            }
+            BindingRegime::DocumentNamed => {
+                let incoming_id = selection_policy_id(incoming).ok_or(
+                    DidRegistryError::RetentionSelection(RetentionSelectionError::InvalidSelection),
+                )?;
+                let stored_id = match stored {
+                    None => None,
+                    Some(stored_doc) => Some(selection_policy_id(stored_doc).ok_or(
+                        DidRegistryError::RetentionSelection(
+                            RetentionSelectionError::InvalidSelection,
+                        ),
+                    )?),
+                };
+                snapshot
+                    .resolve_for_document(
+                        BindingRegime::DocumentNamed,
+                        stored,
+                        incoming,
+                        stored_id,
+                        incoming_id,
+                        Some(params.retention_policy),
+                    )
+                    .map_err(DidRegistryError::RetentionSelection)?
+            }
+            BindingRegime::ScopeMapped => {
+                let incoming_scope = selection_scope(incoming).ok_or(
+                    DidRegistryError::RetentionSelection(RetentionSelectionError::InvalidSelection),
+                )?;
+                let stored_scope = match stored {
+                    None => None,
+                    Some(stored_doc) => Some(selection_scope(stored_doc).ok_or(
+                        DidRegistryError::RetentionSelection(
+                            RetentionSelectionError::InvalidSelection,
+                        ),
+                    )?),
+                };
+                // Both scopes resolve through the ONE active mapping read
+                // above. An absent scope is refused fail-closed: it is not a
+                // weaker policy and not a default (RFC-0985 §C10.4).
+                let incoming_resolved = *params.retention_scope_policy.get(&incoming_scope).ok_or(
+                    DidRegistryError::RetentionSelection(RetentionSelectionError::ScopeNotMapped {
+                        scope: incoming_scope,
+                    }),
+                )?;
+                let stored_resolved = match stored_scope {
+                    None => None,
+                    Some(scope) => Some(*params.retention_scope_policy.get(&scope).ok_or(
+                        DidRegistryError::RetentionSelection(
+                            RetentionSelectionError::ScopeNotMapped { scope },
+                        ),
+                    )?),
+                };
+                // `resolve_for_document` checks the shape and the incoming id;
+                // it is NOT the floor enforcement point under `ScopeMapped`
+                // (RFC-0984 §R4). `enforce_scope_mapped_selection` enforces the
+                // extension refusal, the chain floor and the downgrade over the
+                // RESOLVED ids.
+                snapshot
+                    .resolve_for_document(
+                        BindingRegime::ScopeMapped,
+                        stored,
+                        incoming,
+                        stored_resolved,
+                        incoming_resolved,
+                        Some(params.retention_policy),
+                    )
+                    .map_err(DidRegistryError::RetentionSelection)?;
+                snapshot
+                    .enforce_scope_mapped_selection(
+                        stored_resolved,
+                        incoming_resolved,
+                        Some(params.retention_policy),
+                    )
+                    .map_err(DidRegistryError::RetentionSelection)?
+            }
+        };
+
+        // RFC-0984 §R6: the document-carried high-water state is legal only
+        // when the policy in force is `DOCUMENT_HIGH_WATER` or its canonical
+        // `MARK_AND_REPORT` wrapper; under any other policy the incoming
+        // document MUST carry an empty `DVEC`. A non-empty vector there is a
+        // wrong-shaped high-water state, refused with `Indeterminate`.
+        let high_water_permitted = matches!(
+            policy.id(),
+            EpochRetentionPolicyId::DOCUMENT_HIGH_WATER | EpochRetentionPolicyId::MARK_AND_REPORT
+        );
+        if !high_water_permitted && !incoming.retention_high_water.is_empty() {
+            return Err(DidRegistryError::Retention(
+                EpochRetentionError::Indeterminate {
+                    reason: "high-water malformed",
+                },
+            ));
+        }
+
+        // The document-carried high-water vector is signed state the boundary
+        // validates; the policy must not mutate the document. A malformed
+        // vector is `Indeterminate` regardless of the policy in force.
+        if let Some(stored_doc) = stored {
+            validate_high_water(&stored_doc.retention_high_water)
+                .map_err(DidRegistryError::Retention)?;
+        }
+        validate_high_water(&incoming.retention_high_water).map_err(DidRegistryError::Retention)?;
+
+        let retained = self.retained_epochs.retained_epochs(canonical_hash)?;
+        let input = EpochAdmissionInput {
+            stored,
+            incoming,
+            retained_epochs: &retained,
+        };
+        match policy.admit(&input).map_err(DidRegistryError::Retention)? {
+            EpochAdmission::Admitted => Ok(None),
+            EpochAdmission::AdmittedWithMark { mark } => Ok(Some(RetentionMarkRecord {
+                identity: canonical_did_from_key(&incoming.public_key)
+                    .as_str()
+                    .to_owned(),
+                mark,
+            })),
+        }
+    }
 }
 
 /// Trait for DID document storage.

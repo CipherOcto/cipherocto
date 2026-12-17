@@ -70,6 +70,29 @@ pub fn voting_weight(stake_bps: u32, multiplier_bps: u32) -> Result<u32, Governa
     Ok((product / 10_000).min(u64::from(MAX_BPS)) as u32)
 }
 
+/// Whether a tally meets the quorum threshold (RFC-0985 §C5.2).
+///
+/// `quorum_bps` is the threshold in force; `approval_bps` and
+/// `rejection_bps` are the two tallies. The sum is widened to `u64` so it is
+/// exact for any `u32` inputs — a `saturating_add` would clamp a runaway total
+/// to `u32::MAX` and report quorum as met for the wrong reason. The single
+/// definition is shared by `octo-network::mon::governance::is_quorum_met` and
+/// the RFC-0985 §C5 executor, which evaluates it over the proposal's own
+/// snapshot rather than a live policy.
+#[must_use]
+pub fn quorum_bps_met(quorum_bps: u32, approval_bps: u32, rejection_bps: u32) -> bool {
+    u64::from(approval_bps) + u64::from(rejection_bps) >= u64::from(quorum_bps)
+}
+
+/// Whether a tally meets the approval threshold (RFC-0985 §C5.2).
+///
+/// `approval_bps` is the tally; `approval_threshold_bps` is the snapshot
+/// threshold in force. Shared by `is_approval_met` and the §C5 executor.
+#[must_use]
+pub fn approval_bps_met(approval_bps: u32, approval_threshold_bps: u32) -> bool {
+    approval_bps >= approval_threshold_bps
+}
+
 /// Tally all votes and return `(approval_bps, rejection_bps)` totals.
 /// `votes` maps voter DID → `(weight_bps, approve_bool)`.
 ///

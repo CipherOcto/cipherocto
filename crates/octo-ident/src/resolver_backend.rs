@@ -154,6 +154,18 @@ impl From<DidRegistryError> for ResolverBackendError {
             DidRegistryError::EpochViolation { rule, .. } => {
                 Self::Backing(format!("registry: epoch rule violated: {rule}"))
             }
+            DidRegistryError::ChainConfig(error) => {
+                Self::Backing(format!("registry: chain configuration refused: {error}"))
+            }
+            DidRegistryError::RetentionSelection(error) => {
+                Self::Backing(format!("registry: retention selection refused: {error}"))
+            }
+            DidRegistryError::Retention(error) => {
+                Self::Backing(format!("registry: retention policy refused: {error}"))
+            }
+            DidRegistryError::EpochUnavailable(reason) => {
+                Self::Backing(format!("registry: chain epoch unavailable: {reason}"))
+            }
             DidRegistryError::Storage(msg) => Self::Backing(msg),
         }
     }
@@ -252,6 +264,14 @@ mod tests {
         DidDocument, DocumentWriteAuthorization, InMemoryDidRegistry,
     };
 
+    /// An in-memory registry with a `ChainFixed`/`METHOD_SET_ONLY` genesis
+    /// bound for the default namespace, so RFC-0984 write admission passes.
+    fn configured_registry() -> Arc<InMemoryDidRegistry> {
+        Arc::new(InMemoryDidRegistry::default().with_chain_config(
+            crate::test_helpers::chain_fixed_chain_config(crate::ChainId::default()),
+        ))
+    }
+
     fn sample_pubkey(seed: u8) -> [u8; 32] {
         sample_public_key(seed)
     }
@@ -262,7 +282,7 @@ mod tests {
 
     #[tokio::test]
     async fn local_backend_returns_empty_signature_chain() {
-        let registry = Arc::new(InMemoryDidRegistry::default());
+        let registry = configured_registry();
         let raw = sample_raw(11);
         install();
         register_proof_purpose(document_write_purpose());
@@ -299,7 +319,7 @@ mod tests {
 
     #[tokio::test]
     async fn local_backend_propagates_unknown_did_as_backing_error() {
-        let registry = Arc::new(InMemoryDidRegistry::default());
+        let registry = configured_registry();
         let backend = LocalResolverBackend::new(registry);
         let ctx = ResolverChainContext {
             visited: vec![],

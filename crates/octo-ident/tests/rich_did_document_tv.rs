@@ -63,6 +63,7 @@ fn tv1_rich_document_round_trip() {
             CustodyPosture::Hardware,
         )],
         capability_delegations: vec![CapabilityDelegation::new([0xB1; 32])],
+        ..Default::default()
     };
 
     // Borsh round-trip.

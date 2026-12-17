@@ -70,10 +70,27 @@ fn register_in_chain_isolates_dids_across_chains() {
     let _guard = MIGRATION_LOCK
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    let reg = StoolapDidRegistry::open_in_memory().expect("open");
-
     let mainnet = ChainId::default();
     let partner = ChainId::new("partner-mainnet").expect("valid partner chain");
+    let config = std::sync::Arc::new(octo_ident::ChainConfigStore::new());
+    let snapshot = octo_ident::EpochRetentionPolicySnapshot::of(
+        &octo_ident::EpochRetentionPolicyRegistry::new(),
+    );
+    config
+        .bind_genesis(
+            octo_ident::test_helpers::chain_fixed_genesis(mainnet.clone()),
+            &snapshot,
+        )
+        .expect("mainnet genesis");
+    config
+        .bind_genesis(
+            octo_ident::test_helpers::chain_fixed_genesis(partner.clone()),
+            &snapshot,
+        )
+        .expect("partner genesis");
+    let reg = StoolapDidRegistry::open_in_memory()
+        .expect("open")
+        .with_chain_config(config);
 
     let hash_mainnet = sample_hash(0x10);
     let doc_mainnet = sample_doc(0x10);
@@ -147,9 +164,12 @@ fn register_in_chain_rejects_a_document_that_belongs_to_another_key() {
     let _guard = MIGRATION_LOCK
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    let reg = StoolapDidRegistry::open_in_memory().expect("open");
-
     let mainnet = ChainId::default();
+    let reg = StoolapDidRegistry::open_in_memory()
+        .expect("open")
+        .with_chain_config(octo_ident::test_helpers::chain_fixed_chain_config(
+            ChainId::default(),
+        ));
     let key = sample_pk(0x42);
     let unrelated_doc = sample_doc(0x10);
 

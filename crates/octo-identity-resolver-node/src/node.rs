@@ -1136,6 +1136,14 @@ mod tests {
         }
     }
 
+    /// An in-memory registry with a `ChainFixed`/`METHOD_SET_ONLY` genesis
+    /// bound for the default namespace, so RFC-0984 write admission passes.
+    fn configured_test_registry() -> Arc<dyn DidRegistry> {
+        Arc::new(InMemoryDidRegistry::default().with_chain_config(
+            octo_ident::test_helpers::chain_fixed_chain_config(octo_ident::ChainId::default()),
+        ))
+    }
+
     /// The node under test, configured with an identity so that it has a
     /// node id (RFC-0875's fixture contract: the node under test MUST be
     /// configured with an identity, so that the node id exists).
@@ -1143,6 +1151,7 @@ mod tests {
         let node = IdentityResolverNode::new(IdentityResolverNodeConfig {
             transport: fresh_transport(),
             identity: Some(active_identity()),
+            registry: Some(configured_test_registry()),
             ..IdentityResolverNodeConfig::default()
         })
         .expect("node");
@@ -1359,7 +1368,7 @@ mod tests {
         // Inject a custom registry returning a distinct `public_key`;
         // handler returns THAT key, NOT the placeholder hash.
         let transport = fresh_transport();
-        let registry: Arc<dyn DidRegistry> = Arc::new(InMemoryDidRegistry::default());
+        let registry: Arc<dyn DidRegistry> = configured_test_registry();
         // RFC-0983 §W9: the dispatcher carries this registry, so its document
         // for the fixture identity must list an operational signer method.
         seed_root_signer(&registry);
@@ -1393,9 +1402,11 @@ mod tests {
     #[tokio::test]
     async fn handle_envelope_defaults_to_in_memory_registry_when_omitted() {
         // Mission 0871b-storage-backend backward-compat: Phase 1 MVP callers
-        // that pre-date the storage substrate still work — but resolve
-        // returns `Storage("unknown DID")` because the default registry is
-        // empty.
+        // that pre-date the storage substrate still construct a node with no
+        // injected registry, and the node defaults to an `InMemoryDidRegistry`.
+        // Per RFC-0984 §Selection and RFC-0985 §C11 that default registry has
+        // no bound genesis, so a write is refused with `UnconfiguredChain`
+        // rather than fabricating a default regime.
         let transport = fresh_transport();
         let cfg = IdentityResolverNodeConfig {
             transport: transport.clone(),
@@ -1409,25 +1420,49 @@ mod tests {
         };
         let node = IdentityResolverNode::new(cfg).expect("node");
         let registry = node.registry().clone();
-        seed_root_signer(&registry);
-        // Pre-register the DID so the empty-registry case doesn't trip.
-        let pk_bytes = seed_document(&registry, 0x62);
-        let wire_str = did_for(&pk_bytes);
-
-        let req = ResolveRequest(wire_str.clone());
+        let root = active_identity();
+        let root_pk = root
+            .public_key_bytes_array()
+            .expect("the fixture identity has a 32-byte key");
+        let doc = DidDocument {
+            public_key: root_pk,
+            revoked: false,
+            ..Default::default()
+        };
+        let authorization = root_authorization(&root, &doc);
+        let err = registry
+            .register(&root_pk, doc, Some(&authorization))
+            .expect_err("an unconfigured chain must refuse the write");
+        assert!(
+            matches!(
+                err,
+                octo_ident::DidRegistryError::ChainConfig(
+                    octo_ident::ChainConfigError::UnconfiguredChain { .. }
+                )
+            ),
+            "expected UnconfiguredChain from the omitted default registry, got {err:?}"
+        );
+        // And an unknown DID remains fail-closed: the default registry is
+        // empty (and its chain unconfigured, so no signer document can be
+        // written to it), so the envelope's signer cannot be bound and the
+        // envelope is refused before resolution runs.
+        let req = ResolveRequest(did_for(&[0x62u8; 32]));
         let payload = req.to_borsh().unwrap();
         let envelope = envelope_for(octo_protocol::payload_kind::IDENTITY_RESOLVE, payload);
-        let out = node
+        let err = node
             .handle_envelope(&envelope)
             .await
-            .expect("handle should succeed");
-        let resp_bytes = out.response_payload.expect("response payload present");
-        let resp: crate::handlers::ResolveResponse = borsh::from_slice(&resp_bytes).unwrap();
-        assert_eq!(resp.canonical_did, wire_str);
-        // The registry's public_key survives the cutover when the registry
-        // returns it explicitly — regression guard for the
-        // `wire_shape_byte_exact_across_cutover` TV.
-        assert_eq!(resp.public_key, pk_bytes);
+            .expect_err("an empty default registry cannot resolve");
+        assert!(
+            matches!(err, ProtocolError::SignerNotBound { .. }),
+            "got {err:?}"
+        );
+        assert_eq!(
+            registry
+                .resolve(&octo_ident::CanonicalCodec::mint(&[0x62u8; 32]).hash)
+                .unwrap(),
+            None
+        );
     }
 
     // ---- RFC-0875: the refusals the node's envelope path now makes ----
@@ -1595,7 +1630,7 @@ mod tests {
             identity: Some(active_identity()),
             network_id: octo_protocol::node::NetworkId([1u8; 32]),
             network_secret: [0x42u8; 32],
-            registry: None,
+            registry: Some(configured_test_registry()),
             write_coordinator: None,
             chain_id: None,
             resolver_backend: None,

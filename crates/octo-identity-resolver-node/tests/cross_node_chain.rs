@@ -92,6 +92,16 @@ fn canonical_did(seed: u8) -> String {
         .to_owned()
 }
 
+/// An in-memory registry with a `ChainFixed`/`METHOD_SET_ONLY` genesis bound
+/// for the default namespace, so RFC-0984 write admission passes.
+fn configured_test_registry() -> Arc<octo_ident::InMemoryDidRegistry> {
+    Arc::new(
+        octo_ident::InMemoryDidRegistry::default().with_chain_config(
+            octo_ident::test_helpers::chain_fixed_chain_config(octo_ident::ChainId::default()),
+        ),
+    )
+}
+
 /// Register a DID against `registry`, and return the key it is stored under.
 ///
 /// RFC-0975 Rule G1: the registry's write path takes the **key**, and the
@@ -275,7 +285,7 @@ async fn fake_remote_backend_propagates_signature_chain() {
 /// for both the empty-hops case and the multi-hop case.
 #[tokio::test]
 async fn local_backend_yields_empty_signature_chain() {
-    let registry = Arc::new(InMemoryDidRegistry::default());
+    let registry = configured_test_registry();
     let stored_key = register_custom(&registry, 11);
     let local: Arc<dyn ResolverBackend> = LocalResolverBackend::new(registry);
     let handler = ResolveChainHandler::new(local);
@@ -516,8 +526,7 @@ async fn full_round_trip_preserves_5tuple_wire_form() {
 /// registry call.
 #[tokio::test]
 async fn rejects_oversize_ttl_dos() {
-    let backend: Arc<dyn ResolverBackend> =
-        LocalResolverBackend::new(Arc::new(InMemoryDidRegistry::default()));
+    let backend: Arc<dyn ResolverBackend> = LocalResolverBackend::new(configured_test_registry());
     let handler = ResolveChainHandler::new(backend);
     let req = ChainResolveRequest {
         target: canonical_did(11),
@@ -533,8 +542,7 @@ async fn rejects_oversize_ttl_dos() {
 /// larger chains MUST fail-closed rather than silently capping.
 #[tokio::test]
 async fn rejects_oversize_hop_count() {
-    let backend: Arc<dyn ResolverBackend> =
-        LocalResolverBackend::new(Arc::new(InMemoryDidRegistry::default()));
+    let backend: Arc<dyn ResolverBackend> = LocalResolverBackend::new(configured_test_registry());
     let handler = ResolveChainHandler::new(backend);
     // 256 hops = u8::MAX + 1. Use 256 DISTINCT canonical DIDs.
     //
@@ -576,8 +584,7 @@ async fn rejects_oversize_hop_count() {
 /// getter or sentinel DID trick; deferred.
 #[tokio::test]
 async fn rejects_malformed_hop_with_invalid_did_error() {
-    let backend: Arc<dyn ResolverBackend> =
-        LocalResolverBackend::new(Arc::new(InMemoryDidRegistry::default()));
+    let backend: Arc<dyn ResolverBackend> = LocalResolverBackend::new(configured_test_registry());
     let handler = ResolveChainHandler::new(backend);
     let req = ChainResolveRequest {
         target: canonical_did(11),

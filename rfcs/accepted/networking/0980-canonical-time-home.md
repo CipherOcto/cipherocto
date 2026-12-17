@@ -2,7 +2,7 @@
 
 ## Status
 
-Draft (v0.11, 2026-12-17)
+Accepted (v0.11, 2026-12-17)
 
 ## Authors
 

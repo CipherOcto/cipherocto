@@ -14,7 +14,7 @@ acceptance_test:
   C generic helpers, a multi-line generic parameter list, an impl method generic helper, a header wrapped across lines, a trait whose opening brace is on the next line with an inline method on that line, a cfg(test) mod whose opening brace is on the next line, and an escaped quote char literal; checked that the helper and trait fixtures are reported, the cfg(test) helper is skipped, the one-line body remains undetected and the stripped char literal keeps one closing quote; re-read the split claims and ran fix-protocol check, verify-quotes, self-test and all repository lints. Ran a round-8 fixture battery for a long escaped unicode char literal, a helper whose clock read is on its opening brace line, a trait with a later opening brace and a one-line method body, a pub/use re-export split across two lines, and a one-line helper body that must stay undetected; checked the CLAUDE.md byte and line measurement after the final edit and re-ran fix-protocol check, verify-quotes, self-test and all
   repository lints. Ran a round-9 fixture battery for two method headers on a trait declaration line, on a later trait-brace line and in a trait body, a one-line default method before the clock method on the same line, a one-line helper body that stays undetected, and a long escaped char literal; re-verified the record's claim splits and the protocol wording, and ran fix-protocol check, verify-quotes, self-test and all repository lints."
 documents:
-  - rfcs/draft/networking/0980-canonical-time-home.md
+  - rfcs/accepted/networking/0980-canonical-time-home.md
   - CLAUDE.md
   - scripts/lint-parallel-clock.py
   - docs/05-process/fix-protocol.md
@@ -649,84 +649,84 @@ closure:
   result: 37 members, all RFC-0980 sections the sweep reached, and three non-member locations, the fix-protocol review rules in docs/05-process/fix-protocol.md, the CLAUDE.md fix protocol summary and scripts/lint-parallel-clock.py, outside the RFC-0980 section population.
   count: 37
   members:
-    - rfcs/draft/networking/0980-canonical-time-home.md §Status
-    - rfcs/draft/networking/0980-canonical-time-home.md §Summary
-    - rfcs/draft/networking/0980-canonical-time-home.md §Dependencies
-    - rfcs/draft/networking/0980-canonical-time-home.md §Design Goals
-    - rfcs/draft/networking/0980-canonical-time-home.md §Motivation
-    - rfcs/draft/networking/0980-canonical-time-home.md §Roles and Authorities
-    - rfcs/draft/networking/0980-canonical-time-home.md §Wall-clock observation
-    - rfcs/draft/networking/0980-canonical-time-home.md §Epoch and finality vocabulary
-    - rfcs/draft/networking/0980-canonical-time-home.md §Calendar arithmetic
-    - rfcs/draft/networking/0980-canonical-time-home.md §What is deliberately not gated
-    - rfcs/draft/networking/0980-canonical-time-home.md §Lifecycle Requirements
-    - rfcs/draft/networking/0980-canonical-time-home.md §Determinism Requirements
-    - rfcs/draft/networking/0980-canonical-time-home.md §RFC-0008 Execution Class Mapping
-    - rfcs/draft/networking/0980-canonical-time-home.md §Error Handling
-    - rfcs/draft/networking/0980-canonical-time-home.md §Performance Targets
-    - rfcs/draft/networking/0980-canonical-time-home.md §Implicit Assumptions Audit
-    - rfcs/draft/networking/0980-canonical-time-home.md §Security Considerations
-    - rfcs/draft/networking/0980-canonical-time-home.md §Adversary Analysis
-    - rfcs/draft/networking/0980-canonical-time-home.md §Compatibility
-    - rfcs/draft/networking/0980-canonical-time-home.md §Alternatives Considered
-    - rfcs/draft/networking/0980-canonical-time-home.md §Test Vectors
-    - rfcs/draft/networking/0980-canonical-time-home.md §Implementation Phases
-    - rfcs/draft/networking/0980-canonical-time-home.md §Key Files to Modify
-    - rfcs/draft/networking/0980-canonical-time-home.md §Future Work
-    - rfcs/draft/networking/0980-canonical-time-home.md §Rationale
-    - rfcs/draft/networking/0980-canonical-time-home.md §Round-1 Findings and Disposition
-    - rfcs/draft/networking/0980-canonical-time-home.md §Round-2 Findings and Disposition
-    - rfcs/draft/networking/0980-canonical-time-home.md §Round-3 Findings and Disposition
-    - rfcs/draft/networking/0980-canonical-time-home.md §Round-4 Findings and Disposition
-    - rfcs/draft/networking/0980-canonical-time-home.md §Version History
-    - rfcs/draft/networking/0980-canonical-time-home.md §Related RFCs
-    - rfcs/draft/networking/0980-canonical-time-home.md §Related Use Cases
-    - rfcs/draft/networking/0980-canonical-time-home.md §Round-5 Findings and Disposition
-    - rfcs/draft/networking/0980-canonical-time-home.md §Round-6 Findings and Disposition
-    - rfcs/draft/networking/0980-canonical-time-home.md §Round-7 Findings and Disposition
-    - rfcs/draft/networking/0980-canonical-time-home.md §Round-8 Findings and Disposition
-    - rfcs/draft/networking/0980-canonical-time-home.md §Round-9 Findings and Disposition
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Status
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Summary
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Dependencies
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Design Goals
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Motivation
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Roles and Authorities
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Wall-clock observation
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Epoch and finality vocabulary
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Calendar arithmetic
+    - rfcs/accepted/networking/0980-canonical-time-home.md §What is deliberately not gated
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Lifecycle Requirements
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Determinism Requirements
+    - rfcs/accepted/networking/0980-canonical-time-home.md §RFC-0008 Execution Class Mapping
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Error Handling
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Performance Targets
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Implicit Assumptions Audit
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Security Considerations
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Adversary Analysis
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Compatibility
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Alternatives Considered
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Test Vectors
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Implementation Phases
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Key Files to Modify
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Future Work
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Rationale
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Round-1 Findings and Disposition
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Round-2 Findings and Disposition
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Round-3 Findings and Disposition
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Round-4 Findings and Disposition
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Version History
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Related RFCs
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Related Use Cases
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Round-5 Findings and Disposition
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Round-6 Findings and Disposition
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Round-7 Findings and Disposition
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Round-8 Findings and Disposition
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Round-9 Findings and Disposition
   derivation_output:
-    - rfcs/draft/networking/0980-canonical-time-home.md §Status
-    - rfcs/draft/networking/0980-canonical-time-home.md §Summary
-    - rfcs/draft/networking/0980-canonical-time-home.md §Dependencies
-    - rfcs/draft/networking/0980-canonical-time-home.md §Design Goals
-    - rfcs/draft/networking/0980-canonical-time-home.md §Motivation
-    - rfcs/draft/networking/0980-canonical-time-home.md §Roles and Authorities
-    - rfcs/draft/networking/0980-canonical-time-home.md §Wall-clock observation
-    - rfcs/draft/networking/0980-canonical-time-home.md §Epoch and finality vocabulary
-    - rfcs/draft/networking/0980-canonical-time-home.md §Calendar arithmetic
-    - rfcs/draft/networking/0980-canonical-time-home.md §What is deliberately not gated
-    - rfcs/draft/networking/0980-canonical-time-home.md §Lifecycle Requirements
-    - rfcs/draft/networking/0980-canonical-time-home.md §Determinism Requirements
-    - rfcs/draft/networking/0980-canonical-time-home.md §RFC-0008 Execution Class Mapping
-    - rfcs/draft/networking/0980-canonical-time-home.md §Error Handling
-    - rfcs/draft/networking/0980-canonical-time-home.md §Performance Targets
-    - rfcs/draft/networking/0980-canonical-time-home.md §Implicit Assumptions Audit
-    - rfcs/draft/networking/0980-canonical-time-home.md §Security Considerations
-    - rfcs/draft/networking/0980-canonical-time-home.md §Adversary Analysis
-    - rfcs/draft/networking/0980-canonical-time-home.md §Compatibility
-    - rfcs/draft/networking/0980-canonical-time-home.md §Alternatives Considered
-    - rfcs/draft/networking/0980-canonical-time-home.md §Test Vectors
-    - rfcs/draft/networking/0980-canonical-time-home.md §Implementation Phases
-    - rfcs/draft/networking/0980-canonical-time-home.md §Key Files to Modify
-    - rfcs/draft/networking/0980-canonical-time-home.md §Future Work
-    - rfcs/draft/networking/0980-canonical-time-home.md §Rationale
-    - rfcs/draft/networking/0980-canonical-time-home.md §Round-1 Findings and Disposition
-    - rfcs/draft/networking/0980-canonical-time-home.md §Round-2 Findings and Disposition
-    - rfcs/draft/networking/0980-canonical-time-home.md §Round-3 Findings and Disposition
-    - rfcs/draft/networking/0980-canonical-time-home.md §Round-4 Findings and Disposition
-    - rfcs/draft/networking/0980-canonical-time-home.md §Version History
-    - rfcs/draft/networking/0980-canonical-time-home.md §Related RFCs
-    - rfcs/draft/networking/0980-canonical-time-home.md §Related Use Cases
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Status
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Summary
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Dependencies
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Design Goals
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Motivation
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Roles and Authorities
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Wall-clock observation
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Epoch and finality vocabulary
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Calendar arithmetic
+    - rfcs/accepted/networking/0980-canonical-time-home.md §What is deliberately not gated
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Lifecycle Requirements
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Determinism Requirements
+    - rfcs/accepted/networking/0980-canonical-time-home.md §RFC-0008 Execution Class Mapping
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Error Handling
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Performance Targets
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Implicit Assumptions Audit
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Security Considerations
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Adversary Analysis
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Compatibility
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Alternatives Considered
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Test Vectors
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Implementation Phases
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Key Files to Modify
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Future Work
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Rationale
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Round-1 Findings and Disposition
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Round-2 Findings and Disposition
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Round-3 Findings and Disposition
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Round-4 Findings and Disposition
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Version History
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Related RFCs
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Related Use Cases
     - docs/05-process/fix-protocol.md RFC-0980 review rules
-    - rfcs/draft/networking/0980-canonical-time-home.md §Round-5 Findings and Disposition
-    - rfcs/draft/networking/0980-canonical-time-home.md §Round-6 Findings and Disposition
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Round-5 Findings and Disposition
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Round-6 Findings and Disposition
     - scripts/lint-parallel-clock.py
     - CLAUDE.md fix protocol section
-    - rfcs/draft/networking/0980-canonical-time-home.md §Round-7 Findings and Disposition
-    - rfcs/draft/networking/0980-canonical-time-home.md §Round-8 Findings and Disposition
-    - rfcs/draft/networking/0980-canonical-time-home.md §Round-9 Findings and Disposition
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Round-7 Findings and Disposition
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Round-8 Findings and Disposition
+    - rfcs/accepted/networking/0980-canonical-time-home.md §Round-9 Findings and Disposition
   non_members:
     - location: docs/05-process/fix-protocol.md RFC-0980 review rules
       reason: the review rules the rounds added moved from CLAUDE.md to the dedicated fix-protocol document and are outside the RFC-0980 section population
@@ -737,145 +737,145 @@ closure:
   layers_note: The RFC defines substrate vocabulary and contract prose; the edits change no executable implementation layer and add no stateful actor, so no layer table is named.
 claims:
   - claim: BeforeEvaluator admits a zero timestamp for a Before caveat
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: crates/octo-cap-macaroon/src/caveat/evaluator.rs
     authority_quote: // `Before` carries seconds; the clock speaks milliseconds.
     document_quote: every deadline; the tree's `BeforeEvaluator` and the `NotAfter` form of
     measurement: read BeforeEvaluator::evaluate and compared its unix_millis comparison with the fail-soft contract
   - claim: TimeBounds::admit admits a zero timestamp for NotAfter
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: crates/octo-cap-macaroon/src/caveat/mod.rs
     authority_quote: Self::NotAfter { deadline_unix } if now_unix > deadline_unix => {
     document_quote: "`TimeBounds::admit` admit at zero, while `NotBefore` and `Range` refuse a zero"
     measurement: read the NotAfter arm of TimeBounds::admit and its callers
   - claim: octo-adapter-whatsapp now_mono_ns consumes unix_nanos
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: crates/octo-adapter-whatsapp/src/events.rs
     authority_quote: // Wall-clock read delegated to the canonical clock.
     document_quote: "helpers that read sub-millisecond time: `octo-adapter-whatsapp`'s `now_mono_ns`"
     measurement: grepped unix_nanos across crates and found the octo-adapter-whatsapp helper
   - claim: octo-matrix-onboard format_rfc3339_now consumes unix_nanos
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: crates/octo-matrix-onboard/src/logging.rs
     authority_quote: let total_nanos = octo_time::wall::SystemClock.unix_nanos();
     document_quote: and `octo-matrix-onboard`'s `format_rfc3339_now`. It **saturates** rather than
     measurement: grepped unix_nanos across crates and found the octo-matrix-onboard helper
   - claim: Rule 2 of the parallel-clock gate joins a pub use statement across lines
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: statement, end = _use_statement(lines, index)
     document_quote: joined across lines through its top-level `;` — whose path does not name
     measurement: read _use_statement and the Rule 2 loop
   - claim: Rule 2 fires only when the re-export path does not name octo_time
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: "if match and not CANONICAL_SOURCE.search(match.group(1)):"
     document_quote: "`octo_time`; a direct `pub use octo_time::wall::WallClock;` is not a"
     measurement: read the REEXPORT and CANONICAL_SOURCE guards
   - claim: octo-coordinator-types is shared Layer B substrate that octo-network depends on
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: crates/octo-network/Cargo.toml
     authority_quote: octo-coordinator-types = { path = "../octo-coordinator-types" }
     document_quote: shared Layer B substrate that `octo-network` depends on
     measurement: read the two Cargo manifests and the coordinator types package description
   - claim: the RFC has no stateful actors and all its operations are Class C
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: RFC-0980 §Lifecycle Requirements
     authority_quote: No stateful actors in this RFC.
     document_quote: No stateful actors in this RFC.
     measurement: read the new Lifecycle and Execution Class Mapping sections against docs/BLUEPRINT.md
   - claim: the three hand-rolled traits shared one single-method wall-clock shape rather than being identical
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: RFC-0980 §Motivation
     authority_quote: The three traits shared the same single-method wall-clock shape
     document_quote: The three traits shared the same single-method wall-clock shape
     measurement: read the old trait declarations in the tree history and the rewording in Motivation and Alternatives
   - claim: Rule 1 matches a fixed time-query method name list
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: '# A method that reads as "what time is it now", taking a receiver of the'
     document_quote: whose name matches the time-query list (`now`, `now_unix`,
     measurement: read the TIME_METHOD regular expression name list and compared it with the RFC time-query list
   - claim: Rule 1 matches an integer or Option<u64> return type
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: "# `&'a mut self` and returning `u64`, `i64`, `u32`, `i32` or `Option<u64>`."
     document_quote: is `u64`, `i64`, `u32`, `i32` or `Option<u64>` (spaces and a generic
     measurement: read the TIME_METHOD return-type group against the RFC return-type sentence
   - claim: Rule 3 matches a fixed helper name list
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: "# called `now_unix`, `epoch_millis` or `unix_secs_now` that reads the clock"
     document_quote: matches the time-query helper list
     measurement: read HELPER_FN and compared its name list with the RFC
   - claim: Rule 3 matches a helper whose body reads SystemTime::now()
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: lines contain `SystemTime::now()`. The declaration head is scanned
     document_quote: "`SystemTime::now()`. The declaration head is scanned across lines to its"
     measurement: read OS_CLOCK and the body search in the Rule 3 loop
   - claim: octo-reputation migrations calls try_unix_millis
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: crates/octo-reputation/src/migrations.rs
     authority_quote: fail-soft by default; `try_unix_millis` is the refusing form and
     document_quote: The consumer must actually use the refusing form; two tree helpers do
     measurement: grepped try_unix_millis across crates and found the octo-reputation migrations call site
   - claim: octo-matrix-onboard logging calls try_unix_millis
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: crates/octo-matrix-onboard/src/logging.rs
     authority_quote: // The read comes from the canonical clock. Its refusing form is what
     document_quote: The consumer must actually use the refusing form; two tree helpers do
     measurement: grepped try_unix_millis across crates and found the octo-matrix-onboard logging call site
   - claim: TimeBounds::admit admits zero for NotAfter
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: crates/octo-cap-macaroon/src/caveat/mod.rs
     authority_quote: Self::NotAfter { deadline_unix } if now_unix > deadline_unix => {
     document_quote: "`TimeBounds::admit` admit at zero, while `NotBefore` and `Range` refuse a zero"
     measurement: read the NotAfter arm of TimeBounds::admit
   - claim: TimeBounds::admit refuses zero for NotBefore when its lower bound is positive
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: crates/octo-cap-macaroon/src/caveat/mod.rs
     authority_quote: Self::NotBefore { not_before_unix } if now_unix < not_before_unix => {
     document_quote: "`TimeBounds::admit` admit at zero, while `NotBefore` and `Range` refuse a zero"
     measurement: read the NotBefore arm of TimeBounds::admit
   - claim: TimeBounds::admit refuses zero for Range when its lower bound is positive
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: crates/octo-cap-macaroon/src/caveat/mod.rs
     authority_quote: if now_unix < valid_after_unix {
     document_quote: "`TimeBounds::admit` admit at zero, while `NotBefore` and `Range` refuse a zero"
     measurement: read the Range arm of TimeBounds::admit
   - claim: Dependencies carries the template Requires and Optional headings
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: RFC-0980 §Dependencies
     authority_quote: "**Requires:** None. `octo-time` is substrate: it depends on nothing above it,"
     document_quote: "**Requires:** None. `octo-time` is substrate: it depends on nothing above it,"
     measurement: compared Dependencies with the BLUEPRINT template headings
   - claim: Key Files is the template File and Change table
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: RFC-0980 §Key Files to Modify
     authority_quote: "| `crates/octo-time/src/wall.rs`     | the `WallClock` contract                           |"
     document_quote: "| `crates/octo-time/src/wall.rs`     | the `WallClock` contract                           |"
     measurement: compared Key Files with the BLUEPRINT File and Change table columns
   - claim: Roles states the out-of-scope roles required by the template
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: RFC-0980 §Roles and Authorities
     authority_quote: "**Out-of-scope roles.** This RFC grants no authority to a human or automated"
     document_quote: "**Out-of-scope roles.** This RFC grants no authority to a human or automated"
     measurement: compared the Roles section with the BLUEPRINT out-of-scope roles requirement
   - claim: The ACCEPTED RISK row carries the closure deadline date 2027-03-31
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: RFC-0980 §Implicit Assumptions Audit
     authority_quote: "closure deadline: 2027-03-31, by which every time gate must reject zero or use the refusing form"
     document_quote: "closure deadline: 2027-03-31, by which every time gate must reject zero or use the refusing form"
     measurement: read the ACCEPTED RISK row against the BLUEPRINT deadline guidance
   - claim: Test Vectors separates the rule capability from the clean tree run
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: RFC-0980 §Test Vectors
     authority_quote: and the tree run exits clean with an empty baseline.
     document_quote: and the tree run exits clean with an empty baseline.
     measurement: read the Test Vectors section against the gate run behavior
   - claim: Motivation says the enforced rules live in the linter docstring and comments
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: RFC-0980 §Motivation
     authority_quote: the enforced rules in a linter's docstring and comments
     document_quote: the enforced rules in a linter's docstring and comments
@@ -887,25 +887,25 @@ claims:
     document_quote: The quote verifier collapses the document's whitespace before stripping balanced emphasis pairs
     measurement: read _normalise in scripts/fix-protocol.py and observed a verbatim quote containing current_unix* reported absent by verify-quotes
   - claim: Rule 1's return-type guard matches Option<u64> after the linter regex boundary is fixed
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: "# `&'a mut self` and returning `u64`, `i64`, `u32`, `i32` or `Option<u64>`."
     document_quote: return type is `u64`, `i64`, `u32`, `i32` or `Option<u64>` (spaces and a
     measurement: ran TIME_METHOD on a fixture trait declaring try_unix_millis(&self) -> Option<u64> and observed the linter report it after the boundary fix; the tree run stays clean
   - claim: Rule 1 joins each method header across lines before applying TIME_METHOD
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: '"""Join a fn header across lines up to its first top-level `{` or `;`."""'
     document_quote: The method header is joined across lines
     measurement: read _signature and the Rule 1 loop and ran fixtures with a multi-line header, a header starting on the trait declaration line and a lifetime receiver; the method fixtures are reported
   - claim: Rule 3 matches free functions and impl methods
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: "# Rule 3. A free function or impl method whose NAME says it answers"
     document_quote: free function or impl method (including `async`, `const`, `unsafe` and
     measurement: ran an impl method fixture and read the Rule 3 loop over every line
   - claim: only Rule 3 skips cfg(test) module bodies in both attribute layouts while Rules 1 and 2 still scan them
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: "if index in test_lines:"
     document_quote: line), while Rules 1 and 2 still scan them. It deliberately
@@ -935,31 +935,31 @@ claims:
     document_quote: three shared the same single-method wall-clock shape (their names and
     measurement: read the docstring trait history against the old trait declarations
   - claim: a one-line helper is a top-level brace whose matching close is on its opening line and does not spill into following lines
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: "# A one-line body closes on its opening line: it is not"
     document_quote: does not spill into the next function, so a one-line helper is not
     measurement: read _one_line_body and the Rule 3 loop and ran fixtures with a one-line body, a comment brace and a const-generic brace on the opening line; the helpers are reported and a following function is not misattributed
   - claim: TIME_METHOD matches self, mut self, &self, &mut self and lifetime receiver forms
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: "# `&'a mut self` and returning `u64`, `i64`, `u32`, `i32` or `Option<u64>`."
     document_quote: taking a receiver of the form `self`, `mut self`, `&self`,
     measurement: ran fixture roots with by-value self, &self, mut self, &mut self and &'a mut self receivers
   - claim: Rule 1 matches an unsafe trait
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: "Detected by shape, not by name: a trait (including `unsafe trait`)"
     document_quote: a trait (including an `unsafe trait`) outside `octo-time` that declares a
     measurement: ran a fixture with an unsafe trait declaring an Option<u64> wall-clock method
   - claim: Rule 1 matches async, const and unsafe methods
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: declaring a parameterless method (including `async`, `const` and
     document_quote: parameterless method (including `async`, `const` and `unsafe` methods, an
     measurement: ran fixture roots with async, const and unsafe methods and read the qualifier group in TIME_METHOD and FN_START
   - claim: Rule 3 matches async, const and unsafe functions
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: function or impl method (including `async`, `const`, `unsafe` and
     document_quote: free function or impl method (including `async`, `const`, `unsafe` and
@@ -977,61 +977,61 @@ claims:
     document_quote: An edge-case claim is tested with a following construct, not only in isolation.
     measurement: checked the new protocol rules against the round-4 fixtures
   - claim: Rule 1 tracks the trait body by brace depth so a default method's closing brace does not end the trait
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: trait_depth += code.count("{") - code.count("}")
     document_quote: by brace depth from its declaration, so a `}` that closes a default method
     measurement: read the Rule 1 loop and ran a fixture with a two-line default method before fn unix_millis; the trait is reported
   - claim: Rule 1 treats a trait declaration with a top-level brace closing on the same line as a one-line trait and does not leave it open
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: "if _top_level_brace(code) and delta <= 0:"
     document_quote: trait open for later lines;
     measurement: ran fixtures with a one-line trait followed by an impl method and a trait declaration with a comment or block-comment brace followed by a clock method; the first is not reported and the second is
   - claim: all three rules strip comments and literal contents before matching
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: '"""Strip comments and literal contents from `lines`, keeping one per line.'
     document_quote: Before the three rules run, comments and literal contents are stripped from
     measurement: read _code_lines and the scan entry; ran fixtures with SystemTime::now text inside comments and strings, and with a parenthesis inside a comment; the tree run stays clean
   - claim: a declaration head is scanned on stripped lines to its first top-level brace or semicolon with no line cap and a head reaching neither is body-less
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: The declaration head is scanned across lines to its first top-level `{`
     document_quote: The declaration head is scanned across lines to its
     measurement: read _declaration_kind and ran fixtures with an unbalanced parenthesis in a comment, a const-generic brace, and a body-less declaration followed by a clock-reading function; no false body or spill occurs
   - claim: a one-line body is a top-level brace whose matching close is on the same line after stripping
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: '"""True when a top-level `{` on `code` closes on that same line."""'
     document_quote: top-level `{` whose matching `}` is on the same line) does not spill into
     measurement: read _one_line_body and ran fixtures with a comment brace, a const-generic brace and a real one-line body before a clock-reading function
   - claim: Rule 1 joins a method header across lines before matching the receiver and return type
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: '"""Join a fn header across lines up to its first top-level `{` or `;`."""'
     document_quote: through its first top-level `{` or `;` and may start on the line that opens
     measurement: read _signature and ran fixtures with a wrapped receiver, a wrapped return type, a trait inline opening and generic parameter lists; all are reported
   - claim: Rule 2 joins a multi-line pub use statement through its top-level semicolon
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: statement, end = _use_statement(lines, index)
     document_quote: joined across lines through its top-level `;` — whose path does not name
     measurement: ran a fixture with a multi-line pub use of WallClock from another crate and a multi-line pub use from octo_time; only the first is reported
   - claim: Rule 3 matches extern functions with or without an ABI string
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: "`extern` functions whether or not an ABI string is written, an optional"
     document_quote: "`extern` functions whether or not an ABI string is written, an optional"
     measurement: ran fixtures for pub extern C fn, unsafe extern C fn and bare extern fn; all are reported
   - claim: Rule 3 matches an optional same-line attribute
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: same-line attribute and an optional balanced generic parameter list
     document_quote: visibility qualifier such as `pub` or `pub(crate)`, an optional same-line
     measurement: ran a helper fixture with a same-line attribute and read the attribute group in HELPER_FN
   - claim: Rule 3 matches a generic parameter list
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: whose angles may nest and contain `->` bounds or const-generic brace
     document_quote: nest and contain `->` bounds or const-generic brace expressions) whose name
@@ -1067,37 +1067,37 @@ claims:
     document_quote: A record claim that names two guards is split into one claim per guard.
     measurement: read the round-five archived rule in docs/05-process/fix-protocol.md
   - claim: Rule 1 matches a method header that starts on the trait declaration line
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: brace_index = _top_level_targets(code, "{")[0]
     document_quote: the trait body, whether that is the declaration line or a later line
     measurement: ran a fixture with pub trait T { fn now( on the declaration line and the receiver on following lines; the trait is reported
   - claim: Rule 1 matches generic parameter lists, lifetime and mutable receiver forms and an optional trailing comma
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: "# form `self`, `mut self`, `&self`, `&mut self`, `&'a self` or"
     document_quote: "`&mut self`, `&'a self` or `&'a mut self` (with an optional trailing"
     measurement: read TIME_METHOD and the receiver comment and ran fixtures for self, mut self, &self, &mut self, &'a self, &'a mut self, nested generic lists and a trailing comma
   - claim: Rule 3 does not search the declaration head
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: The declaration head is not searched; text after the opening brace on that
     document_quote: the declaration head is not searched, while text after the
     measurement: read the Rule 3 body loop and the declaration-head exclusion
   - claim: Rule 3 scans up to 39 following lines after the body opening line
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: "for follow in lines[head_end + 1 : head_end + 40]:"
     document_quote: the declaration's indentation or after 39 lines — contain
     measurement: read the Rule 3 body loop; the span stops at head_end+40 and at a same-indent closing brace
   - claim: raw string literals and ordinary multi-line string bodies are blanked before the rules run
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: raw string literals (`r"..."`, `r#"..."#` and the `br`/`cr` forms)
     document_quote: raw string literals (`r"..."`, `r#"..."#` and the `br`/`cr` forms)
     measurement: ran fixtures with a raw string containing an embedded quote and brace before a trait clock method, and with SystemTime::now text inside raw and ordinary multi-line strings; the trait is reported and the string-only helpers are not
   - claim: generic parameter lists are balanced with nested angles, arrow bounds and const-generic braces before the guards match
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: '"""Remove a balanced generic parameter list after a fn name.'
     document_quote: optional same-line attribute and an optional balanced generic parameter
@@ -1109,19 +1109,19 @@ claims:
     document_quote: A brace inside an angle list (a const-generic argument such as
     measurement: ran fixtures with 1 << 3 in a where clause and a comparison inside a const-generic return type
   - claim: signature joining scans the full declaration head to its first top-level brace or semicolon
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: The header starts at `start` and is joined across lines through the first
     document_quote: first top-level `{` or `;` and the balanced generic parameter list is
     measurement: ran a fixture with a const-generic bound on a wrapped method header and a helper head wrapped across lines
   - claim: Rule 2 matches visibility-restricted pub use re-exports
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: "`pub use` statement (with any visibility restriction, such as"
     document_quote: statement — with any visibility restriction such as `pub(crate) use`,
     measurement: ran a pub(crate) use fixture naming WallClock; it is reported
   - claim: Rule 3 skips a same-line cfg(test) mod block
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: after = stripped[len("#[cfg(test)]") :].strip()
     document_quote: line), while Rules 1 and 2 still scan them. It deliberately
@@ -1169,31 +1169,31 @@ claims:
     document_quote: Full field reference, the independent-lens brief, the validator's limits
     measurement: read the pointer sentence in CLAUDE.md and checked docs/05-process/fix-protocol.md holds the reference, limits pointer and archived rationale
   - claim: Rule 3 joins the declaration head across lines to its first top-level brace or semicolon
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: across lines to its first top-level `{` or `;` and the generic parameter
     document_quote: first top-level `{` or `;` and the balanced generic parameter list is
     measurement: read _header_span and the Rule 3 loop and ran fixtures with a generic list and a return type wrapped onto following lines
   - claim: _drop_generics admits visibility and extern qualifiers before removing the generic list
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: The declaration head may carry visibility and `extern` qualifiers, so
     document_quote: visibility qualifier such as `pub` or `pub(crate)`, an optional same-line
     measurement: ran pub, pub(crate), pub extern C and extern C generic helper fixtures and read _FN_HEAD
   - claim: Rule 1 matches a method header that starts on a later line opening the trait body
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: matched, and a method header may start on the line that opens the trait
     document_quote: the trait body, whether that is the declaration line or a later line
     measurement: ran a fixture with the trait opening brace on a later line and an inline method header on that brace line
   - claim: Rule 3 skips a cfg(test) mod block whose opening brace is on a later line
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: is on its own line or on the `mod` line, and whether the opening brace is
     document_quote: "`mod` line, and whether the opening brace is on the `mod` line or a later"
     measurement: "ran a fixture with #[cfg(test)] then mod tests then the opening brace on the next line; the helper is skipped"
   - claim: escaped quote char literals blank their content and keep the closing quote
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: "# closing quote starts no earlier than `i + 3`; an"
     document_quote: contents of char literals are replaced by spaces while the quote characters of
@@ -1229,25 +1229,25 @@ claims:
     document_quote: A literal stripper is tested with escaped-delimiter literals.
     measurement: read the round-seven archived rules in docs/05-process/fix-protocol.md
   - claim: escaped quote and long escaped char literals scan to their closing quote with no length cap
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: "Scan to the closing quote with no length cap: a valid"
     document_quote: contents of char literals are replaced by spaces while the quote characters of
     measurement: imported _code_lines and checked that escaped quote, escaped backslash and long unicode escape char literals strip to one blanked literal
   - claim: Rule 3 searches text after the opening brace on its opening line
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: "# Body text after the opening brace on that line is part of"
     document_quote: opening brace on that line is body and is searched unless the body is a
     measurement: ran a fixture with SystemTime::now() on the opening brace line of a multi-line helper; it is reported
   - claim: Rule 1 scans a later trait-brace line whose method and closing brace share the line
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: matched, and a method header may start on the line that opens the trait
     document_quote: (including a later line that holds both the method header and the closing
     measurement: ran a fixture with a trait declaration, then a later line holding the opening brace, the clock method and the closing brace; the trait is reported
   - claim: Rule 2 joins a pub use prefix split across two lines
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: "`pub` or `pub(...)` may share a line with `use` or sit on the line"
     document_quote: whether `pub` and `use` are on one line or split across two, joined across
@@ -1301,7 +1301,7 @@ claims:
     document_quote: a claimed measurement is re-run after the final edit
     measurement: read the round-eight archived rules in docs/05-process/fix-protocol.md
   - claim: Rule 1 matches every method header on a trait body line, not only the first
-    document: rfcs/draft/networking/0980-canonical-time-home.md
+    document: rfcs/accepted/networking/0980-canonical-time-home.md
     authority: scripts/lint-parallel-clock.py
     authority_quote: Every `fn` at brace, paren and bracket depth zero is considered, so a
     document_quote: every method header on such a line is matched, not only the first,
@@ -1433,37 +1433,37 @@ defect_class:
   and const-generic braces, the keyword guards missed valid Rust forms (pub(crate) use, same-line attributes, bare extern, same-line cfg(test) mod), and the record still paired two guards in one claim and omitted the script from derivation_output.; in round 7, a guard was exercised on each optional qualifier separately rather than combined and wrapped (visibility, extern, and a generic list split across lines slipped past Rule 3), a later-line alternative did not place a following construct on the line the scanner resumed from (an inline trait method and a cfg(test) brace on a later line were missed), an escaped-delimiter literal confused the char-literal close scan, and four record claims still bundled guards.; in round 8, a literal scan carried an arbitrary length cap that contradicted the stripping guarantee, a not-searched sentence omitted the opening-line body remainder, a later-line alternative was not exercised with a same-line closing brace, a keyword entry predicate did not admit
   the split-line form, the claimed CLAUDE.md measurement was not re-run after the final edit, a disposition cited shifting record line numbers, and several record claims still bundled guards.; in round 9, a trait opening-brace line was matched for only its first method header, the char-literal escape rule was stated wider than the linter, a one-line-helper definition still said declaration line, CLAUDE.md and fix-protocol.md disagreed on quoting two guards, and three residual record claims still bundled behaviors.
 class_sweep:
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Wall-clock observation
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Wall-clock observation
     class: Substantive
     method: compared fail-soft and refusing behavior with the caveat evaluator and reputation gate, and read every TimeBounds::admit arm
     finding: fail-soft zero was claimed to make a caveat evaluator refuse and is fail-open at zero; and TimeBounds::admit was stated without the NotAfter and NotBefore/Range variant qualifier
     disposition: superseded
     disposition_note: Wall-clock observation is a changed closure member
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Implicit Assumptions Audit
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Implicit Assumptions Audit
     class: Substantive
     method: read every row against the tree
     finding: row 2 claimed fail-soft refusal and row 3 claimed one helper
     disposition: superseded
     disposition_note: Implicit Assumptions Audit is a changed closure member
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Adversary Analysis
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Adversary Analysis
     class: Substantive
     method: read the defense column against BeforeEvaluator and TimeBounds, and grepped try_unix_millis across crates
     finding: fail-soft row claimed refusal is the safe direction and the table lacked cost and false-positive columns; the residual risk said one consumer of the refusing form while two helpers call try_unix_millis
     disposition: superseded
     disposition_note: Adversary Analysis is a changed closure member
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Alternatives Considered
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Alternatives Considered
     class: Substantive
     method: read the dependency manifests against the layer sentence
     finding: the coordinator-types layer direction was inverted and the traits were called identical
     disposition: superseded
     disposition_note: Alternatives Considered is a changed closure member
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §What is deliberately not gated
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §What is deliberately not gated
     class: Substantive
     method: read the linter guards and ran the gate, then read TIME_METHOD, HELPER_FN and OS_CLOCK against the section text and ran fixture roots for the edge shapes including a following impl method and a following clock-reading function, and ran round-5 fixtures for a default method inside a trait, comment and const-generic braces, multi-line headers and re-exports, and extern C and generic helpers, and ran round-6 fixtures for each literal and generic form, shift and const-generic expressions and keyword variants
     finding: Rule 2 overstated and the test and canonical-crate exemptions were omitted; Rules 1 and 3 were then described by intent without their name lists and return-type/body guards, Option<u64> was stated but unmatchable in the regex, the cfg(test) exemption was stated as scan-wide, the scanner edges were omitted, and the one-line trait and helper edges were false in the presence of a following construct; receiver and qualifier wording missed by-value self, unsafe trait and const/async/unsafe functions; in round 5, the stated guards still omitted brace-depth trait tracking, comment and literal stripping, the top-level declaration-head and one-line tests, multi-line header and re-export joining, and extern C and generic declarations; in round 6, the stated guards did not cover raw and multi-line literals, balanced generic lists, shift and const-generic braces, inline trait headers, visibility-restricted re-exports, same-line attributes, bare extern and same-line cfg(test) mod blocks
     disposition: superseded
     disposition_note: What is deliberately not gated is a changed closure member
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Dependencies
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Dependencies
     class: Substantive
     method: compared Dependencies, Key Files, Roles, Implicit Assumptions and Test Vectors with the BLUEPRINT template forms
     finding: Dependencies lacked Requires and Optional headings, Key Files was a bullet list rather than a File/Change table, out-of-scope roles were not stated, the accepted-risk deadline was a condition, Test Vectors implied the clean run reports findings and Motivation omitted the linter comments
@@ -1489,13 +1489,13 @@ class_sweep:
     finding: the round-one rule quoted TimeBounds::admit unqualified and assigned the cfg(test) exemption to a scan-wide scope while the linter applies it only in Rule 3; the protocol rules did not state that an edge-case fixture needs a following construct or that the receiver and qualifiers come from the regex; in round 5, the round-four receiver and qualifier rule omitted TIME_METHOD and the new guard mechanisms were not stated; in round 6, the protocol rules did not require naming literal forms, balancing generics, angle-aware scanning, keyword forms or per-guard claims with derivation_output; the fix-protocol material lived in CLAUDE.md as a 131 KB round-by-round incident log, exceeding the instruction budget before the split; in round 9 the round-eight literal escape rule was overbroad and the two-guard claim rule differed from CLAUDE.md
     disposition: superseded
     disposition_note: CLAUDE.md RFC-0980 review rules is a changed swept site
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-5 Findings and Disposition
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Round-5 Findings and Disposition
     class: Substantive
     method: read the round-5 lens report against the v0.7 linter, docstring, RFC section and CLAUDE.md edits and the round-5 fixture battery
     finding: the round-5 lens returned one MEDIUM and eight LOW findings on brace depth, stripped lines, one-line guards, declaration joining and record claim guards; all are dispositioned in the round-5 table
     disposition: superseded
     disposition_note: Round-5 Findings and Disposition is a changed closure member
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-6 Findings and Disposition
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Round-6 Findings and Disposition
     class: Substantive
     method: read the round-6 lens report against the v0.8 linter, docstring, RFC section and CLAUDE.md edits and the round-6 fixture battery
     finding: the round-6 lens returned two MEDIUM and five LOW findings on literal stripping, generic matching, angle handling, keyword forms and record claims; all are dispositioned in the round-6 table
@@ -1507,19 +1507,19 @@ class_sweep:
     finding: the Fix Protocol section was 131037 of 151157 bytes and consisted largely of chronological round narratives and validator-limit prose, so most of it was truncated from injected instructions and read as a record of the past rather than a protocol to follow
     disposition: superseded
     disposition_note: "CLAUDE.md fix protocol section is a changed swept site: the protocol is condensed to general rules and the reference and archive moved to docs/05-process/fix-protocol.md"
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-7 Findings and Disposition
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Round-7 Findings and Disposition
     class: Substantive
     method: read the round-7 lens report against the v0.9 linter, docstring, RFC section, CLAUDE.md rule and round-7 fixture battery
     finding: the round-7 lens returned one MEDIUM and four LOW findings on combined qualifiers and wrapped generic heads, a later trait-brace line method, a later-line cfg(test) brace, an escaped quote char literal and four still-bundled record claims; all are dispositioned in the round-7 table
     disposition: superseded
     disposition_note: Round-7 Findings and Disposition is a changed closure member
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-8 Findings and Disposition
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Round-8 Findings and Disposition
     class: Substantive
     method: read the round-8 lens report against the v0.10 linter, docstring, RFC section, CLAUDE.md rule and round-8 fixture battery
     finding: the round-8 lens returned PASS with seven LOW findings on an arbitrary char-literal scan cap, opening-line body text, a later-brace one-line trait method, a split pub/use prefix, a stale CLAUDE.md measurement, stale record line numbers and remaining bundled claims; all are dispositioned in the round-8 table
     disposition: superseded
     disposition_note: Round-8 Findings and Disposition is a changed closure member
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-9 Findings and Disposition
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Round-9 Findings and Disposition
     class: Substantive
     method: read the round-9 lens report against the v0.11 linter, docstring, RFC section, record claims and protocol files and the round-9 fixture battery
     finding: the round-9 lens returned PASS with five LOW findings on residual bundled claims, a multi-method trait opening line, the scoped literal escape rule, a stale one-line-helper definition and a two-guard protocol wording mismatch; all are dispositioned in the round-9 table
@@ -1667,15 +1667,15 @@ objects_touched:
   - Round-8 review record
   - Round-9 review record
 sweep:
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Status
-    asserts: Draft v0.11 dated 2026-12-17; matches the latest version history row
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Status
+    asserts: Accepted v0.11 dated 2026-12-17; matches the latest version history row
     object: Version history and status
     rule_subject: the document version
     qualifiers_present: "yes"
     method: read Status against the version history row
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Summary
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Summary
     asserts: the summary names octo-time, the four criteria, the WallClock contract and the gate rules
     object: Summary vocabulary claim
     rule_subject: the document summary
@@ -1683,7 +1683,7 @@ sweep:
     method: read Summary against the edited specification
     status: unchanged
     note: no round-1 finding changed the summary; its list matches the specification
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Dependencies
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Dependencies
     asserts: Dependencies carries the Requires and Optional headings and states octo-time depends on nothing above it
     object: Dependencies template forms
     rule_subject: criterion 3 dependency discipline and the BLUEPRINT Dependencies template
@@ -1691,7 +1691,7 @@ sweep:
     method: read Dependencies against the template and crates/octo-time/Cargo.toml
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Design Goals
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Design Goals
     asserts: Design Goals is a measurable Goal/Target/Metric table with four goals
     object: Template sections and measurable goals
     rule_subject: the BLUEPRINT Design Goals template
@@ -1699,7 +1699,7 @@ sweep:
     method: read the table against docs/BLUEPRINT.md Design Goals
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Motivation
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Motivation
     asserts: the three hand-rolled traits shared the same single-method wall-clock shape, with different names and units, and the enforced rules lived in a linter's docstring and comments
     object: Three-traits historical wording
     rule_subject: the historical trait claim and the linter documentation reference
@@ -1707,7 +1707,7 @@ sweep:
     method: read the paragraph against the old traits in the tree history and the linter docstring and comments
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Roles and Authorities
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Roles and Authorities
     asserts: the role table carries identifier, authority scope, lifecycle and source, the decision ownership table stays separate, and the out-of-scope roles paragraph is stated
     object: Role and authority table schema
     rule_subject: the BLUEPRINT Role/Authority Coverage Table and out-of-scope roles
@@ -1715,7 +1715,7 @@ sweep:
     method: read the table and paragraph against docs/BLUEPRINT.md Roles and Authorities
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Wall-clock observation
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Wall-clock observation
     asserts: fail-soft unix_millis returns zero and is fail-open for Before/NotAfter caveats; NotAfter admits at zero while NotBefore and Range refuse zero with a positive lower bound; consumers must reject zero or use try_unix_millis; unix_nanos serves two named helpers
     object: zero reading rejection at time-caveat gate
     rule_subject: the fail-soft and refusing clock contract and the TimeBounds::admit variant rules
@@ -1723,7 +1723,7 @@ sweep:
     method: read the section against BeforeEvaluator, every TimeBounds::admit arm, wall.rs and the two unix_nanos callers
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Epoch and finality vocabulary
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Epoch and finality vocabulary
     asserts: the section states octo-time holds vocabulary and no finality gadget or policy constant
     object: Epoch finality vocabulary boundary
     rule_subject: the vocabulary versus policy boundary
@@ -1731,7 +1731,7 @@ sweep:
     method: read the section against epoch.rs and finality.rs
     status: unchanged
     note: no round-1 finding changed the epoch and finality vocabulary paragraph
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Calendar arithmetic
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Calendar arithmetic
     asserts: the calendar section states the day-count rule and leaves formatting to callers
     object: Calendar rule boundary
     rule_subject: the calendar rule versus formatting boundary
@@ -1739,7 +1739,7 @@ sweep:
     method: read the section against crates/octo-time/src/calendar.rs
     status: unchanged
     note: no round-1 finding changed the calendar paragraph
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §What is deliberately not gated
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §What is deliberately not gated
     asserts:
       Before the rules, comments, raw string literals and multi-line ordinary strings are stripped with quotes and lifetimes kept; Rule 1 matches unsafe trait, a parameterless method including async, const and unsafe methods, same-line attributes, balanced generic parameter lists, receivers self, mut self, &self, &mut self, &'a self or &'a mut self with optional trailing comma, return types u64, i64, u32, i32 or Option<u64>, joins the method header across lines including an inline trait open, tracks the trait body by brace depth and treats a one-line trait as a top-level brace closing on the same line; Rule 2 joins a pub use statement with any visibility restriction across lines through its top-level semicolon and fires only when the path does not name octo_time; the scan skips octo-time and tests-path files; Rule 3 matches free functions and impl methods including async, const, unsafe, extern, attribute and balanced generic declarations, scans the head to its first top-level brace
       or semicolon, uses a 39-line body window without searching the declaration line, skips a one-line body whose top-level brace closes on the same line and a body-less declaration, and only Rule 3 skips cfg(test) mod blocks in either attribute layout while Rules 1 and 2 still scan them; round 7 states the joined generic helper head with visibility or extern, the later trait-brace inline method, the later-line cfg(test) mod brace and the escaped quote char literal; round 8 states the opening-line body remainder, the later-brace one-line trait method, the split pub/use prefix and long escaped char literals; round 9 states that every method header on a trait body line is matched and scopes the literal escape rule
@@ -1749,7 +1749,7 @@ sweep:
     method: read the section against _code_lines, _RAW_START, _top_level_targets, _one_line_body, _declaration_kind, _signature_text, _drop_generics, _use_statement, TIME_METHOD, FN_START, TRAIT_DECL, HELPER_FN, OS_CLOCK and the scan loops in scripts/lint-parallel-clock.py, ran the linter on the tree and on the round-1 through round-6 fixture battery and ran the round-7 fixture battery and ran the round-8 fixture battery and ran the round-9 fixture battery
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Lifecycle Requirements
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Lifecycle Requirements
     asserts: Lifecycle Requirements states no stateful actors in this RFC
     object: Template sections and measurable goals
     rule_subject: BLUEPRINT Lifecycle Requirements
@@ -1757,7 +1757,7 @@ sweep:
     method: read the new section against docs/BLUEPRINT.md Lifecycle Requirements
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Determinism Requirements
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Determinism Requirements
     asserts: Determinism Requirements separates pure calendar and numbering rules from the non-deterministic SystemClock
     object: Template sections and measurable goals
     rule_subject: BLUEPRINT Determinism Requirements
@@ -1765,7 +1765,7 @@ sweep:
     method: read the new section against docs/BLUEPRINT.md Determinism Requirements
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §RFC-0008 Execution Class Mapping
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §RFC-0008 Execution Class Mapping
     asserts: all three operations map to Class C with rationales
     object: Template sections and measurable goals
     rule_subject: BLUEPRINT RFC-0008 Execution Class Mapping
@@ -1773,7 +1773,7 @@ sweep:
     method: read the table against docs/BLUEPRINT.md Execution Class Mapping
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Error Handling
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Error Handling
     asserts: the error handling states zero, None and saturation semantics and the consumer rejection
     object: Template sections and measurable goals
     rule_subject: BLUEPRINT Error Handling
@@ -1781,7 +1781,7 @@ sweep:
     method: read the new section against docs/BLUEPRINT.md Error Handling
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Performance Targets
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Performance Targets
     asserts: Performance Targets states O(1) wall-clock and calendar costs and no consensus overhead
     object: Template sections and measurable goals
     rule_subject: BLUEPRINT Performance Targets
@@ -1789,7 +1789,7 @@ sweep:
     method: read the table against docs/BLUEPRINT.md Performance Targets
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Implicit Assumptions Audit
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Implicit Assumptions Audit
     asserts: the audit rows carry where-relied, blast radius and mitigation; row 3 names two helpers; the accepted risk has a closure deadline date of 2027-03-31
     object: Fail-soft zero caveat admission
     rule_subject: the BLUEPRINT Implicit Assumptions columns
@@ -1797,7 +1797,7 @@ sweep:
     method: read the table against docs/BLUEPRINT.md Implicit Assumptions Audit
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Security Considerations
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Security Considerations
     asserts: the security paragraph says fail-soft zero does not refuse and a time caveat admitting zero needs consumer rejection or try_unix_millis
     object: Fail-soft zero caveat admission
     rule_subject: the zero-timestamp security property
@@ -1805,7 +1805,7 @@ sweep:
     method: read the section against BeforeEvaluator and TimeBounds::admit
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Adversary Analysis
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Adversary Analysis
     asserts: the decision table has cost-to-legitimate-operation and false-positive-rate columns, fail-soft zero is fail-open and the residual risk names both try_unix_millis consumers, octo-reputation migrations and octo-matrix-onboard logging, with severity corrected
     object: Two try_unix_millis consumers
     rule_subject: the 5-Question Adversary Test and the refusing-form consumer count
@@ -1813,7 +1813,7 @@ sweep:
     method: read the tables against docs/BLUEPRINT.md 5-Question Adversary Test and grepped try_unix_millis across crates
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Compatibility
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Compatibility
     asserts: Compatibility states the tree is pre-production and the move was a clean break
     object: Compatibility clean break
     rule_subject: the compatibility position
@@ -1821,7 +1821,7 @@ sweep:
     method: read the section against the tree state
     status: unchanged
     note: no round-1 finding changed Compatibility
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Alternatives Considered
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Alternatives Considered
     asserts: octo-coordinator-types is shared Layer B substrate that octo-network depends on, and the discarded traits shared one shape rather than being identical
     object: Coordinator-types layer direction
     rule_subject: the layer direction and identical-traits alternatives
@@ -1829,7 +1829,7 @@ sweep:
     method: read the section against the two Cargo manifests and the old traits
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Test Vectors
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Test Vectors
     asserts: Test Vectors names the calendar, wall, epoch and finality unit tests, states the gate rule capability and separates the clean tree run with an empty baseline
     object: Template sections and measurable goals
     rule_subject: BLUEPRINT Test Vectors
@@ -1837,7 +1837,7 @@ sweep:
     method: read the section against the test functions in crates/octo-time/src and the linter run
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Implementation Phases
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Implementation Phases
     asserts: Implementation Phases records the vocabulary and consolidation phases as complete
     object: Template sections and measurable goals
     rule_subject: BLUEPRINT Implementation Phases
@@ -1845,7 +1845,7 @@ sweep:
     method: read the new section against docs/BLUEPRINT.md Implementation Phases
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Key Files to Modify
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Key Files to Modify
     asserts: Key Files is a File/Change table naming wall.rs, lib.rs, calendar.rs, clock.rs, epoch.rs, finality.rs and the linter
     object: Key files and related RFC references
     rule_subject: the BLUEPRINT Key Files File/Change table
@@ -1853,7 +1853,7 @@ sweep:
     method: read the table against the BLUEPRINT template and the modules in crates/octo-time/src
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Future Work
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Future Work
     asserts: Future Work keeps F1 and F2 open
     object: Future work items
     rule_subject: the future work table
@@ -1861,7 +1861,7 @@ sweep:
     method: read the table against the missions named in the tree
     status: unchanged
     note: no round-1 finding changed Future Work
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Rationale
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Rationale
     asserts: Rationale explains criteria and the refusing form placement
     object: Rationale placement criteria
     rule_subject: the criteria rationale
@@ -1869,7 +1869,7 @@ sweep:
     method: read the section against the four criteria
     status: unchanged
     note: no round-1 finding changed Rationale
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-1 Findings and Disposition
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Round-1 Findings and Disposition
     asserts: the round-1 table dispositions the HIGH, MEDIUM and LOW findings as fixed
     object: Round-1 review record
     rule_subject: the round-1 findings table
@@ -1877,7 +1877,7 @@ sweep:
     method: read the round-1 lens report against the v0.3 edits
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-2 Findings and Disposition
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Round-2 Findings and Disposition
     asserts: the round-2 table dispositions the 3 MEDIUM and 7 LOW findings as fixed or recorded
     object: Round-2 review record
     rule_subject: the round-2 findings table
@@ -1885,7 +1885,7 @@ sweep:
     method: read the round-2 lens report against the v0.4 edits
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-3 Findings and Disposition
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Round-3 Findings and Disposition
     asserts: the round-3 table dispositions the 3 MEDIUM and 1 LOW findings as fixed
     object: Round-3 review record
     rule_subject: the round-3 findings table
@@ -1893,7 +1893,7 @@ sweep:
     method: read the round-3 lens report against the v0.5 edits
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-4 Findings and Disposition
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Round-4 Findings and Disposition
     asserts: the round-4 table dispositions the 1 MEDIUM and 4 LOW findings as fixed
     object: Round-4 review record
     rule_subject: the round-4 findings table
@@ -1901,7 +1901,7 @@ sweep:
     method: read the round-4 lens report against the v0.6 edits
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Version History
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Version History
     asserts: Version History carries rows 0.1 through 0.11 matching Status
     object: Version history and status
     rule_subject: the version history table
@@ -1909,7 +1909,7 @@ sweep:
     method: read the table against Status
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Related RFCs
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Related RFCs
     asserts: Related RFCs lists the policy-owning RFCs 0858 and 0955-R1 and uses the title form
     object: Key files and related RFC references
     rule_subject: the BLUEPRINT Related RFCs heading
@@ -1917,7 +1917,7 @@ sweep:
     method: read the list against epoch.rs, finality.rs and the RFC headings
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Related Use Cases
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Related Use Cases
     asserts: Related Use Cases states no use-case document is tied to this substrate RFC
     object: Template sections and measurable goals
     rule_subject: the BLUEPRINT Related Use Cases heading
@@ -1951,7 +1951,7 @@ sweep:
     method: read the regexes, helper functions, loops and docstring against the round-1 through round-9 fixture battery and ran the linter on the tree
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-5 Findings and Disposition
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Round-5 Findings and Disposition
     asserts: the round-5 table dispositions the 1 MEDIUM and 8 LOW findings as fixed
     object: Round-5 review record
     rule_subject: the round-5 findings table
@@ -1959,7 +1959,7 @@ sweep:
     method: read the round-5 lens report against the v0.7 edits and the round-5 fixture battery
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-6 Findings and Disposition
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Round-6 Findings and Disposition
     asserts: the round-6 table dispositions the 2 MEDIUM and 5 LOW findings as fixed
     object: Round-6 review record
     rule_subject: the round-6 findings table
@@ -1967,7 +1967,7 @@ sweep:
     method: read the round-6 lens report against the v0.8 edits and the round-6 fixture battery
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-7 Findings and Disposition
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Round-7 Findings and Disposition
     asserts: the round-7 table dispositions the 1 MEDIUM and 4 LOW findings as fixed and names the bundled claims by guard rather than record line number
     object: Round-7 review record
     rule_subject: the round-7 findings table
@@ -1975,7 +1975,7 @@ sweep:
     method: read the round-7 lens report against the v0.9 edits and the round-7 fixture battery
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-8 Findings and Disposition
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Round-8 Findings and Disposition
     asserts: the round-8 table dispositions the 7 LOW findings as fixed and the later round-9 fixes keep its rows current
     object: Round-8 review record
     rule_subject: the round-8 findings table
@@ -1983,7 +1983,7 @@ sweep:
     method: read the round-8 lens report against the v0.10 edits and the round-8 fixture battery
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0980-canonical-time-home.md §Round-9 Findings and Disposition
+  - site: rfcs/accepted/networking/0980-canonical-time-home.md §Round-9 Findings and Disposition
     asserts: the round-9 table dispositions the 5 LOW findings as fixed
     object: Round-9 review record
     rule_subject: the round-9 findings table

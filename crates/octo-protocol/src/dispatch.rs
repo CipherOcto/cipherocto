@@ -114,6 +114,21 @@ impl HandlerOutput {
     }
 }
 
+/// The verified signer surfaced by [`ReferenceDispatcher::admit_with_signer`]
+/// (RFC-0981 Rule D4a).
+///
+/// `verify_all` derives a signer key for each `Authorization::Signature` it
+/// verifies; for a kind in `authorization_signature_only_kinds` D3 makes that
+/// vector exactly one `Signature`, so the signer is singular. This struct
+/// carries the verifying `signer_did` (a `WireDid`), which is what
+/// `node_id_from_signature_did` consumes for the handler-level sender binding
+/// of D4.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerifiedSigner {
+    /// The verifying authorization's `signer_did`.
+    pub signer_did: octo_ident::WireDid,
+}
+
 /// Per-node-type configuration supplied by `RouterAnnouncePayload` (RFC-0871
 /// §Adversary Analysis A3 + A4).
 #[derive(Clone, Debug)]
@@ -124,6 +139,14 @@ pub struct DispatcherConfig {
     /// `payload_kind` outside this list fails closed
     /// (`ProtocolError::UnknownPayloadKind`).
     pub served_kinds: Vec<PayloadKindId>,
+    /// Payload kinds whose authorization vector must be **exactly one**
+    /// verifying `Authorization::Signature` and nothing else (RFC-0981 Rule D3).
+    ///
+    /// Supplied at construction by the receiver's own code; this crate
+    /// hardcodes no UUID list (RFC-0981 §Roles and Authorities). A kind outside
+    /// this set keeps RFC-0875 Rule G5.10's delegation unchanged. An empty set
+    /// (the four specialized nodes) leaves G5.10 unchanged for every kind.
+    pub authorization_signature_only_kinds: Vec<PayloadKindId>,
     /// This node's own node id, when the dispatcher knows it.
     ///
     /// The node id IS the node's public key, so the node's canonical DID is
@@ -164,6 +187,7 @@ impl DispatcherConfig {
         Self {
             max_ttl_secs: 3600,
             served_kinds: Vec::new(),
+            authorization_signature_only_kinds: Vec::new(),
             node_id: None,
         }
     }
@@ -180,6 +204,14 @@ impl DispatcherConfig {
     #[must_use]
     pub fn with_served_kinds(mut self, kinds: Vec<PayloadKindId>) -> Self {
         self.served_kinds = kinds;
+        self
+    }
+
+    /// Declare the payload kinds whose authorization must be exactly one
+    /// `Authorization::Signature` (RFC-0981 Rule D3).
+    #[must_use]
+    pub fn with_authorization_signature_only_kinds(mut self, kinds: Vec<PayloadKindId>) -> Self {
+        self.authorization_signature_only_kinds = kinds;
         self
     }
 
@@ -507,6 +539,21 @@ impl ReferenceDispatcher {
     /// §Adversary Analysis A6). Returns `Ok(())` only if every authorization
     /// verifies; any failure surfaces `ProtocolError::AuthorizationFailed`.
     pub fn verify_all(&self, envelope: &NodeEnvelope) -> Result<(), ProtocolError> {
+        self.verify_all_signer(envelope).map(|_| ())
+    }
+
+    /// The signer-returning form of [`Self::verify_all`] (RFC-0981 D4a).
+    ///
+    /// Returns the verified `signer_did` when the envelope carries exactly one
+    /// verified `Authorization::Signature`. For a non-strict kind carrying
+    /// multiple signatures this returns the first verified signer; for a
+    /// signature-less (e.g. capability-only) non-strict envelope it returns
+    /// `Ok(None)`. D3 makes the strict set singular before this point.
+    fn verify_all_signer(
+        &self,
+        envelope: &NodeEnvelope,
+    ) -> Result<Option<octo_ident::WireDid>, ProtocolError> {
+        let mut verified_signer: Option<octo_ident::WireDid> = None;
         for auth in &envelope.authorization {
             match auth {
                 Authorization::Signature { signer_did, sig } => {
@@ -559,6 +606,9 @@ impl ReferenceDispatcher {
                             });
                         }
                     }
+                    if verified_signer.is_none() {
+                        verified_signer = Some(signer_did.clone());
+                    }
                 }
                 Authorization::Capability(_token) => {
                     // RFC-0957 attenuation + caveat verification lives in
@@ -593,7 +643,7 @@ impl ReferenceDispatcher {
                 }
             }
         }
-        Ok(())
+        Ok(verified_signer)
     }
 
     /// Run the acceptance check set (RFC-0875 Rule G5.9) and return `Ok(())`
@@ -628,6 +678,35 @@ impl ReferenceDispatcher {
     /// envelope id is admissible again — a forged envelope never consumes a
     /// legitimate envelope's id.
     pub fn admit(&self, envelope: &NodeEnvelope) -> Result<(), ProtocolError> {
+        self.admit_impl(envelope, false).map(|_| ())
+    }
+
+    /// Run the acceptance check set and return the verified signer
+    /// (RFC-0981 Rule D4a).
+    ///
+    /// Identical to [`Self::admit`], except that it requires a verified
+    /// `Authorization::Signature` and surfaces its `signer_did` as a
+    /// [`VerifiedSigner`]. A kind outside `authorization_signature_only_kinds`
+    /// that carries only a `Capability`/`Proof` has no verified signer, so this
+    /// method refuses it with `AuthorizationFailed` while [`Self::admit`] keeps
+    /// G5.10's delegation for that kind.
+    pub fn admit_with_signer(
+        &self,
+        envelope: &NodeEnvelope,
+    ) -> Result<VerifiedSigner, ProtocolError> {
+        match self.admit_impl(envelope, true)? {
+            Some(signer_did) => Ok(VerifiedSigner { signer_did }),
+            None => Err(ProtocolError::AuthorizationFailed(
+                "admitted envelope carries no verified signature signer".to_owned(),
+            )),
+        }
+    }
+
+    fn admit_impl(
+        &self,
+        envelope: &NodeEnvelope,
+        require_signer: bool,
+    ) -> Result<Option<octo_ident::WireDid>, ProtocolError> {
         let now_unix_ms = self.clock.unix_millis();
 
         // Check 1 — the wire-version gate (RFC-0871 §14.1). A received
@@ -729,36 +808,67 @@ impl ReferenceDispatcher {
         // Check 10 — the authorization vector (RFC-0875 Rule G5.10). The
         // verification runs outside the cache lock; a failure releases the
         // reservation taken above.
-        if let Err(err) = self.verify_authorization(envelope) {
+        let verified_signer = match self.verify_authorization(envelope) {
+            Ok(signer) => signer,
+            Err(err) => {
+                let mut cache = self.cache.lock();
+                cache.release_envelope_id(&envelope.envelope_id);
+                cache.release_nonce(envelope.from_did.as_str(), &envelope.nonce);
+                return Err(err);
+            }
+        };
+        if require_signer && verified_signer.is_none() {
             let mut cache = self.cache.lock();
             cache.release_envelope_id(&envelope.envelope_id);
             cache.release_nonce(envelope.from_did.as_str(), &envelope.nonce);
-            return Err(err);
+            return Err(ProtocolError::AuthorizationFailed(
+                "admitted envelope carries no verified signature signer".to_owned(),
+            ));
         }
 
-        Ok(())
+        Ok(verified_signer)
     }
 
-    /// Check 10 — the authorization vector (RFC-0875 Rule G5.10).
+    /// Check 10 — the authorization vector (RFC-0875 Rule G5.10), amended by
+    /// RFC-0981 Rule D3 for kinds in `authorization_signature_only_kinds`.
     ///
     /// An **empty** authorization vector is refused: the envelope id is
     /// computed with the authorization cleared, so an authorization-stripped
     /// copy of a captured envelope carries the original's id and nonce and
     /// would otherwise pass the check vacuously.
     ///
-    /// A non-empty vector is verified **signature-only**: every
-    /// `Authorization::Signature` must verify, and a `Capability`, a `Proof`
-    /// or a `ThresholdSignature` authorization is **not** verified here. The
-    /// consuming handler must verify those kinds itself (RFC-0957 /
-    /// RFC-0958); this check set does not authenticate them and does not
-    /// pretend to.
-    fn verify_authorization(&self, envelope: &NodeEnvelope) -> Result<(), ProtocolError> {
+    /// For a `payload_kind` in `authorization_signature_only_kinds` the vector
+    /// MUST be **exactly one** `Authorization::Signature` and carry no other
+    /// entry of any kind (RFC-0981 D3): empty, cardinality > 1, or any
+    /// `Capability` / `Proof` / `ThresholdSignature` beside or instead of it is
+    /// refused `AuthorizationFailed`. A kind outside the set keeps G5.10's
+    /// delegation: every `Authorization::Signature` must verify, and a
+    /// `Capability`, a `Proof` or a `ThresholdSignature` is **not** verified
+    /// here.
+    fn verify_authorization(
+        &self,
+        envelope: &NodeEnvelope,
+    ) -> Result<Option<octo_ident::WireDid>, ProtocolError> {
         if envelope.authorization.is_empty() {
             return Err(ProtocolError::AuthorizationFailed(
                 "envelope carries no authorization".to_owned(),
             ));
         }
-        self.verify_all(envelope)
+        if self
+            .config
+            .authorization_signature_only_kinds
+            .contains(&envelope.payload_kind)
+        {
+            let exactly_one_signature = envelope.authorization.len() == 1
+                && matches!(envelope.authorization[0], Authorization::Signature { .. });
+            if !exactly_one_signature {
+                return Err(ProtocolError::AuthorizationFailed(format!(
+                    "payload kind {:?} requires exactly one Signature authorization and no other entry",
+                    envelope.payload_kind
+                )));
+            }
+        }
+        self.verify_all_signer(envelope)
     }
 
     /// Check 6 — the recipient check (RFC-0875 Rule G5.11 as amended by
@@ -1422,6 +1532,7 @@ mod tests {
                 node_id: None,
                 max_ttl_secs: 3600,
                 served_kinds: vec![],
+                authorization_signature_only_kinds: vec![],
             },
         );
         let err = dispatcher.dispatch(&env).unwrap_err();
@@ -1438,6 +1549,7 @@ mod tests {
                 node_id: None,
                 max_ttl_secs: 3600,
                 served_kinds: vec![IDENTITY_RESOLVE],
+                authorization_signature_only_kinds: vec![],
             },
         );
         let err = dispatcher.dispatch(&env).unwrap_err();

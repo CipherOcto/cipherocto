@@ -2,6 +2,8 @@ use std::sync::{Arc, Weak};
 
 use async_trait::async_trait;
 
+use octo_protocol::dispatch::VerifiedSigner;
+use octo_protocol::ProtocolError;
 use octo_time::wall::WallClock;
 use octo_transport::receiver::{NetworkReceiver, ReceiveContext};
 use octo_transport::sender::{SendContext, TransportError};
@@ -20,6 +22,42 @@ fn deserialize<'a, T: serde::Deserialize<'a>>(bytes: &'a [u8]) -> Result<T, Tran
     bincode::deserialize(bytes).map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))
 }
 
+/// Map a protocol-layer refusal onto the transport error `on_receive` returns
+/// (RFC-0981 FW-0981-10).
+///
+/// `TransportError` carries no `ProtocolError` variant, so the refusal is
+/// carried in `AdapterFailure` with the protocol error's display text intact.
+fn protocol_refusal(error: ProtocolError) -> TransportError {
+    TransportError::AdapterFailure(format!("protocol refusal: {error}"))
+}
+
+/// Bind a payload-asserted sender node id to the node id derived from the
+/// verified signing key (RFC-0981 D4 / D6).
+fn bind_sender_node_id(
+    signer: &VerifiedSigner,
+    asserted: RouterNodeId,
+) -> Result<(), TransportError> {
+    let derived = octo_protocol::node::node_id_from_signature_did(&signer.signer_did)
+        .map_err(protocol_refusal)?;
+    if derived.0 == asserted.0 {
+        return Ok(());
+    }
+    Err(protocol_refusal(ProtocolError::SenderSignerMismatch {
+        from_did: format!("node id {}", hex::encode(asserted.0)),
+        signer_did: signer.signer_did.as_str().to_owned(),
+    }))
+}
+
+/// Receiver-owned global inbound budget burst (RFC-0981 D9).
+///
+/// The budget is charged unconditionally as the first statement of
+/// [`QuotaRouterHandler::on_receive`], before classification and before any
+/// signature work. The interval is not stated by the RFC (FW-0981-13); this is
+/// a bounded node-scoped token bucket with a fixed burst and refill rate.
+const INBOUND_BUDGET_MAX_BURST: f64 = 1_000.0;
+/// Tokens per second the global inbound budget refills at.
+const INBOUND_BUDGET_REFILL_PER_SEC: f64 = 100.0;
+
 pub struct QuotaRouterHandler {
     /// Back-reference to the owning node. Wrapped in `Mutex<Weak<...>>`
     /// rather than a bare `Weak` so that `QuotaRouterNode::node_mut()`
@@ -29,6 +67,10 @@ pub struct QuotaRouterHandler {
     pub(crate) node: std::sync::Mutex<Weak<QuotaRouterNode>>,
     pub(crate) provider: Arc<dyn LocalProvider>,
     pub(crate) network_key: [u8; 32],
+    /// Receiver-owned global inbound budget (RFC-0981 D9). Charged first in
+    /// `on_receive`, before `classify_envelope`; not keyed on any sender
+    /// identity and not scoped to any payload kind.
+    pub(crate) inbound_budget: std::sync::Mutex<super::ratelimit::TokenBucket>,
 }
 
 impl QuotaRouterHandler {
@@ -51,7 +93,18 @@ impl QuotaRouterHandler {
             node: std::sync::Mutex::new(node),
             provider,
             network_key,
+            inbound_budget: std::sync::Mutex::new(super::ratelimit::TokenBucket::new(
+                INBOUND_BUDGET_MAX_BURST,
+                INBOUND_BUDGET_REFILL_PER_SEC,
+            )),
         }
+    }
+
+    /// Replace the receiver-owned inbound budget (test hook for D9 vectors).
+    #[cfg(test)]
+    pub(crate) fn set_inbound_budget(&self, max_tokens: f64, refill_rate: f64) {
+        *self.inbound_budget.lock().unwrap() =
+            super::ratelimit::TokenBucket::new(max_tokens, refill_rate);
     }
 
     /// Upgrade the handler's `Weak` reference back to a strong `Arc`.
@@ -102,6 +155,18 @@ impl NetworkReceiver for QuotaRouterHandler {
 
         use super::envelope_v2::classify_envelope;
 
+        // RFC-0981 Rule D9: charge the receiver-owned global inbound budget as
+        // the FIRST statement of on_receive, before classify_envelope — and
+        // therefore before the borsh decode, before check 5/10, before any
+        // payload_kind exists. The charge is unconditional and pre-signature.
+        // `TransportError` has no budget variant (FW-0981-10), so the refusal
+        // is carried in `AdapterFailure`.
+        if !self.inbound_budget.lock().unwrap().try_consume(1.0) {
+            return Err(TransportError::AdapterFailure(
+                "inbound budget exhausted".into(),
+            ));
+        }
+
         // Empty payload is a contract violation per the existing
         // `handler_empty_payload_is_err` unit test — preserve the
         // `Err(EnvelopeConstruction)` behavior rather than silently
@@ -111,81 +176,80 @@ impl NetworkReceiver for QuotaRouterHandler {
             return Err(TransportError::EnvelopeConstruction("empty payload".into()));
         }
 
-        // Mission 0870-c: classify the inbound payload via the
-        // `classify_envelope` heuristic. Legacy form keeps the existing
-        // discriminator-byte dispatch (RFC-0870 backward compat);
-        // new form borsh-decodes the RFC-0871 `NodeEnvelope` and maps
-        // the `payload_kind` UUID to the matching legacy handler.
+        // Classify the inbound payload. RFC-0981 D10 removes the legacy
+        // dispatch branch: a Legacy-classified frame is refused and no payload
+        // kind is dispatched from a legacy discriminator. The refusal mapping
+        // is FW-0981-10; `Unsupported` names the removed form.
         let envelope_form = classify_envelope(payload)
             .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
 
         match envelope_form {
-            super::envelope_v2::EnvelopeForm::Legacy { disc, body } => match disc {
-                0xC3 => self.handle_forward_request(body, ctx).await,
-                0xC4 => self.handle_forward_response(body).await,
-                0xC5 => self.handle_forward_reject(body).await,
-                0xC6 => self.handle_capacity_gossip(body).await,
-                0xC7 => self.handle_capacity_request(body, ctx).await,
-                0xCA => self.handle_router_announce(body).await,
-                0xCB => self.handle_router_withdraw(body).await,
-                // AC-2: unknown legacy discriminator → silent drop
-                // (preserves the existing unit-test contract).
-                _ => Ok(()),
-            },
+            super::envelope_v2::EnvelopeForm::Legacy { .. } => Err(TransportError::Unsupported(
+                "legacy discriminator envelope form is removed (RFC-0981 D10)".into(),
+            )),
             super::envelope_v2::EnvelopeForm::New(bytes) => {
                 // Borsh-decode the RFC-0871 NodeEnvelope. The inner
                 // `envelope.payload` carries the bincode-serialized
-                // handler-specific payload (same wire form as legacy
-                // bodies, by RFC-0870 §NodeEnvelope Adoption).
+                // handler-specific payload.
                 let envelope = match NodeEnvelope::try_from_slice(bytes) {
                     Ok(env) => env,
                     // AC-4: invalid borsh bytes that slipped past
-                    // classify_envelope → silent drop (fallback to
-                    // legacy no-op semantics).
+                    // classify_envelope → silent drop. The D9 budget above was
+                    // still charged.
                     Err(_) => return Ok(()),
                 };
 
+                // RFC-0981 Rule D11: call admit on the New branch after decode
+                // and before any handler, refusing a frame admit rejects.
+                // D4a: admit_with_signer surfaces the verified signer DID for
+                // the handler-level sender binding (D4/D6).
+                let node = self.upgrade_node()?;
+                let signer = node
+                    .dispatcher
+                    .admit_with_signer(&envelope)
+                    .map_err(protocol_refusal)?;
+
                 // AC-3: unknown payload_kind UUID →
                 // `Err(TransportError::AdapterFailure)` per RFC-0871
-                // §Compatibility fail-closed. Map known UUIDs to
-                // legacy handlers; reject unknown UUIDs.
+                // §Compatibility fail-closed. Each handler receives the
+                // `NodeEnvelope` and the verified signer.
                 match &envelope.payload_kind {
                     k if k == &QUOTA_FORWARD_REQUEST => {
-                        self.handle_forward_request(&envelope.payload, ctx).await
+                        self.handle_forward_request(&envelope, &signer, ctx).await
                     }
                     k if k == &QUOTA_FORWARD_RESPONSE => {
-                        self.handle_forward_response(&envelope.payload).await
+                        self.handle_forward_response(&envelope, &signer).await
                     }
                     k if k == &QUOTA_FORWARD_REJECT => {
-                        self.handle_forward_reject(&envelope.payload).await
+                        self.handle_forward_reject(&envelope, &signer).await
                     }
                     k if k == &QUOTA_CAPACITY_GOSSIP => {
-                        self.handle_capacity_gossip(&envelope.payload).await
+                        self.handle_capacity_gossip(&envelope, &signer).await
                     }
                     k if k == &QUOTA_CAPACITY_REQUEST => {
-                        self.handle_capacity_request(&envelope.payload, ctx).await
+                        self.handle_capacity_request(&envelope, &signer, ctx).await
                     }
                     k if k == &QUOTA_ROUTER_ANNOUNCE => {
-                        self.handle_router_announce(&envelope.payload).await
+                        self.handle_router_announce(&envelope, &signer).await
                     }
                     // Every node namespace has its own announce payload
                     // kind (RFC-0871 §Node Role). An announce sent under a
                     // *service* kind is not routable, so each namespace's
                     // announce kind maps to the same handler here.
                     k if k == &WALLET_ANNOUNCE => {
-                        self.handle_router_announce(&envelope.payload).await
+                        self.handle_router_announce(&envelope, &signer).await
                     }
                     k if k == &IDENTITY_ANNOUNCE => {
-                        self.handle_router_announce(&envelope.payload).await
+                        self.handle_router_announce(&envelope, &signer).await
                     }
                     k if k == &REPUTATION_ANNOUNCE => {
-                        self.handle_router_announce(&envelope.payload).await
+                        self.handle_router_announce(&envelope, &signer).await
                     }
                     k if k == &CAPABILITY_ANNOUNCE => {
-                        self.handle_router_announce(&envelope.payload).await
+                        self.handle_router_announce(&envelope, &signer).await
                     }
                     k if k == &QUOTA_ROUTER_WITHDRAW => {
-                        self.handle_router_withdraw(&envelope.payload).await
+                        self.handle_router_withdraw(&envelope, &signer).await
                     }
                     _ => Err(TransportError::AdapterFailure(format!(
                         "unknown payload_kind UUID: {:?}",
@@ -204,11 +268,12 @@ impl NetworkReceiver for QuotaRouterHandler {
 impl QuotaRouterHandler {
     async fn handle_forward_request(
         &self,
-        payload: &[u8],
+        envelope: &octo_protocol::NodeEnvelope,
+        _signer: &VerifiedSigner,
         ctx: &ReceiveContext,
     ) -> Result<(), TransportError> {
         let node = self.upgrade_node()?;
-        let req: ForwardRequestPayload = deserialize(payload)?;
+        let req: ForwardRequestPayload = deserialize(&envelope.payload)?;
 
         // HMAC verification (RFC-0870).
         //
@@ -231,56 +296,28 @@ impl QuotaRouterHandler {
         // The enum is not renamed here: `PeerTrust` is parsed from operator
         // configuration and from the CLI, so renaming a variant would change
         // that surface. The inversion is documented instead.
-        let sender_node_id: Option<RouterNodeId> = if let Some(sender_bytes) = ctx.sender_id {
+        let explicitly_trusted = ctx.sender_id.is_some_and(|sender_bytes| {
             let sender = RouterNodeId(sender_bytes);
-            let explicitly_trusted = node
-                .config
+            node.config
                 .peers
                 .iter()
                 .find(|p| p.node_id == sender)
-                .is_some_and(|p| p.trust_level == PeerTrust::Trusted);
-            if !explicitly_trusted && !req.verify_hmac(&self.network_key) {
-                return Err(TransportError::AdapterFailure(
-                    "forward request HMAC mismatch".into(),
-                ));
-            }
-            Some(sender)
-        } else {
-            // No transport-level sender identity: there is nothing to look up,
-            // so there is nothing to trust. The HMAC is the only authentication
-            // available and it is required.
-            if !req.verify_hmac(&self.network_key) {
-                return Err(TransportError::AdapterFailure(
-                    "forward request HMAC mismatch".into(),
-                ));
-            }
-            None
-        };
+                .is_some_and(|p| p.trust_level == PeerTrust::Trusted)
+        });
+        if !explicitly_trusted && !req.verify_hmac(&self.network_key) {
+            return Err(TransportError::AdapterFailure(
+                "forward request HMAC mismatch".into(),
+            ));
+        }
 
-        // Per-peer rate limit (0870d acceptance criterion #4).
-        // When the sender is identifiable we charge its bucket; otherwise
-        // we fall back to a synthetic per-consumer bucket derived from
-        // the consumer_id inside the request context.
+        // RFC-0981 D9a: both inbound call sites (the old per-peer `check_peer`
+        // and the None-branch `check_consumer`) are re-keyed onto the single
+        // node-scoped inbound spend bucket. Neither keys on a sender identity.
         //
         // On denial we send a `ForwardReject` with `RateLimited` reason
         // so the sender's `route()` resolves via the oneshot channel
-        // instead of timing out. Pre-fix the handler returned
-        // `TransportError::AdapterFailure` here without sending a
-        // reject, which caused sender-side `ForwardTimeout` errors that
-        // were indistinguishable from generic transport timeouts and
-        // broke the L2 T29 forwarded-rate-limit test.
-        if let Some(sender) = sender_node_id {
-            if !node.rate_limiter.lock().unwrap().check_peer(&sender) {
-                self.send_forward_reject(req.request_id, ForwardRejectReason::RateLimited)
-                    .await?;
-                return Ok(());
-            }
-        } else if !node
-            .rate_limiter
-            .lock()
-            .unwrap()
-            .check_consumer(&req.context.consumer_id)
-        {
+        // instead of timing out.
+        if !node.rate_limiter.lock().unwrap().check_inbound() {
             self.send_forward_reject(req.request_id, ForwardRejectReason::RateLimited)
                 .await?;
             return Ok(());
@@ -405,8 +442,12 @@ impl QuotaRouterHandler {
             .await
     }
 
-    async fn handle_forward_response(&self, payload: &[u8]) -> Result<(), TransportError> {
-        let resp: ForwardResponsePayload = deserialize(payload)?;
+    async fn handle_forward_response(
+        &self,
+        envelope: &octo_protocol::NodeEnvelope,
+        _signer: &VerifiedSigner,
+    ) -> Result<(), TransportError> {
+        let resp: ForwardResponsePayload = deserialize(&envelope.payload)?;
         let node = self.upgrade_node()?;
         // An outcome for a request this node relayed frees that relay's
         // slot. Outcomes are broadcast, so this also sees outcomes for
@@ -417,44 +458,61 @@ impl QuotaRouterHandler {
         Ok(())
     }
 
-    async fn handle_forward_reject(&self, payload: &[u8]) -> Result<(), TransportError> {
-        let reject: ForwardRejectPayload = deserialize(payload)?;
+    async fn handle_forward_reject(
+        &self,
+        envelope: &octo_protocol::NodeEnvelope,
+        _signer: &VerifiedSigner,
+    ) -> Result<(), TransportError> {
+        let reject: ForwardRejectPayload = deserialize(&envelope.payload)?;
         let node = self.upgrade_node()?;
         // A relayed request the next hop refused is resolved too, so its
         // slot is freed here as well.
         node.release_relay_forward(reject.request_id);
         node.pending
             .reject(reject.request_id, reject.reason.clone());
-        // Trigger pull-gossip so we learn the rejecting peer's fresh
-        // capacity. This avoids repeatedly hitting a peer whose state
-        // has changed. (RFC-0870.)
-        if matches!(reject.reason, ForwardRejectReason::CapacityExhausted) {
-            node.request_capacity_from(reject.peer_id);
-        }
+        // RFC-0981 D5: `reject.peer_id` is payload-asserted and is not bound
+        // by D4. It MUST NOT be used to address an outbound action, so no
+        // outbound helper is driven from it here. (`request_capacity_from` is
+        // a no-op today; if it is ever implemented, binding `reject.peer_id`
+        // under D4 becomes mandatory first.)
+        let _ = reject.peer_id;
         Ok(())
     }
 
-    async fn handle_capacity_gossip(&self, payload: &[u8]) -> Result<(), TransportError> {
-        let gossip: CapacityGossipPayload = deserialize(payload)?;
+    async fn handle_capacity_gossip(
+        &self,
+        envelope: &octo_protocol::NodeEnvelope,
+        signer: &VerifiedSigner,
+    ) -> Result<(), TransportError> {
+        let gossip: CapacityGossipPayload = deserialize(&envelope.payload)?;
         if !gossip.verify_hmac(&self.network_key) {
             return Err(TransportError::AdapterFailure(
                 "capacity gossip HMAC mismatch".into(),
             ));
         }
+        // RFC-0981 D4: `gossip.sender_id` is sender-bound — it MUST equal the
+        // node id derived from the verified signing key.
+        bind_sender_node_id(signer, gossip.sender_id)?;
         let node = self.upgrade_node()?;
         node.gossip_cache
             .lock()
             .unwrap()
             .merge(gossip.sender_id, gossip.capacities);
+        // RFC-0981 D5: `known_peers` ids are payload-asserted and D4 does not
+        // bind them; `try_add` inserts `PeerTrust::Untrusted`, never `Verified`.
         for peer_id in gossip.known_peers {
             node.peer_cache.lock().unwrap().try_add(peer_id);
         }
         Ok(())
     }
 
-    async fn handle_router_announce(&self, payload: &[u8]) -> Result<(), TransportError> {
+    async fn handle_router_announce(
+        &self,
+        envelope: &octo_protocol::NodeEnvelope,
+        signer: &VerifiedSigner,
+    ) -> Result<(), TransportError> {
         // The announce body is borsh-encoded (RFC-0871 §Algorithms).
-        let announce: RouterAnnouncePayload = borsh::from_slice(payload)
+        let announce: RouterAnnouncePayload = borsh::from_slice(&envelope.payload)
             .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
         if !announce.verify_hmac(&self.network_key) {
             return Err(TransportError::AdapterFailure(
@@ -467,6 +525,11 @@ impl QuotaRouterHandler {
                 announce.version
             )));
         }
+        // RFC-0981 D4 (all five announce kinds): `announce.node_id` is
+        // sender-bound — it MUST equal the node id derived from the verified
+        // signing key. Only after this check may the announce enter the peer
+        // cache as `Verified` (D5).
+        bind_sender_node_id(signer, announce.node_id)?;
         // The announce's own timestamp decides how long it may be cached, so
         // it is checked against this node's clock before it is cached at all:
         // an announce stamped far in the future would otherwise never expire,
@@ -507,7 +570,8 @@ impl QuotaRouterHandler {
 
     async fn handle_capacity_request(
         &self,
-        _payload: &[u8],
+        _envelope: &octo_protocol::NodeEnvelope,
+        _signer: &VerifiedSigner,
         _ctx: &ReceiveContext,
     ) -> Result<(), TransportError> {
         let node = self.upgrade_node()?;
@@ -528,13 +592,21 @@ impl QuotaRouterHandler {
             .await
     }
 
-    async fn handle_router_withdraw(&self, payload: &[u8]) -> Result<(), TransportError> {
-        let withdraw: RouterWithdrawPayload = deserialize(payload)?;
+    async fn handle_router_withdraw(
+        &self,
+        envelope: &octo_protocol::NodeEnvelope,
+        signer: &VerifiedSigner,
+    ) -> Result<(), TransportError> {
+        let withdraw: RouterWithdrawPayload = deserialize(&envelope.payload)?;
         if !withdraw.verify_hmac(&self.network_key) {
             return Err(TransportError::AdapterFailure(
                 "router withdraw HMAC mismatch".into(),
             ));
         }
+        // RFC-0981 D4/D6: a withdraw may only withdraw its sender — the
+        // asserted `node_id` MUST equal the node id derived from the verified
+        // signing key, or the frame is refused `SenderSignerMismatch`.
+        bind_sender_node_id(signer, withdraw.node_id)?;
         let node = self.upgrade_node()?;
         node.peer_cache.lock().unwrap().remove(withdraw.node_id);
         Ok(())
@@ -601,13 +673,17 @@ impl QuotaRouterHandler {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::node::envelope_v2;
     use crate::node::provider::{ProviderAuth, ProviderConfig, RouterNodeId};
+    use crate::node::ratelimit;
     use crate::node::request::{ForwardingConfig, RequestContext, RoutingPolicy};
     use crate::node::QuotaRouterNode;
-    use crate::node::{
-        envelope, DISC_CAPACITY_GOSSIP, DISC_FORWARD_REQUEST, DISC_FORWARD_RESPONSE,
-    };
+    use ed25519_dalek::{Signer, SigningKey};
+    use octo_protocol::authorization::{Authorization, Ed25519SignatureBytes};
+    use octo_protocol::payload_kind::PayloadKindId;
+    use octo_protocol::recipient::RecipientRef;
     use octo_time::wall::WallClock;
+    use rand::RngCore;
     use std::sync::Arc;
 
     /// A sender that actually transmits, so a test whose subject is the
@@ -659,12 +735,12 @@ mod tests {
         })
     }
 
-    fn make_node() -> Arc<QuotaRouterNode> {
+    fn make_node_with_sender() -> (Arc<QuotaRouterNode>, Arc<CapturingSender>) {
         let sender = capturing_sender();
         let transport = Arc::new(octo_transport::node_transport::NodeTransport::new(vec![
-            sender as Arc<dyn octo_transport::sender::NetworkSender>,
+            sender.clone() as Arc<dyn octo_transport::sender::NetworkSender>,
         ]));
-        QuotaRouterNode::builder()
+        let node = QuotaRouterNode::builder()
             .node_id(RouterNodeId([1u8; 32]))
             .network_id(crate::node::provider::NetworkId([2u8; 32]))
             .network_secret([9u8; 32])
@@ -678,7 +754,12 @@ mod tests {
             .forwarding(ForwardingConfig::default())
             .transport(transport)
             .build()
-            .unwrap()
+            .unwrap();
+        (node, sender)
+    }
+
+    fn make_node() -> Arc<QuotaRouterNode> {
+        make_node_with_sender().0
     }
 
     /// The mesh HMAC key the node derives from its shared secret.
@@ -715,6 +796,109 @@ mod tests {
         }
     }
 
+    /// A deterministic Ed25519 identity seed for a test sender/peer.
+    fn sender_key(seed: u8) -> [u8; 32] {
+        [seed; 32]
+    }
+
+    /// The node id derived from an identity key (public key bytes).
+    fn node_id_for_key(key: &[u8; 32]) -> RouterNodeId {
+        RouterNodeId(SigningKey::from_bytes(key).verifying_key().to_bytes())
+    }
+
+    /// Build a signed `New`-form `NodeEnvelope` addressed to `recipient` with
+    /// an explicit expiry, encoded for the wire.
+    fn signed_envelope_with_expiry(
+        recipient: RecipientRef,
+        key: &[u8; 32],
+        kind: PayloadKindId,
+        body: Vec<u8>,
+        expires_at: u64,
+    ) -> Vec<u8> {
+        let from_did = envelope_v2::node_signature_did(key);
+        let mut nonce = [0u8; 32];
+        rand::thread_rng().fill_bytes(&mut nonce);
+        let mut env = octo_protocol::NodeEnvelope::build(
+            from_did.clone(),
+            recipient,
+            kind,
+            body,
+            vec![],
+            nonce,
+            expires_at,
+            octo_protocol::envelope::VERSION_TAG_V2,
+        )
+        .expect("envelope");
+        let preimage =
+            octo_protocol::signature_preimage(&env.envelope_id, from_did.as_str(), &env.payload);
+        let sig = SigningKey::from_bytes(key).sign(&preimage);
+        env.authorization = vec![Authorization::Signature {
+            signer_did: from_did,
+            sig: Ed25519SignatureBytes::from_signature(&sig),
+        }];
+        envelope_v2::encode_node_envelope(&env).expect("encode")
+    }
+
+    /// Build a signed `New`-form frame addressed to `node` with a live TTL.
+    fn signed_envelope_to(
+        node: &QuotaRouterNode,
+        key: &[u8; 32],
+        kind: PayloadKindId,
+        body: Vec<u8>,
+        ttl_secs: u64,
+    ) -> Vec<u8> {
+        let now = octo_time::wall::SystemClock.unix_millis();
+        signed_envelope_with_expiry(
+            RecipientRef::Direct(node.config.node_id.0),
+            key,
+            kind,
+            body,
+            now.saturating_add(ttl_secs.saturating_mul(1000)),
+        )
+    }
+
+    /// Build a signed `New`-form frame addressed to `node` that is already
+    /// expired (for the D11 admit-refusal vector).
+    fn expired_envelope_to(
+        node: &QuotaRouterNode,
+        key: &[u8; 32],
+        kind: PayloadKindId,
+        body: Vec<u8>,
+    ) -> Vec<u8> {
+        let now = octo_time::wall::SystemClock.unix_millis();
+        signed_envelope_with_expiry(
+            RecipientRef::Direct(node.config.node_id.0),
+            key,
+            kind,
+            body,
+            now.saturating_sub(1_000),
+        )
+    }
+
+    fn forward_request_body(
+        node: &QuotaRouterNode,
+        request_id: [u8; 32],
+        model: &str,
+        ttl: u8,
+        valid_hmac: bool,
+    ) -> Vec<u8> {
+        let mut req = super::super::forward::ForwardRequestPayload {
+            request_id,
+            network_id: crate::node::provider::NetworkId([2u8; 32]),
+            context: make_request_ctx(model),
+            payload: b"test".to_vec(),
+            ttl,
+            origin_node: RouterNodeId([3u8; 32]),
+            hop_count: 0,
+            created_at: 0,
+            hmac: [0u8; 32],
+        };
+        if valid_hmac {
+            req.hmac = req.compute_hmac(&network_key_for(node));
+        }
+        bincode::serialize(&req).expect("bincode request")
+    }
+
     #[tokio::test]
     async fn handler_unknown_discriminator_is_ok() {
         let node = make_node();
@@ -730,50 +914,39 @@ mod tests {
         let r = node.receive(&[], &ctx).await;
         assert!(r.is_err());
     }
+
     #[tokio::test]
     async fn handle_forward_request_ttl_zero_rejects() {
-        let node = make_node();
+        let (node, sender) = make_node_with_sender();
         let ctx = make_ctx();
-        let mut req = super::super::forward::ForwardRequestPayload {
-            request_id: [1u8; 32],
-            network_id: crate::node::provider::NetworkId([2u8; 32]),
-            context: make_request_ctx("gpt-4o"),
-            payload: b"test".to_vec(),
-            ttl: 0,
-            origin_node: RouterNodeId([3u8; 32]),
-            hop_count: 0,
-            created_at: 0,
-            hmac: [0u8; 32],
-        };
-        req.hmac = req.compute_hmac(&network_key_for(&node));
-        let payload = envelope(DISC_FORWARD_REQUEST, &req).unwrap();
+        let key = sender_key(0x33);
+        let body = forward_request_body(&node, [1u8; 32], "gpt-4o", 0, true);
+        let payload = signed_envelope_to(
+            &node,
+            &key,
+            octo_protocol::payload_kind::QUOTA_FORWARD_REQUEST,
+            body,
+            60,
+        );
         let r = node.receive(&payload, &ctx).await;
         assert!(r.is_ok());
+        assert_eq!(sender.sent.lock().unwrap().len(), 1);
     }
 
     /// An unidentified sender with no valid HMAC is refused.
-    ///
-    /// This is the R3-2 defect: `ctx.sender_id` is absent, so the handler used
-    /// to resolve the sender's trust with `.unwrap_or(PeerTrust::Trusted)` and
-    /// skip verification entirely — a complete stranger's `hmac` was treated as
-    /// opaque bytes and never checked. Verification is now the default, and
-    /// skipping it requires an explicit `Trusted` entry in `config.peers`.
     #[tokio::test]
     async fn handle_forward_request_without_a_valid_hmac_is_refused() {
         let node = make_node();
         let ctx = make_ctx();
-        let req = super::super::forward::ForwardRequestPayload {
-            request_id: [9u8; 32],
-            network_id: crate::node::provider::NetworkId([2u8; 32]),
-            context: make_request_ctx("gpt-4o"),
-            payload: b"test".to_vec(),
-            ttl: 3,
-            origin_node: RouterNodeId([3u8; 32]),
-            hop_count: 0,
-            created_at: 0,
-            hmac: [0u8; 32],
-        };
-        let payload = envelope(DISC_FORWARD_REQUEST, &req).unwrap();
+        let key = sender_key(0x33);
+        let body = forward_request_body(&node, [9u8; 32], "gpt-4o", 3, false);
+        let payload = signed_envelope_to(
+            &node,
+            &key,
+            octo_protocol::payload_kind::QUOTA_FORWARD_REQUEST,
+            body,
+            60,
+        );
         let r = node.receive(&payload, &ctx).await;
         assert!(r.is_err(), "an unsigned forward request must be refused");
     }
@@ -782,56 +955,57 @@ mod tests {
     async fn handle_forward_request_no_provider_rejects() {
         let node = make_node();
         let ctx = make_ctx();
-        let mut req = super::super::forward::ForwardRequestPayload {
-            request_id: [2u8; 32],
-            network_id: crate::node::provider::NetworkId([2u8; 32]),
-            context: make_request_ctx("unsupported-model"),
-            payload: b"test".to_vec(),
-            ttl: 3,
-            origin_node: RouterNodeId([3u8; 32]),
-            hop_count: 0,
-            created_at: 0,
-            hmac: [0u8; 32],
-        };
-        req.hmac = req.compute_hmac(&network_key_for(&node));
-        let payload = envelope(DISC_FORWARD_REQUEST, &req).unwrap();
+        let key = sender_key(0x33);
+        let body = forward_request_body(&node, [2u8; 32], "unsupported-model", 3, true);
+        let payload = signed_envelope_to(
+            &node,
+            &key,
+            octo_protocol::payload_kind::QUOTA_FORWARD_REQUEST,
+            body,
+            60,
+        );
         let r = node.receive(&payload, &ctx).await;
         assert!(r.is_ok());
     }
 
     #[tokio::test]
     async fn handle_forward_request_local_dispatch() {
-        let node = make_node();
+        let (node, sender) = make_node_with_sender();
         let ctx = make_ctx();
-        let mut req = super::super::forward::ForwardRequestPayload {
-            request_id: [3u8; 32],
-            network_id: crate::node::provider::NetworkId([2u8; 32]),
-            context: make_request_ctx("gpt-4o"),
-            payload: b"test".to_vec(),
-            ttl: 3,
-            origin_node: RouterNodeId([3u8; 32]),
-            hop_count: 0,
-            created_at: 0,
-            hmac: [0u8; 32],
-        };
-        req.hmac = req.compute_hmac(&network_key_for(&node));
-        let payload = envelope(DISC_FORWARD_REQUEST, &req).unwrap();
+        let key = sender_key(0x33);
+        let body = forward_request_body(&node, [3u8; 32], "gpt-4o", 3, true);
+        let payload = signed_envelope_to(
+            &node,
+            &key,
+            octo_protocol::payload_kind::QUOTA_FORWARD_REQUEST,
+            body,
+            60,
+        );
         let r = node.receive(&payload, &ctx).await;
         assert!(r.is_ok());
+        assert_eq!(sender.sent.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]
     async fn handle_capacity_gossip_invalid_hmac_rejects() {
         let node = make_node();
         let ctx = make_ctx();
+        let key = sender_key(0x55);
         let gossip = super::super::gossip::CapacityGossipPayload {
-            sender_id: RouterNodeId([5u8; 32]),
+            sender_id: node_id_for_key(&key),
             timestamp: 100,
             capacities: vec![],
             known_peers: vec![],
             hmac: [0u8; 32],
         };
-        let payload = envelope(DISC_CAPACITY_GOSSIP, &gossip).unwrap();
+        let body = bincode::serialize(&gossip).unwrap();
+        let payload = signed_envelope_to(
+            &node,
+            &key,
+            octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+            body,
+            60,
+        );
         let r = node.receive(&payload, &ctx).await;
         // HMAC mismatch → Err
         assert!(r.is_err());
@@ -842,58 +1016,87 @@ mod tests {
         let node = make_node();
         let network_key = network_key_for(&node);
         let ctx = make_ctx();
+        let key = sender_key(0x55);
+        let sender_id = node_id_for_key(&key);
         let mut gossip = super::super::gossip::CapacityGossipPayload {
-            sender_id: RouterNodeId([5u8; 32]),
+            sender_id,
             timestamp: 100,
             capacities: vec![],
             known_peers: vec![],
             hmac: [0u8; 32],
         };
         gossip.hmac = gossip.compute_hmac(&network_key);
-        let payload = envelope(DISC_CAPACITY_GOSSIP, &gossip).unwrap();
+        let body = bincode::serialize(&gossip).unwrap();
+        let payload = signed_envelope_to(
+            &node,
+            &key,
+            octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+            body,
+            60,
+        );
         let r = node.receive(&payload, &ctx).await;
         assert!(r.is_ok());
+        let snap = node.gossip_cache.lock().unwrap().snapshot();
+        assert!(snap.iter().any(|(id, _)| *id == sender_id));
     }
 
     #[tokio::test]
     async fn handle_capacity_request_replies() {
-        let node = make_node();
+        let (node, sender) = make_node_with_sender();
         let ctx = make_ctx();
-        let req = super::super::forward::CapacityRequestPayload {
-            requester_id: RouterNodeId([5u8; 32]),
-        };
-        // 0xC7 is capacity request discriminator
-        let payload = envelope(super::super::DISC_CAPACITY_REQUEST, &req).unwrap();
+        let key = sender_key(0x55);
+        let payload = signed_envelope_to(
+            &node,
+            &key,
+            octo_protocol::payload_kind::QUOTA_CAPACITY_REQUEST,
+            vec![],
+            60,
+        );
         let r = node.receive(&payload, &ctx).await;
         assert!(r.is_ok());
+        assert_eq!(sender.sent.lock().unwrap().len(), 1);
     }
 
-    /// Wrap an announce payload in a signed `NodeEnvelope` for the
-    /// router-announce payload kind.
-    fn announce_envelope(node: &QuotaRouterNode, announce: &RouterAnnouncePayload) -> Vec<u8> {
+    /// Wrap an announce payload in a signed `NodeEnvelope` addressed to the
+    /// node under test, signed by `signer_key`.
+    fn announce_envelope(
+        node: &QuotaRouterNode,
+        signer_key: &[u8; 32],
+        announce: &RouterAnnouncePayload,
+    ) -> Vec<u8> {
         let body = borsh::to_vec(announce).expect("borsh");
-        wrap_outbound_envelope(
-            &node.identity_key,
-            &node.config.network_id,
+        signed_envelope_to(
+            node,
+            signer_key,
             octo_protocol::payload_kind::QUOTA_ROUTER_ANNOUNCE,
             body,
             60,
-            octo_time::wall::SystemClock.unix_millis(),
         )
-        .expect("envelope")
+    }
+
+    fn fresh_announce(node: &QuotaRouterNode, peer_id: RouterNodeId) -> RouterAnnouncePayload {
+        let key = network_key_for(node);
+        super::super::announce::RouterAnnounceBuilder::new(
+            peer_id,
+            crate::node::provider::NetworkId([2u8; 32]),
+        )
+        .supported_models(vec![])
+        .timestamp_ms(octo_time::wall::SystemClock.unix_millis())
+        .build(&key)
     }
 
     #[tokio::test]
     async fn handle_router_announce_invalid_hmac_rejects() {
         let node = make_node();
         let ctx = make_ctx();
+        let key = sender_key(0x60);
         let announce = super::super::announce::RouterAnnounceBuilder::new(
-            RouterNodeId([6u8; 32]),
+            node_id_for_key(&key),
             crate::node::provider::NetworkId([2u8; 32]),
         )
         .timestamp_ms(100)
         .build(&[0u8; 32]);
-        let payload = announce_envelope(&node, &announce);
+        let payload = announce_envelope(&node, &key, &announce);
         let r = node.receive(&payload, &ctx).await;
         assert!(r.is_err());
     }
@@ -906,22 +1109,17 @@ mod tests {
     async fn handle_router_announce_caches_served_kinds_without_model_overlap() {
         let node = make_node();
         let ctx = make_ctx();
-        let key = network_key_for(&node);
-        let announce = super::super::announce::RouterAnnounceBuilder::new(
-            RouterNodeId([6u8; 32]),
-            crate::node::provider::NetworkId([2u8; 32]),
-        )
-        .supported_models(vec![])
-        .timestamp_ms(octo_time::wall::SystemClock.unix_millis())
-        .build(&key);
-        let payload = announce_envelope(&node, &announce);
+        let key = sender_key(0x60);
+        let peer_id = node_id_for_key(&key);
+        let announce = fresh_announce(&node, peer_id);
+        let payload = announce_envelope(&node, &key, &announce);
         let r = node.receive(&payload, &ctx).await;
         assert!(r.is_ok(), "a valid announce must be accepted");
         let kinds = node
             .peer_cache
             .lock()
             .unwrap()
-            .served_payload_kinds(&RouterNodeId([6u8; 32]))
+            .served_payload_kinds(&peer_id)
             .to_vec();
         assert!(
             kinds.contains(&octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP),
@@ -936,26 +1134,28 @@ mod tests {
     async fn handle_router_announce_outside_the_freshness_window_rejects() {
         let node = make_node();
         let ctx = make_ctx();
-        let key = network_key_for(&node);
+        let key = sender_key(0x60);
+        let peer_id = node_id_for_key(&key);
+        let net_key = network_key_for(&node);
         let stale = super::super::announce::RouterAnnounceBuilder::new(
-            RouterNodeId([6u8; 32]),
+            peer_id,
             crate::node::provider::NetworkId([2u8; 32]),
         )
         .timestamp_ms(100)
-        .build(&key);
-        let payload = announce_envelope(&node, &stale);
+        .build(&net_key);
+        let payload = announce_envelope(&node, &key, &stale);
         assert!(
             node.receive(&payload, &ctx).await.is_err(),
             "an announce older than the TTL must be refused"
         );
 
         let ahead = super::super::announce::RouterAnnounceBuilder::new(
-            RouterNodeId([6u8; 32]),
+            peer_id,
             crate::node::provider::NetworkId([2u8; 32]),
         )
         .timestamp_ms(u64::MAX)
-        .build(&key);
-        let payload = announce_envelope(&node, &ahead);
+        .build(&net_key);
+        let payload = announce_envelope(&node, &key, &ahead);
         assert!(
             node.receive(&payload, &ctx).await.is_err(),
             "an announce stamped at the maximum must be refused"
@@ -967,11 +1167,278 @@ mod tests {
         );
     }
 
+    // ── RFC-0981 test vectors ───────────────────────────────────────────────
+
+    /// TV-0981-7 (D4) — an announce whose `node_id` is not derived from the
+    /// signing key is refused `SenderSignerMismatch`.
+    #[tokio::test]
+    async fn tv_0981_7_announce_node_id_not_derived_from_signing_key_is_refused() {
+        let node = make_node();
+        let ctx = make_ctx();
+        let signer_key = sender_key(0x61);
+        let asserted = node_id_for_key(&sender_key(0x62));
+        let announce = fresh_announce(&node, asserted);
+        let payload = announce_envelope(&node, &signer_key, &announce);
+        let err = node
+            .receive(&payload, &ctx)
+            .await
+            .expect_err("mismatched announce node_id must be refused");
+        assert!(
+            err.to_string().contains("does not name the signing key"),
+            "expected SenderSignerMismatch mapped to TransportError, got {err}"
+        );
+        assert!(
+            node.peer_cache.lock().unwrap().direct_ids().is_empty(),
+            "a mismatched announce must cache nothing"
+        );
+    }
+
+    /// TV-0981-8 (D4) — a gossip whose `sender_id` is not derived from the
+    /// signing key is refused `SenderSignerMismatch`.
+    #[tokio::test]
+    async fn tv_0981_8_gossip_sender_id_not_derived_from_signing_key_is_refused() {
+        let node = make_node();
+        let ctx = make_ctx();
+        let key = sender_key(0x63);
+        let asserted = node_id_for_key(&sender_key(0x64));
+        let mut gossip = super::super::gossip::CapacityGossipPayload {
+            sender_id: asserted,
+            timestamp: 100,
+            capacities: vec![],
+            known_peers: vec![],
+            hmac: [0u8; 32],
+        };
+        gossip.hmac = gossip.compute_hmac(&network_key_for(&node));
+        let body = bincode::serialize(&gossip).unwrap();
+        let payload = signed_envelope_to(
+            &node,
+            &key,
+            octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+            body,
+            60,
+        );
+        let err = node
+            .receive(&payload, &ctx)
+            .await
+            .expect_err("mismatched gossip sender_id must be refused");
+        assert!(
+            err.to_string().contains("does not name the signing key"),
+            "expected SenderSignerMismatch mapped to TransportError, got {err}"
+        );
+        assert!(node.gossip_cache.lock().unwrap().snapshot().is_empty());
+    }
+
+    /// TV-0981-9 (D5) — a peer id in gossip's `known_peers` never enters the
+    /// peer cache as `Verified`; a signer-derived announce id may.
+    #[tokio::test]
+    async fn tv_0981_9_gossip_known_peers_never_verified_but_signer_derived_announce_is() {
+        let node = make_node();
+        let ctx = make_ctx();
+        let known_peer = RouterNodeId([0x77; 32]);
+
+        // Gossip carrying a payload-asserted known_peers id.
+        let gossip_key = sender_key(0x65);
+        let gossip_sender = node_id_for_key(&gossip_key);
+        let mut gossip = super::super::gossip::CapacityGossipPayload {
+            sender_id: gossip_sender,
+            timestamp: 100,
+            capacities: vec![],
+            known_peers: vec![known_peer],
+            hmac: [0u8; 32],
+        };
+        gossip.hmac = gossip.compute_hmac(&network_key_for(&node));
+        let body = bincode::serialize(&gossip).unwrap();
+        let payload = signed_envelope_to(
+            &node,
+            &gossip_key,
+            octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+            body,
+            60,
+        );
+        node.receive(&payload, &ctx)
+            .await
+            .expect("gossip with a matching sender_id is admitted");
+        assert_ne!(
+            node.peer_cache.lock().unwrap().trust_level(&known_peer),
+            Some(PeerTrust::Verified),
+            "a payload-asserted known_peers id must not enter as Verified (D5)"
+        );
+
+        // Announce whose node_id equals the signer-derived id.
+        let announce_key = sender_key(0x66);
+        let announce_node_id = node_id_for_key(&announce_key);
+        let announce = fresh_announce(&node, announce_node_id);
+        let payload = announce_envelope(&node, &announce_key, &announce);
+        node.receive(&payload, &ctx)
+            .await
+            .expect("a signer-derived announce is admitted");
+        assert_eq!(
+            node.peer_cache
+                .lock()
+                .unwrap()
+                .trust_level(&announce_node_id),
+            Some(PeerTrust::Verified),
+            "a signer-derived announce id may enter as Verified (D5)"
+        );
+    }
+
+    /// TV-0981-10 (D6) — a withdraw naming another node is refused
+    /// `SenderSignerMismatch`, and withdraw only removes the sender's own id.
+    #[tokio::test]
+    async fn tv_0981_10_withdraw_naming_another_node_is_refused() {
+        let node = make_node();
+        let ctx = make_ctx();
+        let victim = RouterNodeId([0x7a; 32]);
+        node.peer_cache.lock().unwrap().add_direct(victim, vec![]);
+        let attacker = sender_key(0x67);
+        let net_key = network_key_for(&node);
+        let mut withdraw = super::super::announce::RouterWithdrawPayload {
+            node_id: victim,
+            reason: super::super::announce::WithdrawReason::Graceful,
+            timestamp_ms: 100,
+            hmac: [0u8; 32],
+        };
+        withdraw.hmac = withdraw.compute_hmac(&net_key);
+        let body = bincode::serialize(&withdraw).unwrap();
+        let payload = signed_envelope_to(
+            &node,
+            &attacker,
+            octo_protocol::payload_kind::QUOTA_ROUTER_WITHDRAW,
+            body,
+            60,
+        );
+        let err = node
+            .receive(&payload, &ctx)
+            .await
+            .expect_err("withdraw of another node must be refused");
+        assert!(
+            err.to_string().contains("does not name the signing key"),
+            "expected SenderSignerMismatch mapped to TransportError, got {err}"
+        );
+        assert!(
+            node.peer_cache
+                .lock()
+                .unwrap()
+                .direct_ids()
+                .contains(&victim),
+            "a refused withdraw must not remove the victim"
+        );
+    }
+
+    /// TV-0981-17 (D10) — a legacy-discriminator frame of any kind is refused.
+    #[tokio::test]
+    async fn tv_0981_17_legacy_discriminator_frame_of_any_kind_is_refused() {
+        let (node, sender) = make_node_with_sender();
+        let ctx = make_ctx();
+        for disc in [0xC3u8, 0xC4, 0xC5, 0xC6, 0xC7, 0xCA, 0xCB] {
+            let payload = [disc, 0x01, 0x02, 0x03];
+            let r = node.receive(&payload, &ctx).await;
+            assert!(
+                matches!(r, Err(TransportError::Unsupported(_))),
+                "legacy disc 0x{disc:02X} must be refused, got {r:?}"
+            );
+        }
+        assert!(
+            sender.sent.lock().unwrap().is_empty(),
+            "no legacy frame may reach a handler"
+        );
+    }
+
+    /// TV-0981-22 (D9) — an empty payload, a failed borsh decode, and a frame
+    /// of an unknown kind each consume the global budget, because the charge
+    /// is the first statement of `on_receive`.
+    #[tokio::test]
+    async fn tv_0981_22_unclassified_frames_still_consume_the_global_budget() {
+        let node = make_node();
+        let ctx = make_ctx();
+        node.handler.set_inbound_budget(3.0, 0.0);
+
+        // 1. empty payload (consumes one unit; refused as EnvelopeConstruction)
+        let r = node.receive(&[], &ctx).await;
+        assert!(matches!(r, Err(TransportError::EnvelopeConstruction(_))));
+
+        // 2. a frame that fails borsh decode (classifies New, consumes one)
+        let _ = node.receive(&[0x00, 0x01, 0x02], &ctx).await;
+
+        // 3. a frame of an unknown kind (valid envelope, admit rejects it,
+        //    consumes one)
+        let key = sender_key(0x68);
+        let unknown = PayloadKindId::from_bytes([0xEE; 16]);
+        let payload = signed_envelope_to(&node, &key, unknown, vec![1, 2, 3], 60);
+        let r = node.receive(&payload, &ctx).await;
+        assert!(r.is_err(), "unknown payload kind must be refused");
+
+        // The budget is now exhausted: the next frame is refused at the first
+        // statement of on_receive, before classification.
+        let r = node.receive(&[], &ctx).await;
+        let err = r.expect_err("budget must be exhausted");
+        assert!(
+            err.to_string().contains("inbound budget exhausted"),
+            "expected the budget refusal, got {err}"
+        );
+    }
+
+    /// TV-0981-24 (D9a) — an inbound flood does not rate-limit the node's own
+    /// `route()`, because inbound and outbound buckets are separate.
+    #[tokio::test]
+    async fn tv_0981_24_inbound_flood_does_not_rate_limit_route() {
+        let node = make_node();
+        let ctx = make_ctx();
+        *node.rate_limiter.lock().unwrap() = ratelimit::RateLimiter::new(0, 2);
+        let key = sender_key(0x69);
+
+        for i in 0u8..3 {
+            let body = forward_request_body(&node, [0x10 + i; 32], "gpt-4o", 3, true);
+            let payload = signed_envelope_to(
+                &node,
+                &key,
+                octo_protocol::payload_kind::QUOTA_FORWARD_REQUEST,
+                body,
+                60,
+            );
+            let r = node.receive(&payload, &ctx).await;
+            assert!(
+                r.is_ok(),
+                "forward {i} must be answered (possibly RateLimited)"
+            );
+        }
+
+        // The inbound bucket (burst 2) is exhausted, but the outbound route()
+        // bucket is untouched.
+        let context = make_request_ctx("gpt-4o");
+        let r = node.route(&context, b"test").await;
+        assert!(
+            r.is_ok(),
+            "an inbound flood must not rate-limit the node's own route(), got {r:?}"
+        );
+    }
+
+    /// TV-0981-30 (D11) — a `New`-form frame whose `admit` fails never
+    /// reaches a handler.
+    #[tokio::test]
+    async fn tv_0981_30_frame_rejected_by_admit_never_reaches_a_handler() {
+        let (node, sender) = make_node_with_sender();
+        let ctx = make_ctx();
+        let key = sender_key(0x6a);
+        // A forward request that a handler would answer with a response.
+        let body = forward_request_body(&node, [0xAA; 32], "gpt-4o", 3, true);
+        let payload = expired_envelope_to(
+            &node,
+            &key,
+            octo_protocol::payload_kind::QUOTA_FORWARD_REQUEST,
+            body,
+        );
+        let r = node.receive(&payload, &ctx).await;
+        assert!(r.is_err(), "expired envelope must be refused by admit");
+        assert!(
+            sender.sent.lock().unwrap().is_empty(),
+            "a frame admit rejects must never reach a handler"
+        );
+    }
+
+    // ── retained handler tests ──────────────────────────────────────────────
+
     /// AC4 — a route that times out leaves no pending entry.
-    ///
-    /// The sender accepts the forward and never answers, so `route()` takes
-    /// the timeout branch. Before the fix that branch left the entry and its
-    /// oneshot sender in the map for the life of the process.
     #[tokio::test]
     async fn a_timed_out_route_leaves_no_pending_entry() {
         use crate::node::provider::{ModelPricing, ProviderCapacity, ProviderHealth, ProviderId};
@@ -1002,8 +1469,6 @@ mod tests {
             .build()
             .unwrap();
 
-        // A peer serving a model the local provider does not, so the only
-        // destination is remote.
         let peer = RouterNodeId([5u8; 32]);
         node.peer_cache.lock().unwrap().add_direct(peer, vec![]);
         node.gossip_cache.lock().unwrap().merge(
@@ -1073,17 +1538,12 @@ mod tests {
             .forwarding(ForwardingConfig {
                 max_ttl: 3,
                 max_concurrent_forwards: 4,
-                // Zero whole seconds, so the sweep's window is "registered
-                // in an earlier second".
                 forward_timeout: Duration::from_millis(10),
                 max_payload_bytes: 1 << 20,
             })
             .build()
             .unwrap();
 
-        // `monotonic_now` counts whole seconds since process start; waiting
-        // past the first second makes the registered-at-zero entry old
-        // enough to sweep whatever the process start time was.
         tokio::time::sleep(Duration::from_millis(1_100)).await;
         let (tx, _rx) = tokio::sync::oneshot::channel();
         node.pending
@@ -1121,13 +1581,21 @@ mod tests {
     async fn handle_router_withdraw_invalid_hmac_rejects() {
         let node = make_node();
         let ctx = make_ctx();
+        let key = sender_key(0x6b);
         let withdraw = super::super::announce::RouterWithdrawPayload {
-            node_id: RouterNodeId([7u8; 32]),
+            node_id: node_id_for_key(&key),
             reason: super::super::announce::WithdrawReason::Graceful,
             timestamp_ms: 100,
             hmac: [0u8; 32],
         };
-        let payload = envelope(super::super::DISC_ROUTER_WITHDRAW, &withdraw).unwrap();
+        let body = bincode::serialize(&withdraw).unwrap();
+        let payload = signed_envelope_to(
+            &node,
+            &key,
+            octo_protocol::payload_kind::QUOTA_ROUTER_WITHDRAW,
+            body,
+            60,
+        );
         let r = node.receive(&payload, &ctx).await;
         assert!(r.is_err());
     }
@@ -1136,22 +1604,27 @@ mod tests {
     async fn handle_forward_response_unknown_id_is_ok() {
         let node = make_node();
         let ctx = make_ctx();
+        let key = sender_key(0x6c);
         let resp = super::super::forward::ForwardResponsePayload {
-            request_id: [99u8; 32], // unknown request_id
+            request_id: [99u8; 32],
             response: b"result".to_vec(),
             executed_by: super::super::provider::ProviderId([1u8; 32]),
             latency_ms: 100,
         };
-        let payload = envelope(DISC_FORWARD_RESPONSE, &resp).unwrap();
+        let body = bincode::serialize(&resp).unwrap();
+        let payload = signed_envelope_to(
+            &node,
+            &key,
+            octo_protocol::payload_kind::QUOTA_FORWARD_RESPONSE,
+            body,
+            60,
+        );
         let r = node.receive(&payload, &ctx).await;
         assert!(r.is_ok());
     }
 
     /// Regression: the router announce extension must borsh round-trip
-    /// when it carries a pricing policy. The announce body has exactly
-    /// one codec (borsh, RFC-0871 §Algorithms); the pricing policy rides
-    /// inside the router extension, which is where the amount-bearing
-    /// `Dqa` field lives.
+    /// when it carries a pricing policy.
     #[test]
     fn router_announce_payload_pricing_policy_roundtrip() {
         use super::super::announce::{RouterAnnounceBuilder, RouterAnnouncePayload};
@@ -1175,29 +1648,10 @@ mod tests {
     }
 
     /// Regression gate for the R3-2 authentication defect.
-    ///
-    /// The defect was a **default**: a sender absent from the peer table
-    /// resolved to a trust level that skipped HMAC verification, so a complete
-    /// stranger's `hmac` was treated as opaque bytes and never checked. The
-    /// default is what made it possible, so the gate forbids the default
-    /// rather than pinning the current lookup.
-    ///
-    /// Verification is now the default and skipping it requires an explicit
-    /// `Trusted` entry in `config.peers`. Reintroducing a defaulted trust level
-    /// anywhere in this crate would restore the defect, so this scans every
-    /// `.rs` file under `src/` rather than this file alone — the original
-    /// defect would have been just as reachable from `mod.rs` or a future
-    /// module.
-    ///
-    /// Comments are stripped before matching, because both this file's prose
-    /// and the handler's own history comment name the removed expression
-    /// literally. The needles are assembled at runtime so this test's own body
-    /// cannot match itself.
     #[test]
     fn no_defaulted_peer_trust_on_an_authentication_decision() {
         use std::path::{Path, PathBuf};
 
-        // Assembled at runtime: a literal would match this function's own body.
         let unwrap_or = ["unwrap", "_or(PeerTrust::"].concat();
         let unwrap_or_else = ["unwrap", "_or_else(|| PeerTrust::"].concat();
         let or_insert = ["or_insert", "_with(|| PeerTrust::"].concat();
@@ -1225,9 +1679,6 @@ mod tests {
         let mut files = Vec::new();
         rust_files(&src, &mut files);
 
-        // A gate that scans nothing cannot fail. Pin that it actually swept
-        // the crate, so a moved or renamed source root cannot make this pass
-        // vacuously.
         assert!(
             files.len() >= 20,
             "expected to scan the crate's sources, found only {} under {}",
@@ -1240,8 +1691,6 @@ mod tests {
             let text = std::fs::read_to_string(path)
                 .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
             for (idx, line) in text.lines().enumerate() {
-                // Strip line comments (`//`, `///`, `//!`). The removed
-                // expression is named in prose in two places in this file.
                 let code = match line.find("//") {
                     Some(at) => &line[..at],
                     None => line,
@@ -1268,10 +1717,6 @@ mod tests {
         );
     }
 
-    /// A node whose **relay** branch is reachable: a cached peer serves a
-    /// model this node does not, so destination selection names the peer and
-    /// the handler takes `DropAction::Forward` rather than dispatching
-    /// locally or rejecting.
     fn make_relay_node(cap: u32) -> (Arc<QuotaRouterNode>, Arc<CapturingSender>) {
         use super::super::provider::{ModelPricing, ProviderCapacity, ProviderHealth, ProviderId};
 
@@ -1328,19 +1773,15 @@ mod tests {
     /// A signed forward request for a model only the cached peer serves, so
     /// the handler's selection names that peer.
     fn relay_request(node: &QuotaRouterNode, request_id: [u8; 32]) -> Vec<u8> {
-        let mut req = super::super::forward::ForwardRequestPayload {
-            request_id,
-            network_id: crate::node::provider::NetworkId([2u8; 32]),
-            context: make_request_ctx("claude-3"),
-            payload: b"test".to_vec(),
-            ttl: 3,
-            origin_node: RouterNodeId([3u8; 32]),
-            hop_count: 0,
-            created_at: 0,
-            hmac: [0u8; 32],
-        };
-        req.hmac = req.compute_hmac(&network_key_for(node));
-        envelope(DISC_FORWARD_REQUEST, &req).unwrap()
+        let key = sender_key(0x6d);
+        let body = forward_request_body(node, request_id, "claude-3", 3, true);
+        signed_envelope_to(
+            node,
+            &key,
+            octo_protocol::payload_kind::QUOTA_FORWARD_REQUEST,
+            body,
+            60,
+        )
     }
 
     /// The relay branch sends and returns, so nothing used to bound how many
@@ -1390,13 +1831,21 @@ mod tests {
             .expect("the first relayed forward must be admitted");
         assert_eq!(sender.peer_sent.lock().unwrap().len(), 1);
 
+        let key = sender_key(0x6e);
         let resp = super::super::forward::ForwardResponsePayload {
             request_id: [0xB1; 32],
             response: b"done".to_vec(),
             executed_by: ProviderId([1u8; 32]),
             latency_ms: 1,
         };
-        let payload = envelope(DISC_FORWARD_RESPONSE, &resp).unwrap();
+        let body = bincode::serialize(&resp).unwrap();
+        let payload = signed_envelope_to(
+            &node,
+            &key,
+            octo_protocol::payload_kind::QUOTA_FORWARD_RESPONSE,
+            body,
+            60,
+        );
         node.receive(&payload, &ctx)
             .await
             .expect("an outcome for a relayed request must be accepted");
@@ -1412,8 +1861,6 @@ mod tests {
     }
 
     /// A slot whose outcome never arrives must not hold the cap for ever.
-    /// `now_secs` is injected, so the expiry is measured rather than slept
-    /// through.
     #[test]
     fn a_relay_slot_expires_when_no_outcome_arrives() {
         let (node, _sender) = make_relay_node(1);

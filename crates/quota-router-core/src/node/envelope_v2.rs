@@ -100,11 +100,11 @@ pub fn node_signature_did(identity_key: &[u8; 32]) -> WireDid {
 /// - `authorization` = signature over the RFC-0871 §Algorithms signature
 ///   preimage using the node's identity key (RFC-0870 §NodeEnvelope
 ///   Authorization section).
-/// - `nonce` = `payload_body` BLAKE3-256 prefix (16 bytes) || 16 zero bytes —
-///   RFC-0871 requires per-sender unique nonce; reusing the payload hash
-///   is sufficient for the quota-router gossip window because the body +
-///   sender identity are already nonces-by-construction. (Future mission:
-///   swap for a CSPRNG nonce if replay-sensitivity tightens.)
+/// - `nonce` = 32 bytes drawn from the OS CSPRNG (`rand::thread_rng`) for
+///   every kind the router's `New` branch dispatches (RFC-0981 Rule D12).
+///   It used to be `blake3(payload_body)`, so two emissions in one second
+///   with unchanged state carried identical nonces and the second was
+///   refused `NonceReuse`.
 /// - `expires_at_unix_ms` = `now_unix_ms + ttl_secs * 1000`.
 ///
 /// # Errors
@@ -155,14 +155,13 @@ pub fn build_node_envelope_to(
 ) -> Result<NodeEnvelope, ProtocolError> {
     let from_did = node_signature_did(identity_key);
 
-    // RFC-0871 §TODO: derive nonce from CSPRNG. For the migration window
-    // we use BLAKE3(payload_body)[:32] truncated + zero-padded. This is
-    // collision-resistant per sender (sender identity is part of the
-    // envelope hash), and avoids a new random-source dependency.
+    // RFC-0981 Rule D12: derive the envelope nonce from a CSPRNG (not the
+    // payload hash), for every kind the router's `New` branch dispatches.
+    // Two emissions in one second with unchanged state must differ.
     let nonce = {
-        let h = blake3::hash(&payload_body);
+        use rand::RngCore;
         let mut out = [0u8; 32];
-        out[..32].copy_from_slice(h.as_bytes());
+        rand::thread_rng().fill_bytes(&mut out);
         out
     };
 
@@ -846,15 +845,53 @@ mod tests {
                 .unwrap_or_else(|e| panic!("kind {i}: borsh decode failed: {e}"));
             assert_eq!(env.payload_kind, *kind, "kind {i}: payload_kind mismatch");
             assert_eq!(env.payload, body, "kind {i}: body mismatch");
-            // First byte MUST NOT be a legacy discriminator (0xC3..0xCB).
-            // Borsh serialization of `NodeEnvelope` is dense — the first
-            // byte is the borsh length-prefix of the envelope_id field,
-            // never a 0xC3-0xCB discriminant.
-            let first = wire[0];
-            assert!(
-                !(0xC3..=0xCB).contains(&first),
-                "kind {i}: first byte {first:#04X} is a legacy discriminator"
-            );
+            // RFC-0981 D12: the envelope_id (computed over a CSPRNG nonce)
+            // now determines the first byte, so it can land anywhere in
+            // 0x00..=0xFF including the legacy range. Classification must
+            // therefore still report New because it tries the strict borsh
+            // decode before the legacy discriminator heuristic.
+            match classify_envelope(&wire) {
+                Ok(EnvelopeForm::New(_)) => {}
+                other => panic!("kind {i}: a borsh NodeEnvelope must classify New, got {other:?}"),
+            }
         }
+    }
+
+    /// TV-0981-19 — two gossip emissions in one second with identical state
+    /// carry distinct CSPRNG-derived nonces, not `blake3(payload_body)`.
+    #[test]
+    fn tv_0981_19_two_gossip_emissions_in_one_second_have_distinct_nonces() {
+        let k = sample_identity();
+        let now = 1_735_689_600_000u64;
+        let body = b"{\"capacities\":[]}".to_vec();
+        let first = build_node_envelope(
+            &k,
+            &NetworkId([0xab; 32]),
+            octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+            body.clone(),
+            60,
+            now,
+        )
+        .unwrap();
+        let second = build_node_envelope(
+            &k,
+            &NetworkId([0xab; 32]),
+            octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+            body.clone(),
+            60,
+            now,
+        )
+        .unwrap();
+        assert_ne!(
+            first.nonce, second.nonce,
+            "D12: nonce must not be content-derived (identical body+timestamp)"
+        );
+        let payload_hash = blake3::hash(&body);
+        let mut old_nonce = [0u8; 32];
+        old_nonce.copy_from_slice(payload_hash.as_bytes());
+        assert_ne!(
+            first.nonce, old_nonce,
+            "D12: nonce must not equal the old blake3(payload_body) derivation"
+        );
     }
 }

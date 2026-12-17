@@ -21,6 +21,12 @@ pub use octo_protocol::node::derive_network_key;
 
 use std::sync::{Arc, Mutex};
 
+use octo_protocol::dispatch::{DispatcherConfig, ReferenceDispatcher, ValidationCache};
+use octo_protocol::payload_kind::{
+    PayloadKindId, CAPABILITY_ANNOUNCE, IDENTITY_ANNOUNCE, QUOTA_CAPACITY_GOSSIP,
+    QUOTA_CAPACITY_REQUEST, QUOTA_FORWARD_REJECT, QUOTA_FORWARD_REQUEST, QUOTA_FORWARD_RESPONSE,
+    QUOTA_ROUTER_ANNOUNCE, QUOTA_ROUTER_WITHDRAW, REPUTATION_ANNOUNCE, WALLET_ANNOUNCE,
+};
 use octo_protocol::recipient::RecipientRef;
 use octo_time::wall::WallClock;
 use octo_transport::node_transport::NodeTransport;
@@ -50,6 +56,50 @@ pub const DISC_CAPACITY_GOSSIP: u8 = 0xC6;
 pub const DISC_CAPACITY_REQUEST: u8 = 0xC7;
 pub const DISC_ROUTER_ANNOUNCE: u8 = 0xCA;
 pub const DISC_ROUTER_WITHDRAW: u8 = 0xCB;
+
+/// The eleven payload kinds the router's `New` branch dispatches (RFC-0981
+/// D3 and D11).
+///
+/// This is the construction-supplied `authorization_signature_only_kinds` and
+/// `served_kinds` the router's `ReferenceDispatcher` is built with. It is a
+/// router-owned constant — D3's set MUST NOT be built into `octo-protocol` and
+/// MUST NOT be populated from `ROUTER_SERVED_PAYLOAD_KINDS`, which is the
+/// three-kind advertise list rather than the dispatch table.
+pub(crate) const ROUTER_DISPATCHED_PAYLOAD_KINDS: [PayloadKindId; 11] = [
+    QUOTA_FORWARD_REQUEST,
+    QUOTA_FORWARD_RESPONSE,
+    QUOTA_FORWARD_REJECT,
+    QUOTA_CAPACITY_GOSSIP,
+    QUOTA_CAPACITY_REQUEST,
+    QUOTA_ROUTER_ANNOUNCE,
+    WALLET_ANNOUNCE,
+    IDENTITY_ANNOUNCE,
+    REPUTATION_ANNOUNCE,
+    CAPABILITY_ANNOUNCE,
+    QUOTA_ROUTER_WITHDRAW,
+];
+
+/// TTL ceiling the router's dispatcher enforces on inbound frames.
+const ROUTER_DISPATCHER_MAX_TTL_SECS: u64 = 3600;
+
+/// Derive a persistent router identity key seed from the configured node id
+/// and network id (RFC-0981 D4b).
+///
+/// The builder used to draw a fresh `identity_key` from `rand::thread_rng()`
+/// inside `build`, so every restart presented a new node id and D4 would
+/// refuse the node's own announces. When no explicit
+/// [`QuotaRouterNodeBuilder::identity_key`] is supplied, the seed is derived
+/// deterministically from the configured node id and network id: the same
+/// configuration on a restarted process yields the same signing key and the
+/// same derived node id (TV-0981-13). The derived public key replaces
+/// `config.node_id`; an operator-supplied `node_id` is the seed, not the id.
+fn derive_identity_key_from_seed(seed: &RouterNodeId, network_id: &NetworkId) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"OCTO_ROUTER_PERSISTENT_IDENTITY_KEY_V1");
+    hasher.update(&seed.0);
+    hasher.update(&network_id.0);
+    *hasher.finalize().as_bytes()
+}
 
 /// TTL (seconds) applied to outbound announce envelopes.
 ///
@@ -187,8 +237,15 @@ pub struct QuotaRouterNode {
     pub peer_cache: Mutex<PeerCache>,
     pub(crate) pending: PendingRequests,
     pub identity_key: [u8; 32],
+    /// The admission dispatcher the `New` branch consults before any handler
+    /// (RFC-0981 Rule D11). It owns the replay cache, the wall clock and the
+    /// `DispatcherConfig` carrying the router's own node id, its dispatched
+    /// kinds, and D3's signature-only kind set.
+    pub dispatcher: ReferenceDispatcher,
     #[allow(dead_code)]
     primary_provider: Arc<dyn LocalProvider>,
+    /// Two node-scoped buckets (RFC-0981 D9a): inbound spend and outbound
+    /// `route()`. See [`ratelimit::RateLimiter`].
     pub rate_limiter: std::sync::Mutex<ratelimit::RateLimiter>,
     pub metrics: Option<metrics::QuotaRouterMetrics>,
     /// Live count of in-flight remote forwards. Incremented when a
@@ -416,6 +473,15 @@ impl PeerCache {
                     .contains_key(node_id)
                     .then(|| octo_protocol::node::canonical_did_from_key(node_id.as_bytes()))
             })
+    }
+
+    /// The trust level currently held for `node_id`, if it is cached.
+    #[must_use]
+    pub fn trust_level(&self, node_id: &RouterNodeId) -> Option<PeerTrust> {
+        self.direct
+            .get(node_id)
+            .map(|p| p.trust_level.clone())
+            .or_else(|| self.discovered.get(node_id).map(|p| p.trust_level.clone()))
     }
 
     /// The payload kinds a cached peer announced it serves.
@@ -808,12 +874,10 @@ impl QuotaRouterNode {
             monotonic_now(),
             self.config.forwarding.forward_timeout.as_secs(),
         );
-        if !self
-            .rate_limiter
-            .lock()
-            .unwrap()
-            .check_consumer(&context.consumer_id)
-        {
+        // D9a: this is the outbound route() limiter, a separate node-scoped
+        // bucket from the inbound spend bucket so an inbound flood cannot
+        // rate-limit the node's own local forwarding.
+        if !self.rate_limiter.lock().unwrap().check_outbound() {
             if let Some(m) = &self.metrics {
                 m.record_outcome("rate_limited");
             }
@@ -1146,6 +1210,11 @@ pub struct QuotaRouterNodeBuilder {
     /// this transport during build, so the caller does not need to
     /// swap transports post-build.
     transport_override: Option<Arc<NodeTransport>>,
+    /// Persistent identity key seed (RFC-0981 D4b). When absent the builder
+    /// derives a deterministic, persistent seed from the configured `node_id`
+    /// and `network_id` rather than drawing a fresh key from `thread_rng` per
+    /// process.
+    identity_key: Option<[u8; 32]>,
 }
 
 impl Default for QuotaRouterNodeBuilder {
@@ -1161,6 +1230,7 @@ impl Default for QuotaRouterNodeBuilder {
             gossip_interval: std::time::Duration::from_secs(10),
             primary_provider_override: None,
             transport_override: None,
+            identity_key: None,
         }
     }
 }
@@ -1205,6 +1275,20 @@ impl QuotaRouterNodeBuilder {
         self
     }
 
+    /// Supply the router's persistent 32-byte Ed25519 identity key seed
+    /// (RFC-0981 D4b).
+    ///
+    /// The node id is **derived** from this key (the public key bytes) and
+    /// replaces the operator-supplied `node_id` value. When this is not
+    /// supplied the builder derives a deterministic persistent seed from
+    /// `node_id` and `network_id`, so a restart with the same configuration
+    /// presents the same derived node id (TV-0981-13) and no process draws a
+    /// fresh key from `thread_rng`.
+    pub fn identity_key(mut self, key: [u8; 32]) -> Self {
+        self.identity_key = Some(key);
+        self
+    }
+
     /// Inject a custom `LocalProvider` (e.g. `MockLocalProvider`) for
     /// tests. Replaces the default `HttpLocalProvider` that the builder
     /// would otherwise construct from `providers[0]`. The override is
@@ -1227,7 +1311,15 @@ impl QuotaRouterNodeBuilder {
     }
 
     pub fn build(self) -> Result<Arc<QuotaRouterNode>, RouterNodeError> {
-        let node_id = self.node_id.ok_or(RouterNodeError::MissingNodeId)?;
+        // RFC-0981 D4b: the node id is derived from the persistent signing
+        // key, not operator-supplied. `node_id` supplies the deterministic
+        // seed when no explicit persistent identity key was given; the
+        // derived public key becomes `config.node_id`.
+        let configured_node_id = match (self.node_id, self.identity_key) {
+            (None, None) => return Err(RouterNodeError::MissingNodeId),
+            (Some(id), _) => Some(id),
+            (None, Some(_)) => None,
+        };
         let network_id = self.network_id.ok_or(RouterNodeError::MissingNetworkId)?;
         if self.providers.is_empty() {
             return Err(RouterNodeError::NoProviders);
@@ -1249,9 +1341,32 @@ impl QuotaRouterNodeBuilder {
             }
         };
 
-        let mut identity_key = [0u8; 32];
-        use rand::RngCore;
-        rand::thread_rng().fill_bytes(&mut identity_key);
+        let identity_key = match self.identity_key {
+            Some(key) => key,
+            None => derive_identity_key_from_seed(
+                &configured_node_id.expect("checked: node_id or identity_key present"),
+                &network_id,
+            ),
+        };
+        let derived_node_id = RouterNodeId(
+            ed25519_dalek::SigningKey::from_bytes(&identity_key)
+                .verifying_key()
+                .to_bytes(),
+        );
+
+        // RFC-0981 D11: the router's admission dispatcher. Its construction
+        // supplies the router's own node id, the eleven dispatched kinds as
+        // served kinds, and those same eleven kinds as D3's signature-only set.
+        let dispatcher = ReferenceDispatcher::new(
+            ValidationCache::new(),
+            Box::new(octo_time::wall::SystemClock),
+            DispatcherConfig {
+                max_ttl_secs: ROUTER_DISPATCHER_MAX_TTL_SECS,
+                served_kinds: ROUTER_DISPATCHED_PAYLOAD_KINDS.to_vec(),
+                authorization_signature_only_kinds: ROUTER_DISPATCHED_PAYLOAD_KINDS.to_vec(),
+                node_id: Some(derived_node_id.0),
+            },
+        );
 
         let primary_provider: Arc<dyn LocalProvider> = match self.primary_provider_override {
             Some(p) => p,
@@ -1285,7 +1400,7 @@ impl QuotaRouterNodeBuilder {
             ));
             QuotaRouterNode {
                 config: RouterNodeConfig {
-                    node_id,
+                    node_id: derived_node_id,
                     network_id,
                     network_secret,
                     providers: self.providers,
@@ -1300,6 +1415,7 @@ impl QuotaRouterNodeBuilder {
                 peer_cache: Mutex::new(PeerCache::new()),
                 pending: PendingRequests::new(),
                 identity_key,
+                dispatcher,
                 primary_provider: primary_provider.clone(),
                 rate_limiter: std::sync::Mutex::new(ratelimit::RateLimiter::new(100, 500)),
                 metrics: Some(metrics::QuotaRouterMetrics::new()),
@@ -1471,8 +1587,72 @@ mod tests {
             .build();
         assert!(node.is_ok());
         let node = node.unwrap();
-        assert_eq!(node.config.node_id, RouterNodeId([1u8; 32]));
+        // RFC-0981 D4b: the node id is derived from the persistent signing key.
+        let derived = RouterNodeId(
+            ed25519_dalek::SigningKey::from_bytes(&node.identity_key)
+                .verifying_key()
+                .to_bytes(),
+        );
+        assert_eq!(node.config.node_id, derived);
         assert_eq!(*node.state.lock().unwrap(), RouterNodeLifecycle::Init);
+    }
+
+    /// TV-0981-13 — a restarted router with the same configuration presents
+    /// the same derived node id and identity key (RFC-0981 D4b).
+    #[test]
+    fn tv_0981_13_a_restarted_router_presents_the_same_derived_node_id() {
+        let build = || {
+            QuotaRouterNode::builder()
+                .node_id(RouterNodeId([1u8; 32]))
+                .network_id(NetworkId([2u8; 32]))
+                .network_secret([9u8; 32])
+                .provider(ProviderConfig {
+                    name: "openai".into(),
+                    endpoint: "https://api.openai.com".into(),
+                    auth: ProviderAuth::ApiKey("test".into()),
+                    models: vec!["gpt-4o".into()],
+                })
+                .build()
+                .unwrap()
+        };
+        let first = build();
+        let restarted = build();
+        assert_eq!(
+            first.config.node_id, restarted.config.node_id,
+            "a restarted router must present the same derived node id"
+        );
+        assert_eq!(
+            first.identity_key, restarted.identity_key,
+            "the signing key is persistent, not redrawn per process"
+        );
+        assert_ne!(
+            first.config.node_id,
+            RouterNodeId([1u8; 32]),
+            "D4b: config.node_id is derived from the signing key, not the seed"
+        );
+
+        // An explicit persistent identity key also derives its own node id.
+        let explicit_key = [0x5au8; 32];
+        let explicit = QuotaRouterNode::builder()
+            .identity_key(explicit_key)
+            .network_id(NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
+            .provider(ProviderConfig {
+                name: "openai".into(),
+                endpoint: "https://api.openai.com".into(),
+                auth: ProviderAuth::ApiKey("test".into()),
+                models: vec!["gpt-4o".into()],
+            })
+            .build()
+            .unwrap();
+        assert_eq!(
+            explicit.config.node_id,
+            RouterNodeId(
+                ed25519_dalek::SigningKey::from_bytes(&explicit_key)
+                    .verifying_key()
+                    .to_bytes()
+            )
+        );
     }
 
     #[test]
@@ -2040,7 +2220,7 @@ mod tests {
             .unwrap()
             .add_direct(RouterNodeId([3u8; 32]), vec![]);
         let gossip = node.build_capacity_gossip();
-        assert_eq!(gossip.sender_id, RouterNodeId([1u8; 32]));
+        assert_eq!(gossip.sender_id, node.config.node_id);
         assert!(gossip.known_peers.contains(&RouterNodeId([3u8; 32])));
     }
 

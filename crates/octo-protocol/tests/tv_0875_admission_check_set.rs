@@ -198,6 +198,8 @@ fn tv_0875_5_admit_refuses_an_unserved_payload_kind() {
             max_ttl_secs: 3600,
             served_kinds: vec![WALLET_MINT_CAPABILITY],
             node_id: Some(LOCAL_NODE_ID),
+            // RFC-0981 D3: supplied at construction; empty keeps G5.10.
+            authorization_signature_only_kinds: Vec::new(),
         },
     );
     let err = wallet_only.admit(&env).expect_err("unserved kind");

@@ -18,7 +18,7 @@ related:
 
 ## Status
 
-Accepted (v1.12.0)
+Accepted (v2.2.0)
 
 ## Authors
 

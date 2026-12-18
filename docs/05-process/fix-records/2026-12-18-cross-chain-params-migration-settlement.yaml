@@ -1,0 +1,410 @@
+id: 2026-12-18-cross-chain-params-migration-settlement
+kind: mechanism
+object: RFC-0985 v0.6.0 §C1.4.2 settles cross-chain params migration as an amendment
+  to the destination chain, not a protocol operation, with no migration payload, write
+  path or source-chain authority; the store and executor tests exercise the destination-amendment
+  path and its refusals.
+acceptance: There is no cross-chain params migration payload, write path or source-chain
+  authority. Moving configuration values from one chain to another is an ordinary
+  amendment to the destination through RFC-0985 §C2 amend_params and §C5 executor.
+  The destination's genesis-fixed authority and governance model, destination-named
+  proposal, destination-context proof, epoch boundary, pending-amendment conflict
+  rules, UnconfiguredChain refusal for a destination with no genesis, and per-chain
+  isolation govern the migration. Tests cover the store success path, the executor
+  end-to-end path, each refusal, and that the source and a third chain stay unchanged.
+  The deferred mission is archived closed and Future Work is resolved.
+acceptance_test: Ran cargo fmt --all; cargo test -p octo-ident --lib chain (74 passed);
+  cargo test -p octo-governance --lib executor (12 passed); cargo clippy -p octo-ident
+  -p octo-governance --all-targets --all-features -- -D warnings; then prettier on
+  the changed Markdown, the document gates, and fix-protocol.py check, verify-quotes
+  and self-test.
+documents:
+- rfcs/accepted/networking/0985-the-configuration-carrier.md
+- missions/archived/completed/0985-cross-chain-params-migration.md
+cases:
+- id: destination-amendment-carries-migrated-params
+  trigger: an approved destination proposal carries the source chain's params body
+    and the destination's authority proof
+  rule: amend_params on the destination chain accepts it and schedules the destination's
+    pending amendment while active params stay unchanged until the boundary
+  scope: RFC-0985 §C1.4.2, §C2, §C3 and crates/octo-ident/src/chain_config.rs
+  symbols:
+  - symbol: cross-chain migration rule
+    kind: predicate
+    resolves_to: decision
+    resolution: moving configuration values between chains is an ordinary amendment
+      to the destination through the carrier's write path, with no protocol migration
+      operation
+    authority: rfcs/accepted/networking/0985-the-configuration-carrier.md
+    authority_quote: There is no migration payload, no migration write path, and no
+      source-chain authority over a destination chain.
+  - symbol: destination amendment test
+    kind: construction
+    resolves_to: value
+    resolution: the migrated params are scheduled on the destination and the source
+      and third chains keep their active params
+    authority: crates/octo-ident/src/chain_config.rs
+    authority_quote: The stored configuration for `chain` without advancing the boundary.
+- id: executor-executes-destination-migration
+  trigger: an Approved destination proposal carrying the source chain's params is
+    executed through GovernanceProposalExecutor
+  rule: the ChainParamsApplier calls amend_params on the destination ChainId, queues
+    at epoch plus the destination delay, transitions Approved to Executed, and leaves
+    the source untouched
+  scope: RFC-0985 §C1.4.2, §C5 and crates/octo-governance/src/executor.rs
+  symbols:
+  - symbol: destination proposal location
+    kind: predicate
+    resolves_to: decision
+    resolution: the proposal lives on the destination and carries the source chain's
+      params as its canonical body
+    authority: crates/octo-governance/src/executor.rs
+    authority_quote: The proposal lives on the destination and carries the source
+      chain's
+  - symbol: executor calls destination amendment
+    kind: construction
+    resolves_to: value
+    resolution: the applier schedules the pending entry at proposed epoch 10 plus
+      delay 3 and returns applies_at_epoch 13
+    authority: crates/octo-governance/src/executor.rs
+    authority_quote: the applier schedules the amendment at the earliest permitted
+      boundary
+- id: source-authority-refused
+  trigger: the source chain's amendment authority signs the migration at the destination
+  rule: the destination requires its own genesis-fixed authority DID and governance
+    model; the source authority is refused InvalidAuthority
+  scope: RFC-0985 §C1.4.2 authority row, §C2.1 and chain_config.rs
+  symbols:
+  - symbol: source authority comment
+    kind: predicate
+    resolves_to: decision
+    resolution: the source chain's authority is not the destination's authority and
+      the write refuses it
+    authority: crates/octo-ident/src/chain_config.rs
+    authority_quote: The source chain's authority is not the destination's authority.
+- id: source-context-proof-refused
+  trigger: the migration carries a proof made over the source chain's amendment context
+  rule: the destination verifies over its own amendment context and refuses a source-context
+    proof ProofRejected
+  scope: RFC-0985 §C1.4.2 proof context row and §C2.5
+  symbols:
+  - symbol: proof context requirement
+    kind: predicate
+    resolves_to: decision
+    resolution: the proof is over the destination's amendment context and a source-context
+      proof is refused ProofRejected
+    authority: rfcs/accepted/networking/0985-the-configuration-carrier.md
+    authority_quote: the root-key proof is over the destination's `amendment_context(destination,
+      proposal_id, params)`
+- id: source-named-proposal-refused
+  trigger: a stored proposal names the source chain while the amendment targets the
+    destination
+  rule: the destination refuses the proposal ChainMismatch before deriving its pending
+    entry
+  scope: RFC-0985 §C1.4.2 provenance row and §C2.2.1
+  symbols:
+  - symbol: provenance requirement
+    kind: predicate
+    resolves_to: decision
+    resolution: the proposal's chain_id names the destination and a proposal naming
+      another chain is refused ChainMismatch
+    authority: rfcs/accepted/networking/0985-the-configuration-carrier.md
+    authority_quote: a proposal naming another chain is refused `ChainMismatch`
+- id: unconfigured-destination-refused
+  trigger: the migration targets a chain with no genesis record
+  rule: the destination refuses UnconfiguredChain at the store and the executor even
+    when the source chain is configured
+  scope: RFC-0985 §C1.4.2 absent destination row, §C11.1 and both tests
+  symbols:
+  - symbol: unconfigured destination rule
+    kind: predicate
+    resolves_to: decision
+    resolution: a destination with no genesis refuses UnconfiguredChain even when
+      the source is configured
+    authority: rfcs/accepted/networking/0985-the-configuration-carrier.md
+    authority_quote: a destination with no genesis record refuses `UnconfiguredChain`
+      (§C11.1), even when the source chain is configured
+  - symbol: executor unconfigured test comment
+    kind: predicate
+    resolves_to: decision
+    resolution: the executor refuses before the write and leaves the proposal Approved
+    authority: crates/octo-governance/src/executor.rs
+    authority_quote: A destination chain with no genesis record refuses before the
+      write.
+- id: early-boundary-refused
+  trigger: the migration requests applies_at_epoch earlier than proposed_at_epoch
+    plus the destination delay
+  rule: the destination refuses DelayNotElapsed with earliest 13 for a requested boundary
+    12
+  scope: RFC-0985 §C1.4.2 epoch boundary row and §C3.1
+  symbols:
+  - symbol: epoch boundary requirement
+    kind: predicate
+    resolves_to: decision
+    resolution: the destination's active amendment_delay_epochs and applies_at_epoch
+      set the earliest boundary
+    authority: rfcs/accepted/networking/0985-the-configuration-carrier.md
+    authority_quote: the destination's active `amendment_delay_epochs` and its `applies_at_epoch`
+- id: destination-epoch-conflict-refused
+  trigger: a second migration targets the same applies_at_epoch at the destination
+  rule: the destination's pending list refuses AmendmentConflict for the duplicate
+    epoch
+  scope: RFC-0985 §C1.4.2 conflict row and §C3.2
+  symbols:
+  - symbol: conflict rule
+    kind: predicate
+    resolves_to: decision
+    resolution: at most one pending entry per applies_at_epoch and at most two overall,
+      a second refused AmendmentConflict
+    authority: rfcs/accepted/networking/0985-the-configuration-carrier.md
+    authority_quote: 'the destination''s pending list: at most two entries and one
+      per `applies_at_epoch`, a second refused `AmendmentConflict`'
+- id: third-chain-isolation
+  trigger: a migration between source and destination resolves the destination boundary
+  rule: the source chain and a third chain keep their active params and pending lists
+    through the destination's amendment and boundary resolution
+  scope: RFC-0985 §C1.4.2 isolation row and §C1.4.1
+  symbols:
+  - symbol: isolation rule
+    kind: predicate
+    resolves_to: decision
+    resolution: the write reads and mutates only the destination's ChainId-keyed state;
+      source and every third chain are unchanged
+    authority: rfcs/accepted/networking/0985-the-configuration-carrier.md
+    authority_quote: the write reads and mutates only the destination's `ChainId`-keyed
+      state (§C1.4.1); the source chain and every third chain are unchanged
+closure:
+  universe: Every file this fix changes in the working tree, the renamed mission's
+    old and new paths, the new fix record, and the anchor baseline refreshed after
+    the RFC-0985 edit shifted a counted line.
+  derivation: Listed every path in git status --short after git add -A and confirmed
+    each is the RFC amendment, a code test, the amended or shifted baseline, the mission
+    rename, or the record itself.
+  result: Five swept members (one executor test file, one chain-config test file,
+    the amended RFC-0985, the archived mission, and the refreshed anchor baseline);
+    the fix record and the deleted old mission path are non-members.
+  members:
+  - crates/octo-governance/src/executor.rs
+  - crates/octo-ident/src/chain_config.rs
+  - missions/archived/completed/0985-cross-chain-params-migration.md
+  - rfcs/accepted/networking/0985-the-configuration-carrier.md
+  - scripts/lint-rfc-anchors-baseline.txt
+  count: 5
+  derivation_output:
+  - crates/octo-governance/src/executor.rs
+  - crates/octo-ident/src/chain_config.rs
+  - docs/05-process/fix-records/2026-12-18-cross-chain-params-migration-settlement.yaml
+  - missions/archived/completed/0985-cross-chain-params-migration.md
+  - missions/deferred/0985-cross-chain-params-migration.md
+  - rfcs/accepted/networking/0985-the-configuration-carrier.md
+  - scripts/lint-rfc-anchors-baseline.txt
+  non_members:
+  - location: docs/05-process/fix-records/2026-12-18-cross-chain-params-migration-settlement.yaml
+    reason: The fix record itself, created by this change and not a site the fix corrects.
+  - location: missions/deferred/0985-cross-chain-params-migration.md
+    reason: The old path of the renamed mission; the content is the archived completed
+      member.
+  layers_note: The change amends a Layer B RFC (RFC-0985) and adds tests in Layer
+    B (octo-ident) and Layer B-adjacent governance (octo-governance). No new write
+    path, dependency edge or layer is added.
+claims:
+- claim: RFC-0985 §C1.4.2 states there is no migration payload, write path or source-chain
+    authority and that migration is an amendment to the destination chain.
+  document: rfcs/accepted/networking/0985-the-configuration-carrier.md
+  authority: crates/octo-ident/src/chain_config.rs
+  document_quote: There is no migration payload, no migration write path, and no source-chain
+    authority over a destination chain.
+  authority_quote: The source chain's authority is not the destination's authority.
+  measurement: Read §C1.4.2 and ran the store test asserting InvalidAuthority for
+    the source authority DID.
+- claim: The store refuses every named migration refusal and schedules the migrated
+    params on the destination while source and third chains stay unchanged.
+  document: rfcs/accepted/networking/0985-the-configuration-carrier.md
+  authority: crates/octo-ident/src/chain_config.rs
+  document_quote: a destination with no genesis record refuses `UnconfiguredChain`
+    (§C11.1), even when the source chain is configured
+  authority_quote: The source chain's authority is not the destination's authority.
+  measurement: 'Ran cargo test -p octo-ident --lib chain: 74 passed including cross_chain_migration_is_an_amendment_to_the_destination.'
+- claim: The executor executes the destination amendment end to end and refuses an
+    unconfigured destination without transitioning the proposal.
+  document: rfcs/accepted/networking/0985-the-configuration-carrier.md
+  authority: crates/octo-governance/src/executor.rs
+  document_quote: or the §C5 executor calling it — on the destination `ChainId`
+  authority_quote: The proposal lives on the destination and carries the source chain's
+  measurement: 'Ran cargo test -p octo-governance --lib executor: 12 passed including
+    cross_chain_params_migration_routes_through_destination_executor.'
+falsification:
+- case: destination-amendment-carries-migrated-params
+  check: the destination schedules the migrated params and keeps active params until
+    the boundary
+  witness: cross_chain_migration_is_an_amendment_to_the_destination calls amend_params
+    on the destination with the source params
+  outcome: Removing the destination lookup or writing to the source chain would fail
+    the destination pending assertion or mutate the source
+- case: source-authority-refused
+  check: the source authority DID is refused at destination
+  witness: the store test sets the authorization's authority_did to the source authority
+    and asserts InvalidAuthority
+  outcome: Consulting the source authority would accept the write and the InvalidAuthority
+    assertion would fail
+- case: source-context-proof-refused
+  check: a proof over the source chain context is refused at destination
+  witness: the store test builds authorization over amendment_context(source, ...)
+    and asserts ProofRejected at destination
+  outcome: Removing chain_id from the amendment context would let the proof verify
+    and the refusal assertion would fail
+- case: unconfigured-destination-refused
+  check: an unconfigured destination refuses before any write
+  witness: the store test amends partner-othernet and the executor test executes against
+    cipherocto-unconfigured; both assert UnconfiguredChain and Approved state remains
+  outcome: Defaulting an unconfigured chain would admit the write and remove the refusal
+- case: early-boundary-refused
+  check: a boundary earlier than the destination delay refuses
+  witness: the store test requests epoch 12 against destination delay 3 from epoch
+    10 and asserts DelayNotElapsed
+  outcome: Dropping the delay check would schedule the amendment at 12 and fail the
+    assertion
+- case: destination-epoch-conflict-refused
+  check: a second destination amendment at the same epoch conflicts
+  witness: the store test repeats the epoch 13 amendment and asserts AmendmentConflict
+  outcome: Allowing a duplicate pending epoch would change the boundary outcome and
+    fail the assertion
+- case: third-chain-isolation
+  check: source and third chains keep their params and pending lists
+  witness: the store test binds three chains and asserts the source and partner-mainnet
+    are unchanged after the destination amendment and boundary resolution
+  outcome: A shared state map or cross-chain write would mutate the source or third
+    chain and fail the equality assertions
+defect_class: A future-work item that put a cross-chain configuration move out of
+  scope with no rule saying how it would be performed, leaving an implementer unable
+  to tell whether a migration needs a new payload, a source-chain authority, or an
+  ordinary destination amendment.
+class_sweep:
+- site: rfcs/accepted/networking/0985-the-configuration-carrier.md §Future Work and
+    §C1.4.2
+  method: Read the settled Future Work item and the new subsection, then grepped the
+    RFC for other cross-chain migration claims
+  finding: Future Work records the settlement and §C1.4.2 states the rule and refusal
+    table; no other bullet mentions cross-chain migration
+  class: cross-chain configuration move left unallocated
+  disposition: not_an_instance
+  disposition_note: The only remaining cross-chain statements are §C1.4.1 isolation
+    and §C1.4.2 migration rule, both live and consistent.
+- site: crates/octo-ident/src/chain_config.rs ChainConfigStore write surface
+  method: Searched the crate for any cross-chain write or second-chain parameter and
+    read amend_params
+  finding: amend_params takes one chain in the request and looks up only that chain;
+    no method takes two chains
+  class: cross-chain configuration move left unallocated
+  disposition: not_an_instance
+  disposition_note: The code has no cross-chain mutation, which is what §C1.4.2 requires;
+    tests exercise the destination-only path.
+- site: crates/octo-governance/src/executor.rs ChainParamsApplier
+  method: Read ChainParamsApplier::new and apply; searched for a migration payload
+    kind
+  finding: the applier holds one destination ChainId and calls amend_params on it;
+    no migration PayloadKind exists
+  class: cross-chain configuration move left unallocated
+  disposition: not_an_instance
+  disposition_note: The executor holds no cross-chain authority or migration dispatch;
+    the new executor test routes through the destination ChainParamsApplier.
+surface_added:
+- surface: RFC-0985 §C1.4.2 destination-amendment rule and refusal table
+  purpose: Settle how a configuration value moves between chains so no implementation
+    invents a migration payload or lets a source authority act on a destination.
+  kind: must
+  party: an implementation moving configuration values between chains
+  party_holds: the destination chain's ChainConfigStore state and the §C2 amendment
+    path
+  party_holds_object: RFC-0985 destination-amendment rule and Future Work
+  bypass_attempted: Tried to carry the source chain's authority and proof to the destination;
+    the destination's authority check refuses InvalidAuthority and the destination-context
+    proof check refuses ProofRejected, both asserted by tests.
+sweep_method: Read every changed path from git status, grepped RFC-0985 and the code
+  for other cross-chain migration mentions, added the store and executor tests, refreshed
+  the anchor baseline after RFC-0985 shifted a line, ran prettier, the document gates,
+  cargo fmt, targeted cargo tests and clippy on the two crates.
+objects_touched:
+- executor cross-chain migration test
+- store cross-chain migration test
+- archived cross-chain migration mission
+- RFC-0985 destination-amendment rule and Future Work
+- shifted RFC anchor baseline
+sweep:
+- site: crates/octo-governance/src/executor.rs
+  asserts: The destination executor executes the migrated params through ChainParamsApplier
+    at epoch plus delay, leaves the source untouched, and refuses an unconfigured
+    destination.
+  method: Added cross_chain_params_migration_routes_through_destination_executor and
+    ran cargo test -p octo-governance --lib executor.
+  object: executor cross-chain migration test
+  rule_subject: destination-chain migration through executor
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-ident/src/chain_config.rs
+  asserts: The store accepts the destination amendment with destination authority
+    and proof, and refuses source authority, source proof, source-named proposal,
+    unconfigured destination, early boundary and duplicate epoch while leaving source
+    and third chain unchanged.
+  method: Added cross_chain_migration_is_an_amendment_to_the_destination and ran cargo
+    test -p octo-ident --lib chain.
+  object: store cross-chain migration test
+  rule_subject: destination amendment refusals and isolation
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/0985-cross-chain-params-migration.md
+  asserts: The mission is archived Closed with checked acceptance boxes and names
+    RFC-0985 v0.6.0 §C1.4.2 and the two tests.
+  method: git mv from missions/deferred, rewrote Status, blocker history, what was
+    implemented and boxes; ran lint-mission-paths and lint_frontmatter.
+  object: archived cross-chain migration mission
+  rule_subject: mission closure bookkeeping
+  qualifiers_present: 'yes'
+  status: changed
+- site: rfcs/accepted/networking/0985-the-configuration-carrier.md
+  asserts: Version 0.6.0 adds §C1.4.2 and resolves the Future Work item as a destination-chain
+    amendment with no migration payload or write path.
+  method: Edited §C1.4.2, Future Work and the Version History; ran prettier and the
+    RFC gates.
+  object: RFC-0985 destination-amendment rule and Future Work
+  rule_subject: cross-chain migration rule
+  qualifiers_present: 'yes'
+  status: changed
+- site: scripts/lint-rfc-anchors-baseline.txt
+  asserts: The anchor baseline records the line-shifted pre-existing dangling references
+    in RFC-0985 with no stale entries.
+  method: Ran python3 scripts/lint-rfc-anchors.py --write-baseline after the RFC-0985
+    edit and reran the gate.
+  object: shifted RFC anchor baseline
+  rule_subject: anchor baseline refresh
+  qualifiers_present: 'yes'
+  status: changed
+conflicts_checked:
+- rule: No parallel write path or second executor authority exists; privileged effects
+    route through the authority-checked write path.
+  verdict: compatible
+  counterexample: Attempted to implement migration by adding a method that writes
+    both chains; the architecture and §C5.3 rule it out, so the settlement adds no
+    write path and only tests the existing destination path.
+- rule: A chain's configuration is keyed by ChainId and independent of every other
+    chain.
+  verdict: compatible
+  counterexample: Attempted to let the source chain's proposal satisfy the destination's
+    write; the destination refuses ChainMismatch and ProofRejected, and the tests
+    assert both refusals.
+- rule: Published Version History rows are historical records.
+  verdict: compatible
+  counterexample: Attempted to edit the older Future Work history in Version History
+    rows; instead added a v0.6.0 row and left older rows untouched.
+out_of_scope:
+- site: a migration payload kind or a cross-chain write API
+  reason: RFC-0985 §C1.4.2 deliberately defines none; moving configuration values
+    stays an ordinary amendment to the destination chain.
+divergence:
+  answer: 'no'
+  evidence: 'The migration has no separate encoding or operation: it is the existing
+    destination amendment with the migrated ChainParams encoded by the existing canonical
+    §C2.4 body, the existing authority check against the destination genesis, the
+    existing destination-context proof, and the existing epoch/conflict rules. Two
+    implementations holding the same destination genesis, proposal, proof and epoch
+    therefore accept or refuse the same migration and schedule the same boundary.'

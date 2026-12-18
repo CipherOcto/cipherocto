@@ -1163,4 +1163,128 @@ mod tests {
         assert_eq!(store.highest_resolved_epoch(&testnet), Some(1));
         assert_eq!(store.highest_resolved_epoch(&mainnet), Some(13));
     }
+
+    #[test]
+    fn cross_chain_migration_is_an_amendment_to_the_destination() {
+        install();
+        let store = ChainConfigStore::new();
+        let snap = snapshot();
+        let source = chain(crate::CIPHEROCTO_MAINNET);
+        let destination = chain(crate::CIPHEROCTO_TESTNET);
+        let third = chain("partner-mainnet");
+        let unconfigured = chain("partner-othernet");
+
+        // Source and destination have different genesis authorities; the whole
+        // source params value is what the destination amendment carries.
+        let mut g_source = genesis(crate::CIPHEROCTO_MAINNET);
+        g_source.amendment_authority = AmendmentAuthority {
+            authority_did: canonical_did_from_key(&sample_public_key(OTHER_SEED))
+                .as_str()
+                .to_string(),
+            governance_model: GovernanceModelId::DAO,
+        };
+        g_source.params.blocks_per_epoch = 42;
+        let g_destination = genesis(crate::CIPHEROCTO_TESTNET);
+        let g_third = genesis("partner-mainnet");
+        store.bind_genesis(g_source.clone(), &snap).unwrap();
+        store.bind_genesis(g_destination.clone(), &snap).unwrap();
+        store.bind_genesis(g_third.clone(), &snap).unwrap();
+
+        let migrated = g_source.params.clone();
+        let pid = [0x61; 32];
+        let p = payload(1);
+        let destination_record = RecordSource {
+            record: Some(approved_record(&destination, pid, &p)),
+        };
+        let auth = authorization_for(AUTHORITY_SEED, &destination, &pid, &migrated);
+
+        // The source chain's authority is not the destination's authority.
+        let mut source_auth = auth.clone();
+        source_auth.authority_did = g_source.amendment_authority.authority_did.clone();
+        let req = amendment(
+            &destination,
+            &pid,
+            &p,
+            migrated.clone(),
+            13,
+            &source_auth,
+            &snap,
+        );
+        assert_eq!(
+            store.amend_params(&destination_record, &req),
+            Err(ChainConfigError::InvalidAuthority)
+        );
+
+        // A proof over the source chain's context is refused at destination.
+        let source_ctx_auth = authorization_for(AUTHORITY_SEED, &source, &pid, &migrated);
+        let req = amendment(
+            &destination,
+            &pid,
+            &p,
+            migrated.clone(),
+            13,
+            &source_ctx_auth,
+            &snap,
+        );
+        assert_eq!(
+            store.amend_params(&destination_record, &req),
+            Err(ChainConfigError::ProofRejected)
+        );
+
+        // A proposal naming the source chain is refused at destination.
+        let source_named = RecordSource {
+            record: Some(approved_record(&source, pid, &p)),
+        };
+        let req = amendment(&destination, &pid, &p, migrated.clone(), 13, &auth, &snap);
+        assert_eq!(
+            store.amend_params(&source_named, &req),
+            Err(ChainConfigError::ChainMismatch)
+        );
+
+        // A destination with no genesis record refuses.
+        let req = amendment(&unconfigured, &pid, &p, migrated.clone(), 13, &auth, &snap);
+        assert_eq!(
+            store.amend_params(&destination_record, &req),
+            Err(ChainConfigError::UnconfiguredChain {
+                chain: unconfigured.clone()
+            })
+        );
+
+        // A boundary earlier than the destination's delay refuses.
+        let req = amendment(&destination, &pid, &p, migrated.clone(), 12, &auth, &snap);
+        assert_eq!(
+            store.amend_params(&destination_record, &req),
+            Err(ChainConfigError::DelayNotElapsed {
+                earliest: 13,
+                requested: 12
+            })
+        );
+
+        // Success: the destination schedules the migrated params; the source
+        // and the third chain are unchanged.
+        let req = amendment(&destination, &pid, &p, migrated.clone(), 13, &auth, &snap);
+        store.amend_params(&destination_record, &req).unwrap();
+        assert_eq!(store.config(&destination).unwrap().pending.len(), 1);
+        assert_eq!(
+            store.config(&destination).unwrap().active,
+            g_destination.params
+        );
+        assert_eq!(store.config(&source).unwrap().active, g_source.params);
+        assert!(store.config(&source).unwrap().pending.is_empty());
+        assert_eq!(store.config(&third).unwrap().active, g_third.params);
+        assert!(store.config(&third).unwrap().pending.is_empty());
+
+        // A second amendment for the same destination epoch conflicts.
+        let req = amendment(&destination, &pid, &p, migrated.clone(), 13, &auth, &snap);
+        assert_eq!(
+            store.amend_params(&destination_record, &req),
+            Err(ChainConfigError::AmendmentConflict { epoch: 13 })
+        );
+
+        // At the destination boundary only the destination changes.
+        let resolved = store.resolve_active(&destination, 13).unwrap();
+        assert_eq!(resolved.active, migrated);
+        assert_eq!(store.config(&source).unwrap().active, g_source.params);
+        assert_eq!(store.config(&third).unwrap().active, g_third.params);
+    }
 }

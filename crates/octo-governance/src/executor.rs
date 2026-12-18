@@ -1009,4 +1009,127 @@ mod tests {
             })
         ));
     }
+
+    #[test]
+    fn cross_chain_params_migration_routes_through_destination_executor() {
+        let destination = ChainId::new(octo_ident::CIPHEROCTO_TESTNET).unwrap();
+        let source = chain();
+        let source_genesis = ChainGenesis {
+            chain_id: source.clone(),
+            genesis_epoch: 1,
+            params: params(),
+            amendment_authority: AmendmentAuthority {
+                authority_did: authority(9).1,
+                governance_model: GovernanceModelId::DAO,
+            },
+        };
+        let mut destination_params = params();
+        destination_params.blocks_per_epoch = 20;
+        let destination_genesis = ChainGenesis {
+            chain_id: destination.clone(),
+            genesis_epoch: 1,
+            params: destination_params.clone(),
+            amendment_authority: AmendmentAuthority {
+                authority_did: authority(7).1,
+                governance_model: GovernanceModelId::DAO,
+            },
+        };
+        let store = Arc::new(ChainConfigStore::new());
+        store
+            .bind_genesis(source_genesis.clone(), &snapshot())
+            .unwrap();
+        store
+            .bind_genesis(destination_genesis.clone(), &snapshot())
+            .unwrap();
+
+        // The proposal lives on the destination and carries the source chain's
+        // params as its canonical body; its authorization is the destination's.
+        let migrated = source_genesis.params.clone();
+        let proposal_payload = ProposalPayload {
+            kind: PayloadKind::CHAIN_PARAMS,
+            body: octo_ident::encode_chain_params_dcs(&migrated),
+        };
+        let proposal = build_proposal(
+            destination.clone(),
+            proposal_payload.clone(),
+            ProposalState::Approved,
+            6_000,
+            5_000,
+            6_000,
+            0,
+        );
+        let proposal_store = Arc::new(InMemoryProposalStore::new());
+        proposal_store.insert(proposal.clone());
+        let proposals_trait: Arc<dyn ProposalStore> = proposal_store.clone();
+        let source_trait: Arc<dyn ProposalSource> =
+            Arc::new(ProposalStoreSource::new(proposals_trait.clone()));
+        let applier = ChainParamsApplier::new(
+            destination.clone(),
+            store.clone(),
+            source_trait,
+            authorization_for(&proposal, 7, &migrated),
+            snapshot(),
+        );
+        let registry = Arc::new(Registry::new());
+        registry.register(Arc::new(applier)).unwrap();
+        let executor = GovernanceProposalExecutor::new(proposals_trait, registry);
+
+        let applied = executor.execute(&proposal, &proposal_payload, 10).unwrap();
+        assert_eq!(applied.applies_at_epoch, 13);
+        assert_eq!(
+            proposal_store.get(&proposal.proposal_id).unwrap().state,
+            ProposalState::Executed
+        );
+        let config = store.config(&destination).unwrap();
+        assert_eq!(config.pending.len(), 1);
+        assert_eq!(config.pending[0].params, migrated);
+        assert_eq!(config.active, destination_params);
+        // The source chain is untouched by the destination's amendment.
+        assert_eq!(store.config(&source).unwrap().active, source_genesis.params);
+        assert!(store.config(&source).unwrap().pending.is_empty());
+
+        // A destination chain with no genesis record refuses before the write.
+        let unconfigured = ChainId::new("cipherocto-unconfigured").unwrap();
+        let missing_proposal = build_proposal(
+            unconfigured.clone(),
+            proposal_payload,
+            ProposalState::Approved,
+            6_000,
+            5_000,
+            6_000,
+            0,
+        );
+        let missing_store = Arc::new(InMemoryProposalStore::new());
+        missing_store.insert(missing_proposal.clone());
+        let missing_trait: Arc<dyn ProposalStore> = missing_store.clone();
+        let missing_source: Arc<dyn ProposalSource> =
+            Arc::new(ProposalStoreSource::new(missing_trait.clone()));
+        let missing_applier = ChainParamsApplier::new(
+            unconfigured.clone(),
+            store.clone(),
+            missing_source,
+            authorization_for(&missing_proposal, 7, &migrated),
+            snapshot(),
+        );
+        let missing_registry = Arc::new(Registry::new());
+        missing_registry
+            .register(Arc::new(missing_applier))
+            .unwrap();
+        let missing_executor = GovernanceProposalExecutor::new(missing_trait, missing_registry);
+        assert_eq!(
+            missing_executor
+                .execute(&missing_proposal, &missing_proposal.payload, 10)
+                .unwrap_err(),
+            ChainConfigError::UnconfiguredChain {
+                chain: unconfigured
+            }
+        );
+        assert_eq!(
+            missing_store
+                .get(&missing_proposal.proposal_id)
+                .unwrap()
+                .state,
+            ProposalState::Approved
+        );
+    }
 }

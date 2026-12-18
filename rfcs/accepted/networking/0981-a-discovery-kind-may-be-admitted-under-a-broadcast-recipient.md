@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-12-16), v0.16.
+Accepted (2026-12-16), v0.17.
 
 **This document was split in v0.13.** Rounds 1 through 10 reviewed a combined
 document whose central rule — admitting the router's served kinds under a
@@ -34,9 +34,19 @@ to an unguessable token, a smaller property, and does not compare origins.
 `the-trust-default-means-no-sender-is-ever-authenticated` is unsatisfiable as
 written: RFC-0875 states the check set does not deliver authentication, and
 without a key registry check 10 only requires `from_did` to name the signing
-key. This document does not claim it. **AC6** becomes reachable — D10 gives the
-legacy frame a disposition — but is not discharged, because D10 leaves the
-error mapping to the implementer.
+key. This document does not claim it. **AC6** is reachable and discharged — D10 gives the legacy frame a disposition
+(`TransportError::Unsupported` for a `Legacy`-classified frame) — and the
+implementation's TV-0981-17 test asserts the refusal of every legacy
+discriminator. The earlier statement that D10 "leaves the error mapping to the
+implementer" predates the landing.
+
+**The rules in this document are implemented in the tree (v0.17).** D3's
+construction-supplied `authorization_signature_only_kinds` set, D4a's
+`admit_with_signer`, D4/D5/D6's handler-level sender binding, D4b's persistent
+derived identity key, D9/D9a's inbound budget and two node-scoped buckets,
+D10's deleted legacy branch, D11's `admit_with_signer` call on the `New`
+branch, and D12's CSPRNG envelope nonce all landed. RFC-0982's rules remain
+blocked on the addressed-send carrier and are not implemented.
 
 **The round-1 to round-10 findings tables below are the review history of the
 combined document.** They reference rules that have since moved. They are
@@ -58,13 +68,14 @@ Path.
 
 ## Summary
 
-The quota router's inbound path does not run the RFC-0875 admission check set.
-`on_receive` decodes a `NodeEnvelope` and dispatches it by `payload_kind` with
-no call to `admit`, and the legacy discriminator branch reaches the same
+The quota router's inbound path did not run the RFC-0875 admission check set:
+`on_receive` decoded a `NodeEnvelope` and dispatched it by `payload_kind` with
+no call to `admit`, and the legacy discriminator branch reached the same
 handlers with no envelope id, no recipient and no authorization at all. **D11
-wires `admit` into the `New` branch and D10 deletes the legacy branch.** Three
-further gaps would remain reachable once the check set runs, and this document
-closes all three without depending on anything outside the tree.
+wires `admit` into the `New` branch and D10 deletes the legacy branch; both
+landed.** Three further gaps were reachable once the check set runs, and this
+document closes all three without depending on anything outside the tree; all
+three landed.
 
 1. **The authorization vector is not required to be a single signature.**
    `verify_all` derives a signer key per entry, so "the verified signing key" is
@@ -77,10 +88,10 @@ closes all three without depending on anything outside the tree.
    and then calls `add_direct` / `add_announced`, which set
    `PeerTrust::Verified`; `handle_router_withdraw` removes `withdraw.node_id` on
    a group HMAC alone. D4, D5 and D6 bind those ids to the signing key.
-3. **The envelope nonce is derived from the payload body.** Two emissions inside
-   one second with unchanged state produce identical nonces, and the second is
+3. **The envelope nonce was derived from the payload body.** Two emissions inside
+   one second with unchanged state produced identical nonces, and the second was
    refused `NonceReuse`. D12 requires a CSPRNG or a per-emission counter for
-   every kind the `New` branch dispatches.
+   every kind the `New` branch dispatches; it is implemented.
 
 D9 and D9a bound the work the receiver does, on state the receiver owns, because
 no authenticated sender identity exists at this layer to key a limit on.
@@ -94,11 +105,12 @@ no authenticated sender identity exists at this layer to key a limit on.
 RFC-0875's admission check set is what makes an inbound frame accountable: an
 envelope id that can be replayed, a recipient that is checked, a TTL, an
 authorization that is verified. The router's inbound path reaches it for neither
-form today: `on_receive` decodes a `NodeEnvelope` on the `New` branch and
-dispatches straight to a handler with no call to `admit`, and the legacy
-discriminator branch reaches the same handlers with no envelope id, no recipient
-and no authorization at all. D11 wires the `New` branch through `admit`; D10
-deletes the legacy branch. The legacy bypass is independent of the addressing
+form before D10 and D11 landed: `on_receive` decoded a `NodeEnvelope` on the
+`New` branch and dispatched straight to a handler with no call to `admit`, and
+the legacy discriminator branch reached the same handlers with no envelope id,
+no recipient and no authorization at all. D11 wired the `New` branch through
+`admit` (`admit_with_signer`); D10 deleted the legacy branch. The legacy bypass
+is independent of the addressing
 question RFC-0982 exists to answer, and it is the larger hole: a one-byte frame
 reaches `handle_forward_request` with no envelope id, no recipient and no
 authorization at all.
@@ -306,11 +318,14 @@ clones `req` — preserving `origin_node` as the **origin's** id — and re-sign
 with **its own** key. Binding it would refuse every relayed hop. It is governed
 by D5 instead.
 
-**D4b is unverified as satisfiable.** No persistent-key path exists in the router:
-the builder draws `identity_key` from `rand::thread_rng()` inside `build` and
-exposes no identity-key parameter. D4b depends on RFC-0979's operational key
-derivation; that dependency is recorded in §Dependencies and is why RFC-0979 is
-in the Requires list rather than Optional.
+**D4b is implemented.** Before it landed, the builder drew `identity_key` from
+`rand::thread_rng()` inside `build` and exposed no identity-key parameter, so no
+persistent-key path existed. The builder now accepts an explicit
+`QuotaRouterNodeBuilder::identity_key`, and when none is supplied derives a
+persistent key seed from the configured node id and network id; the derived
+public key replaces `config.node_id`. D4b's dependency on RFC-0979's operational
+key derivation is recorded in §Dependencies and is why RFC-0979 is in the
+Requires list rather than Optional.
 
 ### Rule D5 — an id learned from a payload is not an authenticated peer
 
@@ -324,8 +339,8 @@ in the Requires list rather than Optional.
 announce path; `try_add` — which `handle_capacity_gossip` uses for
 `known_peers` — inserts `PeerTrust::Untrusted`.** An earlier revision of this
 document cited `try_add` as setting `Verified`; that was wrong, and the rule is
-retargeted at the announce path, which is where a payload-asserted id does
-become `Verified` today.
+retargeted at the announce path, which was where a payload-asserted id became
+`Verified`. D4 now binds `announce.node_id` before it is recorded.
 
 ### Rule D6 — a withdraw may only withdraw its sender
 
@@ -371,23 +386,25 @@ reaches the handler consumes budget, so the budget bounds the handler's whole
 inbound surface rather than a kind subset.
 
 **Two buckets, because one bucket is a self-inflicted denial of service.**
-`QuotaRouterNode.rate_limiter` is a **single** field, charged outbound by
-`route()` and inbound by `handle_forward_request`. Re-keying both onto one
-node-scoped bucket means an inbound flood of forward requests returns
-`RateLimited` from the node's **own outbound** `route()` — a regression against
-today's per-`consumer_id` keying, and an attacker gains the ability to deny the
-node's local forwarding by sending it frames. Two node-scoped buckets preserve
-D9a's no-per-sender-keying property while removing that primitive. A node-scoped
-bucket needs no eviction policy, so D9a does not require one.
+Before D9a, `QuotaRouterNode.rate_limiter` was a **single** field, charged
+outbound by `route()` and inbound by `handle_forward_request`. Re-keying both
+onto one node-scoped bucket would make an inbound flood of forward requests
+return `RateLimited` from the node's **own outbound** `route()` — a regression
+against the earlier per-`consumer_id` keying, and an attacker would gain the
+ability to deny the node's local forwarding by sending it frames. D9a replaces
+it with two node-scoped buckets, an inbound spend bucket and a separate
+outbound `route()` limiter, preserving D9a's no-per-sender-keying property
+while removing that primitive. A node-scoped bucket needs no eviction policy,
+so D9a does not require one.
 
-**D9a must also re-key the limiter that already exists.** `handle_forward_request`
-charges `check_peer(&sender)` where `sender` is `RouterNodeId(ctx.sender_id)` —
+**D9a also re-keyed the limiter that already existed.** `handle_forward_request`
+charged `check_peer(&sender)` where `sender` is `RouterNodeId(ctx.sender_id)` —
 the same self-asserted material D9 forbids — and that call gates the real
-`provider.completion`. `check_consumer(&req.context.consumer_id)` is keyed on a
-sender-chosen payload field. **Both inbound call sites MUST be re-keyed onto the
-inbound node-scoped bucket, and `route()`'s own `check_consumer` MUST be re-keyed
-onto the separate outbound bucket**, and `ratelimit.rs` holds two never-evicted
-`BTreeMap`s — `consumer_buckets` and `peer_buckets` — both of which MUST go.
+`provider.completion`. `check_consumer(&req.context.consumer_id)` was keyed on a
+sender-chosen payload field. **Both inbound call sites are re-keyed onto the
+inbound node-scoped bucket, and `route()`'s own `check_consumer` onto the
+separate outbound bucket**; `ratelimit.rs`'s two never-evicted `BTreeMap`s —
+`consumer_buckets` and `peer_buckets` — are gone.
 
 **What that costs, stated rather than hidden.** A single shared global budget
 with no reservation lets a flooder convert the bound into a denial of the
@@ -396,11 +413,11 @@ attacker traffic cannot consume requires an authenticated per-peer key, which
 this layer does not have; it is recorded as future work, not asserted as a
 property.
 
-**D9a closes a measured hole, and only that.** The only bound on provider spend
-today is `check_consumer(&req.context.consumer_id)` — keyed on a **sender-chosen
-payload field** — and its bucket map is a `BTreeMap` that is **never evicted**.
-D9a requires a receiver-owned key and two bounded node-scoped buckets, replacing
-both never-evicted maps.
+**D9a closes a measured hole, and only that.** Before D9a the only bound on
+provider spend was `check_consumer(&req.context.consumer_id)` — keyed on a
+**sender-chosen payload field** — and its bucket map was a `BTreeMap` that was
+**never evicted**. D9a requires a receiver-owned key and two bounded node-scoped
+buckets, and replaces both never-evicted maps.
 
 **The discovery-kind reservation fence is not in this document.** It is RFC-0982's
 D9b, and it travels there because without RFC-0982's D1 no discovery frame ever
@@ -411,13 +428,16 @@ reaches the reservation block — `Broadcast` is refused before it.
 > **Rule D10.** A receiver MUST NOT dispatch **any** payload kind from the legacy
 > discriminator form. The legacy branch MUST be deleted.
 
-`on_receive`'s `EnvelopeForm::Legacy { disc, body }` branch routes **seven**
+`on_receive`'s `EnvelopeForm::Legacy { disc, body }` branch **routed seven**
 discriminators — `0xC3`, `0xC4`, `0xC5`, `0xC6`, `0xC7`, `0xCA`, `0xCB` — to the
 same handlers with **no envelope id, no recipient and no authorization**, and
-never reaches `admit`. Four of those are the forward request, response, reject
+never reached `admit`. Four of those were the forward request, response, reject
 and capacity request. An earlier revision of D10 refused "every discovery kind",
 which left four discriminators live and made D3 bypassable by a one-byte frame.
-`0xC8` and `0xC9` are not dispatched and fall to the default arm.
+`0xC8` and `0xC9` were not dispatched and fell to the default arm. **The branch
+is now deleted:** the only `EnvelopeForm::Legacy` arm in `on_receive` is a
+refusal with `TransportError::Unsupported`, and TV-0981-17 asserts that every
+legacy discriminator is refused.
 
 **D10 is valuable independently of any broadcast question.** It is what makes the
 check set apply to those seven kinds at all. It does not wait for RFC-0982.
@@ -435,16 +455,14 @@ amendment to RFC-0870, and it must be declared as one.
 classifier — by removing it. It does not discharge FW-0875-3, whose HMAC regime
 is untouched.
 
-**Two residual details D10 leaves to the implementer.** `classify_envelope`'s
-`Legacy` classification and `legacy_disc_to_payload_kind` are not themselves
-required to be deleted — only the dispatch branch is — and D10 does not say
-whether a Legacy-classified frame is refused `InvalidRecipient` or silently
-dropped. Note also that `on_receive` returns `TransportError`, while the
-§Error variants table names no variant for D10, so a mapping is required. **The
-gap is disclosed for D4, D6, D9, D10 and D11, not closed**: `on_receive`
-returns `Result<(), TransportError>`, and `TransportError` carries neither the
-`ProtocolError` variants D4 and D6 name nor a budget-exhausted variant for D9.
-Recorded as FW-0981-10.
+**Two residual details D10 left to the implementer, now decided.**
+`classify_envelope`'s `Legacy` classification and `legacy_disc_to_payload_kind`
+are not deleted — only the dispatch branch is — and the implementation refuses a
+Legacy-classified frame with `TransportError::Unsupported`. **The
+`TransportError` mapping gap is disclosed for D4, D6, D9 and D11, not closed**:
+`on_receive` returns `Result<(), TransportError>`, and `TransportError` carries
+neither the `ProtocolError` variants D4 and D6 name nor a budget-exhausted
+variant for D9. Recorded as FW-0981-10.
 
 ### Rule D11 — the `New` form reaches the check set
 
@@ -453,31 +471,30 @@ Recorded as FW-0981-10.
 > before dispatching to any handler, and MUST refuse a frame `admit` rejects
 > rather than passing its payload to a handler.
 
-**This rule is not satisfied by the router today: no committed path in
-`quota-router-core` runs the check set.**
-`on_receive`'s `New` branch borsh-decodes the envelope and matches on
-`envelope.payload_kind`, calling each handler directly; there is no `admit` call
-in `handler.rs`. The mission
-`the-quota-router-receive-path-authenticates-nothing` records the wiring as
-implemented in a working tree and preserved in a stash, not committed. **An
-earlier revision of this document said the `New` form reached `admit`; that was
-false, and this rule is what makes it true.** `admit` returns
-`Result<(), ProtocolError>` while `on_receive` returns `Result<(), TransportError>`,
-so the refusal mapping is the same gap disclosed for D10 and recorded as
-FW-0981-10.
+**D11 is implemented.** `on_receive`'s `New` branch borsh-decodes the envelope,
+calls `admit_with_signer` (D4a's signer-returning variant of `admit`), and
+refuses a frame the check set rejects before dispatching to any handler; each
+handler receives the `NodeEnvelope` and the `VerifiedSigner`. The earlier
+records that no committed path in `quota-router-core` ran the check set, that
+the wiring lived only in a stash, and that an earlier revision of this document
+wrongly said the `New` form reached `admit`, predate the landing. `admit`
+returns `Result<(), ProtocolError>` while `on_receive` returns
+`Result<(), TransportError>`, so the refusal mapping remains the gap disclosed
+for D10 and recorded as FW-0981-10.
 
 **What D11 does not do.** It does not decide the legacy form; D10 deletes that
 branch. It does not change `admit`'s check order; it calls the check set as
 RFC-0875 and RFC-0876 define it.
 
-**D11 adds state, and the tree holds none of it in `quota-router-core`.**
-`admit` is a method on `ReferenceDispatcher`, which owns the `ValidationCache`,
-a `WallClock` and a `DispatcherConfig`; `quota-router-core` contains no
-`ReferenceDispatcher` and `QuotaRouterNode` has no dispatcher field. Satisfying
-D11 therefore adds a `ReferenceDispatcher` field to `QuotaRouterNode`, its
-construction site, and the `admit` call on the `New` branch — recorded in
-§Data Structures, §Key Files and §Impact, and D11 is class B in §RFC-0008
-Execution Class Mapping.
+**D11 added state that `quota-router-core` did not hold.** `admit` is a method
+on `ReferenceDispatcher`, which owns the `ValidationCache`, a `WallClock` and a
+`DispatcherConfig`; before D11, `quota-router-core` contained no
+`ReferenceDispatcher` and `QuotaRouterNode` had no dispatcher field. D11 added a
+`ReferenceDispatcher` field to `QuotaRouterNode`, its construction site (which
+supplies the router's derived node id, its eleven served kinds and the same
+eleven as `authorization_signature_only_kinds`), and the `admit_with_signer`
+call on the `New` branch — recorded in §Data Structures, §Key Files and
+§Impact, and D11 is class B in §RFC-0008 Execution Class Mapping.
 
 ### Rule D12 — the envelope nonce is not content-derived
 
@@ -486,15 +503,17 @@ Execution Class Mapping.
 > MUST NOT derive it from the payload hash. A receiver MUST refuse a reused
 > `(from_did, nonce)` pair with `ProtocolError::NonceReuse`.
 
-**The current derivation collides.** `CapacityGossipPayload::timestamp` is
+**The old derivation collided.** `CapacityGossipPayload::timestamp` is
 `monotonic_now()`, which is `elapsed().as_secs()` — one-second, process-relative
 granularity — and `build_node_envelope_to` in
-`crates/quota-router-core/src/node/envelope_v2.rs` derives the envelope `nonce`
-as `blake3(payload_body)`. Two emissions inside one second with unchanged state
-therefore produce byte-identical bodies and identical nonces, and the second is
-refused `NonceReuse` by the `(from_did, nonce)` replay check. The nonce is
-derived by the sender at the outbound builder, so D12 is an outbound builder
-change.
+`crates/quota-router-core/src/node/envelope_v2.rs` used to derive the envelope
+`nonce` as `blake3(payload_body)`. Two emissions inside one second with
+unchanged state therefore produced byte-identical bodies and identical nonces,
+and the second was refused `NonceReuse` by the `(from_did, nonce)` replay check.
+The nonce is derived by the sender at the outbound builder, so D12 is an
+outbound builder change; the builder now draws a CSPRNG nonce, and TV-0981-19
+asserts two same-second emissions carry distinct nonces not equal to the old
+`blake3(payload_body)` derivation.
 
 **D12 displaces two recorded derivations, and §Dependencies declares both.**
 `QUOTA_FORWARD_RESPONSE` and `QUOTA_FORWARD_REJECT` are response kinds
@@ -522,10 +541,12 @@ eleven kinds.
   which reservation set a frame enters, and it is RFC-0982's rule.
 - **A `ReferenceDispatcher::new` constructor argument for the fence.** Withdrawn:
   the cache is taken **by value**, so a `ValidationCache` builder injects the set
-  with no signature change and no call site changes.
+  with no signature change and no call site changes. The tree has 25
+  `ReferenceDispatcher::new` call sites today; the constructor signature is
+  unchanged and the builder changes none of them.
 - **A private `broadcast_admitted_kinds` field.** Withdrawn and moved: privacy
   removes the setter but not the caller-supplied constructor argument, and it
-  breaks six external struct-literal sites for no security gain.
+  breaks eight external struct-literal sites for no security gain.
 
 ## Rationale
 
@@ -603,7 +624,7 @@ does not touch the nonce.
 
 | Goal                             | How this document meets it                                                                                                                       |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| The check set actually runs      | D11 calls `admit` on the `New` branch and D10 deletes the legacy branch that bypassed it for seven kinds                                         |
+| The check set actually runs      | D11 calls `admit_with_signer` on the `New` branch and D10 deleted the legacy branch that bypassed it for seven kinds                             |
 | A signature means one signer     | D3 requires exactly one `Signature` and no other entry, so `verify_all`'s per-entry signer derivation is singular                                |
 | A claimed id is not a credential | D4, D5 and D6 bind the sender-bound fields to the signing key and forbid payload-asserted ids from addressing outbound actions                   |
 | The bound is not attacker-chosen | D9 and D9a key on receiver-owned state only, and D9a uses two node-scoped buckets so an inbound flood cannot deny `route()`                      |
@@ -704,11 +725,11 @@ only the group network key before setting `PeerTrust::Verified`, and
 `handle_router_withdraw` removes a peer on the same HMAC alone. After D4 and D6,
 both require the asserted id to be signer-derived.
 
-**D10 and D11 close the largest bypass.** Seven discriminators reach handlers
-with no envelope id, no recipient and no authorization, and never reach `admit`;
-D10 deletes that branch. The `New` branch reaches handlers without calling
-`admit` today too; D11 wires it in. A one-byte legacy frame was sufficient to
-bypass the check set entirely.
+**D10 and D11 closed the largest bypass.** Seven discriminators reached
+handlers with no envelope id, no recipient and no authorization, and never
+reached `admit`; D10 deleted that branch. The `New` branch also reached handlers
+without calling `admit`; D11 wired it in. A one-byte legacy frame was sufficient
+to bypass the check set entirely.
 
 **D9 bounds frame count, not work.** The charge is taken before the borsh
 decode, so a frame of any length costs the same one budget unit, and
@@ -747,21 +768,21 @@ authenticated per-peer key exists to reserve against.
 
 ### Code preconditions
 
-| Assumption                                       | Rules   | If it fails                                             | Status                                                                                                                                                                             |
-| ------------------------------------------------ | ------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A persistent identity key exists                 | D4b, D4 | high — D4 would refuse the node's own announces         | **false** — the builder draws `identity_key` from `rand::thread_rng()` per process and exposes no parameter. Depends on RFC-0979                                                   |
-| `admit` can surface the signer                   | D4a, D4 | high — D4 has nothing to compare against                | **verified implementable** — a variant returning `VerifiedSigner`, with `on_receive` passing `&NodeEnvelope`                                                                       |
-| `verify_all` derives one signer per entry        | D3      | high — "exactly one" would be unmotivated               | **verified** — it loops over every authorization and derives a signer key per entry                                                                                                |
-| The `New` branch reaches `admit`                 | D11     | high — D3, D4, D9 and D10 do not run until it does      | **false today** — `on_receive` decodes `NodeEnvelope` and dispatches straight to handlers with no `admit` call; the wiring is uncommitted and recorded in the receive-path mission |
-| The legacy branch is the other `admit` bypass    | D10     | high — a second bypass would leave D3 bypassable        | **verified** — seven discriminators `0xC3`–`0xC7`, `0xCA`, `0xCB`; `0xC8` and `0xC9` fall to the default arm                                                                       |
-| `ReceiveContext` exposes an authenticated sender | D9, D9a | high — D9 names a key an attacker can mint              | **false** — `sender_id` is `envelope.source_peer`, verified only against itself. D9 and D9a therefore key on no sender identity at all                                             |
-| Resource availability                            | D9, D9a | high — an unbounded bucket is the primitive it prevents | **partly false** — the two D9a buckets are node-scoped and need no eviction, but `seen_nonces` has no cap and only a TTL retain. FW-0981-7                                         |
+| Assumption                                       | Rules   | If it fails                                             | Status                                                                                                                                                                                           |
+| ------------------------------------------------ | ------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A persistent identity key exists                 | D4b, D4 | high — D4 would refuse the node's own announces         | **implemented** — the builder accepts an explicit `identity_key` or derives a persistent key seed from the configured node id and network id; the derived public key becomes `config.node_id`    |
+| `admit` can surface the signer                   | D4a, D4 | high — D4 has nothing to compare against                | **verified implementable** — a variant returning `VerifiedSigner`, with `on_receive` passing `&NodeEnvelope`                                                                                     |
+| `verify_all` derives one signer per entry        | D3      | high — "exactly one" would be unmotivated               | **verified** — it loops over every authorization and derives a signer key per entry                                                                                                              |
+| The `New` branch reaches `admit`                 | D11     | high — D3, D4, D9 and D10 do not run until it does      | **verified** — `on_receive`'s `New` branch calls `admit_with_signer` after decode and before any handler                                                                                         |
+| The legacy branch is the other `admit` bypass    | D10     | high — a second bypass would leave D3 bypassable        | **verified and closed** — seven discriminators `0xC3`–`0xC7`, `0xCA`, `0xCB` were routed; `0xC8`/`0xC9` fell to the default arm; D10 deleted the branch and `on_receive` refuses the Legacy form |
+| `ReceiveContext` exposes an authenticated sender | D9, D9a | high — D9 names a key an attacker can mint              | **false** — `sender_id` is `envelope.source_peer`, verified only against itself. D9 and D9a therefore key on no sender identity at all                                                           |
+| Resource availability                            | D9, D9a | high — an unbounded bucket is the primitive it prevents | **partly false** — the two D9a buckets are node-scoped and need no eviction, but `seen_nonces` has no cap and only a TTL retain. FW-0981-7                                                       |
 
 ### BLUEPRINT's eight categories
 
 | Category              | Assumption                                        | Status                                                                                                                                                                                                                  |
 | --------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Operator trust        | the operator supplies a persistent identity key   | **assumed, and this document cannot verify it** — D4b gates D4 on it, and no path exists today                                                                                                                          |
+| Operator trust        | the operator supplies a persistent identity key   | **implemented path; operator responsibility remains** — D4b's builder key is supplied or derived from the configured node id and network id, and the operator remains responsible for a durable configured key          |
 | Platform trust        | the transport's `sender_id` identifies the sender | **false** — `sender_id` is `envelope.source_peer`, verified only against itself. No rule here keys on it                                                                                                                |
 | Time source           | a coarse clock is fine for a budget               | **assumed** — D9's budget refills on a stated window; the interval is not stated. FW-0981-13                                                                                                                            |
 | Network partition     | a partitioned node cannot be reached              | **assumed**                                                                                                                                                                                                             |
@@ -813,16 +834,18 @@ vector, which stays here and is carried as TV-0981-22 in this revision.
 - `crates/octo-protocol/src/dispatch.rs` — D4a's signer-returning `admit`
   variant, D3's arm in the authorization rule, and D3's construction-supplied
   `authorization_signature_only_kinds` field on `DispatcherConfig`.
-- **The six external `DispatcherConfig` struct-literal sites**, which an
+- **The eight external `DispatcherConfig` struct-literal sites**, which an
   exhaustively-literal struct breaks when a field is added: D3 requires the four
   specialized nodes to supply an empty set at
   `crates/octo-capability-issuer-node/src/node.rs`,
   `crates/octo-identity-resolver-node/src/node.rs`,
   `crates/octo-wallet-node/src/node.rs` and
-  `crates/octo-reputation-anchor-node/src/node.rs`, and the two protocol
-  integration tests at `crates/octo-protocol/tests/tv5_router_announce.rs` and
-  `crates/octo-protocol/tests/tv_0875_admission_check_set.rs` supply the field
-  at their construction sites.
+  `crates/octo-reputation-anchor-node/src/node.rs`; the router at
+  `crates/quota-router-core/src/node/mod.rs`; and the three protocol
+  integration-test files at `crates/octo-protocol/tests/tv5_router_announce.rs`,
+  `crates/octo-protocol/tests/tv_0875_admission_check_set.rs` and
+  `crates/octo-protocol/tests/tv_0981_signature_authorization.rs` supply the
+  field at their construction sites.
 - `crates/quota-router-core/src/node/handler.rs` — **D11's `admit` call on the
   `New` branch after decode and before dispatch, and the dispatcher-construction
   helper that builds it from the node's id**, D4 (per-kind), D5, D6, **D9's
@@ -850,7 +873,7 @@ vector, which stays here and is carried as TV-0981-22 in this revision.
 - `crates/quota-router-core/src/node/envelope_v2.rs` — D12's CSPRNG or
   per-emission-counter nonce at `build_node_envelope_to`, replacing
   `blake3(payload_body)` for every kind the `New` branch dispatches, and the
-  legacy-form classifier D10 leaves for the implementer's disposition.
+  legacy-form classifier that remains after D10 deletes the dispatch branch.
 
 ## Implementation
 
@@ -882,7 +905,7 @@ the split.
 
 **Tree changes: eight.** The authorization arm and D3's construction-supplied
 kind set in `dispatch.rs` (D3) and the signer-returning `admit` variant (D4a);
-the six external `DispatcherConfig` struct-literal sites that must supply the
+the eight external `DispatcherConfig` struct-literal sites that must supply the
 field (D3); a `ReferenceDispatcher` field on `QuotaRouterNode`, its construction
 site and the `admit` call on the `New` branch (D11); the legacy branch deleted
 (D10); the per-kind signer binding at the handler with `&NodeEnvelope` passed in
@@ -902,10 +925,10 @@ compatibility window and no dual-write period.
 amended, and RFC-0870's transitional acceptance is amended away.** §Dependencies
 declares all four and §Promotion Path carries the re-certification conditions.
 
-**Behaviour change.** A router behind `admit` refuses every frame it accepts
-today that does not carry exactly one valid signature authorization and no other
-authorization entry, every frame whose asserted sender id is not signer-derived,
-and every legacy-discriminator frame.
+**Behaviour change.** A router behind `admit` refuses every frame it accepted
+before the change that does not carry exactly one valid signature authorization
+and no other authorization entry, every frame whose asserted sender id is not
+signer-derived, and every legacy-discriminator frame.
 
 ## Compatibility
 
@@ -917,9 +940,9 @@ deletes a form RFC-0870's transitional acceptance currently requires receivers t
 accept; because the tree is pre-production the disposition is a clean break with
 no window, no dual-write period and no dated retirement, per
 `docs/BLUEPRINT.md` §Compatibility — but the amendment is declared in
-§Dependencies rather than left implicit. **No revision of this document has been
-implemented, so the comparison is pre-change code against post-change code, not
-one RFC revision against another.**
+§Dependencies rather than left implicit. **This document is implemented, so the
+comparison is pre-change code against the current tree, not one RFC revision
+against another.**
 
 **The RFC-0872 response displacements are split.** G5.1 and G5.7 are displaced
 by RFC-0982's D7, and are declared and carried there. **G5.2 is displaced here by
@@ -1429,3 +1452,4 @@ dispositioned here.
 | v0.14   | 2026-12-16 | **Round-1 (post-split) FAIL**, 1 HIGH and 7 MEDIUM. **D11 wires `admit` into the `New` branch** and the false present-tense claim is corrected; **D3 gets its own construction-supplied kind set**; **D12 restores the sender nonce rule**; D4b returns as Mission 5 and gates D4; §Test Vectors, §Key Files, §Impact, §Error variants, §Lifecycle, §Dependencies and §Compatibility are reconciled; the five LOW findings are fixed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | v0.15   | 2026-12-16 | **Round-2 (post-split) FAIL**, 4 MEDIUM and 5 LOW. D10's mapping sentence corrected; **D3's field blast radius named**: six external `DispatcherConfig` literal sites in the four specialized-node crates and two protocol tests; **D11 declared class B with a `ReferenceDispatcher` field and construction site**; Lifecycle determinism and the five stateful actors corrected to include `seen_nonces`; check 9 relabelled as the nonce window; D9a removed from the FW-0981-10 gap list; the RFC-0982 G5.2/announce-nonce double-claim recorded as D12 here and sibling drift; the closure now includes D5, D6 and D9.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | v0.16   | 2026-12-16 | **Round-3 (post-split) FAIL**, 2 MEDIUM and 7 LOW. D11's tree claim scoped to the router and `quota-router-core` while naming the four specialized receivers that call `admit`; the "four budgets" count corrected to three in §Recovery and FW-0981-11; Mission 2 carries D11's dispatcher field; §Maintainers, §References and Algorithm 1 corrected; the fix record's prose, closure result and §Implementation sweep reconciled.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| v0.17   | 2026-12-18 | **Post-implementation state applied.** The implemented rules — D3's construction-supplied set, D4a's `admit_with_signer`, D4/D5/D6's handler binding, D4b's persistent derived identity key, D9/D9a's inbound budget and two node-scoped buckets, D10's deleted legacy branch, D11's `admit_with_signer` call, and D12's CSPRNG nonce — restate the live prose out of the pre-implementation tense; AC6 is recorded as discharged with TV-0981-17. The external `DispatcherConfig` struct-literal count moves from six to eight and the live prose states the current 25 `ReferenceDispatcher::new` call sites, with the constructor signature unchanged.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |

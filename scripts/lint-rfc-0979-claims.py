@@ -117,6 +117,9 @@ COORDINATOR_SITE = ROOT / "crates/octo-identity-resolver-node/src/node.rs"
 RICH_DOCUMENT = ROOT / "crates/octo-ident/src/rich_document.rs"
 REGISTRY = ROOT / "crates/octo-ident/src/registry.rs"
 DISPATCH = ROOT / "crates/octo-protocol/src/dispatch.rs"
+REGISTRATION_HANDLER = ROOT / "crates/octo-identity-resolver-node/src/handlers/registration.rs"
+PAYLOAD_KIND = ROOT / "crates/octo-protocol/src/payload_kind.rs"
+IN_MEMORY = ROOT / "crates/octo-ident/src/in_memory_did_registry.rs"
 REVIEWS = ROOT / "docs/reviews"
 
 SKIP_DIRS = {".git", "target", "node_modules", ".claude", "docs", "rfcs", "missions"}
@@ -608,15 +611,21 @@ PUBLISH_PATTERNS = (
 PUBLISH_REACH = "crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs"
 
 
-def claim_no_method_publisher(report: Report) -> None:
-    """Q5 and Q6: no non-test code in the scan scope publishes a method.
+def claim_publication_surface_scope(report: Report) -> None:
+    """Q5, Q7 and Q10: the handler-level request is the only publisher, and no
+    wire path or non-test caller drives it.
 
-    Both questions were wrong once each — Q5 said the resolver's request was
-    the only producer, and Q6 called the bound saturated on the strength of a
-    doc comment — so the fact is gated rather than asserted. A zero is only
-    assertable against a discovery rule that can be shown to match something,
-    which is what PUBLISH_REACH is for.
+    Q5 and Q6 were wrong once each — Q5 said the resolver's request was the
+    only producer, and Q6 called the bound saturated on the strength of a doc
+    comment — so the fact is gated rather than asserted. The premise changed
+    again when RFC-0983's implementation landed: `PublishMethodRequest::document`
+    is a second non-test write-side producer. This check pins that new state: it
+    fails if a publisher appears outside the handler, if a non-test caller
+    invokes `handle_publication`, if a publication payload kind is allocated, or
+    if the RFC stops stating the handler-level scope. PUBLISH_REACH keeps the
+    extractors from passing vacuously.
     """
+    expected_prefix = "crates/octo-identity-resolver-node/src/handlers/registration.rs:"
     reach_hits = 0
     non_test: list[str] = []
     for path in rust_files():
@@ -633,21 +642,66 @@ def claim_no_method_publisher(report: Report) -> None:
 
     if reach_hits < 1:
         report.cannot(
-            "no-non-test-method-publisher",
+            "publication-surface-scope",
             f"neither extractor found a publisher in {PUBLISH_REACH}; the "
             "extractors are broken, not the tree clean",
         )
         return
-    if non_test:
+    if not non_test:
         report.fail(
-            "no-non-test-method-publisher",
-            "Q5 and Q6 are stale: a non-test path publishes a verification "
-            f"method at {', '.join(sorted(set(non_test)))}",
+            "publication-surface-scope",
+            "the handler-level publisher is gone; Q5 and Q10 must be re-checked",
         )
         return
+    unexpected = [site for site in non_test if not site.startswith(expected_prefix)]
+    if unexpected:
+        report.fail(
+            "publication-surface-scope",
+            "Q5 and Q10 are stale: a publisher outside the handler-level "
+            f"publication request exists at {', '.join(sorted(set(unexpected)))}",
+        )
+        return
+
+    callers: list[str] = []
+    for path in rust_files():
+        if "tests" in path.parts:
+            continue
+        text = strip_cfg_test(read(path))
+        for match in re.finditer(r"\.handle_publication\s*\(", text):
+            line = text[: match.start()].count("\n") + 1
+            callers.append(f"{rel(path)}:{line}")
+    if callers:
+        report.fail(
+            "publication-surface-scope",
+            "Q5 and Q10 are stale: a non-test path invokes handle_publication at "
+            f"{', '.join(sorted(set(callers)))}",
+        )
+        return
+
+    payload = read(PAYLOAD_KIND)
+    if "PUBLISH" in payload:
+        report.fail(
+            "publication-surface-scope",
+            "a publication payload kind now exists; Q5 and Q10 must be re-checked",
+        )
+        return
+
+    rfc = re.sub(r"\s+", " ", read(RFC))
+    required = (
+        "`PublishMethodRequest` has no non-test caller and no payload kind allocates a publication message",
+        "`PublishMethodRequest::document()` builds a document carrying the one caller-supplied verification method",
+    )
+    for phrase in required:
+        if phrase not in rfc:
+            report.fail(
+                "publication-surface-scope",
+                f"RFC-0979 no longer states {phrase!r}",
+            )
+            return
     report.ok(
-        "no-non-test-method-publisher",
-        f"no non-test publisher in scan scope ({reach_hits} in the reach file)",
+        "publication-surface-scope",
+        f"one handler-level publisher ({sorted(set(non_test))[0]}), "
+        "no wire payload kind or non-test caller",
     )
 
 
@@ -841,19 +895,60 @@ def claim_q1_census_scope(report: Report) -> None:
 
 
 def claim_q5_producer_scope(report: Report) -> None:
-    """Q5 calls RegisterRequest::document the only write-side producer, and says so.
+    """Q5 names both non-test write-side DidDocument producers, and their shapes hold.
 
-    The claim previously called it the only non-test DidDocument producer at
-    all; the storage read paths resolve, list and resolve_in_chain also
-    construct DidDocument. The qualifier is what this check protects.
+    The claim previously called `RegisterRequest::document` the only non-test
+    DidDocument producer at all; the storage read paths resolve, list and
+    resolve_in_chain also construct DidDocument, so the qualifier was added.
+    RFC-0983's implementation then added `PublishMethodRequest::document` as a
+    second non-test write-side producer, so the count moved from one to two and
+    the shapes of both are checked here.
     """
     rfc = re.sub(r"\s+", " ", read(RFC))
-    if "only non-test **write-side** `DidDocument` producer" not in rfc:
-        report.fail("q5-producer-scope", "Q5 no longer qualifies the producer as write-side")
+    required = (
+        "There are now two non-test **write-side** `DidDocument` producers in the workspace",
+        "no network path can publish a verification method today",
+    )
+    for phrase in required:
+        if phrase not in rfc:
+            report.fail("q5-producer-scope", f"Q5 no longer states {phrase!r}")
+            return
+    if "only non-test **write-side** `DidDocument` producer" in rfc:
+        report.fail("q5-producer-scope", "Q5 again claims a single write-side producer")
         return
     if "only non-test `DidDocument` producer" in rfc:
         report.fail("q5-producer-scope", "Q5 again claims the unqualified producer scope")
         return
+
+    handler = read(REGISTRATION_HANDLER)
+    documents = re.findall(
+        r"pub fn document\(&self\) -> DidDocument \{(.*?)\n    \}",
+        handler,
+        re.S,
+    )
+    if len(documents) != 2:
+        report.cannot(
+            "q5-producer-scope",
+            f"expected two write-side document() producers in {rel(REGISTRATION_HANDLER)}, "
+            f"found {len(documents)}",
+        )
+        return
+    register_doc, publish_doc = documents
+    if "..Default::default()" not in register_doc or "verification_methods" in register_doc:
+        report.fail(
+            "q5-producer-scope",
+            "Q5 says RegisterRequest::document leaves verification_methods empty; "
+            "the source no longer matches",
+        )
+        return
+    if "verification_methods: vec![self.verification_method.clone()]" not in publish_doc:
+        report.fail(
+            "q5-producer-scope",
+            "Q5 says PublishMethodRequest::document carries one caller-supplied method; "
+            "the source no longer matches",
+        )
+        return
+
     registry = read(DID_REGISTRY)
     missing = [name for name in ("fn resolve", "fn list", "fn resolve_in_chain") if name not in registry]
     if missing:
@@ -862,7 +957,108 @@ def claim_q5_producer_scope(report: Report) -> None:
             f"read-path constructors not found in {rel(DID_REGISTRY)}: {missing}",
         )
         return
-    report.ok("q5-producer-scope", "write-side qualifier present and read paths verified")
+    report.ok(
+        "q5-producer-scope",
+        "two write-side producers verified (empty registration doc, one-method publication doc) "
+        "and read paths verified",
+    )
+
+
+def claim_provenance_producer_scope(report: Report) -> None:
+    """Q5: the derived constructors populate provenance and no non-test caller invokes them."""
+    rich = read(RICH_DOCUMENT)
+    for needle in (
+        "pub fn derived(",
+        "pub fn ed25519_derived(",
+        "Self::derived(",
+        "method.derivation = Some(OperationalKeyProvenance",
+    ):
+        if needle not in rich:
+            report.cannot(
+                "provenance-producer-scope",
+                f"derived-constructor marker {needle!r} not found in {rel(RICH_DOCUMENT)}",
+            )
+            return
+
+    callers: list[str] = []
+    for path in rust_files():
+        if "tests" in path.parts or path == RICH_DOCUMENT:
+            continue
+        text = strip_cfg_test(read(path))
+        for pattern in (
+            r"VerificationMethod::(?:ed25519_)?derived\s*\(",
+            r"(?<!::)\bed25519_derived\s*\(",
+        ):
+            for match in re.finditer(pattern, text):
+                line = text[: match.start()].count("\n") + 1
+                callers.append(f"{rel(path)}:{line}")
+    if callers:
+        report.fail(
+            "provenance-producer-scope",
+            "Q5 is stale: a non-test caller invokes a derived constructor at "
+            f"{', '.join(sorted(set(callers)))}",
+        )
+        return
+
+    rfc = re.sub(r"\s+", " ", read(RFC))
+    required = (
+        "`VerificationMethod::derived` and `ed25519_derived` populate the provenance",
+        "no non-test caller invokes either constructor",
+    )
+    for phrase in required:
+        if phrase not in rfc:
+            report.fail(
+                "provenance-producer-scope",
+                f"RFC-0979 no longer states {phrase!r}",
+            )
+            return
+    report.ok(
+        "provenance-producer-scope",
+        "derived constructors populate provenance; zero non-test callers",
+    )
+
+
+def claim_write_boundary_enforces_methods(report: Report) -> None:
+    """Q6: the write boundary refuses an over-bound method set rather than persisting it."""
+    registry = read(REGISTRY)
+    if "validate_methods(public_key, &doc.verification_methods)" not in registry:
+        report.fail(
+            "write-boundary-enforces-methods",
+            "validate_document_write no longer calls validate_methods",
+        )
+        return
+    storage = read(DID_REGISTRY)
+    for needle in (
+        "fn register_in_chain",
+        "validate_document_write(public_key, &doc, authorization)",
+        "enforce_epoch_rules(existing.as_ref(), &doc)",
+    ):
+        if needle not in storage:
+            report.fail(
+                "write-boundary-enforces-methods",
+                f"{rel(DID_REGISTRY)} no longer contains {needle!r}",
+            )
+            return
+    memory = read(IN_MEMORY)
+    for needle in (
+        "validate_document_write(public_key, &doc, authorization)",
+        "enforce_epoch_rules(stored.as_ref(), &doc)",
+    ):
+        if needle not in memory:
+            report.fail(
+                "write-boundary-enforces-methods",
+                f"{rel(IN_MEMORY)} no longer contains {needle!r}",
+            )
+            return
+    rfc = re.sub(r"\s+", " ", read(RFC))
+    phrase = "an over-bound set is now refused as `InvalidMethodSet` before anything is persisted"
+    if phrase not in rfc:
+        report.fail("write-boundary-enforces-methods", f"RFC-0979 no longer states {phrase!r}")
+        return
+    report.ok(
+        "write-boundary-enforces-methods",
+        "validate_document_write, register_in_chain and the in-memory registry enforce the method set",
+    )
 
 
 # --------------------------------------------------------------------------
@@ -978,12 +1174,14 @@ def main() -> int:
         claim_primitive_is_layer_a,
         claim_reachability,
         claim_rfc_0853,
-        claim_no_method_publisher,
+        claim_publication_surface_scope,
         claim_coordinator_unwired,
         claim_bound_premises,
         claim_rfc0983_status,
         claim_q1_census_scope,
         claim_q5_producer_scope,
+        claim_provenance_producer_scope,
+        claim_write_boundary_enforces_methods,
     ):
         try:
             claim(report)

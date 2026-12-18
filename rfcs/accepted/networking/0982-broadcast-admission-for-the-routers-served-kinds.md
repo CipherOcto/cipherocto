@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-12-17), v0.7.
+Accepted (2026-12-17), v0.8.
 
 **This document is blocked, and the block is not in this document.** Its central
 rule cannot be enabled until a transport adapter provides an addressed send that
@@ -213,9 +213,10 @@ measured as not delivering an enforcement point:
   must take the set from its caller, so a public constructor with a
   caller-supplied parameter is a public setter by another name. Privacy also
   makes struct-literal construction outside the defining module impossible, which
-  breaks six external sites — the four specialized node crates and two
-  integration tests — for no security gain, since those nodes need an **empty**
-  broadcast set that D2's router constructor cannot supply.
+  breaks eight external sites — the four specialized node crates, the
+  router's own construction and three integration-test files — for no security
+  gain, since those nodes need an **empty** broadcast set that D2's router
+  constructor cannot supply.
 - A const assertion against a sealed type is **not adopted**: it would require a
   new type in `octo-protocol` whose only constructor lives in
   `quota-router-core`, which is the Layer A/B dependency on Layer C that
@@ -559,7 +560,7 @@ and widen the admitted set (FW-0981-6).
 | #   | Question                                                                        | D1                                                                                                                                                                                                                                                                                           | D2                                                                                                                                                                                             | D7                                                                                                                                                                                                                                         | D8                                                                                                                                                                                                       |
 | --- | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 1   | Who benefits?                                                                   | the router's discovery bootstrap, which cannot name a recipient that does not exist yet                                                                                                                                                                                                      | the router's own dispatch table, which is the only set that admits every inbound kind                                                                                                          | the requester, whose in-flight forward cannot be completed or denied by a guess                                                                                                                                                            | the mesh, which is not asked to carry an unbounded reply                                                                                                                                                 |
-| 2   | What's the cost?                                                                | an operator flag that defaults unset, and a kind-scoped exception to G5.20                                                                                                                                                                                                                   | a caller-supplied `pub` field on `DispatcherConfig`, which breaks six external struct-literal sites                                                                                            | one CSPRNG read per forward, and a carrier that confines delivery to one peer                                                                                                                                                              | a cap constant and a receiver-owned outbound budget                                                                                                                                                      |
+| 2   | What's the cost?                                                                | an operator flag that defaults unset, and a kind-scoped exception to G5.20                                                                                                                                                                                                                   | a caller-supplied `pub` field on `DispatcherConfig`, which breaks eight external struct-literal sites                                                                                          | one CSPRNG read per forward, and a carrier that confines delivery to one peer                                                                                                                                                              | a cap constant and a receiver-owned outbound budget                                                                                                                                                      |
 | 3   | What do we gain?                                                                | the router's inbound path can run the check set at all                                                                                                                                                                                                                                       | an anchor that cannot drift from the dispatch table without an amendment                                                                                                                       | the outcome is bound to a value an attacker cannot name before the legitimate answer exists                                                                                                                                                | the reply stops being a free amplification primitive                                                                                                                                                     |
 | 4   | What's our defense? — type, cost to a legitimate operation, false-positive rate | **Type:** kind-scoped admission plus RFC-0981's D3/D4/D5/D6. **Cost:** the check set the four specialized nodes already pay. **False positives:** a legitimate frame refused only if its kind is outside D2, its authorization vector is malformed, or its asserted id is not signer-derived | **Type:** the dispatch-table anchor. **Cost:** one const in `quota-router-core`. **False positives:** a twelfth arm added to the match is not detected by any constructible test — review only | **Type:** a CSPRNG bearer token, gated on D7c's carrier. **Cost:** one CSPRNG read per forward. **False positives:** an outcome whose `request_id` has already been cancelled or timed out is refused — correct, since the request is over | **Type:** a stated cap plus a receiver-owned budget. **Cost:** one budget decrement per reply. **False positives:** a reply refused when the budget is exhausted — correct, since the bound is the point |
 | 5   | What's the residual?                                                            | D1 cannot be enabled until FW-0981-4 lands                                                                                                                                                                                                                                                   | closure is not enforced and not claimed — FW-0981-6                                                                                                                                            | the responder is not authenticated, and AC3 of the receive-path mission stays open                                                                                                                                                         | the forward outcome's amplification is outside D8's scope and remains unbounded                                                                                                                          |
@@ -616,9 +617,9 @@ and widen the admitted set (FW-0981-6).
   `broadcast_admitted_kinds`, not `served_kinds`**), **D2's
   `broadcast_admitted_kinds` field and D1c's `broadcast_admission_enabled`
   field**, and D9b's second bounded reservation set added by a `ValidationCache`
-  builder. `DispatcherConfig` currently holds `max_ttl_secs`, `served_kinds` and
-  `node_id`, all `pub`; adding a field breaks every struct-literal site outside
-  this file. **Making the fence work also requires `has_envelope_id`,
+  builder. `DispatcherConfig` currently holds `max_ttl_secs`, `served_kinds`,
+  `authorization_signature_only_kinds` (RFC-0981 D3) and `node_id`, all `pub`;
+  adding a field breaks every struct-literal site outside this file. **Making the fence work also requires `has_envelope_id`,
   `record_envelope_id` and the crate-private `release_envelope_id` to take a
   kind**. **`ReferenceDispatcher::new` does not change**: it takes the cache by
   value, so the builder injects the set with no signature change and no call site
@@ -635,8 +636,11 @@ and widen the admitted set (FW-0981-6).
   `crates/octo-wallet-node/src/node.rs` — **struct-literal `DispatcherConfig`
   sites that break when `broadcast_admitted_kinds` and
   `broadcast_admission_enabled` are added**, plus
-  `crates/octo-protocol/tests/tv5_router_announce.rs` and
-  `tv_0875_admission_check_set.rs`. `record_envelope_id` and `has_envelope_id`
+  `crates/quota-router-core/src/node/mod.rs` (also named above) and the three
+  protocol integration-test files
+  `crates/octo-protocol/tests/tv5_router_announce.rs`,
+  `tv_0875_admission_check_set.rs` and
+  `tv_0981_signature_authorization.rs`. `record_envelope_id` and `has_envelope_id`
   are `pub` with an external caller in `tv_0875_admission_check_set.rs`.
 
 ## Implementation
@@ -665,9 +669,9 @@ D1 cannot be enabled and D7 cannot be enabled before the carrier exists.
 **Tree changes: seven.** (1) D1's `Broadcast` arm in `check_recipient`; (2) D3's
 authorization arm reading `broadcast_admitted_kinds`; (3) D2's `pub`
 `broadcast_admitted_kinds` field and D1c's `pub broadcast_admission_enabled`
-field on `DispatcherConfig` — the six external struct-literal sites break because
-a field is added, not because of visibility (FW-0981-6), and **no closure is
-enforced or claimed**; (4) the router's `DispatcherConfig` construction, with
+field on `DispatcherConfig` — the eight external struct-literal sites break
+because a field is added, not because of visibility (FW-0981-6), and **no
+closure is enforced or claimed**; (4) the router's `DispatcherConfig` construction, with
 `served_kinds` derived from the `New`-branch dispatch table (D1a, D2); (5) D7's
 CSPRNG `request_id` in `route()` and the `request_id` comparison at the outcome
 handlers; (6) D8's reply cap, refusal and receiver-owned outbound budget state;
@@ -877,6 +881,7 @@ MEDIUM=1, LOW=3 (1 Substantive). Every finding is dispositioned here.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v0.8    | 2026-12-18 | **External struct-literal count re-measured after RFC-0981's implementation.** The tree now has eight external `DispatcherConfig` struct-literal files (the four specialized node crates, `crates/quota-router-core/src/node/mod.rs` and three protocol integration-test files, adding `tv_0981_signature_authorization.rs`), up from six; the prose is restated and `DispatcherConfig`'s current field list adds `authorization_signature_only_kinds`. The block on the addressed-send carrier is unchanged.                                                 |
 | v0.7    | 2026-12-16 | **Round-6 FAIL**, 1 MEDIUM and 3 LOW. The record's round-4 case and witness state the enumerated seven discovery kinds; the check-6 label adds D4b and FW-0981-4's carrier; D7a says legitimate outcome; the record's sweep assertions name v0.7.                                                                                                                                                                                                                                                                                                             |
 | v0.6    | 2026-12-16 | **Round-5 FAIL**, 1 MEDIUM and 3 LOW. D9b defines its seven discovery kinds by enumeration; D7c describes `send_to_peer`'s actual loop and both harness senders' converged `PeerUnbound` result; the Dependencies status pin is removed; the fix record's CLAUDE.md sweep covers the round-four and round-five rules.                                                                                                                                                                                                                                         |
 | v0.5    | 2026-12-16 | **Round-4 FAIL**, 1 MEDIUM and 3 LOW. D9b's discovery-kind membership is stated by enumeration; the CLAUDE.md round-three rule and the fix record's tooling claims are reworded after the anchor lint caught the rule's own example token; the record names v0.5.                                                                                                                                                                                                                                                                                             |

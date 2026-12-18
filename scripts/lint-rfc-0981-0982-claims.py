@@ -101,13 +101,30 @@ MEASURED = [
     },
     {
         "id": "legacy-discriminators",
-        "what": "legacy discriminators the Legacy branch dispatches (RFC-0981's D10)",
+        "what": "legacy dispatch arms in on_receive (D10 removed the legacy branch, "
+        "so this must be zero)",
         "path": HANDLER,
         "count": lambda t: len(re.findall(r"^\s+0x[0-9A-Fa-f]{2} =>", t, re.M)),
-        "expected": 7,
-        "floor": 7,
-        "consequence": "D10 deletes the legacy branch for every kind. A change here "
-        "invalidates §Rule D10 and the RFC-0870 amendment.",
+        "expected": 0,
+        "floor": 0,
+        "consequence": "D10 deleted the legacy dispatch branch for every kind. A new "
+        "0xNN => arm reopens the bypass and invalidates §Rule D10.",
+    },
+    {
+        "id": "legacy-form-refused",
+        "what": "the single EnvelopeForm::Legacy arm in on_receive is the D10 refusal",
+        "path": HANDLER,
+        "count": lambda t: len(
+            re.findall(
+                r"EnvelopeForm::Legacy \{ \.\. \} => Err\(TransportError::Unsupported\(",
+                t,
+            )
+        ),
+        "expected": 1,
+        "floor": 1,
+        "consequence": "The post-implementation D10 state is a single Legacy arm that "
+        "refuses with TransportError::Unsupported. If it disappears or forks, §Rule "
+        "D10 and TV-0981-17 must be re-read.",
     },
     {
         "id": "refdispatcher-new-call-sites",
@@ -115,11 +132,12 @@ MEASURED = [
         "path": None,
         "count_paths": RUST_DIRS,
         "needle": "ReferenceDispatcher::new(",
-        "expected": 23,
+        "expected": 25,
         "floor": 20,
-        "consequence": "v0.10 fabricated a fourteen-call-site blast radius here. "
-        "The number is load-bearing for the fence-carrier claim that the "
-        "builder changes no call site.",
+        "consequence": "v0.10 fabricated a fourteen-call-site blast radius here; "
+        "v0.11 measured 23, and the RFC-0981 implementation tests raised the "
+        "current count to 25. The live claim is that the constructor signature is "
+        "unchanged and the fence builder changes no call site.",
     },
     {
         "id": "seen-nonces-uncapped",
@@ -176,11 +194,12 @@ MEASURED = [
         "path": None,
         "count_struct_literal": "DispatcherConfig {",
         "exclude": DISPATCH,
-        "expected": 6,
+        "expected": 8,
         "floor": 4,
         "consequence": "D2's carrier adds a field to DispatcherConfig, which breaks "
         "every exhaustive struct literal regardless of visibility. Both RFCs "
-        "state six external sites break.",
+        "state eight external sites break (re-measured at v0.8 after RFC-0981's "
+        "implementation added two files).",
     },
 ]
 
@@ -270,8 +289,9 @@ SHARED_FORBIDDEN = [
         "id": "fabricated-call-sites",
         "phrase": "fourteen-call-site",
         "allow": QUOTING,
-        "why": "The number was fabricated. The tree has 23 ReferenceDispatcher::new "
-        "call sites, and the builder changes none of them.",
+        "why": "The number was fabricated. The tree had 23 ReferenceDispatcher::new "
+        "call sites at v0.11 and has 25 after the RFC-0981 implementation tests; "
+        "the builder changes none of them.",
     },
 ]
 

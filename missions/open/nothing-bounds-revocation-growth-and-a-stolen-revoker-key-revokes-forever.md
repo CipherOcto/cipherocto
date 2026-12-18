@@ -139,15 +139,21 @@ rotate. The dispatcher's `check_key_binding` already refuses a **revoked**
 verification method, a key that is not in the document, and an identity with no
 document — that half stands.
 
-**Corrected 2026-12-10.** This section previously said R3's retired-epoch
-discipline "already has a home: the identity's DID document retains a retired
-epoch as a verification method with a `revoked_at`", and concluded that "a
-retired key stops being honoured" is not a mechanism this tree lacks. **No
-non-test code in the tree publishes a verification method at all**, so a retired
-epoch has nowhere to be retained, and RFC-0979 v0.7.0 states R3 as not satisfiable
-today. The refusal logic exists; the record it would consult has no writer. The
-conclusion is therefore the opposite of the one this section drew: what the tree
-lacks is precisely the retention that would make a retired key identifiable.
+**Corrected 2026-12-10, updated 2026-12-18 after RFC-0983's implementation
+landed.** This section previously said R3's retired-epoch discipline "already has
+a home: the identity's DID document retains a retired epoch as a verification
+method with a `revoked_at`", and concluded that "a retired key stops being
+honoured" is not a mechanism this tree lacks. At the 2026-12-10 correction no
+non-test code published a verification method at all, so a retired epoch had
+nowhere to be retained. RFC-0983's implementation has since landed the
+root-authorized write boundary, the method-set and epoch rules, and the derived
+provenance constructors; what remains absent is a non-test caller and a wire
+route — `PublishMethodRequest` and `RegisterHandler::handle_publication` exist,
+but no payload kind allocates a publication message and no non-test caller drives
+them, and no non-test caller constructs a derived method. So a running node still
+publishes no method and the record it would consult has no writer. The refusal
+logic exists; the conclusion remains that what the tree lacks is the retention a
+retired key would make identifiable.
 
 **2. Revocation cannot use it, and the reason is structural rather than an
 omission.** `RevocationRecord::check` requires the record's DID to be the one its
@@ -228,8 +234,10 @@ determinism table, so it is not this mission's to make.
 2. ~~Specify a **revoker-key rotation** path~~ — **scoped 2026-12-06, and it is
    an RFC decision rather than a mission's.** The tree already has a rotation
    mechanism for envelope-signing keys (RFC-0979's operational keys, with the
-   dispatcher refusing a revoked method — though no path publishes a method, so
-   nothing is retained; see the correction above), and revocation structurally
+   dispatcher refusing a revoked method — though no node path publishes a method:
+   a handler-level publication request exists, but no wire payload kind or
+   non-test caller drives it, so nothing is retained by a running node; see the
+   correction above), and revocation structurally
    cannot use it: the record's DID must be
    derived from the key it carries, which makes the revoker the **root** key. The
    two options and what Option B would need are stated above. **No code is to be

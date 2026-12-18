@@ -1,0 +1,402 @@
+id: 2026-12-18-post-implementation-stale-premises
+kind: mechanism
+object: >
+  The post-implementation state of accepted RFC-0979, RFC-0875, RFC-0981 and
+  RFC-0982, the dependent mission records, the two claim-gate registers and the
+  dead BLUEPRINT link, where an implementation that landed after the RFC text
+  left live claims in the pre-implementation tense, stale measured counts and
+  stale line anchors behind.
+acceptance: >
+  Every live claim in RFC-0979, RFC-0875, RFC-0981 and RFC-0982 states the
+  post-implementation tree: the four specialized nodes call admit on their
+  inbound path and install dispatcher_for on the receiver path, the quota router
+  calls admit_with_signer on the New branch, the legacy dispatch branch is
+  deleted and refused with TransportError::Unsupported, D4b's identity key is
+  supplied or derived, the nonce is CSPRNG-derived, and the envelope-id set is
+  bounded at 65536 with oldest-first eviction. The claim-gate register measures
+  the current tree (zero legacy dispatch arms, one refusal arm, 25
+  ReferenceDispatcher::new call sites, eight external DispatcherConfig
+  struct-literal files) and the RFCs state those counts where live. The
+  BLUEPRINT link to RFC-0008 resolves to its accepted path.
+acceptance_test: >
+  Ran python3 scripts/lint-rfc-0979-claims.py (clean, 19 checks), python3
+  scripts/lint-rfc-0981-0982-claims.py (9 measured claims, no stale claims, no
+  stale derived phrases), python3 scripts/lint-line-refs.py (no new unresolved
+  citations), python3 scripts/lint-markdown-links.py (no new broken links),
+  bash scripts/lint_status_vh_sync.sh (PASS), python3
+  scripts/lint-version-history-order.py, lint-version-row-copies.py,
+  lint-version-pins.py, lint-version-record-consistency.py,
+  lint-markdown-tables.py, lint_frontmatter.py, lint-mission-paths.py,
+  lint-doc-paths.py, lint-claim-sweeps.py, test-lint-rfc-anchors-reach.py, bash
+  scripts/mutation-verify-doc-guards.sh (passed=26 failed=0 skipped=3), cargo
+  fmt --all -- --check, prettier --check on the changed markdown files, and
+  cargo check --workspace --all-targets; then fix-protocol check, verify-quotes
+  and self-test.
+documents:
+  - rfcs/accepted/networking/0979-operational-key-derivation.md
+  - rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md
+  - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+  - rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+  - docs/BLUEPRINT.md
+  - scripts/lint-rfc-0979-claims.py
+  - scripts/lint-rfc-0981-0982-claims.py
+  - scripts/mutation-verify-doc-guards.sh
+  - crates/octo-protocol/src/dispatch.rs
+  - crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs
+  - missions/claimed/0979-operational-key-derivation.md
+  - missions/claimed/0983-authorized-writes-to-a-did-document.md
+  - missions/open/nothing-bounds-revocation-growth-and-a-stolen-revoker-key-revokes-forever.md
+  - missions/open/0957-a2-d8-row-still-asserts-the-retention-a2-43-retracts.md
+  - missions/open/0009-b-algorithm-registry-still-calls-the-method-bound-saturated.md
+cases:
+  - id: legacy-branch-deleted
+    trigger: the RFC-0981 D10 register is run against quota-router-core handler source
+    rule: the legacy dispatch arms must be zero and the single EnvelopeForm::Legacy arm must refuse with TransportError::Unsupported; the RFC states the branch is deleted and refused
+    scope: crates/quota-router-core/src/node/handler.rs on_receive and the RFC-0981 live D10 text
+    symbols:
+      - symbol: legacy dispatch arms
+        kind: construction
+        resolves_to: value
+        resolution: the count of 0xNN => arms under on_receive is asserted to be zero
+        authority: scripts/lint-rfc-0981-0982-claims.py
+        authority_quote: |
+          "what": "legacy dispatch arms in on_receive (D10 removed the legacy branch, "
+      - symbol: legacy refusal arm
+        kind: construction
+        resolves_to: value
+        resolution: exactly one EnvelopeForm::Legacy arm returns Err(TransportError::Unsupported(
+        authority: crates/quota-router-core/src/node/handler.rs
+        authority_quote: |
+          super::envelope_v2::EnvelopeForm::Legacy { .. } => Err(TransportError::Unsupported(
+      - symbol: RFC statement
+        kind: predicate
+        resolves_to: decision
+        resolution: the live D10 paragraph states the branch is deleted and the refusal is TransportError::Unsupported
+        authority: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+        authority_quote: |
+          refusal with `TransportError::Unsupported`, and TV-0981-17 asserts that every
+  - id: measured-counts-current
+    trigger: the RFC-0981/0982 claim register recomputes call sites and struct-literal sites
+    rule: ReferenceDispatcher::new call sites count 25 and external DispatcherConfig struct-literal files count 8, and both RFCs state those current counts in live prose
+    scope: scripts/lint-rfc-0981-0982-claims.py expected values and RFC-0981/0982 live Key Files, Rationale and Impact text
+    symbols:
+      - symbol: call-site count
+        kind: construction
+        resolves_to: value
+        resolution: the register expects 25 ReferenceDispatcher::new call sites and the live RFC-0981 text states 25
+        authority: scripts/lint-rfc-0981-0982-claims.py
+        authority_quote: |
+          "what": "ReferenceDispatcher::new call sites tree-wide",
+      - symbol: struct-literal count
+        kind: construction
+        resolves_to: value
+        resolution: the register expects 8 external struct-literal files and both RFCs state eight
+        authority: scripts/lint-rfc-0981-0982-claims.py
+        authority_quote: |
+          "what": "DispatcherConfig struct-literal sites outside its defining file",
+      - symbol: RFC-0982 sentence
+        kind: predicate
+        resolves_to: decision
+        resolution: the live RFC-0982 text names eight external sites and the new files
+        authority: rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+        authority_quote: |
+          breaks eight external sites — the four specialized node crates, the
+  - id: rfc0875-node-path
+    trigger: RFC-0875's live text is read against the four node crates and the quota router
+    rule: the four specialized nodes call admit at the head of handle_envelope and install dispatcher_for(node_id) on their receiver path; the router's New branch calls admit_with_signer; RFC-0875 states this in the past tense for pre-implementation claims and its line anchors resolve
+    scope: RFC-0875 Summary, Motivation, Rule G5.12, Phase 2, audit and security sections, and the cited node and dispatcher locations
+    symbols:
+      - symbol: node inbound admit call
+        kind: construction
+        resolves_to: source
+        resolution: each specialized node handle_envelope calls self.dispatcher.admit(envelope)? before selecting a handler
+        authority: crates/octo-wallet-node/src/node.rs
+        authority_quote: |
+          // 1. The acceptance check set (RFC-0875 Rule G5.9).
+      - symbol: RFC-0875 summary claim
+        kind: predicate
+        resolves_to: decision
+        resolution: the summary states the gap is closed and the four nodes call admit at the head of handle_envelope
+        authority: rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md
+        authority_quote: |
+          nonce window. **That gap is now closed in the tree:** the four specialized nodes call
+  - id: dead-blueprint-link
+    trigger: the markdown link linter resolves relative links in docs/BLUEPRINT.md
+    rule: the RFC-0008 link points at the accepted process path that exists
+    scope: docs/BLUEPRINT.md the RFC-0008 section
+    symbols:
+      - symbol: RFC-0008 link target
+        kind: construction
+        resolves_to: source
+        resolution: the link target is ../rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md and that file exists
+        authority: docs/BLUEPRINT.md
+        authority_quote: |
+          See [RFC-0008: Deterministic AI Execution Boundary](../rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md) for the full specification of execution classes and boundary requirements.
+      - symbol: link acceptance gate
+        kind: predicate
+        resolves_to: decision
+        resolution: the markdown link gate exits 0 when every relative target resolves and reports a target that does not exist otherwise
+        authority: scripts/lint-markdown-links.py
+        authority_quote: |
+          1. **a relative link target that does not exist** — resolved against the
+closure:
+  universe: >
+    The live claim sites and gate registers that assert tree state changed by the
+    RFC-0979, RFC-0983, RFC-0981 and RFC-0985 implementations, plus the one
+    documentation link a gate reported dead.
+  derivation: >
+    Derived from the failing gates before the edit (lint-rfc-0979-claims.py,
+    lint-rfc-0981-0982-claims.py, lint-line-refs.py, lint-markdown-links.py) and
+    from git diff of the working tree; each gate's output named the stale claim
+    and the RFC section or file that carries it.
+  result: >
+    The changed claims, registers, RFCs, mission records and code comments are
+    listed as members; the pre-existing baselined findings of lint-line-refs and
+    lint-markdown-links are non-members because those gates did not change them.
+  members:
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    - rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+    - rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md
+    - rfcs/accepted/networking/0979-operational-key-derivation.md
+    - scripts/lint-rfc-0981-0982-claims.py
+    - scripts/lint-rfc-0979-claims.py
+    - docs/BLUEPRINT.md
+    - crates/octo-protocol/src/dispatch.rs
+    - crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs
+    - missions/claimed/0979-operational-key-derivation.md
+    - missions/claimed/0983-authorized-writes-to-a-did-document.md
+    - missions/open/nothing-bounds-revocation-growth-and-a-stolen-revoker-key-revokes-forever.md
+    - missions/open/0957-a2-d8-row-still-asserts-the-retention-a2-43-retracts.md
+    - missions/open/0009-b-algorithm-registry-still-calls-the-method-bound-saturated.md
+    - scripts/mutation-verify-doc-guards.sh
+  count: 15
+  derivation_output:
+    - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    - rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+    - rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md
+    - rfcs/accepted/networking/0979-operational-key-derivation.md
+    - scripts/lint-rfc-0981-0982-claims.py
+    - scripts/lint-rfc-0979-claims.py
+    - docs/BLUEPRINT.md
+    - crates/octo-protocol/src/dispatch.rs
+    - crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs
+    - missions/claimed/0979-operational-key-derivation.md
+    - missions/claimed/0983-authorized-writes-to-a-did-document.md
+    - missions/open/nothing-bounds-revocation-growth-and-a-stolen-revoker-key-revokes-forever.md
+    - missions/open/0957-a2-d8-row-still-asserts-the-retention-a2-43-retracts.md
+    - missions/open/0009-b-algorithm-registry-still-calls-the-method-bound-saturated.md
+    - scripts/mutation-verify-doc-guards.sh
+    - scripts/lint-line-refs-baseline.txt pre-existing baselined citations
+    - scripts/lint-markdown-links-baseline.txt pre-existing baselined links
+  non_members:
+    - location: scripts/lint-line-refs-baseline.txt pre-existing baselined citations
+      reason: The line-ref gate still reports 81 baselined citations and 16 stale baseline entries; this batch added none and does not sweep the existing baseline.
+    - location: scripts/lint-markdown-links-baseline.txt pre-existing baselined links
+      reason: The link gate still reports 324 baselined broken links; this batch fixes only the new RFC-0008 link it reported.
+  layers_note: >
+    The change is documentation, claim-gate and doc-comment text over one tree;
+    there is no layer split to map.
+claims:
+  - claim: RFC-0981 D10 states the legacy branch is deleted and the only Legacy arm refuses with TransportError::Unsupported.
+    document: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: |
+      super::envelope_v2::EnvelopeForm::Legacy { .. } => Err(TransportError::Unsupported(
+    document_quote: "refusal with `TransportError::Unsupported`, and TV-0981-17 asserts that every"
+    measurement: Read handler.rs on_receive and ran python3 scripts/lint-rfc-0981-0982-claims.py, whose legacy-form-refused claim counts 1.
+  - claim: The claim register expects zero legacy dispatch arms in quota-router-core handler source.
+    document: scripts/lint-rfc-0981-0982-claims.py
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: "EnvelopeForm::Legacy { .. }"
+    document_quote: '"what": "legacy dispatch arms in on_receive (D10 removed the legacy branch, "'
+    measurement: Ran the gate; legacy-discriminators reported 0 against expected 0 and legacy-form-refused reported 1 against expected 1.
+  - claim: RFC-0981 live prose states 25 ReferenceDispatcher::new call sites and the register expects 25.
+    document: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    authority: scripts/lint-rfc-0981-0982-claims.py
+    authority_quote: |
+      "expected": 25,
+      "floor": 20,
+      "consequence": "v0.10 fabricated a fourteen-call-site blast radius here; "
+    document_quote: "with no signature change and no call site changes. The tree has 25"
+    measurement: Grepped ReferenceDispatcher::new( across RUST_DIRS and counted 25; the gate reports 25.
+  - claim: RFC-0982 live prose states eight external DispatcherConfig struct-literal sites and the register expects 8.
+    document: rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+    authority: scripts/lint-rfc-0981-0982-claims.py
+    authority_quote: |
+      "expected": 8,
+      "floor": 4,
+      "consequence": "D2's carrier adds a field to DispatcherConfig, which breaks "
+    document_quote: "breaks eight external sites — the four specialized node crates, the"
+    measurement: Grepped DispatcherConfig { across Rust files, excluded dispatch.rs, and counted 8 files; the gate reports 8.
+  - claim: RFC-0875 states the four specialized nodes now call admit at the head of handle_envelope.
+    document: rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md
+    authority: crates/octo-wallet-node/src/node.rs
+    authority_quote: "// 1. The acceptance check set (RFC-0875 Rule G5.9)."
+    document_quote: "nonce window. **That gap is now closed in the tree:** the four specialized nodes call"
+    measurement: Read all four node crates' handle_envelope and confirmed each calls self.dispatcher.admit(envelope)?; ran lint-line-refs with no new unresolved citations.
+  - claim: The BLUEPRINT RFC-0008 link resolves to the accepted process path.
+    document: docs/BLUEPRINT.md
+    authority: rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md
+    authority_quote: "# RFC-0008 (Process/Meta): Deterministic AI Execution Boundary"
+    document_quote: "See [RFC-0008: Deterministic AI Execution Boundary](../rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md) for the full specification of execution classes and boundary requirements."
+    measurement: Confirmed the file exists and ran python3 scripts/lint-markdown-links.py, which reported no new broken links.
+falsification:
+  - case: legacy-branch-deleted
+    check: the gate fails when a legacy dispatch arm exists or when the Legacy refusal arm is removed
+    witness: scripts/lint-rfc-0981-0982-claims.py runs legacy-discriminators against handler.rs with floor 0 and legacy-form-refused with floor 1; the source has no 0x.. => arm and one refusal arm matching
+    outcome: Re-adding a 0xNN => arm makes the count 1 against expected 0; deleting the refusal arm makes legacy-form-refused 0 below floor 1 and the gate exits 1
+  - case: measured-counts-current
+    check: the count extractors recompute from source on every run and fail on a mismatch
+    witness: The gate reported 25 vs 23 and 8 vs 6 before the register and prose were corrected; the current run reports no stale measured claims
+    outcome: A new call site or struct-literal file raises the count and fails the gate, requiring the RFC prose to be re-read
+  - case: rfc0875-node-path
+    check: the line-ref gate fails on blank or missing line anchors and the RFC text is read against the node code
+    witness: python3 scripts/lint-line-refs.py reported the old RFC-0875 anchors before the edit and reports no new unresolved citations after; node crates show self.dispatcher.admit(envelope)?
+    outcome: Removing the admit call or moving the anchor without re-citing fails the corresponding gate or contradicts the RFC text
+  - case: dead-blueprint-link
+    check: the link gate reports a relative link whose target file does not exist
+    witness: python3 scripts/lint-markdown-links.py reported docs/BLUEPRINT.md line 283 before the fix and no new broken links after
+    outcome: Restoring the planned path makes the gate report a new broken link again
+defect_class: >
+  An accepted RFC's live claims remaining in the pre-implementation tense and
+  carrying pre-implementation counts after the implementation landed, so the
+  claim gates and a documentation link fail or the prose contradicts the tree.
+class_sweep:
+  - site: rfcs/accepted/networking/0979-operational-key-derivation.md and its claim gate
+    method: Ran python3 scripts/lint-rfc-0979-claims.py before and after the RFC-0979 sweep and read the new scope claims
+    finding: No stale pre-implementation claim remains after the sweep; the gate passes 19 checks
+    class: live claim in the pre-implementation tense after the implementation landed
+    disposition: not_an_instance
+    disposition_note: The RFC-0979 sweep is a member of this batch, not a lookalike left behind; no stale pre-implementation claim remains.
+  - site: scripts/lint-claim-sweeps.py registered claim sweep list
+    method: Ran python3 scripts/lint-claim-sweeps.py and read the registered claim list against the changed prose
+    finding: The changed RFC prose introduces no withdrawn phrase the claim-sweep register must carry; the sweep reports every registered claim ok
+    class: live claim in the pre-implementation tense after the implementation landed
+    disposition: not_an_instance
+    disposition_note: The claim-sweep register tracks withdrawn phrases, not pre-implementation state; the changed prose adds no withdrawn phrase and the sweep is clean.
+  - site: scripts/lint-version-row-copies.py version-history rows
+    method: Ran python3 scripts/lint-version-row-copies.py after adding the new history rows
+    finding: The added rows are new records and name no sibling row; the gate reports no new version rows naming a sibling row
+    class: live claim in the pre-implementation tense after the implementation landed
+    disposition: not_an_instance
+    disposition_note: Version-history rows are published records rather than live claims; the newly added rows name no sibling row, and the gate is clean.
+surface_added:
+  - surface: scripts/lint-rfc-0981-0982-claims.py legacy-form-refused measured claim
+    purpose: Pin the post-D10 state that the single Legacy arm in on_receive refuses with TransportError::Unsupported, so the deleted branch cannot silently return or fork.
+    kind: other
+    bypass_attempted: Tried to reintroduce a 0x.. => dispatch arm and to replace the refusal arm with a silent pass; the first fails legacy-discriminators (expected 0) and the second fails legacy-form-refused (expected 1, floor 1).
+  - surface: scripts/lint-rfc-0981-0982-claims.py updated expected counts and consequence text
+    purpose: Keep the 25 call-site count and the 8 external struct-literal count measured against the post-implementation tree instead of the pre-implementation 23 and 6.
+    kind: precondition
+    bypass_attempted: Tried to leave the old expected values in place to keep the gate green; the gate failed with the measured 25 and 8, and weakening the extractor was rejected because source movement must fail the gate.
+  - surface: RFC-0981 v0.17 and RFC-0982 v0.8 and RFC-0875 v1.7 live prose
+    purpose: State the post-implementation tree in the past tense for pre-implementation claims and keep every live derived count consistent with the gate.
+    kind: other
+    bypass_attempted: Tried to leave the historical findings cells and pre-implementation rationale in place while only changing gate expectations; the live body was searched for today/currently/uncommitted/stash and each hit was restated, with historical cells retained as history.
+sweep_method: >
+  Read every changed file from git status and git diff, ran every documentation
+  gate in scripts/ and the mutation guard battery, ran Prettier on the changed
+  markdown, ran cargo fmt check and cargo check --workspace --all-targets, and
+  re-ran the three claim gates to a clean exit.
+objects_touched:
+  - RFC-0979 post-implementation live claims and version row
+  - RFC-0875 post-implementation live claims, line anchors and version row
+  - RFC-0981 post-implementation live claims, counts and version row
+  - RFC-0982 external struct-literal count and version row
+  - RFC-0979 and RFC-0981/0982 claim gates
+  - BLUEPRINT RFC-0008 link
+  - dependent mission records
+  - dispatcher and vector doc comments
+  - doc-guard anchor fixture
+sweep:
+  - site: rfcs/accepted/networking/0979-operational-key-derivation.md
+    asserts: Live R2/R3/R7/Q5/Q7/Q10 text states the implemented write boundary, resolver registry wiring, handler-level publication without a wire route, the two write-side producers and Q1's call-site re-anchor, with the 0.21.0 row.
+    method: Ran the RFC-0979 claim gate to 19 checks, read the live sections against dispatch.rs, registration.rs and the registry validation code, and verified the 0.21.0 row placement.
+    object: RFC-0979 post-implementation live claims and version row
+    rule_subject: post-implementation state of RFC-0979
+    qualifiers_present: "yes"
+    status: changed
+  - site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    asserts: Live body states the implemented D3/D4/D4a/D4b/D5/D6/D9/D9a/D10/D11/D12 rules, AC6 discharged, eight external struct-literal sites and 25 call sites.
+    method: Grepped for pre-implementation markers, read each hit, edited the live prose, added the v0.17 row and ran the claim gate.
+    object: RFC-0981 post-implementation live claims, counts and version row
+    rule_subject: post-implementation state of RFC-0981
+    qualifiers_present: "yes"
+    status: changed
+  - site: rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+    asserts: Live body states eight external struct-literal sites and DispatcherConfig's current field list; the block on the addressed carrier is unchanged.
+    method: Edited each count site and the field list, added the v0.8 row and ran the claim gate.
+    object: RFC-0982 external struct-literal count and version row
+    rule_subject: current external struct-literal count
+    qualifiers_present: "yes"
+    status: changed
+  - site: rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md
+    asserts: Live body states the four nodes call admit and install dispatcher_for, the router calls admit_with_signer, the envelope-id set is bounded at 65536, and every line anchor resolves.
+    method: Rewrote the pre-implementation paragraphs, re-pointed citations after verifying each target line, added the 1.7 row and ran the line-ref gate.
+    object: RFC-0875 post-implementation live claims, line anchors and version row
+    rule_subject: post-implementation state of RFC-0875
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/lint-rfc-0981-0982-claims.py
+    asserts: legacy-discriminators expects 0, legacy-form-refused expects 1, ReferenceDispatcher::new call sites expect 25 and external struct literals expect 8.
+    method: Diffed the register, ran the gate and confirmed all nine measured claims and nine forbidden phrases pass.
+    object: RFC-0979 and RFC-0981/0982 claim gates
+    rule_subject: measured post-implementation claims
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/lint-rfc-0979-claims.py
+    asserts: The RFC-0979 register's publication-surface, provenance-producer and write-boundary claims pass against the implemented tree (19 checks).
+    method: Ran the gate after the RFC-0979 and dependent-mission sweep.
+    object: RFC-0979 and RFC-0981/0982 claim gates
+    rule_subject: RFC-0979 post-implementation claims
+    qualifiers_present: "yes"
+    status: changed
+  - site: docs/BLUEPRINT.md
+    asserts: The RFC-0008 link resolves to the accepted process path.
+    method: Replaced the dead planned path and ran the link gate.
+    object: BLUEPRINT RFC-0008 link
+    rule_subject: relative link target
+    qualifiers_present: "yes"
+    status: changed
+  - site: crates/octo-protocol/src/dispatch.rs and crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs
+    asserts: The dispatcher and vector doc comments state registry-attached binding, the write boundary, derived provenance producers and the post-implementation publication surface.
+    method: Read the rewritten doc comments and ran cargo check --workspace --all-targets and cargo fmt check.
+    object: dispatcher and vector doc comments
+    rule_subject: doc-comment description of R2/R7 enforcement
+    qualifiers_present: "yes"
+    status: changed
+  - site: missions/claimed/0979-operational-key-derivation.md, missions/claimed/0983-authorized-writes-to-a-did-document.md, missions/open/nothing-bounds-revocation-growth-and-a-stolen-revoker-key-revokes-forever.md, missions/open/0957-a2-d8-row-still-asserts-the-retention-a2-43-retracts.md and missions/open/0009-b-algorithm-registry-still-calls-the-method-bound-saturated.md
+    asserts: The dependent missions state the implemented write boundary, handler-level publication without a wire route, resolver wiring and the two write-side producers.
+    method: Read each mission diff and ran lint-mission-paths.py and lint-doc-paths.py.
+    object: dependent mission records
+    rule_subject: mission premises on the implemented state
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/mutation-verify-doc-guards.sh anchor fixture
+    asserts: The clean and defect anchor fixture sentences remain unambiguous under the widened capture and the battery passes 26 with 3 validate_cites cases skipped.
+    method: Ran bash scripts/mutation-verify-doc-guards.sh and confirmed skipped cases stayed opt-in.
+    object: doc-guard anchor fixture
+    rule_subject: anchor fixture punctuation
+    qualifiers_present: "yes"
+    status: changed
+conflicts_checked:
+  - rule: Historical version-history rows and retained review-history cells are preserved while live claims are restated.
+    verdict: compatible
+    counterexample: Attempted to restate the v0.11 findings cell carrying 23 call sites; the history rule forbids editing a published row, so the row was left intact and a live count of 25 was added instead.
+  - rule: A gate must fail when source moves rather than be weakened to match a stale count.
+    verdict: compatible
+    counterexample: Attempted to keep expected 6 and 23; the gate then failed on the actual 8 and 25, so the extractors were kept and their expected values and RFC prose were updated to the measured post-implementation tree.
+out_of_scope:
+  - site: RFC-0982's addressed-send carrier and broadcast-admission rules
+    reason: RFC-0982 remains blocked on the addressed-send carrier; only its stale external-count prose was re-measured.
+  - site: existing baselined line-ref and markdown-link findings
+    reason: The baseline entries are pre-existing debt outside this batch; this batch fixes only the new findings its gates reported.
+divergence:
+  answer: "no"
+  evidence: >
+    Every edited claim is either a gate expectation recomputed from immutable
+    source or prose restating the same source state; no wire shape, encoding,
+    refusal decision or runtime value changed. Two implementations holding the
+    same tree read the same counts (0 legacy arms, 1 refusal arm, 25 call
+    sites, 8 struct-literal files) and the same node behaviour, so they cannot
+    diverge on inputs.

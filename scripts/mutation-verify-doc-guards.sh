@@ -1688,12 +1688,12 @@ prepare_anchors_clean() {
 
 Body text.
 
-See §Identity for a citation that resolves.
+See §Identity — for a citation that resolves.
 EOF
 }
 
 write_anchors_defect() {
-    printf '\nSee §Invented Anchor for a citation that cannot resolve.\n' \
+    printf '\nSee §Invented Anchor — for a citation that cannot resolve.\n' \
         >>"$FIX/rfcs/0001-anchor.md"
 }
 

@@ -9,21 +9,27 @@
 //! do — derive, publish, sign, rotate.
 //!
 //! **What this vector does not show.** It demonstrates a document *shape*, not a
-//! reachable publication path. Its registry is an in-memory one that stores
-//! whatever document it is handed, and no non-test code in the tree publishes a
-//! verification method at all. With a registry attached a derived key is refused
-//! as `SignerBinding::Unbound`; without one the dispatcher returns
-//! `SenderSignerMismatch`, and every dispatcher in the tree is registry-less
-//! today, so that is the refusal actually returned (RFC-0979 Q5, Q10). Without a
-//! registry the dispatcher admits a key whose own canonical DID equals
+//! reachable network publication path. Its registry is an in-memory one that
+//! stores whatever document it is handed; `PublishMethodRequest` and
+//! `RegisterHandler::handle_publication` form a handler-level publication path,
+//! but no payload kind allocates a publication message and no non-test caller
+//! invokes it (RFC-0979 Q5). With a registry attached a derived key absent from
+//! the document is refused as `SignerBinding::Unbound` (or `UnknownIdentity`
+//! when the identity has no document); without one the dispatcher returns
+//! `SenderSignerMismatch`. The identity-resolver node attaches a registry to its
+//! dispatcher; the other three node crates' dispatchers are registry-less, and
+//! so is the resolver node's deprecated test-only helper (RFC-0979 Q10). Without
+//! a registry the dispatcher admits a key whose own canonical DID equals
 //! `from_did`, which is the operational key signing as itself rather than for an
 //! identity.
 //!
 //! The rotated document below holds two methods, which is the whole of
 //! `MAX_VERIFICATION_METHODS`: the bound caps retention depth, not rotation
-//! count. `register` rewrites `verification_methods` wholesale and never calls
-//! `validate_methods`, so the identity retains the most recent retired epoch and
-//! loses the record of any older one, while rotation itself remains unbounded.
+//! count. `register` rewrites `verification_methods` wholesale, and the write
+//! boundary now calls `validate_methods` through `validate_document_write` and
+//! enforces the epoch rules (`enforce_epoch_rules`), so the document must stay
+//! within the bound; the identity retains the most recent retired epoch and the
+//! write path refuses a set that exceeds the bound.
 //!
 //! It also pins the shape R3 needs. R3 says a retired epoch is retained as a
 //! record rather than discarded, and that the identity's DID document is where
@@ -31,10 +37,11 @@
 //! `revoked_at`, and its id still names the epoch it was derived under.
 //! RFC-0985 §C8 defines the unit of `revoked_at` as an epoch index: a signature
 //! by a since-revoked key is valid iff the method's published epoch is strictly
-//! less than `revoked_at`. No producer populates the provenance yet, so the
-//! retained epoch is undecidable today and the receiver refuses a revoked
-//! method; this vector writes a `revoked_at` value and reads it only through
-//! `is_revoked()`.
+//! less than `revoked_at`. The derived constructors `VerificationMethod::derived`
+//! and `ed25519_derived` populate the provenance, but no non-test caller invokes
+//! them; a method without provenance is undecidable, and the receiver refuses a
+//! revoked method. This vector constructs provenance through `ed25519_derived`
+//! and writes a `revoked_at` value read only through `is_revoked()`.
 
 use ed25519_dalek::{Signer, SigningKey};
 use octo_ident::did_forms::{canonical_did_from_key, signature_did_from_key};
@@ -102,8 +109,9 @@ const LOCAL_NODE_ID: [u8; 32] = [0x01; 32];
 ///
 /// The epoch is in the id, and that is the point: a retired epoch stays
 /// identifiable after it is revoked, which is what would let R3's "retained as a
-/// record" be a property of the document rather than a side table — if any path
-/// published one, which none does outside this file.
+/// record" be a property of the document rather than a side table — if any
+/// non-test path published one: a handler-level publication request exists, but
+/// no wire payload kind or non-test caller drives it.
 fn method_id(epoch: u64) -> VerificationMethodId {
     VerificationMethodId::derive(&format!("operational:envelope-sign:{epoch}"))
 }

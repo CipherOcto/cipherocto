@@ -1,13 +1,13 @@
 # RFC-0875 (Networking): The Node's Envelope Path Runs the Dispatcher's Check Set
 
-> **Status:** Accepted (2026-11-19), v1.6 — pair alignment with RFC-0876's v1.6 after RFC-0137's in-place amendment. v1.5 — check 1b, the envelope-id recomputation, is added. v1.4 — the pinned borsh moves from 1.5.0 to 1.6.0, with byte-exact evidence. v1.3 — adversarial review round 2 applied. Round 1: 21 findings (3 CRITICAL, 6 HIGH, 8 MEDIUM, 4 LOW); round 2: 15 new findings (1 CRITICAL, 3 HIGH, 9 MEDIUM, 2 LOW). All closed. Review artifacts under `docs/reviews/`.
+> **Status:** Accepted (2026-11-19), v1.7 — post-implementation state applied: the four specialized nodes now call `admit` on their inbound path, and the quota router calls `admit_with_signer` on its `New` branch (RFC-0981 D11). v1.6 — pair alignment with RFC-0876's v1.6 after RFC-0137's in-place amendment. v1.5 — check 1b, the envelope-id recomputation, is added. v1.4 — the pinned borsh moves from 1.5.0 to 1.6.0, with byte-exact evidence. v1.3 — adversarial review round 2 applied. Round 1: 21 findings (3 CRITICAL, 6 HIGH, 8 MEDIUM, 4 LOW); round 2: 15 new findings (1 CRITICAL, 3 HIGH, 9 MEDIUM, 2 LOW). All closed. Review artifacts under `docs/reviews/`.
 > **Author:** @mmacedoeu
 > **Review model:** Multi-round adversarial review per BLUEPRINT §Adversarial Review Process. Review artifacts under `docs/reviews/`.
 > **Origin:** The gap was hit downstream, by the wallet, and verified here against the code — see §Motivation.
 
 ## Status
 
-Accepted (2026-11-19), v1.6. This document amends RFC-0872 (its dispatcher description and
+Accepted (2026-11-19), v1.7. This document amends RFC-0872 (its dispatcher description and
 its §Error Handling table), and discharges the receiver-side obligations RFC-0872 recorded as
 unimplemented. It is amended in turn by RFC-0876 (its recipient rule, Rule G5.11), once both
 reach Accepted in the same Cycle. No other RFC is amended by this document; where this document
@@ -61,11 +61,13 @@ advances alone (§Promotion Path, Conditions 1–3).
 
 The substrate has a **dispatcher** that implements the acceptance check set — wire-version gate,
 DID well-formedness, TTL ceiling, expiry, served-kind, recipient, response-authorization
-presence, envelope-id replay, nonce reuse, and signature verification — and **no production node
-calls it**. Every specialized node's `handle_envelope` calls only `verify_all()`, which verifies
-authorizations and nothing else. In production, therefore, **no node enforces the version gate,
-the TTL ceiling, the expiry, the recipient, the served-kind set, the replay window, or the nonce
-window**.
+presence, envelope-id replay, nonce reuse, and signature verification. When this RFC was
+written **no production node called it**: every specialized node's `handle_envelope` called only
+`verify_all()`, which verifies authorizations and nothing else, so no node enforced the version
+gate, the TTL ceiling, the expiry, the recipient, the served-kind set, the replay window, or the
+nonce window. **That gap is now closed in the tree:** the four specialized nodes call
+`ReferenceDispatcher::admit(envelope)?` at the head of `handle_envelope`, before selecting a
+handler, and `verify_all` remains the authorizations-only helper.
 
 This RFC specifies the **acceptance check set** as a named, ordered set of **ten** checks,
 requires every **specialized node's** envelope path (the four node crates named in
@@ -191,9 +193,10 @@ sender's resolution obligation, and this document says nothing about either.
 **G1's scope is the four specialized nodes, and the quota router is not one of them.** The metric
 is "every **specialized node's** envelope path" — the four node crates named in
 §Implementation Phases. The quota router is a **fifth receiver** of RFC-0871 envelopes with its
-own inbound regime (§Implicit Assumptions Audit, A2), and it is out of scope because it does not
-run the dispatcher's check set, **not** because it has no inbound path; reconciling the two
-regimes is FW-0875-3. A reviewer checking G1 against the implementation checks it against those
+own inbound regime (§Implicit Assumptions Audit, A2). It remains outside G1's enumerated four
+specialized nodes; its `New`-branch receive path now calls `admit_with_signer` and refuses the
+legacy discriminator form under RFC-0981 Rule D11, while the reconciliation of the two regimes
+remains FW-0875-3. A reviewer checking G1 against the implementation checks it against those
 four crates.
 
 G5 is deliberately smaller than in revision 1.0. Revision 1.0 introduced a per-node recipient
@@ -204,25 +207,26 @@ type in the tree, and this document specifies none.
 
 ## Motivation
 
-**The dispatcher is complete, and the nodes do not use it.** `ReferenceDispatcher::dispatch()`
-(`crates/octo-protocol/src/dispatch.rs:344-449`) runs, in order: the canonical-DID re-validation of
+**The dispatcher is complete, and at the time this RFC was written the nodes did not use it.**
+`ReferenceDispatcher`'s acceptance check set runs, in order: the canonical-DID re-validation of
 `from_did` (step 1), the TTL ceiling (step 2), the expiry check (step 3), the served-kind check
 (step 4), the recipient check (step 4b), the response-authorization-presence rule (step 4c), the
 envelope-id replay check and the per-sender nonce check (step 5), the authorization verification
-(step 6), and then the echo handler.
+(step 6), and then the handler. The entry point is `ReferenceDispatcher::admit` (and
+`admit_with_signer` where the verified signer is needed); `dispatch()` calls `admit` first.
 
-**Every production node skips steps 1–5 and 4c.** The four specialized nodes call `verify_all()`
-and go straight to their handler:
+**Every production node skipped steps 1–5 and 4c.** The four specialized nodes called
+`verify_all()` and went straight to their handler:
 
-| Node                   | Call site                                            | What it runs      |
-| ---------------------- | ---------------------------------------------------- | ----------------- |
-| Wallet node            | `crates/octo-wallet-node/src/node.rs:223-225`        | `verify_all` only |
-| Capability issuer node | `crates/octo-capability-issuer-node/src/node.rs:224` | `verify_all` only |
-| Identity resolver node | `crates/octo-identity-resolver-node/src/node.rs:399` | `verify_all` only |
-| Reputation anchor node | `crates/octo-reputation-anchor-node/src/node.rs:206` | `verify_all` only |
+| Node                   | Call site                                                          | State now                        |
+| ---------------------- | ------------------------------------------------------------------ | -------------------------------- |
+| Wallet node            | `crates/octo-wallet-node/src/node.rs` `handle_envelope`            | calls `admit` before the handler |
+| Capability issuer node | `crates/octo-capability-issuer-node/src/node.rs` `handle_envelope` | calls `admit` before the handler |
+| Identity resolver node | `crates/octo-identity-resolver-node/src/node.rs` `handle_envelope` | calls `admit` before the handler |
+| Reputation anchor node | `crates/octo-reputation-anchor-node/src/node.rs` `handle_envelope` | calls `admit` before the handler |
 
-`verify_all` (`crates/octo-protocol/src/dispatch.rs:291-341`) verifies authorizations and nothing
-else. So in production a node will:
+`verify_all` in `crates/octo-protocol/src/dispatch.rs` verifies authorizations and nothing else.
+Before this RFC's implementation landed, a production node would:
 
 - accept an envelope whose `expires_at_unix_ms` is in the past;
 - accept an envelope whose TTL exceeds the node's ceiling;
@@ -231,6 +235,9 @@ else. So in production a node will:
 - accept the **same envelope twice** (no replay defence);
 - accept a **reused nonce** from the same sender;
 - accept an envelope whose wire version is not the current one.
+
+Those are the failures this RFC closes, and the four specialized nodes now call `admit` before
+selecting a handler.
 
 **Why this is the substrate's problem and not the wallet's.** The wallet hit the recipient half
 of this: it built a rule of its own for naming a recipient, because the substrate's rule was
@@ -332,13 +339,14 @@ that fails the authorization check gives its envelope id and nonce back.
 
 **No new public type.** Revision 1.0 proposed a `RecipientPolicy` enum on `ReferenceDispatcher`.
 It is removed: the recipient rule is single and fail-closed, so there is nothing to configure
-(§Alternatives Considered). The dispatcher keeps its existing private fields, and
-`DispatcherConfig`'s public fields are unchanged, so no existing public signature changes.
+(§Alternatives Considered). The dispatcher keeps its existing private fields, and this
+document adds no field to `DispatcherConfig`, so no existing public signature changes
+(RFC-0981's D3 later adds `authorization_signature_only_kinds` for its own rule).
 
 **Two existing constructors become test-only helpers, and their names stop describing their
-behaviour.** `DispatcherConfig::permissive()` (`crates/octo-protocol/src/dispatch.rs:113-119`)
+behaviour.** `DispatcherConfig::permissive()` (`crates/octo-protocol/src/dispatch.rs:186-193`)
 sets `node_id: None` and an empty served-kind list, and `test_dispatcher()`
-(`crates/octo-protocol/src/dispatch.rs:452-461`) is built on it. Under Rule G5.12 a dispatcher
+(`crates/octo-protocol/src/dispatch.rs:1060-1062`) is built on it. Under Rule G5.12 a dispatcher
 with no node id **refuses every envelope**, so after this document "permissive" describes the
 constructor's _configuration_ — no node id, no served-kind restriction — and not its _verdicts_.
 Phase 1 therefore marks both helpers **test-only** and deprecates them, and migrates the tree's
@@ -441,7 +449,7 @@ live in RFC-0873 Rule F8 and in the boundary that owns the field.
 > authorization at all.
 
 The substrate's `verify_all` accepts `Authorization::Capability` and `Authorization::Proof` **on
-presence alone** (`crates/octo-protocol/src/dispatch.rs:307-315` — "Layer 1 placeholder: accept
+presence alone** (`crates/octo-protocol/src/dispatch.rs:637-657` — "Layer 1 placeholder: accept
 presence, defer to extension on dispatch"). `Authorization::ThresholdSignature` is checked only
 structurally (the signers list is non-empty; no BLS verification runs). An envelope with **zero**
 authorizations would pass the signature loop vacuously, because the loop iterates over an empty
@@ -522,37 +530,38 @@ So:
 > for every kind when the list is empty) and the served-kind check would then be vacuous on the
 > live inbound path.
 
-The substrate's dispatcher sets `node_id` only when the node's identity exposes a public key
-(`crates/octo-wallet-node/src/node.rs:133` and the same in the other three nodes), and its
-recipient check is inside `if let Some(local_node_id) = self.config.node_id` — so a node without
-an identity silently performs **no** recipient check, with no log line and no error. Revision 1.0
-recorded that as a misconfiguration risk; revision 1.1 makes it fail closed, because the other
-nine checks running while the recipient check is quietly absent is a worse posture than the RFC
-claims.
+The substrate's dispatcher sets `node_id` in the constructor as `Some(node.node_id)`
+(`crates/octo-wallet-node/src/node.rs:193-211` and the same in the other three nodes), and its
+recipient check is inside `if let Some(local_node_id) = self.config.node_id` — so a dispatcher
+without a node id silently performs **no** recipient check, with no log line and no error.
+Revision 1.0 recorded that as a misconfiguration risk; revision 1.1 makes it fail closed,
+because the other nine checks running while the recipient check is quietly absent is a worse
+posture than the RFC claims.
 
-**The registered receiver path does not use the node's configured dispatcher, and that is where
-the check set would land.** Each node's `self_clone_to_receiver` builds a **fresh** node whose
-dispatcher is `default_dispatcher()`
-(`crates/octo-wallet-node/src/node.rs:386-394`, `crates/octo-capability-issuer-node/src/node.rs:367`,
-`crates/octo-reputation-anchor-node/src/node.rs:344`,
-`crates/octo-identity-resolver-node/src/node.rs:593`), and each `default_dispatcher` is built
+**Before Phase 2 the registered receiver path did not use the node's configured dispatcher.**
+Each node's `self_clone_to_receiver` built a **fresh** node whose dispatcher was
+`default_dispatcher()`
+(`crates/octo-wallet-node/src/node.rs:547-566`, `crates/octo-capability-issuer-node/src/node.rs:497`,
+`crates/octo-reputation-anchor-node/src/node.rs:480`,
+`crates/octo-identity-resolver-node/src/node.rs:742`), and each `default_dispatcher` is built
 from `DispatcherConfig::permissive()`
-(`crates/octo-wallet-node/src/node.rs:112-119`, `crates/octo-capability-issuer-node/src/node.rs:143`,
-`crates/octo-reputation-anchor-node/src/node.rs:125`,
-`crates/octo-identity-resolver-node/src/node.rs:211`), whose `node_id` is `None` and whose
-served-kind list is empty. Implementing Phase 2 literally would therefore put **every** inbound
-envelope into Rule G5.12's fail-closed case — all four nodes would refuse all traffic — and
-would leave check 5 inert, because an empty served-kind list serves everything.
+(`crates/octo-wallet-node/src/node.rs:154`, `crates/octo-capability-issuer-node/src/node.rs:208`,
+`crates/octo-reputation-anchor-node/src/node.rs:195`,
+`crates/octo-identity-resolver-node/src/node.rs:297`), whose `node_id` is `None` and whose
+served-kind list is empty. Implementing Phase 2 literally would therefore have put **every**
+inbound envelope into Rule G5.12's fail-closed case — all four nodes would refuse all
+traffic — and would have left check 5 inert, because an empty served-kind list serves
+everything.
 
-The fix is already half-written in each node: each crate has a `dispatcher_for(&config)`
-(`crates/octo-wallet-node/src/node.rs:127`,
-`crates/octo-capability-issuer-node/src/node.rs:123`,
-`crates/octo-reputation-anchor-node/src/node.rs:105`,
-`crates/octo-identity-resolver-node/src/node.rs:191`) that sets the node's own served kinds and
-its own node id. **Phase 2's obligation is that the receiver path installs that dispatcher**,
-and Rule G5.12's second paragraph is the normative form of it. The TTL ceiling the receiver
-installs is the node's configured ceiling; the substrate exposes it today as the
-`DispatcherConfig::permissive()` default of 3600 s (`crates/octo-protocol/src/dispatch.rs:113-119`)
+**Phase 2 is implemented:** each node's `self_clone_to_receiver` installs the node's own
+`dispatcher_for(node_id)` (`crates/octo-wallet-node/src/node.rs:193`,
+`crates/octo-capability-issuer-node/src/node.rs:178`,
+`crates/octo-reputation-anchor-node/src/node.rs:165`,
+`crates/octo-identity-resolver-node/src/node.rs:252`, which also receives the resolver's
+registry), so the dispatcher on the live inbound path carries the node's own served kinds and
+its own node id, and Rule G5.12's second paragraph is the normative form of it. The TTL ceiling
+the receiver installs is the node's configured ceiling; the substrate exposes it as the
+`DispatcherConfig::permissive()` default of 3600 s (`crates/octo-protocol/src/dispatch.rs:186-193`)
 and as a public field on `DispatcherConfig`, so a node MAY tighten it, but the receiver path
 MUST NOT install a ceiling the node's own senders do not respect.
 
@@ -564,7 +573,7 @@ MUST NOT install a ceiling the node's own senders do not respect.
 > use the form RFC-0876 defines.
 
 `from_did` carries the signature form because the **response** path recovers the requester's
-node id from it: `node_id_from_signature_did` (`crates/octo-protocol/src/node.rs:501-517`)
+node id from it: `node_id_from_signature_did` (`crates/octo-protocol/src/node.rs:507-525`)
 base58-decodes the DID payload and takes those bytes as the raw key. A sender that puts the
 canonical form in `from_did` therefore has its response addressed to the _hash_ rather than to
 the key, and the requester refuses that response with `InvalidRecipient`. Check 2 cannot detect
@@ -612,13 +621,14 @@ because of Rule G5.14, not because of RFC-0876 itself.
 > receiver MUST reserve the envelope id and the nonce pair before the authorization check, and
 > MUST release the reservation if the authorization check fails.
 
-The dispatcher's current code drops the cache lock between the lookup and the record
-(`crates/octo-protocol/src/dispatch.rs:413-435`): it looks up the envelope id and the nonce under
-the lock, drops the lock, verifies the authorization, and then re-acquires the lock to record.
-Two concurrent deliveries of the **same** envelope therefore both pass check 8, both verify, both
-record, and **both reach the handler**. Revision 1.0 claimed at-most-once on the strength of
-"the id is recorded before the handler runs"; that claim is false under concurrency, and this is
-the case concurrency exists for.
+Before this rule was implemented, the dispatcher's code dropped the cache lock between the
+lookup and the record: it looked up the envelope id and the nonce under the lock, dropped the
+lock, verified the authorization, and then re-acquired the lock to record. Two concurrent
+deliveries of the **same** envelope therefore both passed check 8, both verified, both recorded,
+and **both reached the handler**. Revision 1.0 claimed at-most-once on the strength of "the id
+is recorded before the handler runs"; that claim was false under concurrency, and this is the
+case concurrency exists for. The implemented `admit_impl` (dispatch.rs:806-830) performs the
+lookup, the reservation and the record under one lock.
 
 Under Rule G5.15 the sequence is: take the lock; look up the envelope id and the nonce; if either
 is present, refuse; insert the reservation for both; release the lock; verify the authorization;
@@ -716,7 +726,7 @@ dispatcher's own, and this document gives them their lifecycle explicitly.
 | Validation cache | the map of seen `(from_did, nonce)` pairs | reserve before the authorization check; release on an authorization failure; otherwise insert | an admitted envelope | yes                  | entries expire with the envelope's own expiry |
 
 **The replay state is process-local and in-memory.** `ValidationCache::new()` is created per
-dispatcher (`crates/octo-wallet-node/src/node.rs:136` and the same in the other three nodes), and
+dispatcher (`crates/octo-wallet-node/src/node.rs:203-208` and the same in the other three nodes), and
 the cache holds two in-memory collections. A restart empties them. The consequence is stated
 plainly and is not softened elsewhere in this document:
 
@@ -729,14 +739,12 @@ The persistence mechanism is **not** specified by this document: choosing it (a 
 ledger, an epoch-scoped derivation) is a design question with its own trade-offs, and it is
 tracked as FW-0875-1 together with the bound on the set's growth.
 
-**The envelope-id set never expires.** The substrate's own code says so
-(`crates/octo-protocol/src/dispatch.rs:167-178`: "key has no expiry … this set grows unbounded;
-production wiring should sweep periodically"). This document does not change that, but it makes
-the growth load-bearing for the first time: a node that enforces the check set accumulates an
-envelope id for every admissible envelope, forever. A deployment that expects long uptime MUST
-have a restart, a sweep, or a bound. The sweep is tracked as future work (FW-0875-1); the
-requirement that it exist is recorded in §Security Considerations as a residual risk, and in
-§Implicit Assumptions Audit as a resource-availability assumption.
+**The envelope-id set carries no expiry, and it is bounded by insertion order.** The substrate
+caps it at `MAX_SEEN_ENVELOPE_IDS = 65_536` (`crates/octo-protocol/src/dispatch.rs:233`), evicting
+the oldest id in `record_envelope_id`, so an evicted id is admissible again — the bounded replay
+window v1.5 records. Persistence across a restart is still absent and remains FW-0875-1; the
+residual is recorded in §Security Considerations and in §Implicit Assumptions Audit as a
+resource-availability assumption.
 
 ### Determinism Requirements
 
@@ -816,20 +824,20 @@ integer comparisons, a 32-byte comparison, and one set membership test.
 
 ## Implicit Assumptions Audit
 
-| Assumption                                                                                                                                       | Where Relied Upon                                          | Blast Radius if False                                                                                                                                                                                           | Mitigation / Status                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The dispatcher's check set is the right check set                                                                                                | §Algorithms (Rule G5.9)                                    | high — this document makes it mandatory everywhere                                                                                                                                                              | verified against RFC-0871 §Adversary Analysis A1, A4, A5, A6 and §Test Vectors TV2, TV3, RFC-0872 Rules G5.1 and G5.4, RFC-0873 Rules F1, F2 and F4, and the dispatcher's own steps 1–6; the wire-version gate is added because `verify_version` exists but is called nowhere                                                                                                                                                                                  |
-| The four specialized nodes are the production receivers of RFC-0871 envelopes                                                                    | §Implicit Assumptions (this table), §Implementation Phases | high — a fifth node would be unenforced; this is why Design Goal G1 is scoped to the **specialized** nodes                                                                                                      | verified: the four node crates each register one receiver and call `verify_all` only. **The quota router is a fifth receiver**, with a separate inbound regime over its own envelope handling (`crates/quota-router-core/src/node/handler.rs:91`, `crates/quota-router-core/src/node/envelope_v2.rs`); it is out of scope because it does not run the dispatcher's check set, **not** because it has no inbound path. Reconciling the two regimes is FW-0875-3 |
-| The transport delivers envelopes to a node regardless of recipient                                                                               | §Algorithms (Rule G5.11)                                   | high — if the transport already filtered by recipient, the recipient check would be redundant                                                                                                                   | verified: the transport hands the payload to every registered receiver in registration order, and no `RecipientRef` reference exists anywhere in `octo-transport/src/`; the nodes register a receiver at `crates/octo-wallet-node/src/node.rs:198-200` and the receiver is what decides                                                                                                                                                                        |
-| The nodes' `handle_envelope` is the only inbound path                                                                                            | §Algorithms (Rule G5.9)                                    | medium — a second path would remain unchecked                                                                                                                                                                   | verified for the four nodes named above; each registers one receiver (`register_receiver`)                                                                                                                                                                                                                                                                                                                                                                     |
-| The clock the check set reads is the node's own                                                                                                  | §Algorithms (checks 3, 4)                                  | low — a skewed clock changes the TTL verdict                                                                                                                                                                    | ACCEPTED RISK: the TTL ceiling and expiry are already the dispatcher's semantics; this document does not change the clock's source. Deadline for closure: the substrate's clock RFC                                                                                                                                                                                                                                                                            |
-| **Operator trust** — the operator configures the node's identity, served kinds, and TTL ceiling correctly                                        | §Algorithms (Rules G5.11, G5.12), §Implementation Phases   | medium — a node configured without an identity is refused by Rule G5.12 (fail closed), so the blast radius is availability, not confidentiality                                                                 | mitigated: Rule G5.12 fails closed and the construction-time misconfiguration is reported; the served-kind and TTL-ceiling settings remain operator-controlled                                                                                                                                                                                                                                                                                                 |
-| **Platform trust** — the design assumes no trusted external platform                                                                             | §Specification                                             | none — the check set runs on the node's own clock, its own key, and its own configuration                                                                                                                       | no external platform is consulted; no action needed                                                                                                                                                                                                                                                                                                                                                                                                            |
-| **Network partition** — the design assumes connectivity between roles                                                                            | §Algorithms (Rule G5.17), §Future Work (FW-0875-8)         | medium — a partition strands a request; the requester retries with a fresh envelope id and nonce, and cannot distinguish a refusal from a handler failure                                                       | ACCEPTED RISK: the retry ambiguity is unchanged by this document. Deadline for closure: FW-0875-8                                                                                                                                                                                                                                                                                                                                                              |
-| **Upgrade safety** — the design assumes all peers tolerate the refusals the check set produces                                                   | §Compatibility, §Implementation Phases                     | high — during a mixed-version rollout, an enforcing node refuses envelopes that a non-enforcing peer still sends, and the peer sees a refusal where it saw acceptance                                           | see §Compatibility's upgrade-safety entry; the rollout is staged per node role, and a rollback is a **code rollback of that node** — this document specifies no on/off switch (there is none), so the check set is enabled or disabled by the version the node runs                                                                                                                                                                                            |
-| **Configuration** — the node's identity is present and yields a 32-byte key, and the receiver path's dispatcher is built from that configuration | §Algorithms (Rule G5.12), §Implementation Phases           | high — a node without a usable identity refuses every inbound envelope; a receiver path that installs a dispatcher with no node id (or with an empty served-kind list) refuses everything, or serves every kind | mitigated: fail closed by Rule G5.12, with the misconfiguration reported at construction; the four nodes' constructors must require an identity for the receiver role, and each node's `self_clone_to_receiver` must install the node's own `dispatcher_for(&config)` — `default_dispatcher()` is a test-only helper after this document                                                                                                                       |
-| **Identity stability** — the node's key does not change under a live envelope's flight                                                           | §Algorithms (Rule G5.11), §Algorithms (Rule G5.13)         | medium — key rotation changes the node id, so envelopes addressed to the old id are refused and responses addressed by the old `from_did` form are misaddressed                                                 | mitigated: a rotation is a new node id (RFC-0872 §Roles and Authorities); in-flight envelopes across a rotation are refused, which is the safe direction                                                                                                                                                                                                                                                                                                       |
-| **Resource availability** — the replay set's memory is available and bounded                                                                     | §Lifecycle Requirements, §Security Considerations          | high — the envelope-id set grows without bound and the check set makes the growth load-bearing                                                                                                                  | ACCEPTED RISK: the bound and the persistence mechanism are FW-0875-1. Deadline for closure: FW-0875-1                                                                                                                                                                                                                                                                                                                                                          |
+| Assumption                                                                                                                                       | Where Relied Upon                                          | Blast Radius if False                                                                                                                                                                                           | Mitigation / Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The dispatcher's check set is the right check set                                                                                                | §Algorithms (Rule G5.9)                                    | high — this document makes it mandatory everywhere                                                                                                                                                              | verified against RFC-0871 §Adversary Analysis A1, A4, A5, A6 and §Test Vectors TV2, TV3, RFC-0872 Rules G5.1 and G5.4, RFC-0873 Rules F1, F2 and F4, and the dispatcher's own steps 1–6; the wire-version gate is added because `verify_version` exists but is called nowhere                                                                                                                                                                                                       |
+| The four specialized nodes are the production receivers of RFC-0871 envelopes                                                                    | §Implicit Assumptions (this table), §Implementation Phases | high — a fifth node would be unenforced; this is why Design Goal G1 is scoped to the **specialized** nodes                                                                                                      | verified: the four node crates each register one receiver and call `admit` before their handler. **The quota router is a fifth receiver**, with a separate inbound regime over its own envelope handling (`crates/quota-router-core/src/node/handler.rs` `on_receive`, `crates/quota-router-core/src/node/envelope_v2.rs`); RFC-0981's D11 later makes its `New` branch call `admit_with_signer`, while the broadcast-admission reconciliation of the two regimes remains FW-0875-3 |
+| The transport delivers envelopes to a node regardless of recipient                                                                               | §Algorithms (Rule G5.11)                                   | high — if the transport already filtered by recipient, the recipient check would be redundant                                                                                                                   | verified: the transport hands the payload to every registered receiver in registration order, and no `RecipientRef` reference exists anywhere in `octo-transport/src/`; the nodes register a receiver at `crates/octo-wallet-node/src/node.rs:198-200` and the receiver is what decides                                                                                                                                                                                             |
+| The nodes' `handle_envelope` is the only inbound path                                                                                            | §Algorithms (Rule G5.9)                                    | medium — a second path would remain unchecked                                                                                                                                                                   | verified for the four nodes named above; each registers one receiver (`register_receiver`)                                                                                                                                                                                                                                                                                                                                                                                          |
+| The clock the check set reads is the node's own                                                                                                  | §Algorithms (checks 3, 4)                                  | low — a skewed clock changes the TTL verdict                                                                                                                                                                    | ACCEPTED RISK: the TTL ceiling and expiry are already the dispatcher's semantics; this document does not change the clock's source. Deadline for closure: the substrate's clock RFC                                                                                                                                                                                                                                                                                                 |
+| **Operator trust** — the operator configures the node's identity, served kinds, and TTL ceiling correctly                                        | §Algorithms (Rules G5.11, G5.12), §Implementation Phases   | medium — a node configured without an identity is refused by Rule G5.12 (fail closed), so the blast radius is availability, not confidentiality                                                                 | mitigated: Rule G5.12 fails closed and the construction-time misconfiguration is reported; the served-kind and TTL-ceiling settings remain operator-controlled                                                                                                                                                                                                                                                                                                                      |
+| **Platform trust** — the design assumes no trusted external platform                                                                             | §Specification                                             | none — the check set runs on the node's own clock, its own key, and its own configuration                                                                                                                       | no external platform is consulted; no action needed                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| **Network partition** — the design assumes connectivity between roles                                                                            | §Algorithms (Rule G5.17), §Future Work (FW-0875-8)         | medium — a partition strands a request; the requester retries with a fresh envelope id and nonce, and cannot distinguish a refusal from a handler failure                                                       | ACCEPTED RISK: the retry ambiguity is unchanged by this document. Deadline for closure: FW-0875-8                                                                                                                                                                                                                                                                                                                                                                                   |
+| **Upgrade safety** — the design assumes all peers tolerate the refusals the check set produces                                                   | §Compatibility, §Implementation Phases                     | high — during a mixed-version rollout, an enforcing node refuses envelopes that a non-enforcing peer still sends, and the peer sees a refusal where it saw acceptance                                           | see §Compatibility's upgrade-safety entry; the rollout is staged per node role, and a rollback is a **code rollback of that node** — this document specifies no on/off switch (there is none), so the check set is enabled or disabled by the version the node runs                                                                                                                                                                                                                 |
+| **Configuration** — the node's identity is present and yields a 32-byte key, and the receiver path's dispatcher is built from that configuration | §Algorithms (Rule G5.12), §Implementation Phases           | high — a node without a usable identity refuses every inbound envelope; a receiver path that installs a dispatcher with no node id (or with an empty served-kind list) refuses everything, or serves every kind | mitigated: fail closed by Rule G5.12, with the misconfiguration reported at construction; the four nodes' constructors require an identity for the receiver role, and each node's `self_clone_to_receiver` installs the node's own `dispatcher_for(node_id)` — `default_dispatcher()` is a test-only helper after this document                                                                                                                                                     |
+| **Identity stability** — the node's key does not change under a live envelope's flight                                                           | §Algorithms (Rule G5.11), §Algorithms (Rule G5.13)         | medium — key rotation changes the node id, so envelopes addressed to the old id are refused and responses addressed by the old `from_did` form are misaddressed                                                 | mitigated: a rotation is a new node id (RFC-0872 §Roles and Authorities); in-flight envelopes across a rotation are refused, which is the safe direction                                                                                                                                                                                                                                                                                                                            |
+| **Resource availability** — the replay set's memory is available and bounded                                                                     | §Lifecycle Requirements, §Security Considerations          | high — the envelope-id set is bounded at 65 536 with oldest-first eviction, so an evicted id is replayable; persistence across a restart is absent                                                              | ACCEPTED RISK: persistence is FW-0875-1; the bound's replay residual is stated in §Security Considerations. Deadline for closure: FW-0875-1                                                                                                                                                                                                                                                                                                                                         |
 
 ## Security Considerations
 
@@ -856,10 +864,9 @@ with the most qualified guarantee.
   A receiver that must survive restarts MUST persist or re-derive its replay state (FW-0875-1).
 - _Across a crash_ between the reservation and the handler's effect, the reservation is lost with
   the process, with the same consequence.
-- The **envelope-id set grows without bound** — as today, but load-bearing for the first time. A
-  long-running receiver accumulates one id per admitted envelope. The nonce map, by contrast,
-  expires with the envelope's own expiry and is bounded by the TTL ceiling times the request
-  rate.
+- The **envelope-id set is bounded at 65 536 with oldest-first eviction**, so a replayed
+  envelope whose id was evicted is admitted again; the nonce map expires with the envelope's
+  own expiry and is bounded by the TTL ceiling times the request rate.
 - _**An authorization-stripped copy of a captured envelope.**_ The envelope id is computed over
   the envelope **with the authorization cleared** (`compute_envelope_id`,
   `crates/octo-protocol/src/signing.rs:43-50`), so a copy whose authorization has been removed
@@ -1179,23 +1186,22 @@ TV-0875-14 — an authorization-stripped copy of a captured envelope is refused,
 
 ### Phase 2 — the nodes
 
-- The four specialized nodes call `admit` before their handler dispatch. Their `handle_envelope`
-  currently calls `verify_all` and routes by kind; after this phase they call `admit` and route
+- **Landed.** The four specialized nodes call `admit` before their handler dispatch. Their
+  `handle_envelope` used to call `verify_all` and route by kind; it now calls `admit` and routes
   by kind.
 - The nodes' constructors require an identity for the receiver role, and report the
   misconfiguration at construction when one is absent (Rule G5.12).
 - **The receiver path installs the node's own dispatcher** (Rule G5.12, second paragraph). Each
-  node's `self_clone_to_receiver` (`crates/octo-wallet-node/src/node.rs:386-394`,
-  `crates/octo-capability-issuer-node/src/node.rs:367`,
-  `crates/octo-reputation-anchor-node/src/node.rs:344`,
-  `crates/octo-identity-resolver-node/src/node.rs:593`) currently builds a **fresh** node whose
-  dispatcher is `default_dispatcher()` — a `DispatcherConfig::permissive()` one, with **no node
-  id** and an **empty** served-kind list. After this phase each of those four functions installs
-  the node's own `dispatcher_for(&config)`
-  (`crates/octo-wallet-node/src/node.rs:127`,
-  `crates/octo-capability-issuer-node/src/node.rs:123`,
-  `crates/octo-reputation-anchor-node/src/node.rs:105`,
-  `crates/octo-identity-resolver-node/src/node.rs:191`), so the dispatcher on the live inbound
+  node's `self_clone_to_receiver` (`crates/octo-wallet-node/src/node.rs:547-566`,
+  `crates/octo-capability-issuer-node/src/node.rs:497`,
+  `crates/octo-reputation-anchor-node/src/node.rs:480`,
+  `crates/octo-identity-resolver-node/src/node.rs:742`) built a **fresh** node whose dispatcher
+  was `default_dispatcher()` — a `DispatcherConfig::permissive()` one, with **no node id** and an
+  **empty** served-kind list. It now installs the node's own `dispatcher_for(node_id)`
+  (`crates/octo-wallet-node/src/node.rs:193`,
+  `crates/octo-capability-issuer-node/src/node.rs:178`,
+  `crates/octo-reputation-anchor-node/src/node.rs:165`,
+  `crates/octo-identity-resolver-node/src/node.rs:252`), so the dispatcher on the live inbound
   path carries the node's **node id**, the node's **own served kinds** (a non-empty list), and
   the node's **TTL ceiling**. Without this, Rule G5.12 refuses every inbound envelope at every
   node and check 5 stays vacuous.
@@ -1379,6 +1385,7 @@ configuration it runs under, and only as good as the facts it states about the c
 | 1.4     | 2026-11-29 | **The pinned borsh moves from 1.5.0 to 1.6.0, with byte-exact evidence.** This document moves with its sibling because the pair's shared version pin has to stay in agreement: RFC-0876 names the pinned `borsh` version and the resolved `borsh-derive` version, so both move. The `borsh` runtime is pinned exactly because its encoding is wire format — the envelope's payload bytes sit inside the signature preimage, and the enum discriminants are load-bearing. The evidence is the phase-1 byte-exact fixture: it was written under 1.5.0 and is unchanged, the suite recomputes the bytes under 1.6.0, and they match byte for byte. The derive's encoding did not move, so this document's envelope rules and their byte-level guarantees are unchanged. No design change, and the pair's 2-cycle condition is unaffected.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | 1.5     | 2026-12-07 | **Check 1b is added: the receiver recomputes `envelope_id`.** `envelope_id` is `BLAKE3-256(canonical_ser(envelope_without_id))`, so it is a commitment to `nonce`, `expires_at_unix_ms`, `to_node_id`, `payload_kind`, `version_tag` and the payload — and no receive path recomputed it. `admit` used the id as an opaque seen-set key and as the signature preimage input, so check 10 verified a signature over a **claimed** digest and every one of those fields was unauthenticated: a captured signed envelope could be re-addressed or re-kinded and still verify, and an authorization vector containing no `Authorization::Signature` replayed without limit behind a fresh id and a fresh nonce, because checks 8 and 9 key on the id and on `(from_did, nonce)` and nothing binds either to the sender. The check runs immediately after the version gate, before the replay reservation and before the authorization vector is trusted, so a forged id never occupies a seen-set slot. It fails with the new `ProtocolError::EnvelopeIdMismatch { claimed, computed }`. `DeterministicEnvelope`, the DOT transport envelope, has always recomputed `derive_envelope_id` before verifying; this is the `NodeEnvelope` path's equivalent. **This is what makes RFC-0872's transitive-coverage claim true**: RFC-0872 states the expiry "is covered by the response's signature, transitively", which held only if a receiver recomputed the id, and none did. It now holds on every path that runs this check set, and explicitly does **not** hold on a receive path that never calls `admit`. **The seen-id set is bounded at 65536 with oldest-first eviction** — it was unbounded, because `evict_expired` called `retain` with a no-op predicate — and the residual is stated rather than hidden: an evicted id is no longer refused, so an envelope whose id was evicted can be replayed, which is the same shape as RFC-0858's item 13. No wire change. |
 | 1.6     | 2026-12-15 | **Pair alignment with RFC-0876's v1.6.** No design change. RFC-0876 carries RFC-0137's in-place amendment, and the 2-cycle's shared version pin has to stay in agreement, so this document moves with its sibling to `v1.6`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 1.7     | 2026-12-18 | **Post-implementation state applied.** The four specialized node crates now call `admit` at the head of `handle_envelope` and their `self_clone_to_receiver` installs `dispatcher_for(node_id)`; the quota router's `New` branch calls `admit_with_signer` under RFC-0981 D11. The Summary, Motivation (state table), Rule G5.12 paragraphs, Phase 2, §Implicit Assumptions Audit and §Security Considerations restate pre-implementation claims in the past tense; the envelope-id set's bound at 65 536 with oldest-first eviction is stated in place of the unbounded-growth claim; and the stale line anchors are re-pointed to the current tree.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 
 ## Related RFCs
 

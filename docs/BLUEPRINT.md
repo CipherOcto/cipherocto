@@ -280,7 +280,7 @@ This means:
 
 ### RFC-0008: Deterministic AI Execution Boundary
 
-See [RFC-0008: Deterministic AI Execution Boundary](../rfcs/planned/0008-deterministic-ai-execution-boundary.md) for the full specification of execution classes and boundary requirements.
+See [RFC-0008: Deterministic AI Execution Boundary](../rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md) for the full specification of execution classes and boundary requirements.
 
 ---
 

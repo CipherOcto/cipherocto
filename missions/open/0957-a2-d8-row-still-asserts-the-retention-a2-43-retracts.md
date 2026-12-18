@@ -1,6 +1,6 @@
 ---
 name: 0957-a2-d8-row-still-asserts-the-retention-a2-43-retracts
-description: "RFC-0957-a2's A2.43 row retracts the premise that R3's retired epochs are retained in the identity's DID document as verification methods carrying a revoked_at, but the D8 decision row in the same document still asserts that premise as fact and reasons from it to the conclusion that a retired key ceasing to be honoured is not a mechanism this tree lacks. The retraction and the live decision table contradict each other inside an Accepted RFC. No non-test code in the tree publishes a verification method, so the retention D8 rests on has no writer, and D8's exposure is worse than A2.42 described it: the revoker's key travels in the record and is never rotated out, and the retention that would have recorded a retirement has no carrier."
+description: "RFC-0957-a2's A2.43 row retracts the premise that R3's retired epochs are retained in the identity's DID document as verification methods carrying a revoked_at, but the D8 decision row in the same document still asserts that premise as fact and reasons from it to the conclusion that a retired key ceasing to be honoured is not a mechanism this tree lacks. The retraction and the live decision table contradict each other inside an Accepted RFC. No node path publishes a verification method — a handler-level publication request exists, but no wire payload kind or non-test caller drives it — so the retention D8 rests on has no running writer, and D8's exposure is worse than A2.42 described it: the revoker's key travels in the record and is never rotated out, and the retention that would have recorded a retirement has no carrier."
 metadata:
   node_type: mission
   type: documentation
@@ -30,7 +30,7 @@ Missions that must be completed before this one:
 
 ## Acceptance Criteria
 
-- [ ] The D8 decision row in `rfcs/accepted/economics/0957-a2-revocation-authority-and-convergence.md` no longer asserts R3's retired-epoch retention as an existing mechanism, and states what the tree actually has: `check_key_binding` refuses a revoked method, and no path publishes a verification method, so nothing is retained.
+- [ ] The D8 decision row in `rfcs/accepted/economics/0957-a2-revocation-authority-and-convergence.md` no longer asserts R3's retired-epoch retention as an existing mechanism, and states what the tree actually has: `check_key_binding` refuses a revoked method, and no node path publishes a verification method (a handler-level publication request exists, but no wire payload kind or non-test caller drives it), so nothing is retained by a running node.
 - [ ] The row's conclusion is corrected rather than deleted: "a retired key stops being honoured" is not a mechanism this tree has, and D8's exposure is worse than A2.42 described it.
 - [ ] The A2.43 version-history row and the D8 row no longer contradict each other, and a reader arriving at D8 alone is not misled.
 - [ ] The structural half of A2.42 is preserved unchanged: `RevocationRecord::check` requires the record's DID to be the one its own key derives, so the revoker is the root key.
@@ -78,12 +78,16 @@ to be the one its own key derives, which makes the revoker the root key. Both
 halves of A2.42 that do not depend on retention stand.
 
 **One wording caution.** A2.43 says flatly that no non-test code in the tree
-publishes a verification method. RFC-0979's Q5 carries a qualification: a second
-non-test `DidDocument` producer exists outside the workspace at
-`experiments/octo-auth-spike/src/bin/ext_wallet.rs`, which is gitignored and
-untracked. The operative conclusion is unaffected, and the claim gate confirms
-zero publishers in scan scope — but a correction to an Accepted RFC should not
-drop a qualification the Draft it cites keeps.
+publishes a verification method. RFC-0979's Q5 now records two non-test
+write-side `DidDocument` producers (`RegisterRequest::document()` with an empty
+method list and `PublishMethodRequest::document()` with one caller-supplied
+method), no wire payload kind and no non-test caller for the publication request,
+and two producers outside the workspace at
+`experiments/octo-auth-spike/src/bin/ext_wallet.rs` and
+`experiments/octo-auth-spike/src/lib.rs` (gitignored and untracked). The
+operative conclusion is unaffected — no node path publishes a method and nothing
+is retained by a running node — but a correction to an Accepted RFC should state
+the qualification the Accepted RFC it cites keeps.
 
 **Not in scope.** Amending RFC-0957-a2's authority rules, resolving RFC-0979's
 Q1, Q4, Q7 or Q8, or changing what D8 concludes about revocation. This mission

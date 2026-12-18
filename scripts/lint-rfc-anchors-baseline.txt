@@ -52,23 +52,18 @@
 9.9.9	missions/open/both-ci-linters-suppressed-by-name-so-a-new-reference-to-a-known-broken-thing-was-invisible.md:92
 a3 router	missions/archived/0917-a-latency-tracker-alignment.md:37
 a7 verification requirements	missions/archived/0104-dfp-integration-tests.md:13
-ac-1 deviations); 4 major (f-43 §ac-5 deviations	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:231
 ac-1/ac-2 r19	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:252
 ac-2 3rd	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:249
 ac-2 3rd	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:252
-ac-2 [mitigated	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:235
 ac-2/§ac-3 deviations	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:230
 ac-4 deviations'	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:236
 ac-4 stwo	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:231
 ac-6 2nd	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:249
 ac-6 2nd	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:252
 ac-6 2nd	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:96
-ac-6' → 'moved	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:236
 ac-8 2-cycle	rfcs/accepted/process/0012-v2-audit-substrate-amendment.md:278
 acceptance deviations'	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:234
-acceptance deviations; l2	missions/archived/completed/0958-a-zk-capability-circuit.md:313
 accepted risk	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1270
-adapter crate list: 5	missions/retired/0206-004-adapter-crates-v21.md:74
 adapter extensions	rfcs/accepted/networking/0851p-b-dotdomain-bootstrap-mode.md:309
 adapter extensions	rfcs/accepted/networking/0851p-b-dotdomain-bootstrap-mode.md:325
 adversarial analysis	missions/claimed/0973-v36-a-dispatch-and-strategy-crates.md:216
@@ -101,6 +96,7 @@ adversary a5	missions/archived/completed/0957-b-provider-boundary-exercise-path.
 adversary a5	missions/archived/completed/0957-b-provider-boundary-exercise-path.md:84
 adversary a5	missions/archived/completed/0957-b-provider-boundary-exercise-path.md:92
 adversary a5	missions/archived/superseded/widening-the-anchor-linter-to-docs-and-missions-needs-a-qualifier-rule-before-it-is-useful.md:97
+adversary a5	missions/claimed/0959-a-ask-pricing-stoolap.md:222
 adversary a5	missions/claimed/0959-a-ask-pricing-stoolap.md:246
 adversary a5	missions/claimed/0959-a-ask-pricing-stoolap.md:277
 adversary a5	missions/claimed/0959-a-ask-pricing-stoolap.md:316
@@ -110,35 +106,28 @@ adversary a5	missions/deferred/the-cache-stuffing-defense-is-absent-from-every-l
 adversary a5	missions/open/the-qualifier-rule-is-not-the-prerequisite-for-widening-the-extraction-boundary-is.md:154
 adversary a5	missions/open/the-qualifier-rule-is-not-the-prerequisite-for-widening-the-extraction-boundary-is.md:55
 adversary a5	rfcs/accepted/economics/0957-capability-token-format.md:1134
+adversary a5	rfcs/accepted/economics/0957-capability-token-format.md:645
+adversary a5	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1101
 adversary a5	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1407
 adversary a5 (high	docs/research/pricing-axes-research.md:110
 adversary a5 (high	missions/claimed/0959-a-ask-pricing-stoolap.md:246
-adversary a5 + §lifecycle requirements anti-fraud monitor); medium × 1 (a4 usd-fiat	missions/claimed/0959-a-ask-pricing-stoolap.md:222
 adversary a5 high	missions/claimed/0959-a-ask-pricing-stoolap.md:100
-adversary a5; §lifecycle requirements	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1101
 adversary a6	missions/archived/completed/0871b-cross-domain-resolution-impl.md:65
 adversary a6	missions/claimed/0871a-wallet-node.md:43
 adversary a6	missions/claimed/0871d-capability-issuer-node.md:40
 adversary a6	missions/claimed/0871e-paid-query-caveat.md:66
 adversary a7	missions/archived/completed/0871e-phase5c-1-cross-instance-drain.md:65
 adversary analysis's decision 2	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:1409
-adversary analysis): 5	missions/archived/completed/0957-a-capability-token-macaroon.md:137
-adversary analysis): 5	missions/claimed/0102-a-wallet-foundation.md:163
-adversary analysis: 5	missions/claimed/0959-a-ask-pricing-stoolap.md:222
-adversary analysis; rfc-0855p-b §"adversary analysis" (sister	rfcs/accepted/networking/0850p-a-whatsapp-auth-onboarding.md:931
 agent subcommands	missions/archived/completed/0011-c-agent-attach-subcommand.md:101
 agent subcommands	missions/archived/completed/0011-c-agent-create-subcommand.md:76
 agent subcommands	missions/archived/completed/0011-c-agent-destroy-subcommand.md:97
 agent subcommands	missions/archived/completed/0011-c-agent-list-subcommand.md:75
 agent subcommands	missions/archived/completed/0011-c-agent-run-subcommand.md:95
 agent subcommands (octo-cli-implementation-guide	missions/archived/completed/0011-c-octo-runtime-attachhandle-substrate.md:111
-agentmanifest +	rfcs/accepted/process/0015-a-wallet-agent-write-path.md:345
-agentmanifest +	rfcs/accepted/process/0015-wallet-agent-operations.md:368
-agentmanifest::fromjson (substrate-faithful	rfcs/accepted/process/0015-wallet-agent-operations.md:335
 agentregistry façade	missions/archived/completed/0011-c-octowallet-agents-substrate.md:77
 aggregate acceptance step 9	rfcs/accepted/networking/0855p-e-handover-request-envelope.md:613
 algorithm b	rfcs/draft/networking/0850p-e-kick-detection.md:327
-algorithm c "dc	missions/claimed/0850p-d-dc-initiated-group-creation.md:62
+algorithm c	missions/claimed/0850p-d-dc-initiated-group-creation.md:62
 algorithm c (r16 r1-c3	missions/claimed/0850p-d-dc-initiated-group-creation.md:62
 algorithm c (r16 r1-c3	missions/claimed/0850p-e-kick-detection.md:80
 algorithm d	rfcs/draft/networking/0850p-e-kick-detection.md:328
@@ -148,69 +137,43 @@ algorithm step 2	rfcs/accepted/networking/0851p-b-dotdomain-bootstrap-mode.md:47
 algorithm step 3	rfcs/accepted/networking/0851p-b-dotdomain-bootstrap-mode.md:474
 algorithm step 5	rfcs/accepted/networking/0851p-b-dotdomain-bootstrap-mode.md:477
 algorithm steps 4-5	rfcs/accepted/networking/0851p-b-dotdomain-bootstrap-mode.md:476
-algorithms "envelope	missions/archived/completed/0011-f-mesh-forward-subcommand.md:189
-algorithms "envelope	missions/archived/completed/0011-f-mesh-rpc-subcommand.md:101
-algorithms "envelope	missions/archived/completed/0011-f-mesh-rpc-subcommand.md:193
-algorithms "envelope	missions/archived/completed/0011-f-mesh-rpc-subcommand.md:61
-algorithms "envelope	rfcs/accepted/process/0011-f-mesh-operations.md:1011
-algorithms "envelope	rfcs/accepted/process/0011-f-mesh-operations.md:1470
-algorithms "envelope	rfcs/accepted/process/0011-f-mesh-operations.md:357
-algorithms "envelope	rfcs/accepted/process/0011-f-mesh-operations.md:358
-algorithms +	missions/archived/completed/0971-destination-node-role-consolidation.md:145
-algorithms + rfc-0853 §1	missions/archived/completed/0957-a-capability-token-macaroon.md:15
-algorithms + rfc-0853 §1	missions/archived/completed/0957-a-capability-token-macaroon.md:25
-algorithms + rfc-0853 §blake3	missions/claimed/0957-d-wire-resolver-update.md:25
-algorithms + rfc-0862 §gossip substrate	missions/archived/completed/0959-c3-octo-transport-wiring.md:95
-algorithms + rfc-0957-a1 §data structures	missions/claimed/0871d-capability-issuer-node.md:36
-algorithms + §adversary analysis	missions/archived/completed/0870-c-envelope-dispatch-compat.md:85
-algorithms /	missions/claimed/0850p-a-whatsapp-auth-onboarding.md:111
-algorithms / §holderrecord state machine	missions/archived/completed/0957-phase2c-capability-issuer-wiring.md:30
 algorithms a	rfcs/draft/networking/0850p-e-kick-detection.md:326
 algorithms a1	missions/claimed/0873a-did-form-vocabulary-and-canonical-producers.md:161
+algorithms and then	rfcs/draft/economics/0974-zk-capability-platform-extension-surface.md:218
+algorithms for details	rfcs/accepted/networking/0850ab-a-telegram-auth-onboarding.md:121
+algorithms for the upstream	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:98
 algorithms holderregistry	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:806
+algorithms is a pure	rfcs/accepted/networking/0976-derived-identity-and-the-gate.md:730
+algorithms is amended to name the caveat-based	missions/open/0969-c-gateway-verifier-diverges-from-rfc-and-has-no-production-implementation.md:354
+algorithms is the specification	missions/open/0977c-the-staleness-gate.md:499
+algorithms is unscoped and re-opens the round-5 critical in a derived	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1200
+algorithms on rebind	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:649
+algorithms on the	rfcs/accepted/economics/0973-pluggable-proof-attestation-for-capabilities.md:854
 algorithms tv7-ish	missions/claimed/0870k-transport-request-response.md:22
-algorithms §4	missions/archived/0862-base-stoolap-data-sync-core.md:452
-algorithms §4	rfcs/accepted/networking/0862-stoolap-data-sync.md:485
-algorithms §authenticate(	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:685
-algorithms §compute	rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:113
-algorithms §compute	rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:641
-algorithms §wrapforhop + §verifychainhash	missions/archived/completed/0970-a1-hop-crypto-and-replay-defense.md:186
-algorithms →	missions/archived/completed/0957-a-capability-token-macaroon.md:52
-algorithms); --confirm-acknowledge	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:324
-algorithms: not	missions/archived/completed/0970-a-hop-envelope.md:138
-algorithms:phantomcallsite (r55-n5	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:78
-algorithms:phantomcallsite + rfc-0957-a1 §phantom types + rfc-0969 §algorithms:phantomcallsite	missions/claimed/0959-a1-market-delivery.md:158
-algorithms:wrapforhop + rfc-0959-a1 §algorithms:deliveratsettlement; not	missions/claimed/0957-e-mint-txn-parameter.md:44
-algorithms; r23-n3	docs/use-cases/dual-mode-authorization-workflow.md:48
 alreadyintransition (cli	rfcs/accepted/process/0015-wallet-agent-operations.md:121
-alternatives considered: 4-option	missions/claimed/0205-stoolap-fork-stability-rfc-body.md:44
+anthropic sse conversion	missions/archived/0917-d-phase3c-sse-streaming.md:154
 anthropic sse conversion	missions/archived/0917-d-phase3c-sse-streaming.md:21
 anthropic sse conversion	missions/archived/0917-d-phase3c-sse-streaming.md:48
-anthropic sse conversion: "anthropic sse	missions/archived/0917-d-phase3c-sse-streaming.md:154
 anti-entropy counter	docs/06-operations/operator-guide.md:4255
 api version	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1180
 append-only contract	rfcs/accepted/process/0011-a-audit-subcommands.md:597
 append-only contract	rfcs/accepted/process/0011-a-audit-subcommands.md:654
-appendices "verifycontext	missions/claimed/0957-d-wire-resolver-update.md:144
 appendices a+b	missions/archived/completed/0855p-e-handover-envelope-substrate.md:162
 appendices b	rfcs/accepted/process/0011-a-audit-subcommands.md:1000
 appendices b	rfcs/accepted/process/0011-x-wallet-store-identity-substrate.md:9
 appendices b json output schemas	missions/archived/completed/0011-e-vault-substrate-additions.md:184
-appendices: "verifycontext	missions/claimed/0957-d-wire-resolver-update.md:35
-appendices: §rfc cross-reference updates	missions/archived/completed/0971-destination-node-role-consolidation.md:93
-appendices: §sample walk-through	missions/archived/completed/0969-dual-pipeline-authorization.md:92
-appendices: §sample walk-through	missions/claimed/0959-a1-market-delivery.md:127
-appendices: §schema migration path	missions/archived/completed/0957-a1-holder-registry.md:90
-appendices: §why not transitive trust?	missions/claimed/0970-forwarding-hop-auth-envelope.md:91
-appendix a + mermaid	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:443
+appendix a state machine (active	missions/claimed/0855p-b-mission-coordinator-handover.md:34
+appendix a state machine (active	missions/claimed/0855p-b-mission-coordinator-handover.md:8
+appendix a state machine (active	missions/claimed/0855p-b-mission-coordinator-liveness.md:36
 appendix a state machine reference	missions/claimed/0855p-b-state-machine-types.md:160
-appendix a) = a's whatsapp	rfcs/accepted/networking/0855p-c-domain-coordinator-role.md:751
-appendix b "why not	missions/archived/completed/0971-destination-node-role-consolidation.md:143
-appendix b 0x0001-0x0012) + §11	missions/claimed/0855p-b-mission-coordinator-slashing.md:105
+appendix b 0x0001-0x0012	missions/claimed/0855p-b-mission-coordinator-slashing.md:105
+appendix b for the canonical	rfcs/accepted/process/0015-a-wallet-agent-write-path.md:474
+appendix b for the reference	rfcs/accepted/numeric/0113-deterministic-matrices.md:921
 appendix b layer a	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:442
 appendix b mission key derivation	missions/archived/0862d-ocrypt-mission-key-ring.md:9
-appendix b slash offense codes (extends rfc-0855 §17	missions/claimed/0855p-b-mission-coordinator-slashing.md:118
-appendix b; cli	rfcs/accepted/process/0015-wallet-agent-operations.md:475
+appendix b slash offense codes (extending rfc-0855	missions/claimed/0855p-b-mission-coordinator-slashing.md:35
+appendix b slash offense codes (extending rfc-0855	missions/claimed/0855p-b-mission-coordinator-slashing.md:8
+appendix b slash offense codes (extends rfc-0855	missions/claimed/0855p-b-mission-coordinator-slashing.md:118
 appendix c	missions/archived/completed/0970-b-forward-integration.md:132
 appendix c	missions/archived/completed/0970-b-forward-integration.md:15
 appendix c	rfcs/accepted/networking/0851p-a-network-bootstrap.md:228
@@ -221,21 +184,11 @@ appendix d	rfcs/accepted/process/0011-f-mesh-operations.md:1067
 appendix d	rfcs/accepted/process/0011-f-mesh-operations.md:1392
 appendix d	rfcs/accepted/process/0011-f-mesh-operations.md:1395
 appendix d	rfcs/accepted/process/0011-f-mesh-operations.md:792
-architectural principles: "extension	rfcs/accepted/process/0011-a-audit-subcommands.md:237
-architectural principles: "for	rfcs/accepted/process/0011-a-audit-subcommands.md:858
-architectural principles: layer b (	rfcs/accepted/networking/0855p-c-domain-coordinator-role.md:32
-architectural principles; rfc-0012/0013/0014	rfcs/accepted/process/0015-wallet-agent-operations.md:21
-architectural principles; rfc-0012/0013/0014	rfcs/accepted/process/0015-wallet-agent-operations.md:88
 asset id addendum	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1621
 asset id addendum'	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1621
 assumption ia-6 (capability	missions/open/0969-c-gateway-verifier-diverges-from-rfc-and-has-no-production-implementation.md:792
-attachhandle token substrate	missions/archived/completed/0011-c-attach-handle-key-rotation-discriminator.md:91
-attenuation + rfc-0965 §3	missions/archived/completed/0967-a-policy-object-graph.md:138
-attenuation invariant) +	rfcs/accepted/economics/0963-resource-shard-routing.md:406
-attenuation invariant; cli	rfcs/accepted/process/0011-g-governance-subcommands.md:731
-attenuation →	rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:641
-attenuation → §attenuation invariant	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1627
-attenuation" → "rfc-0957 §attenuation invariant"	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1627
+attachhandle token substrate for the v1	missions/archived/completed/0011-c-attach-handle-key-rotation-discriminator.md:91
+attenuation invariant"	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1627
 attestation kind registry	rfcs/accepted/process/0011-g-governance-subcommands.md:735
 attestation kind registry (forward	rfcs/accepted/process/0011-g-governance-subcommands.md:1539
 attestation kinds (forward	rfcs/accepted/process/0011-g-governance-subcommands.md:577
@@ -243,15 +196,17 @@ attestation log (forward	rfcs/accepted/process/0011-g-governance-subcommands.md:
 attestation log (forward	rfcs/accepted/process/0011-g-governance-subcommands.md:205
 attestation log (forward	rfcs/accepted/process/0011-g-governance-subcommands.md:730
 audio parameters	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1183
+audit subcommand fixtures	missions/archived/completed/0011-a-audit-commands.md:142
 audit subcommand fixtures	missions/archived/completed/0011-a-audit-commands.md:287
+audit subcommand fixtures	rfcs/accepted/process/0011-a-audit-subcommands.md:806
 audit subcommand fixtures (prerequisite	rfcs/accepted/process/0011-a-audit-subcommands.md:716
-audit subcommand fixtures + §audit substrate	missions/archived/completed/0011-a-audit-commands.md:142
-audit subcommand fixtures + §audit substrate	rfcs/accepted/process/0011-a-audit-subcommands.md:806
 audit subcommand fixtures must	rfcs/accepted/process/0011-a-audit-subcommands.md:758
+audit substrate	missions/archived/completed/0011-a-audit-commands.md:142
+audit substrate	rfcs/accepted/process/0011-a-audit-subcommands.md:806
 audit substrate mapping	rfcs/accepted/process/0012-audit-substrate.md:472
 audit substrate mapping (rfc-0011-a	rfcs/accepted/process/0012-audit-substrate.md:497
 audit window caveat	rfcs/accepted/process/0011-a-audit-subcommands.md:581
-auditerror (octo-audit-core §error	rfcs/accepted/process/0016-audit-receipt-api.md:140
+auditerror (octo-audit-core	rfcs/accepted/process/0016-audit-receipt-api.md:140
 auditfilter (cursor	rfcs/accepted/process/0016-audit-receipt-api.md:130
 auditsubstratenotready (already	rfcs/accepted/process/0015-wallet-agent-operations.md:120
 auth flow	rfcs/accepted/networking/0850p-a-whatsapp-auth-onboarding.md:1233
@@ -261,30 +216,27 @@ b5 provider resolution	rfcs/accepted/economics/0917-dual-mode-query-router.md:35
 b7 (verification requirements	missions/archived/0105-dqa-integration-tests.md:48
 b7 verification requirements	missions/archived/0105-dqa-integration-tests.md:13
 background requests	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1196
-balance history: projectionevent (substrate-side; cli	rfcs/accepted/process/0011-e-vault-operations.md:587
 base url alias	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1179
+bigint to i128	missions/archived/0110-bigint-conversions-serialization.md:220
 binding domain	rfcs/accepted/process/0010-canonical-did-codec.md:854
 bootstrap client lifecycle	missions/claimed/0850p-a-whatsapp-auth-onboarding.md:284
 bootstrap envelope types	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:224
 bootstrap envelope types	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2290
 bootstrap orchestrator	rfcs/draft/networking/0862p-a-writer-election-bootstrap.md:17
+budget computation procedure	missions/archived/0909-d-replay-events.md:40
 budget computation procedure	missions/archived/0909-d-replay-events.md:47
 budget computation procedure	rfcs/final/economics/0909-deterministic-quota-accounting.md:1736
 budget computation procedure	rfcs/final/economics/0909-deterministic-quota-accounting.md:435
 budget computation procedure (clarifies	rfcs/final/economics/0909-deterministic-quota-accounting.md:1740
-budget computation procedure: "no order by	missions/archived/0909-d-replay-events.md:40
 budget identity	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1003
 budget identity	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:4523
-build + §ac	missions/archived/completed/0958-b-real-cairo-crypto.md:113
-build + §ac	missions/archived/completed/0958-b-real-cairo-crypto.md:143
 bump acceptance criteria (bump	missions/open/0205-octo-stoolap-frozen-release-process.md:50
-bump acceptance criteria 30-day sla +	rfcs/accepted/storage/0205-stoolap-fork-stability.md:40
+bump acceptance criteria 30-day sla	rfcs/accepted/storage/0205-stoolap-fork-stability.md:40
 burn-event dqa migration	missions/archived/completed/0011-e-vault-substrate-additions.md:157
 burn-event dqa migration	missions/archived/completed/0011-e-vault-substrate-additions.md:27
 burn-event dqa migration (asset	missions/archived/completed/0011-e-vault-subcommands-readonly.md:190
 burn-event dqa migration (asset	missions/archived/completed/0011-e-vault-subcommands-transfer.md:245
 burn-event dqa migration (asset	missions/archived/completed/0011-e-vault-substrate-additions.md:220
-cache' --include=	missions/deferred/rfc-citations-in-rust-source-name-sections-that-do-not-exist.md:238
 callback system	missions/archived/completed/0947-b-callback-targets.md:5
 callback system	missions/archived/completed/0947-b-callback-targets.md:59
 callback system	missions/claimed/0947-c-callback-executor.md:84
@@ -292,6 +244,7 @@ canonical codec	rfcs/accepted/process/0011-f-mesh-operations.md:1012
 canonical did codec	rfcs/accepted/process/0011-a-audit-subcommands.md:175
 canonical did codec	rfcs/accepted/process/0011-f-mesh-operations.md:1451
 canonical did codec	rfcs/accepted/process/0011-g-governance-subcommands.md:560
+canonical did validation	missions/archived/0009-l1-lifecycle-state-machine.md:16
 canonical domain separators table (new section	rfcs/accepted/process/0206-v34-value-transfer-canonicalization.md:119
 canonical hash value (625-byte	missions/claimed/0111-decimal-config-hash.md:32
 canonical merkle	missions/archived/0909-e-merkle-tree.md:47
@@ -302,18 +255,16 @@ canonical serialization	rfcs/accepted/economics/0967-a1-a1-workflowkind-trait-si
 canonical serialization	rfcs/accepted/economics/0967-a1-a1-workflowkind-trait-sig-amendment.md:33
 canonical serialization	rfcs/accepted/economics/0967-a1-a1-workflowkind-trait-sig-amendment.md:66
 canonical serialization (canonical cbor	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1511
+canonicalcodec (rfc-0010	rfcs/accepted/process/0015-wallet-agent-operations.md:369
 capability extension	rfcs/accepted/process/0011-a-audit-subcommands.md:1115
 capability extension	rfcs/accepted/process/0011-a-audit-subcommands.md:35
 capability extension	rfcs/accepted/process/0011-a-audit-subcommands.md:593
-capability keys) +	missions/claimed/0959-a1-market-delivery.md:104
-capability keys)"	missions/claimed/0009-e5-capability-signer-algorithm-binding.md:745
-capability keys: hkdf-blake3(salt=identityseed	missions/claimed/0102-a-wallet-foundation.md:61
-capability keys; hkdf-blake3	rfcs/accepted/economics/0957-capability-token-format.md:64
 capability macaroon	rfcs/accepted/process/0009-identity-evolution-v12.md:1655
 capability validation	missions/archived/completed/0011-c-agent-create-subcommand.md:103
 capability validation	missions/archived/completed/0011-c-agent-create-subcommand.md:86
 capability validation	missions/archived/completed/0011-c-octo-runtime-substrate.md:136
 capability validation	missions/archived/completed/0011-c-octo-runtime-substrate.md:181
+capability validation	rfcs/accepted/process/0011-c-agent-lifecycle.md:118
 capability validation	rfcs/accepted/process/0011-c-agent-lifecycle.md:340
 capability validation	rfcs/accepted/process/0011-c-agent-lifecycle.md:359
 capability validation	rfcs/accepted/process/0011-c-agent-lifecycle.md:404
@@ -323,6 +274,7 @@ capability validation (6-step	missions/archived/completed/0011-c-agent-create-su
 capability validation (6-step	rfcs/accepted/process/0011-c-agent-lifecycle.md:136
 capability validation (6-step	rfcs/accepted/process/0011-c-agent-lifecycle.md:214
 capability validation (the 6-step	rfcs/accepted/process/0011-c-agent-lifecycle.md:36
+capabilitytoken state machine"	rfcs/accepted/economics/0967-a1-policy-registry.md:17
 casm drift	docs/07-developers/zk-capability-circuit-guide.md:313
 casm drift n=2	docs/07-developers/zk-capability-circuit-guide.md:309
 cast operations	missions/open/0110-bigint-decimal-cast.md:41
@@ -330,7 +282,7 @@ cast operations	missions/open/0110-bigint-decimal-cast.md:42
 caveat payload type coherence	missions/claimed/0105-x-s4-deferred-codemod-sites.md:209
 chain attenuation	missions/claimed/0957-f-v2-bundle-consumer-migration.md:113
 chain helpers	missions/archived/completed/0014-settlement-verify-chain-tests.md:66
-chain persistence + rfc-0959 §settlement chain	rfcs/accepted/economics/0959-a1-market-delivery.md:893
+chain persistence	rfcs/accepted/economics/0959-a1-market-delivery.md:893
 chain-aware slash ledger	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1532
 chain-id derivation	rfcs/accepted/process/0011-e-vault-operations.md:924
 chain-id derivation	rfcs/accepted/process/0015-wallet-agent-operations.md:156
@@ -339,32 +291,43 @@ chain-id registration authority	docs/research/2026-08-21-vault-monetary-represen
 chain-id registration authority	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1561
 chain-id registration authority (v1	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1022
 chain-id registration authority"	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1625
-chain-id registration authority" → "§4 authority registration flow" (rfc-0105	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1625
 chainid 32-byte	rfcs/accepted/economics/0959-ask-settlement-chain.md:367
-chainnamespace (mainnet / user / reserved	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1508
+chainnamespace (mainnet	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1508
 change 13	docs/07-developers/derived-identity-implementation-guide.md:181
+change 13	rfcs/accepted/numeric/0130-dcs-field-identifier-range.md:257
+change 13	rfcs/accepted/numeric/0130-dcs-field-identifier-range.md:284
+change 13	rfcs/accepted/numeric/0130-dcs-field-identifier-range.md:390
+change 13	rfcs/accepted/numeric/0130-dcs-field-identifier-range.md:626
+change 13	rfcs/accepted/numeric/0130-dcs-field-identifier-range.md:635
+change 13	rfcs/accepted/numeric/0130-dcs-field-identifier-range.md:68
+change 13	rfcs/accepted/numeric/0130-dcs-field-identifier-range.md:731
+change 13	rfcs/accepted/numeric/0130-dcs-field-identifier-range.md:735
+change 2	rfcs/accepted/numeric/0130-dcs-field-identifier-range.md:240
+change 2	rfcs/accepted/numeric/0130-dcs-field-identifier-range.md:730
+change 7	rfcs/accepted/numeric/0130-dcs-field-identifier-range.md:361
+change 7	rfcs/accepted/numeric/0130-dcs-field-identifier-range.md:380
+change 7	rfcs/accepted/numeric/0130-dcs-field-identifier-range.md:642
+change 7	rfcs/accepted/numeric/0130-dcs-field-identifier-range.md:728
+changelog for the per-version	rfcs/accepted/process/0011-octo-cli-substrate.md:1011
 channel compromise analysis	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:961
-cli +	docs/06-operations/operator-guide.md:1008
-cli' --include=	missions/deferred/rfc-citations-in-rust-source-name-sections-that-do-not-exist.md:237
 closure follow-up	missions/archived/completed/0870h-property-tests-and-adversarial-e2e.md:249
 closure follow-up	missions/archived/completed/0870h-property-tests-and-adversarial-e2e.md:318
-compatibility "additive	missions/archived/completed/0011-f-mesh-forward-subcommand.md:163
-compatibility "additive	missions/archived/completed/0011-f-mesh-peer-subcommand.md:175
-compatibility "additive	missions/archived/completed/0011-f-mesh-rpc-subcommand.md:166
-compatibility "additive	missions/archived/completed/0011-f-mesh-rpc-subcommand.md:198
-compatibility "additive	rfcs/accepted/process/0011-f-mesh-operations.md:825
-compatibility "backward	rfcs/accepted/process/0011-f-mesh-operations.md:1074
-compatibility #1	rfcs/accepted/process/0015-wallet-agent-operations.md:108
-compatibility #4	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:237
-compatibility #4 8-pattern	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:326
-compatibility + §implementation phases + appendix e	missions/archived/completed/0011-d-role-subcommands-phase2.md:111
-compatibility > §forward	rfcs/accepted/process/0009-identity-evolution-v12.md:1582
+compatibility and in	rfcs/accepted/networking/0874-did-forms-are-told-apart-by-shape.md:18
+compatibility and is tree-only	rfcs/accepted/networking/0977-the-propagation-model.md:1536
+compatibility and the	rfcs/accepted/networking/0858-onion-relay-routing.md:4512
+compatibility for the	docs/07-developers/octo-cli-implementation-guide.md:168
+compatibility for the post-cut	missions/archived/completed/0011-deprecation-stub-removal.md:66
+compatibility for v1	rfcs/accepted/networking/0858-onion-relay-routing.md:4850
 compatibility forward	missions/open/0205-stoolap-fork-retirement.md:43
 compatibility forward	missions/open/0205-stoolap-fork-retirement.md:44
 compatibility forward (drop-fork	missions/open/0205-stoolap-fork-retirement.md:71
 compatibility forward (drop-fork	missions/open/0206-octo-storage-core-deprecation.md:70
 compatibility forward (sister	missions/open/0205-stoolap-fork-retirement.md:72
 compatibility forward (sister	missions/open/0206-octo-storage-core-deprecation.md:71
+compatibility is qualified	rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md:847
+compatibility is qualified on the sender	rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md:1199
+compatibility is rewritten as a	rfcs/accepted/networking/0975-derived-identity-and-key-holder-proof.md:831
+compatibility is where a peer	rfcs/accepted/networking/0858-onion-relay-routing.md:11348
 compatibility mixed-version	missions/archived/completed/0011-g-governance-attest-vote.md:96
 compatibility mixed-version compatibility	docs/04-tokenomics/token-design.md:354
 compatibility mixed-version compatibility	missions/archived/completed/0011-g-governance-attest-vote.md:201
@@ -373,13 +336,12 @@ compatibility mixed-version compatibility (partial	missions/archived/completed/0
 compatibility no	missions/archived/completed/0011-a-audit-commands.md:29
 compatibility no	missions/archived/completed/0011-a-audit-commands.md:336
 compatibility one	missions/archived/completed/0011-b-reputation-subcommands.md:204
+compatibility or needs a new	missions/open/r2-and-r3-need-an-issuer-column-and-caveat-evaluation.md:79
 compatibility partial	rfcs/accepted/process/0011-d-role-provisioning.md:1604
 compatibility partial	rfcs/accepted/process/0011-d-role-provisioning.md:1673
 compatibility phase 10	rfcs/accepted/process/0011-r-oct-cli-network-phase-10.md:161
 compatibility phase 9	rfcs/accepted/process/0011-q-oct-cli-network-phase-9.md:191
-compatibility §backward	rfcs/accepted/economics/0959-ask-settlement-chain.md:992
-compatibility §forward compatibility	rfcs/accepted/process/0009-identity-management.md:460
-compatibility §rfc-0855 §11	missions/claimed/0013-governance-network-migration.md:55
+compatibility required	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:533
 completion/messages signatures	missions/archived/0920-d-phase4-full-litellm-compat.md:24
 completion/messages signatures	missions/archived/0920-d-phase4-full-litellm-compat.md:28
 completion/messages signatures	missions/archived/0920-d-phase4-full-litellm-compat.md:29
@@ -412,13 +374,13 @@ cross-2 note	missions/archived/0112-dvec-consensus-integration.md:54
 cross-domain aggregation	rfcs/accepted/process/0013-governance-substrate.md:603
 cross-layer aggregation	rfcs/accepted/process/0011-b-reputation-subcommands.md:166
 cross-layer aggregation	rfcs/accepted/process/0011-b-reputation-subcommands.md:172
+cross-reference to note	docs/research/2026-08-08-specialized-node-protocol-research.md:174
 cross-replica tally equivalence	docs/04-tokenomics/token-design.md:349
 cross-replica tally equivalence	missions/archived/completed/0011-g-governance-commands-phase1.md:136
 cross-replica tally equivalence	missions/archived/completed/0013-governance-substrate-extraction.md:21
+cross-replica tally equivalence	missions/archived/completed/0013-governance-substrate-extraction.md:70
 cross-replica tally equivalence	missions/claimed/0013-governance-network-migration.md:72
 cross-replica tally equivalence	missions/claimed/0013-governance-tally-tests.md:53
-cross-replica tally equivalence) + 10	missions/archived/completed/0013-governance-substrate-extraction.md:70
-cross-repo coordination; §implementation phases phase g cross-repo coordination	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1105
 cross-rfc amendment	missions/claimed/0105-v-asset-id-addendum.md:113
 cross-rfc amendment	missions/claimed/0105-v-asset-id-addendum.md:258
 cross-rfc harmonization	missions/open/the-anchor-linter-is-green-locally-and-red-in-a-clean-checkout.md:119
@@ -431,40 +393,30 @@ cross-rfc harmonization (2026-08-24	rfcs/accepted/process/0206-v34-value-transfe
 cross-rfc harmonization'	missions/open/rfcs-cite-sections-of-documents-the-repository-deliberately-does-not-track.md:3
 crypto agility	rfcs/accepted/economics/0957-capability-token-format.md:883
 cryptographic accountability	docs/research/2026-07-22-value-transfer-model-internal-landscape.md:193
-d1 deviation + 0206-008 §d1 deviation	rfcs/accepted/storage/0206-octo-storage-split.md:427
-d1 deviation + 0206-008 §d1 deviation	rfcs/accepted/storage/0206-octo-storage-split.md:674
+d1 deviation	rfcs/accepted/storage/0206-octo-storage-split.md:427
+d1 deviation	rfcs/accepted/storage/0206-octo-storage-split.md:674
 data structures"	missions/claimed/0976d-rfc-0873-amendments.md:137
-data structures) +	missions/claimed/0855p-b-mission-coordinator-slashing.md:3
-data structures) +	missions/claimed/0855p-b-mission-coordinator-slashing.md:91
-data structures:caproothash	rfcs/accepted/economics/0957-a1-holder-registry.md:793
-data structures:destinationnoncestore	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:1242
-data structures:destinationnoncestore (3-arg	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:965
-data structures:roletag	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:344
-data structures:roletag	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:385
-data structures; cli	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:648
 databasesyncadapter durability	missions/archived/0862k-stoolap-adapter-wal-reentry.md:103
 databasesyncadapter durability	rfcs/accepted/networking/0862-stoolap-data-sync.md:338
 databasesyncadapter durability/lsn advancement	missions/archived/0862k-stoolap-adapter-wal-reentry.md:11
 databasesyncadapter lsn advancement	rfcs/accepted/networking/0862-stoolap-data-sync.md:339
 decimal type definition	missions/archived/completed/0111-bare-decimal-design.md:41
-decimal ↔ string round-trip invariant (normative	missions/claimed/0111-decimal-display-error.md:20
 definitions external	missions/open/0205-001-stewards-meta-bootstrap.md:114
 definitions external	missions/open/0205-001-stewards-meta-bootstrap.md:121
 definitions external	missions/open/0205-001-stewards-meta-bootstrap.md:63
 definitions external	missions/open/0205-001-stewards-meta-bootstrap.md:90
-dependencies +	rfcs/accepted/process/0011-u-oct-cli-network-phase-13.md:296
-dependencies + §why	missions/archived/completed/0011-e-vault-subcommands-transfer.md:114
-dependencies ===	docs/07-developers/octo-cli-implementation-guide.md:68
+dependencies and in	rfcs/accepted/networking/0858-onion-relay-routing.md:6988
+dependencies and is why rfc-0979	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:312
+dependencies as substrate	rfcs/accepted/process/0011-g-governance-subcommands.md:59
 dependencies optional	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:96
 dependencies optional (rfc-0959	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1104
 dependencies rfc-0009-b1	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:91
 dependencies the	missions/archived/completed/0011-f-mesh-forward-subcommand.md:44
 dependencies the	missions/archived/completed/0011-f-mesh-rpc-subcommand.md:46
-dependencies: "the	missions/archived/completed/0011-e-vault-subcommands-transfer.md:254
-design goal 3	rfcs/accepted/process/0011-u-oct-cli-network-phase-13.md:296
+dependencies with the reason (the	rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md:861
 design goal 3	rfcs/accepted/process/0011-u-oct-cli-network-phase-13.md:297
+design goal 3 to match	rfcs/accepted/process/0011-u-oct-cli-network-phase-13.md:296
 destination ranking	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1740
-determinism requirements: dqa	missions/claimed/0205-stoolap-fork-stability-rfc-body.md:37
 deterministic ai execution boundary	docs/research/2026-08-21-vault-monetary-representation-redesign.md:556
 deterministic ai execution boundary (class a/b/c	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1503
 deterministic canonical serialization (dcs	rfcs/accepted/economics/0959-v27-burn-event-wire-form.md:188
@@ -477,14 +429,12 @@ deterministic encoding	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-acti
 deterministic encoding (big-endian	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:321
 deterministic encoding (big-endian	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:451
 deterministic overlay	missions/claimed/0870k-transport-request-response.md:253
-deviations: ac	missions/claimed/0957-d-wire-resolver-update.md:28
-deviations: ac	missions/claimed/0957-d-wire-resolver-update.md:34
+deviations in the 0958-b	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:31
 did resolution	missions/deferred/the-section-cite-linter-never-reads-rust-source.md:149
-didwritecoordinator + rfc-0010	missions/archived/completed/0871e-f7-cross-instance-did-coordination.md:4
-didwritecoordinator + rfc-0010	missions/archived/completed/0871e-f7-impl-resolver-mediation.md:4
+discovery response	docs/architecture/end-to-end-scenarios.md:1069
 discriminator deprecation cycle	docs/research/2026-08-26-payment-caveat-asset-generality.md:299
-discriminators' reserved	missions/deferred/0969-a1-revocation-authorization.md:47
 dmat serialization	missions/archived/0126-dcs-composite-types.md:45
+domain separation is the very	missions/claimed/0009-e-signable-domain-separation.md:195
 domain separator	missions/archived/completed/0014-settlement-sm-engine-migration.md:33
 domain separators	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1616
 domain separators	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1617
@@ -494,18 +444,11 @@ domain separators	docs/research/2026-08-21-vault-monetary-representation-redesig
 domain separators	rfcs/accepted/economics/0967-a1-policy-registry.md:338
 domain separators	rfcs/accepted/economics/0967-a1-policy-registry.md:357
 domain separators'	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1617
-domain separators)"	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1617
-domain separators): 10	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1617
 drift-fix b/c	missions/archived/completed/0011-d-M11-phase2-domain-coordinator-platform-binding.md:47
-dual-stake; rfc-0909	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1140
-dual-stake; rfc-0909 §economic analysis	rfcs/accepted/economics/0959-ask-settlement-chain.md:710
 dvec serialization	missions/archived/0126-dcs-composite-types.md:44
 dynamic registration	rfcs/accepted/economics/0904-real-time-cost-tracking.md:198
 election algorithm's dao	missions/archived/completed/elect-dao-compares-a-ballot-count-against-a-stake-total.md:133
 election algorithm's dao	missions/archived/completed/elect-dao-compares-a-ballot-count-against-a-stake-total.md:228
-election algorithm) landed	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:164
-election algorithm): must	missions/claimed/0855p-b-mission-coordinator-election.md:92
-election algorithm; ai-assisted + autonomous deferred	missions/claimed/0855p-b-mission-coordinator-election.md:41
 encoding test	missions/claimed/stoolap-fork-stability-audit.md:137
 encryption keys	rfcs/accepted/economics/0959-a1-market-delivery.md:891
 enterprise sso	missions/claimed/0948-b1-admin-rate-limiting.md:139
@@ -517,13 +460,6 @@ error handling's	missions/open/0858b-layered-onion-cryptographic-remediation.md:
 error handling's	missions/open/0858b-layered-onion-cryptographic-remediation.md:2207
 error handling's	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:1409
 error handling's	rfcs/accepted/networking/0985-the-configuration-carrier.md:2252
-error handling); cli	rfcs/accepted/process/0011-f-mesh-operations.md:826
-error handling); no	missions/archived/completed/0011-a-audit-commands.md:291
-error handling; first	missions/archived/completed/0011-a-audit-commands.md:91
-error handling; holdererror	missions/archived/completed/0957-a-capability-token-macaroon.md:29
-error → exit code table (	missions/archived/completed/0011-e-vault-subcommands-transfer.md:234
-error → exit code table (only	missions/archived/completed/0011-e-vault-subcommands-readonly.md:179
-escape hatch enumeration: 7	missions/claimed/0206-011-rfc-0206-v21-amendment.md:108
 event identity	missions/deferred/rfc-citations-in-rust-source-name-sections-that-do-not-exist.md:188
 event identity	rfcs/accepted/economics/0910-pricing-table-registry.md:145
 event sourcing	missions/deferred/rfc-citations-in-rust-source-name-sections-that-do-not-exist.md:264
@@ -539,13 +475,13 @@ exception hierarchy	missions/archived/0920-a-phase1-core-sdk.md:48
 execution class a	rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md:311
 execution class mapping	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1019
 execution class mapping	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1048
-execution class mapping	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1073
 execution class mapping	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1082
 execution class mapping	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1618
 execution class mapping	rfcs/accepted/economics/0105-v34-private-asset-namespace.md:86
 execution class mapping	rfcs/accepted/economics/0959-v27-burn-event-wire-form.md:173
 execution class mapping	rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md:66
 execution class mapping	rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md:91
+execution class mapping	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:106
 execution class mapping	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:165
 execution class mapping	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:331
 execution class mapping	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:663
@@ -560,203 +496,147 @@ execution class mapping (per r12 h1	docs/research/2026-08-21-vault-monetary-repr
 execution class mapping (per r12 h3	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1618
 execution class mapping (slashing	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:106
 execution class mapping (slashing	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:331
-execution class mapping [^class-mapping-out-of-scope	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:106
-execution class mapping)[^class-mapping-out-of-scope	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:331
+execution class mapping as their	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1073
 execution class mapping[^	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1618
-exit code table	missions/archived/completed/0011-e-vault-subcommands-transfer.md:187
+exit code reservation	rfcs/accepted/process/0011-a-audit-subcommands.md:56
 exit code table	missions/archived/completed/0011-e-vault-subcommands-transfer.md:213
 exit code table	rfcs/accepted/process/0011-b-reputation-subcommands.md:314
 exit code table	rfcs/accepted/process/0011-b-reputation-subcommands.md:327
 exit code table	rfcs/accepted/process/0011-b-reputation-subcommands.md:497
 exit code table	rfcs/accepted/process/0011-b-reputation-subcommands.md:748
 exit code table	rfcs/accepted/process/0011-e-vault-operations.md:786
-exit codes); 100	rfcs/accepted/process/0011-e-vault-operations.md:1628
-exit codes); 64	rfcs/accepted/process/0011-g-governance-subcommands.md:1501
+exit code table at exit 2 (not 22	missions/archived/completed/0011-e-vault-subcommands-transfer.md:187
 extension surface	rfcs/accepted/process/0012-audit-substrate.md:355
 extension surface (forward	rfcs/accepted/process/0011-g-governance-subcommands.md:574
-external blockers + §22 b0	rfcs/planned/economics/0968-a3-chain-substrate-selection.md:21
+external blockers	rfcs/planned/economics/0968-a3-chain-substrate-selection.md:21
 external trust root	missions/open/0205-001-stewards-meta-bootstrap.md:110
 external trust root	missions/open/0205-002-phase1-deliverables.md:104
 external trust root	missions/open/0205-002-phase1-deliverables.md:26
 external trust root	missions/open/0205-002-phase1-deliverables.md:91
-external trust root (cross-reference)"	missions/open/0205-001-stewards-meta-bootstrap.md:114
+external trust root (cross-reference	missions/open/0205-001-stewards-meta-bootstrap.md:114
 extra headers	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1178
-f1): ml-dsa + slh-dsa	rfcs/accepted/process/0009-identity-management.md:477
-f3 + rfc-0012 §module layout §event	missions/archived/completed/0012-audit-wallet-migration.md:31
+f1 domaincoordinator	missions/claimed/0855p-b-state-machine-types.md:23
 f3 holderregistry	rfcs/accepted/process/0012-audit-substrate.md:152
-feature gate architecture):                         ║	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:87
 feature-gated provider initialization	rfcs/accepted/economics/0927-router-config-extension.md:418
-fiat-shamir "internal	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1407
 filters (	missions/archived/completed/0011-a-audit-commands.md:219
 filters (	missions/archived/completed/0011-a-audit-commands.md:94
-filters +	docs/06-operations/operator-guide.md:1999
 finding f4	missions/archived/completed/0957-b-provider-boundary-exercise-path.md:270
-finding f4	missions/archived/completed/0957-b-provider-boundary-exercise-path.md:296
-follow-on +	missions/archived/completed/0011-c-octo-runtime-attachhandle-substrate.md:193
-follow-on §f	missions/archived/completed/0011-c-octo-runtime-attachhandle-substrate.md:140
-follow-on §f	missions/archived/completed/0011-c-octo-runtime-attachhandle-substrate.md:17
-follow-on §f	missions/archived/completed/0011-c-octo-runtime-attachhandle-substrate.md:221
-follow-on §f	missions/archived/completed/0011-c-octo-runtime-attachhandle-substrate.md:46
-follow-on §f	missions/archived/completed/0011-c-octo-runtime-attachhandle-substrate.md:48
-follow-on §f	missions/archived/completed/0011-c-octo-runtime-attachhandle-substrate.md:49
-follow-on §f	missions/archived/completed/0011-c-octo-runtime-attachhandle-substrate.md:50
-follow-on §f	missions/archived/completed/0011-c-octo-runtime-attachhandle-substrate.md:51
-follow-on §f	missions/archived/completed/0011-c-octo-runtime-attachhandle-substrate.md:52
-follow-on §f	rfcs/accepted/process/0011-c-agent-lifecycle.md:1130
-follow-on §f	rfcs/accepted/process/0011-c-agent-lifecycle.md:258
-follow-on §f	rfcs/accepted/process/0011-c-agent-lifecycle.md:392
-follow-on §f	rfcs/accepted/process/0011-c-agent-lifecycle.md:417
-follow-on §f	rfcs/accepted/process/0011-c-agent-lifecycle.md:418
-follow-on §f	rfcs/accepted/process/0011-c-agent-lifecycle.md:419
-follow-on §f	rfcs/accepted/process/0011-c-agent-lifecycle.md:420
-follow-on §f	rfcs/accepted/process/0011-c-agent-lifecycle.md:421
-follow-on §f	rfcs/accepted/process/0011-c-agent-lifecycle.md:422
-follow-on §f	rfcs/accepted/process/0011-c-agent-lifecycle.md:423
-follow-on §f	rfcs/accepted/process/0011-c-agent-lifecycle.md:425
-format bypass defense)"	missions/open/three-crates-declare-tracing-and-use-it-nowhere.md:213
+finding f4 for the design	missions/archived/completed/0957-b-provider-boundary-exercise-path.md:296
 forward-compat behavior	missions/claimed/0959-a1-market-delivery.md:127
 forwarding hop auth envelope	missions/open/0969-c-gateway-verifier-diverges-from-rfc-and-has-no-production-implementation.md:682
 forwardingconfig (	missions/claimed/0870k-transport-request-response.md:20
-forwardrequest / §forwardresponse / §forwardreject	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1622
-forwardrequest / §forwardresponse / §forwardreject + §pendingrequests (	missions/claimed/0870k-transport-request-response.md:20
-forwardrequest / §forwardresponse / §forwardreject + §pendingrequests + §forwardingconfig + §forwardrejectreason	missions/claimed/0870k-transport-request-response.md:249
 from<database> escape hatch enumeration	missions/claimed/0206-011-rfc-0206-v21-amendment.md:50
 function selector	docs/research/2026-08-08-specialized-node-protocol-research.md:212
 fundamental concepts	docs/research/stoolap-data-sync-via-cipherocto-network.md:130
 future roles	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:105
-future work") + rfc-0871 §roles	missions/archived/completed/0871b-cross-node-forwarding.md:32
-future work's f1	missions/open/0858b-layered-onion-cryptographic-remediation.md:2490
+future work"	missions/archived/completed/0871b-cross-node-forwarding.md:32
+future work's	missions/open/0858b-layered-onion-cryptographic-remediation.md:2490
 future work's f9	missions/open/0858b-layered-onion-cryptographic-remediation.md:298
-future work: "the	docs/05-process/2026-12-11-new-drafts-round-1-drift-notes.md:34
-fw2 + rfc-0014-v2 §fw4	rfcs/accepted/process/0012-v2-audit-substrate-amendment.md:278
-fw2 + §fw4	rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md:143
-fw3 + §s5	rfcs/accepted/process/0014-v3-settlement-substrate-amendment.md:562
-fw6 + ac-11 + ac-12	rfcs/accepted/process/0012-v2-audit-substrate-amendment.md:307
-g5 "gateway federation: 1000+	rfcs/accepted/networking/0851p-a-network-bootstrap.md:63
-g5; rfc-0964 §3	missions/archived/completed/0964-a-constraint-encoding.md:22
-g9: "wallet	missions/open/0969-c-gateway-verifier-diverges-from-rfc-and-has-no-production-implementation.md:503
+fw6 layer c	rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md:288
 gossip heartbeat	rfcs/accepted/economics/0959-a1-market-delivery.md:955
+gossip heartbeat	rfcs/accepted/economics/0959-a1-market-delivery.md:985
 gossip heartbeat	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:415
-gossip heartbeat + retry	rfcs/accepted/economics/0959-a1-market-delivery.md:985
 gossip payload	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1418
 gossip substrate	missions/archived/completed/0959-c3-octo-transport-wiring.md:130
 gossip substrate	missions/archived/completed/0959-c3-octo-transport-wiring.md:132
-header + §footer	missions/archived/completed/0958-a-zk-capability-circuit.md:305
+gossip substrate	missions/archived/completed/0959-c3-octo-transport-wiring.md:95
 heartbeat probe	missions/archived/0011-h-network-heartbeat.md:67
 heartbeat probe	missions/archived/0011-h-s-a-heartbeat-probe.md:69
-hex32 +	missions/archived/completed/0011-a-audit-commands.md:329
-hex32 +	rfcs/accepted/process/0011-a-audit-subcommands.md:834
-holder sign; ed25519	rfcs/accepted/economics/0959-ask-settlement-chain.md:312
+holder sign	rfcs/accepted/economics/0959-ask-settlement-chain.md:312
 holderkind and	rfcs/accepted/process/0011-f-mesh-operations.md:134
 holderregistry unique	rfcs/accepted/economics/0959-a1-market-delivery.md:981
-hop signature → §data structures	docs/architecture/end-to-end-scenarios.md:1052
+hop signature	docs/architecture/end-to-end-scenarios.md:1052
 httpprovider interface	missions/archived/0917-c-phase3b-lite-llm-mode.md:56
-ia #6	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:475
-ia #6	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:494
-ia #7	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:475
-ia-2 (monotonic + ntp-synced	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1100
-ia-7 + rfc-0009 §vault	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1103
-identity key format"	missions/deferred/a-signed-ask-does-not-prove-who-published-it.md:169
+ia-2 (monotonic	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1100
+identity and the cipherocto	rfcs/accepted/economics/0105-v35-payment-caveat-asset-generality.md:532
+identity key format" for exactly	missions/deferred/a-signed-ask-does-not-prove-who-published-it.md:169
 identity key format'	missions/deferred/a-signed-ask-does-not-prove-who-published-it.md:243
-identity lifecycle state machine) not	docs/07-developers/octo-cli-implementation-guide.md:909
 identity management	rfcs/accepted/process/0011-e-vault-operations.md:133
 identity stability	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:412
-identity → §identity struct	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1626
-identity" → "rfc-0009 §identity struct"; (4	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1626
-identitykey +	rfcs/accepted/process/0015-wallet-agent-operations.md:272
-identityrecord + rfc-0009 §identity struct + §hsmadapter integration	rfcs/accepted/process/0015-wallet-agent-operations.md:272
+identity struct"	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1626
+implementation and the per-site	missions/claimed/0011-x-wallet-store-cli.md:320
 implementation assumptions	missions/deferred/four-of-rfc-0959s-ten-implementation-assumptions-fail.md:326
 implementation companion guide	missions/claimed/0102-a-wallet-foundation.md:99
 implementation phase 1	missions/claimed/0855p-b-state-machine-types.md:156
+implementation phase 1	missions/claimed/0855p-b-state-machine-types.md:183
 implementation phase 1	missions/claimed/0855p-b-state-machine-types.md:3
 implementation phase 1	missions/claimed/0855p-b-state-machine-types.md:35
-implementation phase 1 +	missions/claimed/0855p-b-state-machine-types.md:183
-implementation phase 1) +	missions/claimed/0855p-b-state-machine-types.md:3
 implementation phase 2	missions/claimed/0009-a-hsm-routing.md:106
+implementation phase 2	missions/claimed/0009-a-hsm-routing.md:115
 implementation phase 2	missions/claimed/0855p-b-mission-coordinator-election.md:139
+implementation phase 2	missions/claimed/0855p-b-mission-coordinator-election.md:162
 implementation phase 2	missions/claimed/0855p-b-mission-coordinator-election.md:3
 implementation phase 2	missions/claimed/0855p-b-mission-coordinator-election.md:33
+implementation phase 2	missions/claimed/0855p-b-mission-coordinator-election.md:37
 implementation phase 2	missions/claimed/0855p-b-mission-coordinator-election.md:96
 implementation phase 2	missions/claimed/0870-b-envelope-adoption.md:67
+implementation phase 2	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:1021
 implementation phase 2	rfcs/accepted/process/0009-identity-management.md:723
-implementation phase 2 +	missions/claimed/0855p-b-mission-coordinator-election.md:162
-implementation phase 2 + rfc-0009 §hsmadapter integration	missions/claimed/0009-a-hsm-routing.md:115
-implementation phase 2 + §election algorithm + §roles §mission coordinator	missions/claimed/0855p-b-mission-coordinator-election.md:37
-implementation phase 2; rfc-0870 §nodeenvelope adoption	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:1021
 implementation phase 3	missions/claimed/0855p-b-mission-coordinator-liveness.md:105
+implementation phase 3	missions/claimed/0855p-b-mission-coordinator-liveness.md:112
 implementation phase 3	missions/claimed/0855p-b-mission-coordinator-liveness.md:3
 implementation phase 3	missions/claimed/0855p-b-mission-coordinator-liveness.md:32
-implementation phase 3 +	missions/claimed/0855p-b-mission-coordinator-liveness.md:112
-implementation phase 3 + rfc-0870 §nodeenvelope adoption	missions/claimed/0870-b-envelope-adoption.md:142
-implementation phase 3 + §appendix a state machine (active → suspect / suspect → active / suspect → handover	missions/claimed/0855p-b-mission-coordinator-liveness.md:36
+implementation phase 3	missions/claimed/0855p-b-mission-coordinator-liveness.md:36
+implementation phase 3	missions/claimed/0870-b-envelope-adoption.md:142
+implementation phase 4	missions/claimed/0855p-b-mission-coordinator-handover.md:105
 implementation phase 4	missions/claimed/0855p-b-mission-coordinator-handover.md:3
-implementation phase 4 +	missions/claimed/0855p-b-mission-coordinator-handover.md:105
-implementation phase 4 + §appendix a state machine (active → handover	missions/claimed/0855p-b-mission-coordinator-handover.md:34
+implementation phase 4	missions/claimed/0855p-b-mission-coordinator-handover.md:34
 implementation phase 5	docs/use-cases/wallet-as-specialized-node.md:60
 implementation phase 5	missions/claimed/0855p-b-mission-coordinator-slashing.md:116
+implementation phase 5	missions/claimed/0855p-b-mission-coordinator-slashing.md:127
 implementation phase 5	missions/claimed/0855p-b-mission-coordinator-slashing.md:3
-implementation phase 5 +	missions/claimed/0855p-b-mission-coordinator-slashing.md:127
-implementation phase 5 + §data structures slashproof + §appendix b slash offense codes (extending rfc-0855 §17 "token economics integration") + rfc-0855 §11 "governance models"	missions/claimed/0855p-b-mission-coordinator-slashing.md:35
-implementation phases) +	rfcs/accepted/process/0009-identity-evolution-v12.md:216
-implementation phases: 1	missions/claimed/0206-011-rfc-0206-v21-amendment.md:110
-implementation phases: phase 1	missions/claimed/0205-stoolap-fork-stability-rfc-body.md:45
-implementation phases: phase 1 (	missions/archived/completed/0011-g-governance-commands-phase1.md:67
-implementation phases: phase 1 (	missions/archived/completed/0011-g-governance-snapshot.md:62
-implementation phases; §compatibility	rfcs/accepted/process/0011-d-role-provisioning.md:1059
-implementation reference → §implementation phases	rfcs/accepted/process/0009-identity-management.md:719
+implementation phase 5	missions/claimed/0855p-b-mission-coordinator-slashing.md:35
+implementation reference	rfcs/accepted/process/0009-identity-management.md:719
 implementation reference"	docs/07-developers/zk-capability-circuit-guide.md:284
 implementation reference'	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:232
 implicit assumptions audit's	missions/claimed/0975f-rfc-amendments.md:111
 implicit assumptions audit's	rfcs/accepted/networking/0985-the-configuration-carrier.md:2252
-implicit assumptions audit: 8	missions/claimed/0959-a-ask-pricing-stoolap.md:223
-implicit assumptions audit; rfc-0855p-b §"implicit assumptions audit" (sister	rfcs/accepted/networking/0850p-a-whatsapp-auth-onboarding.md:800
+implicit assumptions for extension-surface	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:34
 implicit assumptions ia-6	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:75
 implicit assumptions ia-7 (distinct	docs/research/pricing-axes-research.md:118
 implicit assumptions'	docs/05-process/2026-12-11-new-drafts-round-1-drift-notes.md:134
-implicit assumptions); §4 cross-references: "rfc-0957 §capability" → "rfc-0957 §capabilitytoken state machine"; "rfc-0964 §0	rfcs/accepted/economics/0967-a1-policy-registry.md:17
 inbound path	missions/claimed/0870m-quota-router-receive-public-api.md:112
 inbound path	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1740
 inference pipeline	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:960
 integer scaling	missions/archived/0909-b-compute-cost.md:77
-integer scaling (tokenscale = 1000	missions/archived/0909-b-compute-cost.md:48
-integration; rfc-0917	missions/claimed/0948-c-prompt-integration.md:47
+integer scaling (tokenscale	missions/archived/0909-b-compute-cost.md:48
 invalidstatetransition (cli	rfcs/accepted/process/0015-wallet-agent-operations.md:122
 json schema validation	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1186
-key files; §6	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:482
-key handling rules); §key handling rules	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1103
+key files<br/>• f-11	rfcs/accepted/process/0011-d-role-provisioning.md:1672
+key handling rule 3	missions/archived/0009-l1-lifecycle-state-machine.md:228
+key handling rule 3	missions/archived/0009-l1-lifecycle-state-machine.md:259
+key handling rule 3	missions/archived/0009-l1-lifecycle-state-machine.md:8
+key handling rule 3	missions/archived/0009-l1-lifecycle-state-machine.md:80
 kind uuid registry	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1387
 kind uuid registry	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1388
+kind uuid registry	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1472
 kind uuid registry	docs/research/2026-08-21-vault-monetary-representation-redesign.md:150
 kind uuid registry	docs/research/2026-08-21-vault-monetary-representation-redesign.md:160
+kind uuid registry	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1617
 kind uuid registry	docs/research/2026-08-21-vault-monetary-representation-redesign.md:215
 kind uuid registry	docs/research/2026-08-21-vault-monetary-representation-redesign.md:966
 kind uuid registry	rfcs/accepted/process/0206-v30-value-transfer-surface.md:143
 kind uuid registry (private	rfcs/accepted/economics/0105-v34-private-asset-namespace.md:112
 kind uuid registry (r1	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1030
-kind uuid registry; blake3	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1472
 layer a/b/c/d/e	rfcs/accepted/process/0011-e-vault-operations.md:1297
 layer a/b/c/d/e	rfcs/accepted/process/0011-e-vault-operations.md:470
 layer c	missions/claimed/0871e-paid-query-caveat.md:197
 layer c	rfcs/accepted/process/0011-f-mesh-operations.md:1283
 layer e	missions/claimed/0871e-paid-query-caveat.md:217
-lazy canonicalization" → "rfc-0105 §lazy canonicalization (optimization)"; (5	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1626
-lifecycle + rfc-0853 §12	missions/archived/0009-l1-lifecycle-state-machine.md:77
-lifecycle + rfc-0853 §12	missions/archived/0009-l2-rotation-successor-linkage.md:1
-lifecycle + rfc-0853 §12	missions/archived/0009-l2-rotation-successor-linkage.md:295
+lazy canonicalization"	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1626
 lifecycle active↔rotating	missions/archived/0009-l2-rotation-successor-linkage.md:22
+lifecycle state machine	missions/archived/0009-l1-lifecycle-state-machine.md:16
 lifecycle time bounds	rfcs/accepted/process/0009-identity-management.md:208
 litellm persistence	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1100
 litellm persistence	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1558
 litellm persistence	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1564
-litellm persistence (rehydrate 0945-a; -a1	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1533
+litellm persistence (rehydrate 0945-a	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1533
 litellm persistence (rfc-0903-d1	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1025
 locale specification	missions/claimed/0111-decimal-display-error.md:48
 locale specification	missions/claimed/0111-decimal-whitespace-amendment.md:13
 locale specification	missions/claimed/0111-decimal-whitespace-amendment.md:18
 locale specification (v1	missions/claimed/0111-decimal-whitespace-amendment.md:37
-lock ordering invariant: always	rfcs/accepted/economics/0904-real-time-cost-tracking.md:338
 logical timestamp model	docs/research/stoolap-data-sync-via-cipherocto-network.md:130
-m33 =	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1629
 macaroon caveats	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:35
 macaroon substrate (capability	missions/archived/completed/0011-e-vault-subcommands-transfer.md:242
 macaroon substrate (capability	missions/archived/completed/0011-e-vault-subcommands-transfer.md:31
@@ -765,15 +645,15 @@ manifest schema	rfcs/accepted/process/0015-wallet-agent-operations.md:335
 mark poisoning closed	missions/archived/superseded/the-mark-bound-is-specified-but-not-implemented-and-does-not-cover-a-routes-first-envelope.md:27
 market delivery	rfcs/accepted/process/0014-settlement-substrate.md:825
 market delivery	rfcs/accepted/process/0014-settlement-substrate.md:95
-market operations; l390 §discovery response	docs/architecture/end-to-end-scenarios.md:1069
-measured 1	missions/open/0960-vault-owner-did-is-a-primary-key-over-a-raw-string.md:230
+measured 1 to land in the same	missions/open/0960-vault-owner-did-is-a-primary-key-over-a-raw-string.md:230
 measured 3	missions/open/0960-vault-owner-did-is-a-primary-key-over-a-raw-string.md:190
 measured 4	missions/open/0960-vault-owner-did-is-a-primary-key-over-a-raw-string.md:186
 measured 5	missions/open/0960-vault-owner-did-is-a-primary-key-over-a-raw-string.md:24
 measured 6	missions/open/0960-vault-owner-did-is-a-primary-key-over-a-raw-string.md:24
 migration etiquette	rfcs/accepted/process/0015-wallet-agent-operations.md:311
-migration order: 4-phase	missions/claimed/0206-011-rfc-0206-v21-amendment.md:107
-migration" → "rfc-0206	rfcs/accepted/process/0010-v17-chain-id-registration-authority.md:134
+mint to specify the implemented	rfcs/draft/economics/0972-capability-root-id-derivation.md:62
+mission coordinator	missions/claimed/0855p-b-mission-coordinator-election.md:37
+mission coordinator	missions/claimed/0855p-b-mission-coordinator-election.md:8
 mission decomp l1531-1532	missions/open/one-hundred-two-section-references-carry-line-numbers.md:124
 mission decomp m1	missions/archived/completed/0011-d-M1-octorole-crate-skeleton.md:100
 mission decomp m10	missions/archived/completed/0011-d-M10-phase2-coordinator-domain-coordinator.md:111
@@ -799,11 +679,11 @@ mission-level rfc	missions/archived/completed/0957-b-provider-boundary-exercise-
 mode configuration	missions/archived/0917-c-phase3b-lite-llm-mode.md:35
 mode gating	docs/06-operations/operator-guide.md:3645
 model list	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1177
-module layout; not new	missions/archived/completed/0011-a-audit-commands.md:292
 module structure	missions/archived/0917-b-phase3-any-llm-mode.md:26
-motivation + §implementation phases task 1 ("variant	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:391
 motivation 4	missions/archived/completed/0871e-f7-coordinator-impl.md:58
 motivation 4	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2034
+motivation and in	rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md:901
+motivation is unambiguous	rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md:417
 multi-mission decomposition	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1061
 multi-mission decomposition	missions/archived/0009-l1-lifecycle-state-machine.md:243
 multi-mission decomposition	missions/archived/0009-l1-lifecycle-state-machine.md:260
@@ -851,22 +731,24 @@ network sender	missions/archived/0011-h-s-a-network-sender.md:24
 network sender	missions/archived/0011-h-s-a-network-sender.md:42
 network sender	missions/open/cite-hygiene-sweep-2-rfcs-were-never-covered-and-three-classes-survive-in-crates.md:42
 network sender	missions/open/one-hundred-two-section-references-carry-line-numbers.md:33
-node + rfc-0959 §data structures	missions/deferred/the-section-cite-linter-never-reads-rust-source.md:157
 node destination selection	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1547
 node destination selection algorithm	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1727
 node taxonomy	missions/archived/0011-h-s-a-specialized-node-record.md:44
 node taxonomy	rfcs/accepted/process/0011-q-oct-cli-network-phase-9.md:87
-nodeenvelope + §verifier	missions/claimed/0969-a-gateway-relocation.md:212
 nodeenvelope adoption	missions/archived/completed/0870-c1-version-tag-amendment.md:135
 nodeenvelope adoption	missions/archived/completed/0870-c1-version-tag-amendment.md:151
 nodeenvelope adoption	missions/archived/completed/0870-c1-version-tag-amendment.md:24
 nodeenvelope adoption	missions/archived/completed/0870-c1-version-tag-amendment.md:41
 nodeenvelope adoption	missions/archived/completed/0870-c1-version-tag-amendment.md:58
 nodeenvelope adoption	missions/claimed/0870-b-envelope-adoption.md:135
+nodeenvelope adoption	missions/claimed/0870-b-envelope-adoption.md:142
 nodeenvelope adoption	missions/claimed/0870-b-envelope-adoption.md:24
+nodeenvelope adoption	missions/claimed/0870-b-envelope-adoption.md:49
+nodeenvelope adoption	missions/claimed/0871a-wallet-node.md:170
 nodeenvelope adoption	missions/claimed/0871a-wallet-node.md:71
 nodeenvelope adoption	missions/claimed/0871e-paid-query-caveat.md:215
 nodeenvelope adoption	missions/claimed/0871e-paid-query-caveat.md:94
+nodeenvelope adoption	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:1021
 nodeenvelope adoption	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1305
 nodeenvelope adoption	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1742
 nodeenvelope adoption	rfcs/accepted/process/0009-identity-evolution-v12.md:1650
@@ -878,82 +760,75 @@ nodeenvelope adoption uuid	rfcs/accepted/networking/0870-distributed-quota-route
 nodeenvelope authorization	missions/claimed/0870-b-envelope-adoption.md:35
 nodetype gating matrix	rfcs/accepted/process/0009-identity-management.md:168
 nodetype gating matrix	rfcs/accepted/process/0009-identity-management.md:519
-nodetype gating matrix	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1410
+nodetype gating matrix	rfcs/accepted/process/0009-identity-management.md:534
+nodetype gating matrix	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1102
+nodetype gating matrix is retitled	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1410
 nodetype gating matrix"	missions/deferred/rfc-0959-defines-one-ask-and-the-code-has-two-with-different-fields.md:110
-nodetype gating matrix); (b) provider-key	rfcs/accepted/process/0009-identity-management.md:534
-nodetype gating matrix; §nodetype gating rule; §algorithms	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1102
+nodetype is retargeted	rfcs/accepted/economics/0959-ask-settlement-chain.md:995
 nonce store	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:834
 nonce store	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:990
 nonce store gc	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:1048
 notactive (substrate-faithful	rfcs/accepted/process/0015-wallet-agent-operations.md:336
+notes for the reasoning	missions/claimed/0872a-specialized-node-identity-forms-and-response-envelope.md:156
 notes/§risk/§substrate gap	missions/archived/completed/0011-c-agent-destroy-subcommand.md:261
 numeric substrate	missions/deferred/the-section-cite-linter-never-reads-rust-source.md:75
 octoid codec	missions/archived/completed/0011-d-M10-phase2-coordinator-domain-coordinator.md:117
 on-demand population	missions/deferred/rfc-citations-in-rust-source-name-sections-that-do-not-exist.md:189
-open/closed principle + §stable	missions/claimed/0010-f2-registry-namespacing.md:70
+open/closed principle	missions/claimed/0010-f2-registry-namespacing.md:70
 operational requirements'	missions/open/0858b-layered-onion-cryptographic-remediation.md:1119
 operational rules	missions/archived/0862f-multi-peer-via-dgp.md:77
 operational states	missions/archived/0011-h-s-a-quota-router-node.md:46
 option<t> serialization	missions/archived/0126-dcs-core-types.md:46
-out-of-scope "canceled"	missions/archived/completed/0958-a-zk-capability-circuit.md:309
-out-of-scope +	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2083
-out-of-scope + rfc-0862	missions/archived/completed/0871e-f7-coordinator-impl.md:128
-output envelope) +	missions/archived/completed/0011-g-governance-commands-phase1.md:82
-output envelope) +	missions/archived/completed/0011-g-governance-snapshot.md:77
-output envelope) only	rfcs/accepted/process/0011-e-vault-operations.md:602
-output envelope: outputenvelope<t>	rfcs/accepted/process/0011-e-vault-operations.md:318
-output envelope: vaultbalanceoutput	rfcs/accepted/process/0011-e-vault-operations.md:339
-output envelope: vaultlistoutput	rfcs/accepted/process/0011-e-vault-operations.md:328
-output envelope: vaulttransferoutput	rfcs/accepted/process/0011-e-vault-operations.md:353
 overlay cryptography	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:1291
 overlay cryptography	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:42
 overlay cryptography (blake3	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:27
-pairing discipline (paired keep +	rfcs/accepted/process/0015-wallet-agent-operations.md:90
-part 1 binary serialization / §part 2 json serialization / §part 3 deterministic canonical serialization (dcs) / §error handling / §test vectors / §security considerations / §adversarial review / §version history / §compatibility / §future work / §related use cases / §references) + no §kind uuid registry	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1617
+pairing discipline (paired keep	rfcs/accepted/process/0015-wallet-agent-operations.md:90
+part 1 binary serialization	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1617
+part 2 json serialization	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1617
+part 3	missions/claimed/0009-e-signable-domain-separation.md:497
 part 3	missions/claimed/0009-e-signable-domain-separation.md:668
-pendingrequests + §forwardingconfig + §forwardresponse	missions/claimed/0870k-transport-request-response.md:16
+part 3	rfcs/accepted/networking/0985-the-configuration-carrier.md:800
+part 3	rfcs/accepted/process/0009-identity-evolution-v12.md:1089
+part 3	rfcs/accepted/process/0009-identity-evolution-v12.md:1826
+part 3	rfcs/accepted/process/0009-identity-evolution-v12.md:1839
+part 3 deterministic canonical serialization (dcs	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1617
+pendingrequests (	missions/claimed/0870k-transport-request-response.md:20
 per-adapter whatsapp	missions/claimed/0850p-e-kick-detection.md:62
 per-asset scale table	docs/research/2026-08-26-payment-caveat-asset-generality.md:297
+per-asset scale table	docs/use-cases/asset-generic-payment-caveat.md:40
 per-asset scale table (sovereign	docs/research/2026-08-26-payment-caveat-asset-generality.md:251
-per-asset scale table =	docs/use-cases/asset-generic-payment-caveat.md:40
 per-extension crate layout"	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1627
-per-extension crate layout; rfc-0871 §wallet node lifecycle	rfcs/accepted/economics/0957-capability-token-format.md:1104
-per-extension crate layout; rfc-0871 §wallet node lifecycle	rfcs/accepted/economics/0965-capability-extension-format.md:18
-per-extension crate layout; rfc-0871 §wallet node lifecycle	rfcs/accepted/economics/0965-capability-extension-format.md:588
-per-extension crate layout; rfc-0871 §wallet node lifecycle; layer 4	rfcs/accepted/economics/0957-capability-token-format.md:1137
 per-provider streaming	missions/archived/0917-d-phase3c-sse-streaming.md:94
-performance targets' +	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:232
-performance targets) -	missions/archived/completed/0862-c14-phase3-tv-fixture-tv7.md:33
-performance targets; hkdf-blake3	rfcs/accepted/process/0009-identity-management.md:354
+performance targets'	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:232
 persistence-free mint	missions/archived/completed/0957-phase2a-macaroon-substrate.md:4
 phantom types	missions/archived/completed/0957-a1-holder-registry.md:30
+phantom types	missions/archived/completed/0957-a1-holder-registry.md:68
+phantom types	missions/claimed/0959-a1-market-delivery.md:158
+phantom types	missions/claimed/0959-a1-market-delivery.md:65
+phantom types	rfcs/accepted/economics/0957-a1-holder-registry.md:82
 phantom types	rfcs/accepted/economics/0957-a1-holder-registry.md:98
+phantom types	rfcs/accepted/economics/0959-a1-market-delivery.md:897
+phantom types	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:78
 phantom types (identitykey	missions/claimed/0957-c-holder-registry-impl.md:81
-phantom types + rfc-0959-a1 §algorithms:phantomcallsite + rfc-0969 §algorithms:phantomcallsite	rfcs/accepted/economics/0959-a1-market-delivery.md:897
-phantom types → rfc-0959-a1 §algorithms:phantomcallsite → rfc-0969 §algorithms:phantomcallsite → rfc-0009-b1	missions/claimed/0959-a1-market-delivery.md:65
-phantom types:identitykey	missions/archived/completed/0957-a1-holder-registry.md:30
-phantom types:identitykey	missions/archived/completed/0957-a1-holder-registry.md:68
-phantom types:identitykey	rfcs/accepted/economics/0957-a1-holder-registry.md:82
-phantom types:identitykey + rfc-0959-a1 §algorithms:phantomcallsite (r60-n4	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:78
-phase "d-amendment"	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:230
 phase 1+	missions/archived/completed/0862j-network-layer-integration.md:146
 phase 1+2+3	missions/archived/completed/0970-a-hop-envelope.md:193
 phase 1+2+3	missions/archived/completed/0970-a1-hop-crypto-and-replay-defense.md:1
-phase 2; §compatibility	missions/archived/completed/0011-d-M10-phase2-coordinator-domain-coordinator.md:23
-phase 2; §compatibility	missions/archived/completed/0011-d-M10-phase2-coordinator-domain-coordinator.md:89
 phase 2a	missions/archived/rfc-0201-phase-2a-hash-index-blob.md:114
 phase 2c	missions/archived/rfc-0201-phase-2c-blob-projection-selection.md:69
-phase 3) +	missions/claimed/0855p-b-mission-coordinator-liveness.md:3
+phase 3+	rfcs/accepted/process/0011-a-audit-subcommands.md:742
 plateau pattern	docs/research/2026-09-02-0855p-d-vh-fix-log.md:6
 plateau pattern	docs/research/2026-09-02-0855p-e-vh-fix-log.md:6
 platform-mediated handover	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:219
 platform-mediated handover	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2286
 platformadapter receiver	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1740
-policy object registry (typed-discriminator + raw	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1530
+policy object registry (typed-discriminator	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1530
+policy registry extension	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1028
 policy registry extension (separate	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1090
-policy registry extension: new	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1028
 policy registry trait extension	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1560
 post-closure follow-up	missions/archived/completed/0971-a1-deferred-acs.md:101
+post-v1 follow-up	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:113
+post-v1 follow-up	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:140
+post-v1 follow-up	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:26
 primary key	rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md:55
 primary key	rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md:90
 principle 12	missions/open/0958-a-verifier-revocation.md:277
@@ -967,29 +842,16 @@ protocol invariant (crit-4	missions/archived/0113-dmat-core-type.md:36
 provider sdk type registry	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1487
 public inputs	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:231
 pure forwarder configuration (no binding	missions/archived/completed/0971-destination-node-role-consolidation.md:93
-quorum / §firmware attestation	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1622
 quorum recording (forward	rfcs/accepted/process/0011-g-governance-subcommands.md:1224
 quorum recording (forward	rfcs/accepted/process/0011-g-governance-subcommands.md:773
 quorum recording (forward	rfcs/accepted/process/0011-g-governance-subcommands.md:862
 quota api key (per r41	rfcs/accepted/process/0009-identity-evolution-v12.md:1828
-r4 rebuttal register)'	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:233
 raftlike writer election	rfcs/draft/networking/0862p-a-writer-election-bootstrap.md:16
-rationale "why	missions/archived/completed/0011-b-reputation-subcommands.md:123
-rationale "why	missions/archived/completed/0011-b-reputation-subcommands.md:125
-rationale "why	missions/archived/completed/0011-f-mesh-forward-subcommand.md:183
-rationale "why	missions/archived/completed/0011-f-mesh-forward-subcommand.md:96
-rationale "why	missions/archived/completed/0011-f-mesh-rpc-subcommand.md:187
-rationale "why	rfcs/accepted/process/0011-f-mesh-operations.md:1272
-rationale "why	rfcs/accepted/process/0011-f-mesh-operations.md:1417
-rationale "why layer c/d	missions/archived/completed/0011-f-mesh-forward-subcommand.md:144
-rationale "why layer c/d	missions/archived/completed/0011-f-mesh-peer-subcommand.md:156
-rationale "why layer c/d	missions/archived/completed/0011-f-mesh-peer-subcommand.md:192
-rationale "why layer c/d	missions/archived/completed/0011-f-mesh-rpc-subcommand.md:147
-rationale "why trustlevel	missions/archived/completed/0011-f-mesh-peer-subcommand.md:99
+rationale and the c2	rfcs/accepted/networking/0858-onion-relay-routing.md:15271
+rationale for the layered	rfcs/accepted/process/0011-b-reputation-subcommands.md:186
+rationale for the reuse	rfcs/accepted/process/0011-b-reputation-subcommands.md:184
 rationale stwo	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1407
-rationale §why	missions/archived/completed/0014-settlement-substrate-extraction.md:74
 re-export block cap	rfcs/accepted/process/0206-v40-pubsub-extension.md:32
-reasoncontainscontrolchars + §reasontoolong	rfcs/accepted/process/0015-wallet-agent-operations.md:104
 receipt shape	missions/archived/completed/0011-a-audit-commands.md:122
 receipt shape	rfcs/accepted/process/0011-a-audit-subcommands.md:294
 receipt shape	rfcs/accepted/process/0011-a-audit-subcommands.md:580
@@ -999,47 +861,32 @@ receipt shape (adds	rfcs/accepted/process/0014-settlement-substrate.md:857
 receipt shape must	rfcs/accepted/process/0011-a-audit-subcommands.md:680
 receipt status	rfcs/accepted/process/0011-a-audit-subcommands.md:246
 receipt status	rfcs/accepted/process/0011-a-audit-subcommands.md:862
-redaction layer) must	rfcs/accepted/process/0011-octo-cli-substrate.md:871
-redaction layer; json	rfcs/accepted/process/0011-g-governance-subcommands.md:863
-redaction); tv-21	missions/archived/completed/0011-e-vault-subcommands-transfer.md:131
 reference hw	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:165
-reference hw' + 'rfc-0958 §implementation reference'	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:232
+reference hw'	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:232
 reference strategies	missions/claimed/0973-v36-a-dispatch-and-strategy-crates.md:321
-release-tag pin policy: 6-row	missions/claimed/0205-stoolap-fork-stability-rfc-body.md:34
 removed/renumbered tvs	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1831
 replay cache (the dot-level replaycache	missions/archived/0862e-replay-cache-persistence.md:89
+replay defense is satisfied by a heading of that	missions/open/the-anchor-linter-checks-that-a-section-exists-somewhere-not-in-the-rfc-it-cites.md:3
 replay defense"	missions/deferred/replay-defense-is-a-no-op-in-the-default-cli-configuration.md:41
 replay defense"	missions/deferred/rfc-citations-in-rust-source-name-sections-that-do-not-exist.md:130
 replay protocol	missions/archived/completed/0871e-force-relinquish-governance.md:120
 request routing	missions/archived/0917-c-phase3b-lite-llm-mode.md:233
-request routing algorithm	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1117
 request routing algorithm	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1412
+request routing algorithm for the full	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1117
 requirements r5	missions/open/the-mission-key-ring-is-not-the-kdf-its-own-spec-names.md:61
 revocation oracles	rfcs/accepted/economics/0957-capability-token-format.md:689
-rfc acceptance process; ci	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1348
-rfc cross-references	missions/claimed/0850h-a-matrix-auth-onboarding.md:145
+rfc cross-references for the	missions/claimed/0850h-a-matrix-auth-onboarding.md:145
 rfc process"	rfcs/accepted/economics/0968-a2-discriminant-stability.md:118
 rfc process"	rfcs/accepted/economics/0968-a2-discriminant-stability.md:24
-rfc process: vh	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1637
-rfc process: §rfc-0008 execution class mapping (table	docs/research/2026-09-02-0855p-d-vh-fix-log.md:52
-rfc process: §rfc-0008 execution class mapping (table	docs/research/2026-09-02-0855p-e-vh-fix-log.md:52
-rfc process; r4	rfcs/accepted/economics/0105-v34-private-asset-namespace.md:111
-rfc process; rfc	missions/claimed/octo-storage-split.md:12
 rfc-0008 execution class mapping'	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1618
-rfc-0008 execution class mapping; class b	docs/research/2026-08-21-vault-monetary-representation-redesign.md:27
-rfc-0008 execution class mapping; §future work f1	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:441
 rfc-0015 r40	rfcs/accepted/process/0015-a-wallet-agent-write-path.md:135
-rfc-0105 §sql column scale semantics	rfcs/accepted/economics/0959-v27-burn-event-wire-form.md:200
-rfc-0105 §sql column scale semantics	rfcs/accepted/economics/0959-v27-burn-event-wire-form.md:201
-rfc-0855p-b §election algorithm	missions/archived/superseded/0011-h-s-a-writer-election.md:5
 rfc-0870 forwardrequestpayload update	missions/claimed/0970-forwarding-hop-auth-envelope.md:91
-rfc-0871 envelope mapping (cli view ↔ substrate	missions/archived/completed/0011-f-mesh-forward-subcommand.md:185
-rfc-0871 envelope mapping (cli view ↔ substrate	missions/archived/completed/0011-f-mesh-rpc-subcommand.md:188
-rfc-0957 §roles token issuer update	missions/archived/completed/0957-a1-holder-registry.md:90
-rfc-0962 §4	rfcs/accepted/economics/0960-grand-design-vaults-capabilities-reservations.md:1439
-risks + §implementation guide	missions/archived/completed/0958-a-zk-capability-circuit.md:318
+rfc-0871 envelope mapping (cli view	missions/archived/completed/0011-f-mesh-forward-subcommand.md:185
+rfc-0871 envelope mapping (cli view	missions/archived/completed/0011-f-mesh-rpc-subcommand.md:188
+rfc-0960-v38 for the substrate-side	rfcs/accepted/process/0011-e-vault-operations.md:662
 risks 4-risk	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1637
-risks): 4 new	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1637
+risks in original	missions/archived/completed/0862-c3-cross-process-drain.md:16
+risks tier	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1788
 role binding	missions/archived/completed/0971-a-role-binding.md:80
 role provisioning	missions/archived/completed/0011-e-vault-subcommands-readonly.md:187
 role provisioning	missions/archived/completed/0011-e-vault-subcommands-transfer.md:241
@@ -1048,79 +895,60 @@ role subcommands (companion	missions/archived/completed/0011-d-role-subcommands-
 role subcommands phase 2 (companion	missions/archived/completed/0011-d-role-subcommands-phase2.md:93
 role token economics	rfcs/accepted/process/0011-d-role-provisioning.md:1662
 role/authority egress module	rfcs/accepted/economics/0957-capability-token-format.md:1134
-roles + authorities	missions/retired/0206-cipherocto-policy-rename-alignment.md:57
-roles + rfc-0957-a1 §holderregistry	rfcs/accepted/economics/0957-a1-holder-registry.md:1478
-roles + §11	missions/archived/completed/0011-b-reputation-subcommands.md:92
-roles + §adapter crate list	missions/retired/0206-cipherocto-policy-rename-alignment.md:17
-roles + §lifecycle requirements	missions/deferred/documentation-that-describes-a-mechanism-nobody-built.md:64
-roles + §specification	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:163
-roles /	rfcs/accepted/process/0011-d-role-provisioning.md:1673
 roles 1-4	missions/open/0205-stoolap-fork-retirement.md:3
 roles 2	missions/open/0206-octo-storage-core-deprecation.md:39
+roles and the acceptance	missions/deferred/four-of-rfc-0959s-ten-implementation-assumptions-fail.md:27
+roles as saying	rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md:559
+roles is not a map of the	missions/deferred/four-of-rfc-0959s-ten-implementation-assumptions-fail.md:248
+roles is updated by reference	rfcs/accepted/economics/0959-a1-market-delivery.md:1258
 roles marketplace index	rfcs/accepted/economics/0959-ask-settlement-chain.md:997
 roles token issuer	rfcs/accepted/economics/0957-a1-holder-registry.md:1474
+roles token issuer update	missions/archived/completed/0957-a1-holder-registry.md:90
 roles token issuer update	rfcs/accepted/economics/0957-a1-holder-registry.md:1472
+roles update	missions/claimed/0959-a1-market-delivery.md:127
 roles update	missions/claimed/0970-forwarding-hop-auth-envelope.md:51
 roles update	rfcs/accepted/economics/0959-a1-market-delivery.md:1256
 roles update	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:630
 roles update	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:634
 roles update	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:638
 roles update	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:642
-roles update (rfc-0970 §phase 4	missions/archived/completed/0970-b-forward-integration.md:1
+roles update (rfc-0970	missions/archived/completed/0970-b-forward-integration.md:1
 roles updates (rfc-0971	missions/archived/completed/0971-a-role-binding.md:1
 roles virtual-key operator	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:805
-roles → §roles	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1627
-roles/§adversary (5-question a1-a5)/§lifecycle (ask + marketplace index	rfcs/accepted/economics/0959-ask-settlement-chain.md:998
-roles; rfc-0971	missions/claimed/0959-b-market-delivery-impl.md:142
+roles/§adversary (5-question a1-a5	rfcs/accepted/economics/0959-ask-settlement-chain.md:998
 router cli	docs/06-operations/operator-guide.md:3961
-routerannouncepayload + rfc-0871 phase 5 + rfc-0862	missions/archived/completed/0871e-phase5c-pricing-policy.md:4
-rpc surface; cli	missions/archived/completed/0011-f-mesh-rpc-subcommand.md:87
+rule d9 and the resource	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1211
+rule d9 and the resource	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1244
 rust feature gates"	missions/archived/0917-a-latency-tracker-alignment.md:75
-s1 + appendix a (substrate	rfcs/accepted/process/0012-v2-audit-substrate-amendment.md:277
-s1 + appendix a must	rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md:351
-s1 + §s2	rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md:805
-s1 + §s5	rfcs/accepted/process/0012-v2-audit-substrate-amendment.md:690
 s2 acl	rfcs/accepted/process/0012-v2-audit-substrate-amendment.md:598
 s2 receipt 6-field	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:145
-s3 + rfc-0016-a §6	missions/archived/completed/0016-a-audit-write-path-substrate-rollout.md:64
 s3 receiptid	missions/archived/completed/0016-a-audit-write-path-substrate-rollout.md:95
 s3 receiptid	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:522
-s3) +	rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md:805
 s4 ac-139 (proof-gen	missions/archived/completed/0958-b-real-cairo-crypto.md:198
-s6 +	rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md:307
-s7 + fw2	rfcs/accepted/process/0012-v2-audit-substrate-amendment.md:601
-s7 + rfc-0014-v2 §fw4	rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md:821
-s7 + §fw2	rfcs/accepted/process/0012-v2-audit-substrate-amendment.md:784
-s7 + §fw2 (settlement-side	rfcs/accepted/process/0012-v2-audit-substrate-amendment.md:706
-s7 §table c	rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md:620
 sample kinds (forward	rfcs/accepted/process/0011-g-governance-subcommands.md:574
 sample kinds (forward	rfcs/accepted/process/0011-g-governance-subcommands.md:579
+sample walk-through	missions/archived/completed/0969-dual-pipeline-authorization.md:92
+sample walk-through	missions/claimed/0959-a1-market-delivery.md:127
+sample walk-through	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:1021
 sample walk-through a	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:1021
-sample walk-through §a	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:1021
-sc2 +	rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md:226
-sc2 + §s5	rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md:80
-scope + §cross-references	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1618
-scope: "refines / extends	missions/claimed/0850h-d-matrix-coordinator-admin.md:14
-security #1	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:310
-security #2	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:311
-security #3	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:312
-security #4	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:313
-security + tv-sg-9c	docs/research/2026-09-02-0855p-d-vh-fix-log.md:98
-security + §specification	docs/research/2026-09-02-0855p-d-vh-fix-log.md:97
-security / consensus	missions/deferred/rfc-0959-claims-a-determinism-verification-that-does-not-exist.md:93
+schema migration path	missions/archived/completed/0957-a1-holder-registry.md:90
+scope and the manual	rfcs/accepted/networking/0977-the-propagation-model.md:1329
+scope for the audit-side	missions/archived/completed/0014-v3-settlement-substrate-amendment-rollout.md:35
+scope for the settlement-side	missions/archived/completed/0012-v3-audit-substrate-amendment-rollout.md:35
+security 1	missions/archived/completed/0011-d-role-subcommands-phase1.md:131
 security 1	missions/archived/completed/0011-d-role-subcommands-phase1.md:158
 security 1	missions/archived/completed/0011-d-role-subcommands-phase2.md:101
-security 1 + §adversarial review	missions/archived/completed/0011-d-role-subcommands-phase1.md:131
-security 1 / §security 4	rfcs/accepted/process/0011-d-role-provisioning.md:828
+security 1	rfcs/accepted/process/0011-d-role-provisioning.md:828
+security 1a	missions/archived/completed/0011-d-role-subcommands-phase1.md:136
 security 1a	rfcs/accepted/process/0011-d-role-provisioning.md:1096
 security 1a	rfcs/accepted/process/0011-d-role-provisioning.md:1130
 security 1a	rfcs/accepted/process/0011-d-role-provisioning.md:1430
 security 1a	rfcs/accepted/process/0011-d-role-provisioning.md:291
 security 1a	rfcs/accepted/process/0011-d-role-provisioning.md:923
 security 1a (atomic	rfcs/accepted/process/0011-d-role-provisioning.md:920
-security 1a) +	missions/archived/completed/0011-d-role-subcommands-phase1.md:136
 security 2	missions/archived/completed/0011-d-M2-octorole-types-and-errors.md:52
 security 2	missions/archived/completed/0011-d-M2-octorole-types-and-errors.md:73
+security 2	missions/archived/completed/0011-d-M4-octorole-select-with-stoolap-tx.md:64
 security 2	missions/archived/completed/0011-d-role-subcommands-phase1.md:132
 security 2	missions/archived/completed/0011-d-role-subcommands-phase2.md:105
 security 2	rfcs/accepted/process/0011-d-role-provisioning.md:1023
@@ -1129,12 +957,12 @@ security 2	rfcs/accepted/process/0011-d-role-provisioning.md:1762
 security 2	rfcs/accepted/process/0011-d-role-provisioning.md:472
 security 2	rfcs/accepted/process/0011-d-role-provisioning.md:587
 security 2	rfcs/accepted/process/0011-d-role-provisioning.md:890
-security 2); no	missions/archived/completed/0011-d-M4-octorole-select-with-stoolap-tx.md:64
 security 3	missions/archived/completed/0011-d-role-subcommands-phase1.md:133
 security 4	rfcs/accepted/process/0011-d-role-provisioning.md:1054
 security 4	rfcs/accepted/process/0011-d-role-provisioning.md:1067
 security 4	rfcs/accepted/process/0011-d-role-provisioning.md:1123
 security 4	rfcs/accepted/process/0011-d-role-provisioning.md:244
+security 4	rfcs/accepted/process/0011-d-role-provisioning.md:828
 security 4	rfcs/accepted/process/0011-d-role-provisioning.md:915
 security 4	rfcs/accepted/process/0011-d-role-provisioning.md:916
 security 4	rfcs/accepted/process/0011-d-role-provisioning.md:917
@@ -1142,10 +970,9 @@ security 4	rfcs/accepted/process/0011-d-role-provisioning.md:92
 security 4	rfcs/accepted/process/0011-d-role-provisioning.md:928
 security 6	rfcs/accepted/process/0011-d-role-provisioning.md:753
 security confirmation gate	rfcs/accepted/process/0015-a-wallet-agent-write-path.md:261
-security considerations); ci	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:329
-security considerations: "	docs/05-process/2026-12-11-new-drafts-round-1-drift-notes.md:33
-security considerations: transfer replay	rfcs/accepted/process/0011-e-vault-operations.md:1209
+security considerations"	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1626
 security l158	missions/open/the-qualifier-rule-is-not-the-prerequisite-for-widening-the-extraction-boundary-is.md:81
+security logicalalias	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1627
 security note	missions/archived/0909-a-compute-event-id.md:54
 security note	missions/archived/0909-a-compute-event-id.md:68
 security note	missions/archived/0909-e-merkle-tree.md:25
@@ -1153,153 +980,76 @@ security note	missions/archived/0909-e-merkle-tree.md:48
 security note	missions/deferred/rfc-citations-in-rust-source-name-sections-that-do-not-exist.md:159
 security note	missions/deferred/rfc-citations-in-rust-source-name-sections-that-do-not-exist.md:193
 security note	rfcs/final/economics/0909-deterministic-quota-accounting.md:1564
-security §key handling rule 3	missions/archived/0009-l1-lifecycle-state-machine.md:228
-security §key handling rule 3	missions/archived/0009-l1-lifecycle-state-machine.md:259
-security §key handling rule 3	missions/archived/0009-l1-lifecycle-state-machine.md:8
-security §key handling rule 3	missions/archived/0009-l1-lifecycle-state-machine.md:80
-security → §security considerations ×3	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1626
-security" → "rfc-0009 §security considerations"; (3	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1626
-security) +	missions/archived/completed/0959-c3-octo-transport-wiring.md:109
-security: balance projection staleness	missions/archived/completed/0011-e-vault-subcommands-readonly.md:111
-security: balance projection staleness	missions/archived/completed/0011-e-vault-subcommands-readonly.md:83
-security: cache staleness	missions/archived/completed/0011-c-agent-list-subcommand.md:90
-security: cross-chain confusion	missions/archived/completed/0011-e-vault-subcommands-transfer.md:127
-security: cross-chain confusion	missions/archived/completed/0011-e-vault-subcommands-transfer.md:187
-security: hsm downgrade	missions/archived/completed/0011-e-vault-subcommands-transfer.md:129
-security: hsm downgrade	missions/archived/completed/0011-e-vault-subcommands-transfer.md:130
-security: hsm downgrade +	missions/archived/completed/0011-e-vault-subcommands-transfer.md:189
-security: transfer replay	missions/archived/completed/0011-e-vault-substrate-additions.md:108
-security: transfer replay	missions/archived/completed/0011-e-vault-substrate-additions.md:167
 seed health check	missions/archived/0011-h-drift-0851p-a-seed-health-check.md:34
 seed health check	missions/archived/0011-h-drift-0851p-a-seed-health-check.md:5
 seed health check	missions/archived/0011-h-drift-0851p-a-seed-health-check.md:73
+seed health check	missions/archived/0011-h-drift-0851p-a-seed-health-check.md:9
+seed health check	missions/archived/0011-h-network-status.md:9
 seed health check (next	missions/archived/0011-h-drift-0851p-a-seed-health-check.md:49
 seed health check (next 2ba4273b	missions/archived/0011-h-drift-0851p-a-seed-health-check.md:50
-seed health check + rfc-0011-h §output envelope	missions/archived/0011-h-drift-0851p-a-seed-health-check.md:9
-seed health check + rfc-0862p-a writer election bootstrap + rfc-0863 general-purpose network integration	missions/archived/0011-h-network-status.md:9
+selection as the enum rfc-0985	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:1415
+selection is a rule with no	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:1136
+selection is a rule with no	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:56
+selection is corrected	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:1419
 sender state snapshot ordinals	docs/research/2026-09-02-0855p-e-vh-fix-log.md:36
 service tier	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1195
 session resumption	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:828
-settlementenvelope + §defaults +	rfcs/accepted/economics/0105-v34-private-asset-namespace.md:110
-settlementevent + §settlementreceipt	rfcs/accepted/economics/0959-a1-market-delivery.md:61
+settlementmodel to this rfc (independent	rfcs/accepted/economics/0959-ask-settlement-chain.md:966
 shared session	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1185
 signature coverage	rfcs/accepted/networking/0855p-d2-sub-dc-delegation-lifecycle.md:337
 snapshot ttl	rfcs/accepted/process/0011-g-governance-subcommands.md:440
 sovereign identity model	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:225
 sovereign identity model	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2291
-spec version → §spec version & replay pinning	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1626
 specialized node protocol envelope	docs/06-operations/operator-guide.md:2368
 specialized node protocol envelope	docs/06-operations/operator-guide.md:2399
-specification + rfc-0901	rfcs/accepted/networking/0870-distributed-quota-router-network.md:350
-specification + rfc-0970 §phase 4	rfcs/accepted/networking/0870-distributed-quota-router-network.md:349
-specification / §data structure / §security / §test vectors	rfcs/accepted/networking/0855p-d-subgroup-nesting.md:13
-specification > mpc	rfcs/accepted/process/0009-identity-evolution-v12.md:1386
+specification and in rfc-0855	rfcs/accepted/process/0013-governance-substrate.md:668
 specification domain	missions/archived/completed/0016-a-audit-write-path-substrate-rollout.md:58
-specification envelope type added cgsb + §data structure (cgsb	rfcs/accepted/networking/0855p-d1-subgroup-creation-and-state.md:5
+specification envelope type added cgsb	rfcs/accepted/networking/0855p-d1-subgroup-creation-and-state.md:5
+specification for caveat	missions/claimed/0960-a-grand-design-reference.md:164
+specification for constraint	missions/claimed/0960-a-grand-design-reference.md:164
+specification for envelope	missions/claimed/0960-a-grand-design-reference.md:164
+specification for shard	missions/claimed/0960-a-grand-design-reference.md:164
+specification is the marketplace rfc's	missions/deferred/rfc-0900-specifies-a-listing-model-no-type-or-function-survives-and-promise-no-central-storage.md:70
 specification nor	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2147
-specification §	missions/archived/completed/0010-a-canonical-did-codec-crate.md:28
-specification §7	missions/archived/completed/0011-d-role-subcommands-phase1.md:31
-specification §7	missions/archived/completed/0011-d-role-subcommands-phase2.md:26
-specification §adversary analysis (required	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:332
-specification §algorithms	rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:369
-specification §chain integrity	rfcs/accepted/process/0012-audit-substrate.md:81
-specification §compatibility (required	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:422
-specification §compatibility required	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:533
-specification §cross-rfc consistency checklist (compatibility + implicit assumptions audit	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:5
-specification §data structures	rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:367
-specification §data structures	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:539
-specification §data structures	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:604
-specification §diddocument	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:1581
-specification §dynamic loading flow	rfcs/accepted/networking/0863-general-purpose-network-integration.md:340
-specification §error	rfcs/accepted/process/0013-governance-substrate.md:190
-specification §error	rfcs/accepted/process/0013-governance-substrate.md:512
-specification §governance	missions/archived/completed/0871e-f7-coordinator-impl.md:41
-specification §implicit assumptions audit (required	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:432
-specification §implicit assumptions audit required	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:533
-specification §lifecycle requirements (one-line	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:294
-specification §nodetransport	missions/claimed/0863b-node-transport.md:9
-specification §platformadapterbridge	rfcs/accepted/networking/0863-general-purpose-network-integration.md:338
-specification §platformadapterbridge	rfcs/accepted/networking/0863-general-purpose-network-integration.md:339
-specification §platformadapterbridge	rfcs/accepted/networking/0863-general-purpose-network-integration.md:341
-specification §proposal	rfcs/accepted/process/0013-governance-substrate.md:80
-specification §reservation	rfcs/accepted/process/0014-settlement-substrate.md:558
-specification §rfc-0008 execution class mapping	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:309
-specification §security considerations (required	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:313
-specification §substrate	missions/archived/completed/0871e-f7-coordinator-impl.md:25
-specification §substrate	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:624
-specification §substrate	rfcs/accepted/process/0010-canonical-did-codec.md:1016
-specification §substrate	rfcs/accepted/process/0010-canonical-did-codec.md:840
-specification §tally helpers	rfcs/accepted/process/0013-governance-substrate.md:84
-specification §trait	rfcs/accepted/process/0012-audit-substrate.md:80
-specification §trait	rfcs/accepted/process/0014-settlement-substrate.md:87
-specification §trait	rfcs/accepted/process/0014-settlement-substrate.md:88
-specification §v2 wal	missions/archived/completed/0871e-f7-coordinator-impl.md:33
-specification §wal replay	missions/archived/completed/0871e-f7-coordinator-impl.md:42
-specification §writerelection + §didwritecoordinator + §substrate	missions/archived/completed/0871e-f7-coordinator-impl.md:6
-specification → algorithms → pricingaxis	docs/research/pricing-axes-research.md:116
-specification → §system architecture → §data structures → §algorithms → §role-binding table → §wire format → §cross-role data flow → §test vectors (single	missions/archived/completed/0971-destination-node-role-consolidation.md:92
-specification → §system architecture → §data structures → §algorithms → §settlement chain extension → §test vectors (single	missions/claimed/0959-a1-market-delivery.md:126
-specification → §system architecture → §data structures → §algorithms → §test vectors (single	missions/archived/completed/0957-a1-holder-registry.md:89
-specification → §system architecture → §data structures → §algorithms → §wire format → §test vectors (single	missions/claimed/0970-forwarding-hop-auth-envelope.md:90
-specification → §system architecture → §data structures → §wire format → §algorithms → §test vectors (single	missions/archived/completed/0969-dual-pipeline-authorization.md:91
-specification) +	rfcs/accepted/process/0011-a-audit-subcommands.md:691
 spendevent (struct	missions/archived/0909-d-replay-events.md:49
 spendevent (struct	missions/archived/0909-e-merkle-tree.md:49
+spendevent to references	missions/archived/0909-d-replay-events.md:71
 spendledger substrate	missions/archived/completed/0862-c1-dqa-vault-bump-amendment.md:181
 spendledger substrate	missions/archived/completed/0862-c1-dqa-vault-bump-amendment.md:206
 spendledger substrate	missions/archived/completed/0862-c1-dqa-vault-bump-amendment.md:84
 spendledger substrate	missions/retired/0862-c9-micro-octow-type-unification.md:117
 spendledger substrate	missions/retired/0862-c9-micro-octow-type-unification.md:166
 spendledger substrate	rfcs/accepted/economics/0965-capability-extension-format.md:19
-spendledger substrate	rfcs/accepted/economics/0965-capability-extension-format.md:200
 spendledger substrate	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2317
+spendledger substrate for the workspace-wide	rfcs/accepted/economics/0965-capability-extension-format.md:200
 sql column semantics	missions/archived/0105-dqa-datatype-integration.md:36
 sqrt algorithm	missions/archived/0104-dfp-sqrt-vm-integration.md:43
 sse format	missions/archived/0917-d-phase3c-sse-streaming.md:20
+sse termination	missions/archived/0917-d-phase3c-sse-streaming.md:156
 sse termination	missions/archived/0917-d-phase3c-sse-streaming.md:90
-sse termination: sse	missions/archived/0917-d-phase3c-sse-streaming.md:156
-stable abstractions principle: layer b (substrate	rfcs/accepted/process/0011-j-oct-cli-network-phase-2.md:297
-stable abstractions principle: layer b (substrate	rfcs/accepted/process/0011-k-oct-cli-network-phase-3.md:252
-stable abstractions principle: layer b (substrate	rfcs/accepted/process/0011-l-oct-cli-network-phase-4.md:265
-stable abstractions principle: layer b (substrate	rfcs/accepted/process/0011-m-oct-cli-network-phase-5.md:234
-stable abstractions principle: layer b (substrate	rfcs/accepted/process/0011-n-oct-cli-network-phase-6.md:247
-stable abstractions principle: layer b (substrate	rfcs/accepted/process/0011-o-oct-cli-network-phase-7.md:334
-stable abstractions principle; layer c	missions/archived/0011-h-s-a-coordinator-admin-trait.md:59
-stable abstractions principle; layer c	missions/archived/0011-h-s-a-coordinator-record-loader.md:49
-stable abstractions principle; layer c	missions/archived/0011-h-s-a-voting-tally-canonical-bytes.md:47
-stark curve	rfcs/accepted/process/0009-identity-management.md:82
-status = draft + §relationship	missions/claimed/0011-h-s-a-writer-election-bootstrap-patch-split.md:28
+stark curve is for stark	rfcs/accepted/process/0009-identity-management.md:82
+status a dated	missions/claimed/0102-a-wallet-foundation.md:115
+status and its	missions/claimed/0102-a-wallet-foundation.md:183
+status and missions	missions/archived/completed/0009-c3-network-verification-dispatch.md:400
 status draft	missions/claimed/0205-stoolap-fork-stability-rfc-body.md:63
-status §status	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:232
-status §status	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:235
-stoolapspendledger §atomicity	missions/archived/completed/0862-c10-doc-drift-consolidation.md:21
-stoolapspendledger §cross-process	missions/claimed/0862-c11-lock-file-hardening.md:45
-stoolapspendledger §test vectors	missions/claimed/0862-c11-tv-coverage-gap.md:15
+status of this	rfcs/accepted/process/0011-caveat-form-amendment.md:101
 storage substrate	missions/claimed/0010-c-32-byte-addendum.md:35
 storage substrate	missions/claimed/0010-c-32-byte-addendum.md:65
 streaming semantics	docs/architecture/end-to-end-scenarios.md:638
 streaming semantics	missions/archived/completed/0947-c2-streaming-callback-semantics.md:48
 streaming semantics	missions/archived/completed/0947-c2-streaming-callback-semantics.md:9
 string serialization	missions/archived/0126-dcs-core-types.md:44
-string → decimal parsing policy	missions/claimed/0111-decimal-whitespace-amendment.md:17
-string → decimal parsing policy (normative	missions/claimed/0111-decimal-display-error.md:20
+struct a row	rfcs/accepted/numeric/0130-dcs-field-identifier-range.md:735
+struct is amended as follows	rfcs/accepted/numeric/0130-dcs-field-identifier-range.md:187
 struct serialization	missions/archived/0126-dcs-composite-types.md:43
-sub-step 3 + rfc-0011-c §f	missions/archived/completed/0011-c-octo-runtime-attachhandle-substrate.md:75
-sub-step 3 + §sub-step 4	missions/archived/completed/0011-c-attach-cli-dispatch-amendment.md:60
-sub-step 4 + rfc-0011-c §f	missions/archived/completed/0011-c-octo-runtime-attachhandle-substrate.md:76
-sub-step 5 + rfc-0011-c §f	missions/archived/completed/0011-c-octo-runtime-attachhandle-substrate.md:189
+sub-step 5	missions/archived/completed/0011-c-octo-runtime-attachhandle-substrate.md:189
 sub-step 7	missions/archived/completed/0011-c-attach-cli-dispatch-amendment.md:31
 sub-step 7	missions/archived/completed/0011-c-attach-cli-dispatch-amendment.md:35
-sub-steps #4	missions/archived/completed/0011-c-agent-destroy-subcommand.md:258
-sub-steps #4	missions/archived/completed/0011-c-agent-destroy-subcommand.md:259
-sub-steps #4 + §sub-steps #1	missions/archived/completed/0011-c-agent-destroy-subcommand.md:259
 sub-steps 1	missions/archived/completed/0011-b-reputation-subcommands.md:33
 sub-steps 3-5	missions/archived/completed/0011-c-octo-runtime-attachhandle-substrate.md:174
-sub-task 1 + §sub-task 5	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1630
-subcommand taxonomy)"	rfcs/accepted/process/0011-a-audit-subcommands.md:1079
+sub-task 1	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1630
+sub-task 5	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1630
 subdcdelegationpolicy (no	rfcs/accepted/networking/0855p-d3-routing-aggregation-teardown.md:379
-substrate [add	missions/archived/completed/0011-g-governance-commands-phase1.md:199
-substrate [add	missions/archived/completed/0011-g-governance-snapshot.md:182
 substrate discipline	rfcs/accepted/process/0011-r-oct-cli-network-phase-10.md:164
 substrate discipline	rfcs/accepted/process/0011-r-oct-cli-network-phase-10.md:179
 substrate migration	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1573
@@ -1321,11 +1071,6 @@ substrate migration (terminal phase 3	docs/research/2026-08-21-vault-monetary-re
 substrate migration discipline	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1367
 substrate newtype refactor'	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1621
 substrate validation table	rfcs/planned/economics/0968-a3-chain-substrate-selection.md:95
-substrate §f	missions/archived/completed/0011-c-octo-runtime-attachhandle-substrate.md:196
-substrate-additions +	docs/06-operations/operator-guide.md:3943
-substrate-additions + rfc-0011-c §f	missions/archived/0011-h-s-a-rebind-coordinator.md:9
-substrate-additions + rfc-0965 + rfc-0957	docs/06-operations/operator-guide.md:3889
-substrate-additions [^ci-detection-gated	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:543
 substrate-additions g-rows	rfcs/accepted/process/0011-p-oct-cli-network-phase-8.md:203
 substrate-additions g1	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:528
 substrate-additions g1	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:542
@@ -1339,10 +1084,15 @@ substrate-additions g21	missions/archived/completed/0011-h-s-a-network-key-rotat
 substrate-additions g21	missions/archived/completed/0011-h-s-a-network-key-rotation-unknown-id.md:173
 substrate-additions g21	missions/archived/completed/0011-h-s-a-network-key-rotation-unknown-id.md:182
 substrate-additions g21	missions/archived/completed/0011-h-s-a-network-key-rotation-unknown-id.md:192
+substrate-additions g21	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:777
 substrate-additions g21	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:785
+substrate-additions g21	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:889
+substrate-additions g21	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:890
 substrate-additions g21	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:19
 substrate-additions g21	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:237
+substrate-additions g21	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:241
 substrate-additions g21	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:426
+substrate-additions g21	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:438
 substrate-additions g21	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:452
 substrate-additions g21	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:471
 substrate-additions g21	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:495
@@ -1352,8 +1102,6 @@ substrate-additions g21	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-act
 substrate-additions g21	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:66
 substrate-additions g21	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:77
 substrate-additions g21 (the	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:785
-substrate-additions g21 + rfc-0011-c §f	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:777
-substrate-additions g21 + rfc-0011-c §f	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:241
 substrate-additions g25	missions/archived/0011-h-s-a-ci-detection.md:1
 substrate-additions g3	missions/archived/completed/0011-h-s-a-network-key-rotation-unknown-id.md:201
 substrate-additions g3	rfcs/accepted/process/0011-w-oct-cli-network-slot-91-activation.md:426
@@ -1363,38 +1111,26 @@ substrate-additions g3b	rfcs/accepted/process/0011-h-oct-cli-network-subcommands
 substrate-additions g3b	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:460
 substrate-additions g3b	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:793
 substrate-additions g8	docs/06-operations/operator-guide.md:3470
-substrate-faithfulness + phase 12 r2	rfcs/accepted/process/0011-o-oct-cli-network-phase-7.md:125
-summary "internet analogy"	rfcs/accepted/networking/0851p-a-network-bootstrap.md:62
-summary "substrate-faithful	rfcs/accepted/process/0015-a-wallet-agent-write-path.md:184
-summary #6 (mintdual algorithm	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:1021
-summary + §data structures	docs/research/pricing-axes-research.md:116
-summary + §in scope	missions/archived/completed/0958-a-zk-capability-circuit.md:318
-summary / §dependencies / §s1 deviations	missions/archived/completed/0958-b-real-cairo-crypto.md:197
-supersedes: "v2	missions/claimed/0206-011-rfc-0206-v21-amendment.md:103
+summary and the	rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md:983
+summary and the peer-table	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1121
+table c	rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md:620
 tally canonicalisation	rfcs/draft/networking/0862p-a-writer-election-bootstrap.md:19
 template engine	missions/archived/completed/0948-a-prompt-registry.md:69
-test vectors): tv-aud-3	rfcs/accepted/process/0016-audit-receipt-api.md:259
-test vectors: 6	missions/claimed/0205-stoolap-fork-stability-rfc-body.md:42
-test vectors: tv-14/15 (nonce	missions/archived/completed/0011-e-vault-subcommands-transfer.md:60
-test vectors: tv1 selfhost +	missions/archived/completed/0958-a-zk-capability-circuit.md:148
-test vectors: ≥ 2	missions/archived/completed/0957-b-provider-boundary-exercise-path.md:146
-test vectors; tv-14 + tv-15	missions/archived/completed/0011-e-vault-subcommands-transfer.md:122
-test vectors; tv-agt19-agt24 new	missions/archived/completed/0011-c-octo-runtime-attachhandle-substrate.md:180
 the rfc process	missions/open/anchor-lint-coverage-gap-claude-md-pointers-found-and-fixed.md:90
 the rfc process	missions/open/citation-gate-audit-two-unwired-guards-one-failing-on-false-positives.md:111
 the rfc process	missions/open/the-only-ci-wired-anchor-linter-checks-rfcs-but-indexes-headings-from-the-whole-tree.md:129
 the v2	missions/open/0969-c-gateway-verifier-diverges-from-rfc-and-has-no-production-implementation.md:640
 the v2	missions/open/the-qualifier-rule-is-not-the-prerequisite-for-widening-the-extraction-boundary-is.md:73
 third-party discharge	rfcs/accepted/economics/0965-capability-extension-format.md:554
-token source divergence handling	missions/deferred/rfc-0909-downgraded-its-own-cross-router-requirement-and-left-the-must-in-the-invariant.md:192
-tokenlimit + rfc-0936	missions/archived/completed/0946-a-guardrail-trait-registry.md:56
-tools → implementation guides	rfcs/accepted/process/0011-e-vault-operations.md:1327
-tools → implementation guides (required	docs/07-developers/octo-cli-implementation-guide.md:5
+token source divergence handling from an assertion	missions/deferred/rfc-0909-downgraded-its-own-cross-router-requirement-and-left-the-must-in-the-invariant.md:192
+tokenizer assignment and getcanonicaltokenizer(	rfcs/final/economics/0909-deterministic-quota-accounting.md:1661
+toolbox not a single	CLAUDE.md:10
+toolbox not a single	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:109
 top k	missions/open/the-qualifier-rule-is-not-the-prerequisite-for-widening-the-extraction-boundary-is.md:72
 top k	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1193
 totally bogus section name	missions/open/the-only-ci-wired-anchor-linter-checks-rfcs-but-indexes-headings-from-the-whole-tree.md:83
 totally made up section	missions/deferred/the-section-cite-linter-checks-token-shape-and-never-resolution.md:110
-totally made up section' \	missions/deferred/the-section-cite-linter-checks-token-shape-and-never-resolution.md:193
+totally made up section'	missions/deferred/the-section-cite-linter-checks-token-shape-and-never-resolution.md:193
 trait evolution	missions/archived/0113-dmat-core-type.md:51
 trait g3	missions/archived/completed/0012-audit-substrate-extraction.md:20
 trait g3	missions/archived/completed/0012-audit-verify-chain-tests.md:42
@@ -1403,22 +1139,12 @@ trait g3	missions/archived/completed/0014-settlement-sm-engine-migration.md:34
 trait g3	rfcs/accepted/process/0012-v2-audit-substrate-amendment.md:149
 trait g3	rfcs/accepted/process/0012-v2-audit-substrate-amendment.md:220
 trait move schedule	missions/claimed/0206-003-trait-moves.md:115
+trait move schedule	missions/claimed/0206-003-trait-moves.md:145
 trait version enforcement	rfcs/accepted/numeric/0112-deterministic-vectors.md:141
 trait version enforcement (critical	missions/archived/0113-dmat-core-type.md:37
-transfer events substrate: pk =	missions/archived/completed/0960-vault-substrate-amendment.md:143
-transfer flow: pre-flight	rfcs/accepted/process/0011-e-vault-operations.md:1032
-transfer flow: pre-flight	rfcs/accepted/process/0011-e-vault-operations.md:1217
-transfer flow: pre-flight	rfcs/accepted/process/0011-e-vault-operations.md:1219
-transfer flow: pre-flight	rfcs/accepted/process/0011-e-vault-operations.md:872
-transfer flow: pre-flight	rfcs/accepted/process/0011-e-vault-operations.md:985
-transfer flow: pre-flight (transfer	rfcs/accepted/process/0011-e-vault-operations.md:873
-transfer flow: replay	rfcs/accepted/process/0011-e-vault-operations.md:877
-transfer replay); cli	missions/archived/completed/0011-e-vault-substrate-additions.md:194
-transitionreceipt; cli	rfcs/accepted/process/0015-a-wallet-agent-write-path.md:166
+transfer events substrate	missions/archived/completed/0960-vault-substrate-amendment.md:143
 truncation note	missions/archived/0909-b-compute-cost.md:46
 truncation note	missions/archived/0909-f-tokenizer-helpers.md:40
-trust level canonical uuids); must	rfcs/accepted/process/0011-f-mesh-operations.md:366
-trust level canonical uuids); not	rfcs/accepted/process/0011-f-mesh-operations.md:365
 tv11 (existing	docs/research/2026-08-08-specialized-node-protocol-research.md:144
 two did	docs/06-operations/operator-guide.md:1052
 typed uuid	missions/archived/completed/0011-c-octo-runtime-attachhandle-substrate.md:89
@@ -1433,9 +1159,10 @@ user extensions (forward	rfcs/accepted/process/0011-g-governance-subcommands.md:
 uuid allocation	missions/archived/completed/0871b-cross-node-forwarding.md:293
 uuid allocation	missions/archived/completed/0871b-cross-node-forwarding.md:297
 uuid format mandate	missions/archived/0909-a-compute-event-id.md:66
+v2 wal	missions/archived/completed/0871e-f7-coordinator-impl.md:33
 value transfer surface	docs/research/2026-08-21-vault-monetary-representation-redesign.md:735
 value transfer surface	docs/research/2026-08-21-vault-monetary-representation-redesign.md:984
-value transfer surface (renumbered	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1080
+value transfer surface (renumbered from v2	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1080
 value transfer surface (v3	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1024
 value-preserving conversion	rfcs/draft/numeric/0131-bigint-to-dqa.md:500
 valuetransfer (blocker	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1621
@@ -1444,35 +1171,35 @@ valuetransfer trait	docs/research/2026-08-21-vault-monetary-representation-redes
 valuetransfer trait (blocker	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1562
 valuetransfer trait (blocker	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1621
 valuetransfer trait (substrate	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1621
-valuetransfer::createvault" + l227 "rfc-0206	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1637
-valuetransfer::createvault" → "§3 valuetransfer trait" (rfc-0903-d1 l155); "rfc-0206	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1625
-valuetransfer::finalizeburn" → "§3 valuetransfer trait" (rfc-0959	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1625
-vault +	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:923
-vault + §security logicalalias	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1627
 vault cost-write surface	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1513
+vault is the authoritative	docs/use-cases/dual-mode-authorization-workflow.md:63
 vault path taxonomy	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1095
 vault path taxonomy	missions/claimed/0960-alignment-coordination.md:113
 vault path taxonomy	missions/claimed/0960-alignment-coordination.md:122
 vault path taxonomy	missions/claimed/0960-v3.5-landing.md:164
 vault path taxonomy	missions/claimed/0960-v3.5-landing.md:174
+vault path taxonomy	missions/claimed/0960-v3.5-landing.md:194
 vault path taxonomy	missions/claimed/0960-v3.5-landing.md:205
 vault path taxonomy	missions/claimed/0960-v3.5-landing.md:213
 vault path taxonomy	missions/claimed/0967-A1-v1.9.2-landing.md:249
 vault path taxonomy (v3	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1027
-vault path taxonomy + §references	missions/claimed/0960-v3.5-landing.md:194
 vault subcommands	missions/archived/completed/0011-e-vault-subcommands-readonly.md:103
 vault subcommands	missions/archived/completed/0011-e-vault-subcommands-transfer.md:153
-vault subcommands	missions/archived/completed/0011-e-vault-substrate-additions.md:131
+vault subcommands for substrate	missions/archived/completed/0011-e-vault-substrate-additions.md:131
 vault substrate	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1522
 vault substrate	missions/archived/completed/0960-vault-substrate-amendment.md:102
 vault substrate	missions/archived/completed/0960-vault-substrate-amendment.md:134
 vault substrate	missions/archived/completed/0960-vault-substrate-amendment.md:135
+vault substrate	missions/archived/completed/0960-vault-substrate-amendment.md:137
+vault substrate	missions/archived/completed/0960-vault-substrate-amendment.md:18
 vault substrate	missions/archived/completed/0960-vault-substrate-amendment.md:19
 vault substrate	missions/archived/completed/0960-vault-substrate-amendment.md:308
 vault substrate	missions/archived/completed/0960-vault-substrate-amendment.md:41
+vault substrate	missions/archived/completed/0960-vault-substrate-amendment.md:53
 vault substrate	missions/archived/completed/0960-vault-substrate-amendment.md:60
-vault substrate	missions/claimed/0105-v-asset-id-addendum.md:116
 vault substrate	missions/claimed/0105-v-asset-id-addendum.md:350
+vault substrate	missions/claimed/0959-c1-wire-B-rfc-tv.md:32
+vault substrate	missions/claimed/0959-c1-wire-format-amendment.md:73
 vault substrate	missions/open/0960-vault-owner-did-is-a-primary-key-over-a-raw-string.md:97
 vault substrate	rfcs/accepted/economics/0960-grand-design-vaults-capabilities-reservations.md:32
 vault substrate	rfcs/accepted/economics/0960-grand-design-vaults-capabilities-reservations.md:734
@@ -1485,41 +1212,33 @@ vault substrate	rfcs/accepted/economics/0967-policy-object-graph.md:314
 vault substrate (chain-aware pk	rfcs/accepted/economics/0963-resource-shard-routing.md:385
 vault substrate (cross-ref 0900-d	missions/deferred/rfc-0900-anchors-its-substrate-specification-to-a-gitignored-scratchpad.md:110
 vault substrate (transfer	missions/archived/completed/0011-e-vault-subcommands-transfer.md:31
-vault substrate +	missions/archived/completed/0960-vault-substrate-amendment.md:53
-vault substrate + 0900-d ac-2	missions/claimed/0959-c1-wire-B-rfc-tv.md:32
-vault substrate + 0900-d ac-2	missions/claimed/0959-c1-wire-format-amendment.md:73
-vault substrate + rfc-0965	missions/archived/completed/0960-vault-substrate-amendment.md:18
 vault substrate accepted	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1484
-vault substrate: pk =	missions/archived/completed/0960-vault-substrate-amendment.md:137
-vault → §vault	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1626
-vault → §vault	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1627
-vault" + "rfc-0009 §security"	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1627
-vault" → "rfc-0009 §vault	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1626
-vault" → "§vault	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1627
+vault substrate for vault pk	missions/claimed/0105-v-asset-id-addendum.md:116
 vault/§vault substrate	rfcs/accepted/economics/0967-a1-policy-registry.md:357
+vaultstore as canonical	docs/research/2026-08-21-vault-monetary-representation-redesign.md:781
 vaultstore kv-shape	docs/research/2026-08-21-vault-monetary-representation-redesign.md:19
+verification must	rfcs/accepted/process/0009-identity-management.md:651
 verification probe"	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1626
-verification); dkg-based pk-set	rfcs/accepted/process/0009-identity-evolution-v12.md:1353
-version history: 1	missions/claimed/0205-stoolap-fork-stability-rfc-body.md:49
+verificationmethodkind" as normative	missions/claimed/0009-b-algorithm-registry.md:353
+verificationmethodkind" as normative	rfcs/accepted/process/0009-identity-evolution-v12.md:1532
 vm canonicalization rule	rfcs/draft/numeric/0132-dqa-to-bigint.md:162
 vm opcodes	missions/archived/0105-dqa-expression-vm.md:40
 w3c trace context	missions/archived/completed/0905-b-opentelemetry-tracing.md:9
 w7's e4	docs/05-process/2026-12-11-new-drafts-round-1-drift-notes.md:57
 wallet node lifecycle"	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1627
-wallet node lifecycle; rfc-0870 §version history	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1288
 walletnode (separate	missions/claimed/0969-a-gateway-relocation.md:186
 web search options	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1181
+what is closed for the current	missions/deferred/0968-c-governance-proof-verification.md:40
+what is live	missions/claimed/0009-e9-governance-attestation-signer-binding.md:63
 why not destination-only auth?	missions/claimed/0970-forwarding-hop-auth-envelope.md:91
 why not or-gate?	missions/archived/completed/0969-dual-pipeline-authorization.md:92
-why not pure forwarder + mint elsewhere?	missions/archived/completed/0971-destination-node-role-consolidation.md:93
+why not pure forwarder	missions/archived/completed/0971-destination-node-role-consolidation.md:93
 why not separate gateways?	missions/archived/completed/0969-dual-pipeline-authorization.md:92
+why not transitive trust?	missions/claimed/0970-forwarding-hop-auth-envelope.md:91
 why phase 1/2	rfcs/accepted/process/0011-d-role-provisioning.md:1673
 wire contract"	rfcs/accepted/process/0011-b-reputation-subcommands.md:95
 wire format's	missions/archived/completed/0957-a1-holder-registry.md:17
-wire format)"	rfcs/accepted/process/0011-u-oct-cli-network-phase-13.md:296
-wiredid + §canonicalcodec (rfc-0010	rfcs/accepted/process/0015-wallet-agent-operations.md:369
 wiring diagram	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1733
-wiring pattern: vaultstore (get/put/delete) + reputationstore (add/get) + vaultlookup (preserved) + sessionstore (insert/fetch) + policystore (check/grant	missions/claimed/0206-011-rfc-0206-v21-amendment.md:106
 witness set aggregation	missions/archived/completed/0855p-d3-subgroup-routing-aggregation-teardown.md:92
 witness set aggregation	rfcs/accepted/networking/0855p-d-subgroup-nesting.md:239
 witness set aggregation	rfcs/accepted/networking/0855p-d-subgroup-nesting.md:54
@@ -1528,8 +1247,7 @@ writer election	missions/open/a-capitalized-word-after-a-section-name-is-prose-o
 writer election	missions/open/citation-gate-audit-two-unwired-guards-one-failing-on-false-positives.md:212
 writer election	missions/open/rfc-numbers-are-not-unique-so-find-rfc-path-resolves-by-directory-order.md:109
 writer election	rfcs/draft/networking/0862p-a-writer-election-bootstrap.md:15
-writerelection protocol); §implementation phases	rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md:641
 zk capability circuit (class b	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1519
-zkcapabilityproof and rfc-0126 §domain separators	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1616
-zkcapabilityproof and rfc-0126 §domain separators	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1617
+zkcapabilityproof and rfc-0126	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1616
+zkcapabilityproof and rfc-0126	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1617
 zkcapabilityproof n=0	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1616

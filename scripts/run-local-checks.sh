@@ -84,6 +84,7 @@ echo "guard suites"
 run "dangerous tokens"        bash scripts/test-dangerous-tokens.sh
 run "safe-commit arguments"   bash scripts/test-safe-commit.sh
 run "installer"               bash scripts/install_test.sh
+run "anchor capture reach"    python3 scripts/test-lint-rfc-anchors-reach.py
 if [[ "$WITH_CITES" -eq 1 ]]; then
     run "document guards +cites" bash scripts/mutation-verify-doc-guards.sh --with-cites
 else

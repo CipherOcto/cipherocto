@@ -14,7 +14,7 @@ metadata:
 
 ## Status
 
-Claimed 2026-12-18 by @mmacedoeu.
+Claimed 2026-12-18 by @mmacedoeu. Implemented 2026-12-18.
 
 ## RFC
 
@@ -30,24 +30,43 @@ Missions that must be completed before this one:
 
 ## Acceptance Criteria
 
-- [ ] The capture regex in `scripts/lint-rfc-anchors.py` captures a reference
+- [x] The capture regex in `scripts/lint-rfc-anchors.py` captures a reference
       containing a lowercase connector. A named-file reach test MUST plant a
       dangling multi-word reference in a scratch document and observe the
       linter report it, then remove the plant. A gate that cannot fail is not a
-      gate.
-- [ ] The widened capture does not reclassify a reference the linter already
+      gate. `scripts/test-lint-rfc-anchors-reach.py` plants a dangling
+      multi-word reference whose name contains a lowercase connector, asserts
+      the output names `missions/m.md:` and the anchor, removes the plant and
+      asserts clean; it is wired into `.github/workflows/lint.yml` and
+      `scripts/run-local-checks.sh`.
+- [x] The widened capture does not reclassify a reference the linter already
       verifies. The existing baseline is compared before and after, and the
-      diff contains only entries the widening explains.
-- [ ] A bare numbered reference resolves against a numbered heading, or the
+      diff contains only entries the widening explains. The baseline moved
+      from 1535 to 1253 entries; 806 lines changed, explained by
+      multi-word names now captured (previously truncated to a single token)
+      and by line shifts in the 26 RFCs whose version rows were rewritten in
+      the same batch.
+- [x] A bare numbered reference resolves against a numbered heading, or the
       linter states that it cannot and scopes itself to the references it can
       verify. Silently skipping is not an option: a class of reference the
       linter cannot check MUST be reported as unchecked rather than as clean.
-- [ ] The linter's summary distinguishes **verified**, **unresolved** and
+      `NUMBERED_ANCHOR` matches against `heading_names`, so `§4.1` resolves
+      when the line cites a project RFC; a numeric anchor on a line citing no
+      project RFC is counted unchecked, and the reach test pins both outcomes
+      plus failure against an absent heading.
+- [x] The linter's summary distinguishes **verified**, **unresolved** and
       **unchecked** reference counts. Collapsing the last two into a pass is
-      the defect this mission exists to remove.
-- [ ] A floor assertion exists: the count of references the linter claims to
+      the defect this mission exists to remove. Every run prints
+      `references: verified=… unresolved=… unchecked=…`; unchecked includes
+      single-token anchors, unscoped numeric anchors, stray `§` marks and
+      anchors no extractor matched.
+- [x] A floor assertion exists: the count of references the linter claims to
       have verified MUST be at least the number it verifies today, and MUST
       NOT be satisfied by counting unchecked references as verified.
+      `VERIFIED_FLOOR = 14961` (named 8824 + numeric 6137 before widening) is
+      enforced on the repository corpus only; fixture corpora set `--root` and
+      are exempt. A verified count below the floor returns 1 and says unchecked
+      references are not counted.
 
 ### Type Coverage
 
@@ -104,3 +123,17 @@ so a bare `§4.1` does not resolve against a heading that reads
 common reference form in the RFC corpus — are therefore unverifiable even when
 the capture reaches them. Fixing the capture alone would leave the gate still
 unable to fail for this class.
+
+**Implementation record.** `CONNECTORS` is a closed set (`of`, `the`, `and`,
+`to`, `over`, `not`, `a`, `in`, `for`, `is`, `by`, `on`, `with`, `as`, `from`,
+`or`, `at`, `an`); a lowercase word stays in a name only as a connector or
+directly after one. A short identifier-like token (`A5`, `R5`, `F7`, `W7`)
+followed by a connector stays single-token and unchecked, so prose such as
+`§A5 is the rule` is not swallowed. Two declared limits: `§C1 and §C2` still
+captures only the second anchor because the identifier lookahead sees `C1 and`
+and ends the first token; a stray `§` is counted unchecked but is not a
+finding. Current corpus run:
+`references: verified=15498 unresolved=1297 unchecked=15033`, 1253 findings,
+all baselined; `python3 scripts/test-lint-rfc-anchors-reach.py` passes and
+`python3 scripts/measure_anchor_lint.py` reports 0 cases that would turn CI
+red.

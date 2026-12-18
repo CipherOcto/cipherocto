@@ -28,6 +28,17 @@ the name was in the baseline and the baseline was never asked about lines.
 Verified by planting that citation against the old baseline and watching it
 pass, then watching it fail here. 576 of 729 entries in the type-reference
 linter's baseline had the same shape and were fixed the same way.
+
+**The summary separates verified, unresolved and unchecked references.** The
+capture no longer stops at a space followed by a lowercase letter: a lowercase
+connector (closed set, see `CONNECTORS`) or the word after one stays inside a
+multi-word name (`§Extension over enumeration`). A single-token id followed by a
+connector is still not a section reference (`§R5 needs a strength` stays
+`§R5`). A bare numbered reference resolves against a numbered heading when its
+line cites a project RFC; a numeric reference on a line citing no project RFC,
+a single-token anchor, and any stray `§` are counted as **unchecked**, not
+clean. The `verified` count has a floor (`VERIFIED_FLOOR`) on the repository
+corpus; unchecked references never contribute to it.
 """
 from __future__ import annotations
 
@@ -82,9 +93,55 @@ SCAN_SOURCES = [RFC_ROOT, ROOT / "docs", ROOT / "missions"]
 # `§A, §B` is two anchors, not one called "a, b". The dash terminators matter
 # because this repo writes `§Data Structures — a note`, and without them the
 # dash is swallowed into the name and every such reference reads as dangling.
-ANCHOR = re.compile(
-    r"§([A-Z][A-Za-z0-9][^`|,\n—–]*?)(?=`|\||,|—|–|\n|$|\s+[a-z]|\s*\.)"
+#
+# Lowercase words are part of a section name when they are **connectors** or
+# directly follow one: `§Extension over enumeration` is a reference, while
+# `§R5 needs a strength` ends at `§R5`. The old terminator stopped at every
+# space followed by a lowercase letter, truncating every multi-word reference
+# with a lowercase connector to its first word and then dropping it as a
+# single-token id. The connector set is closed so prose is not swallowed.
+CONNECTORS = (
+    "of", "the", "and", "to", "over", "not", "a", "in", "for", "is", "by", "on",
+    "with", "as", "from", "or", "at", "an",
 )
+CONNECTOR = "(?:" + "|".join(sorted(CONNECTORS, key=len, reverse=True)) + r")\b"
+# A word continuation after whitespace. The first character may be uppercase,
+# a digit, or `(` so a parenthetical qualifier stays attached to the name. A
+# lowercase word is consumed only as the word after a connector.
+NAME_TAIL = r"[^\s`|,.;:)\]}—–]*"
+NAME_WORD = r"[A-Z0-9(]" + NAME_TAIL
+CONTINUATION = (
+    r"(?:\s+" + NAME_WORD
+    + r"|\s+\([^\s`|,.;:)\]}—–]*"
+    # A connector directly followed by a lowercase word, or a connector chain
+    # ending in a word (so `over the phantom` and `and the Purpose` are names,
+    # while `and RFC-0872` ends before the connector).
+    + r"|\s+" + CONNECTOR + r"(?:\s+" + CONNECTOR + r")+\s+[A-Za-z0-9(]" + NAME_TAIL
+    + r"|\s+" + CONNECTOR + r"\s+[a-z]" + NAME_TAIL
+    + r")*"
+)
+# A bare identifier — a short letter prefix with a number (`A5`, `R5`, `F7`,
+# `W7's`) — followed by a lowercase connector is a review-finding id in prose,
+# not a section name: `§A5 is the rule` and `§A3" and adds` stay single-token
+# and unchecked. An identifier followed by a capitalized word (`§L1 Cache`)
+# is still a name, and an identifier followed by a parenthetical keeps the
+# old capture.
+ID_THEN_CONNECTOR = (
+    r"(?![A-Za-z]{1,4}\d+[^\s`|,.;:)\]}—–]*\s+" + CONNECTOR + r")"
+)
+ANCHOR = re.compile(
+    r"§" + ID_THEN_CONNECTOR + r"([A-Z][A-Za-z0-9]" + NAME_TAIL + CONTINUATION + r")"
+    r"(?=\s|$|[`|,.;:)\]}—–])"
+)
+
+# The floor on references the linter actually verified, measured against the
+# pre-widening corpus (named 8824 + numeric 6137 = 14961 occurrences). The
+# summary prints verified, unresolved and unchecked separately; only a
+# reference that resolved counts toward verified, so unchecked references
+# cannot satisfy this floor. A fixture corpus smaller than the real tree sets
+# `--root` and is exempt, since it exists to witness failure, not to carry the
+# corpus floor.
+VERIFIED_FLOOR = 14961
 
 # `§6`, `§3.5.7` — a purely numeric anchor is a section number, and CLAUDE.md
 # explicitly permits numbered references "if resolvable". ANCHOR cannot express
@@ -399,13 +456,25 @@ def main() -> int:
 
     unresolved: list[tuple[Path, int, str]] = []
     project_numbers = project_rfc_numbers()
+    verified_count = 0
+    unchecked_count = 0
     for path in rfc_files:
-        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-            for raw in ANCHOR.findall(line):
-                name = normalize(raw)
+        for lineno, line in enumerate(
+            path.read_text(encoding="utf-8").splitlines(), 1
+        ):
+            total_marks = line.count("§")
+            consumed_marks = 0
+            for match in ANCHOR.finditer(line):
+                consumed_marks += 1
+                name = normalize(match.group(1))
                 if not is_section_anchor(name):
+                    # A single-token anchor (an adversarial-review finding id or
+                    # a stray sign) is not a section reference we can verify.
+                    unchecked_count += 1
                     continue
-                if not resolves(name, known):
+                if resolves(name, known):
+                    verified_count += 1
+                else:
                     unresolved.append((path, lineno, name))
             # Numbered anchors are collected separately so a numeric reference is
             # checked on its own terms instead of being lost in ANCHOR's
@@ -417,12 +486,28 @@ def main() -> int:
             # is not hypothetical: `RFC 8032 §5.1.6` cites the IETF Ed25519
             # document, whose headings are not indexed here. Requiring the line
             # to cite a project RFC is what keeps an external reference from
-            # being reported as a dangling project section.
+            # being reported as a dangling project section; a numeric anchor on
+            # a line that cites no project RFC is reported as **unchecked**,
+            # not as clean.
             cited = PROJECT_RFC_CITATION.findall(line)
-            if any(num in project_numbers for num in cited):
-                for raw in NUMBERED_ANCHOR.findall(line):
-                    if raw not in known and not resolves(raw, known):
-                        unresolved.append((path, lineno, raw))
+            scoped = any(num in project_numbers for num in cited)
+            for match in NUMBERED_ANCHOR.finditer(line):
+                consumed_marks += 1
+                raw = match.group(1)
+                if not scoped:
+                    unchecked_count += 1
+                    continue
+                # `heading_names` indexes the leading section number of a
+                # numbered heading (`## 4.1 Key Derivation Function`), so a
+                # bare `§4.1` resolves against it.
+                if raw in known or resolves(raw, known):
+                    verified_count += 1
+                else:
+                    unresolved.append((path, lineno, raw))
+            # Any remaining `§` was matched by neither extractor: a quoted cite,
+            # a lowercase-start name, or a malformed fragment. It was not
+            # verified, so it is counted as unchecked rather than dropped.
+            unchecked_count += max(0, total_marks - consumed_marks)
 
     by_name: dict[str, list[str]] = {}
     for path, lineno, name in unresolved:
@@ -435,6 +520,14 @@ def main() -> int:
     # about lines. The thing being measured is violations, not vocabulary.
     findings = {(name, site) for name, sites in by_name.items() for site in sites}
 
+    if not args.root and verified_count < VERIFIED_FLOOR:
+        print(
+            f"verified reference floor not met: {verified_count} < {VERIFIED_FLOOR} "
+            "(unchecked references are not counted as verified)",
+            file=sys.stderr,
+        )
+        return 1
+
     if args.write_baseline:
         BASELINE_PATH.write_text(
             "\n".join(f"{name}\t{site}" for name, site in sorted(findings))
@@ -442,10 +535,15 @@ def main() -> int:
             encoding="utf-8",
         )
         print(f"baseline written: {len(findings)} dangling reference(s) across "
-              f"{len(by_name)} distinct name(s)")
+              f"{len(by_name)} distinct name(s); summary: verified={verified_count} "
+              f"unresolved={len(unresolved)} unchecked={unchecked_count}")
         return 0
 
     if not unresolved:
+        print(
+            f"references: verified={verified_count} unresolved=0 "
+            f"unchecked={unchecked_count}"
+        )
         print(f"anchor lint clean — {len(known)} headings indexed across docs")
         return 0
 
@@ -484,6 +582,10 @@ def main() -> int:
     if wildcard:
         print(f"note: {len(wildcard)} name(s) in the baseline are still name-only "
               f"and cannot see a new site — re-run with --write-baseline")
+    print(
+        f"references: verified={verified_count} unresolved={len(unresolved)} "
+        f"unchecked={unchecked_count}"
+    )
     print(f"dangling: {len(unresolved)} occurrence(s) over {len(by_name)} distinct name(s)")
     # Two units, printed next to each other. `unresolved` is a list, one entry
     # per citation, so a line citing the same name twice counts twice. The

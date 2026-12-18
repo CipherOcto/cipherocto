@@ -148,6 +148,14 @@ jobs:
       - name: Lint RFC section anchors
         run: python3 scripts/lint-rfc-anchors.py
 
+      # The linter's own reach test: plants a dangling multi-word reference
+      # containing a lowercase connector in a scratch document, observes the
+      # linter report the file by name, then removes the plant and observes
+      # clean. It also pins numbered-reference resolution and separates the
+      # verified, unresolved and unchecked counters.
+      - name: Witness the anchor capture on a scratch corpus
+        run: python3 scripts/test-lint-rfc-anchors-reach.py
+
       # A `path:line` citation makes three claims: the file exists, the line
       # is inside it, and the line is not blank. A rewrite that changes a
       # file's line count leaves every citation to it pointing at a shifted

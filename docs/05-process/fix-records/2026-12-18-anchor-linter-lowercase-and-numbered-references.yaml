@@ -1,0 +1,409 @@
+id: 2026-12-18-anchor-linter-lowercase-and-numbered-references
+kind: mechanism
+object: >
+  The anchor linter's section-reference capture, numbered-reference resolution,
+  summary counters, verified-count floor and the scratch-corpus reach witness
+  that makes the capture fail when a dangling multi-word reference is planted.
+acceptance: >
+  The capture admits a lowercase connector or the word after one inside a
+  multi-word section name and resolves or reports the whole name; a
+  single-token identifier followed by a connector stays single-token and
+  unchecked; a bare numbered anchor resolves against a numbered heading when
+  the line cites a project RFC and is counted unchecked otherwise; every run
+  prints verified, unresolved and unchecked separately; and the repository
+  corpus asserts a verified floor that unchecked references cannot satisfy,
+  witnessed by a scratch-corpus reach test.
+acceptance_test: >
+  Ran python3 scripts/lint-rfc-anchors.py over the repository corpus
+  (verified=15498 unresolved=1297 unchecked=15033, 1253 findings, all
+  baselined, zero stale), ran python3 scripts/test-lint-rfc-anchors-reach.py
+  (plant reported by file and anchor, removed clean, numbered verified and
+  unchecked separated), ran python3 scripts/lint-rfc-anchors.py against the
+  committed clean and broken fixture corpora (exit 0 and exit 1), ran
+  scripts/measure_anchor_lint.py (0 cases would turn CI red), and ran
+  fix-protocol check, verify-quotes and self-test.
+documents:
+  - scripts/lint-rfc-anchors.py
+  - scripts/lint-rfc-anchors-baseline.txt
+  - scripts/test-lint-rfc-anchors-reach.py
+  - .github/workflows/lint.yml
+  - scripts/run-local-checks.sh
+  - missions/claimed/lint-rfc-anchors-cannot-verify-a-reference-with-a-lowercase-word.md
+cases:
+  - id: named-lowercase-connector
+    trigger: a scanned markdown line carries a section reference whose name includes a lowercase connector or the word after one
+    rule: capture the full multi-word name and resolve it against indexed headings, reporting a dangling name as unresolved
+    scope: every markdown line under rfcs/, docs/, missions/ and CLAUDE.md that the anchor scan reads
+    symbols:
+      - symbol: closed connector set
+        kind: predicate
+        resolves_to: decision
+        resolution: a lowercase word is part of a section name only when it is one of the closed connector set or directly follows one
+        authority: scripts/lint-rfc-anchors.py
+        authority_quote: |
+          # Lowercase words are part of a section name when they are **connectors** or
+          # directly follow one: `§Extension over enumeration` is a reference, while
+          # `§R5 needs a strength` ends at `§R5`.
+      - symbol: identifier followed by connector
+        kind: predicate
+        resolves_to: decision
+        resolution: a short letter-number token followed by a lowercase connector stays single-token and is counted unchecked rather than captured as a name
+        authority: scripts/lint-rfc-anchors.py
+        authority_quote: |
+          # `W7's`) — followed by a lowercase connector is a review-finding id in prose,
+          # not a section name: `§A5 is the rule` and `§A3" and adds` stay single-token
+          # and unchecked.
+      - symbol: capture terminator
+        kind: construction
+        resolves_to: value
+        resolution: the name ends before whitespace, end of line, or the punctuation delimiters backtick pipe comma dot semicolon colon paren brackets dash
+        authority: scripts/lint-rfc-anchors.py
+        authority_quote: |
+          ANCHOR = re.compile(
+              r"§" + ID_THEN_CONNECTOR + r"([A-Z][A-Za-z0-9]" + NAME_TAIL + CONTINUATION + r")"
+              r"(?=\s|$|[`|,.;:)\]}—–])"
+          )
+  - id: numbered-reference-scoping
+    trigger: a scanned line carries a bare numeric anchor such as section 4.1
+    rule: resolve the number against numbered headings when the line cites a project RFC, report it unresolved when that heading is absent, and count it unchecked when the line cites no project RFC
+    scope: every numeric anchor the numbered extractor matches on a scanned line
+    symbols:
+      - symbol: project RFC scope
+        kind: predicate
+        resolves_to: decision
+        resolution: a numeric anchor is checked only when the line cites a four-digit id present in the corpus
+        authority: scripts/lint-rfc-anchors.py
+        authority_quote: scoped = any(num in project_numbers for num in cited)
+      - symbol: numeric heading resolution
+        kind: predicate
+        resolves_to: decision
+        resolution: the number resolves against heading names or the leading numbers of numbered headings
+        authority: scripts/lint-rfc-anchors.py
+        authority_quote: |
+          # `heading_names` indexes the leading section number of a
+          # numbered heading (`## 4.1 Key Derivation Function`), so a
+          # bare `§4.1` resolves against it.
+      - symbol: unscoped numeric count
+        kind: predicate
+        resolves_to: value
+        resolution: an unscoped numeric anchor increments the unchecked counter and is not verified or unresolved
+        authority: scripts/lint-rfc-anchors.py
+        authority_quote: |
+          if not scoped:
+              unchecked_count += 1
+              continue
+  - id: counters-and-verified-floor
+    trigger: any run of the anchor linter over any corpus
+    rule: print verified, unresolved and unchecked separately, count every unmatched section mark as unchecked, and fail when the repository verified count is below the pre-widening floor while exempting fixture corpora
+    scope: every run through main, repository corpus and scratch fixture corpora alike
+    symbols:
+      - symbol: verified counter
+        kind: construction
+        resolves_to: value
+        resolution: verified_count increments only when a named or scoped numeric reference resolves
+        authority: scripts/lint-rfc-anchors.py
+        authority_quote: |
+          if resolves(name, known):
+              verified_count += 1
+        note: the same increment is repeated for a resolved numeric reference
+      - symbol: stray section mark count
+        kind: construction
+        resolves_to: value
+        resolution: any section mark left unmatched after both extractors increments unchecked_count
+        authority: scripts/lint-rfc-anchors.py
+        authority_quote: unchecked_count += max(0, total_marks - consumed_marks)
+      - symbol: floor refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: a repository-corpus run whose verified count is below the floor returns exit 1 before reporting a clean baseline
+        authority: scripts/lint-rfc-anchors.py
+        authority_quote: |
+          if not args.root and verified_count < VERIFIED_FLOOR:
+              print(
+                  f"verified reference floor not met: {verified_count} < {VERIFIED_FLOOR} "
+                  "(unchecked references are not counted as verified)",
+                  file=sys.stderr,
+              )
+              return 1
+      - symbol: summary counters
+        kind: construction
+        resolves_to: value
+        resolution: every summary line prints verified, unresolved and unchecked in that order
+        authority: scripts/lint-rfc-anchors.py
+        authority_quote: |
+          print(
+              f"references: verified={verified_count} unresolved={len(unresolved)} "
+              f"unchecked={unchecked_count}"
+          )
+  - id: scratch-reach-witness
+    trigger: the reach test runs against a temporary corpus
+    rule: a planted dangling multi-word reference is reported by file and anchor, removing the plant yields clean, and numbered references resolve and count unchecked as specified
+    scope: scripts/test-lint-rfc-anchors-reach.py and the workflow and local-check steps that invoke it
+    symbols:
+      - symbol: planted dangling multi-word anchor
+        kind: predicate
+        resolves_to: decision
+        resolution: a planted multi-word reference with a lowercase connector fails and the output names the file and anchor
+        authority: scripts/test-lint-rfc-anchors-reach.py
+        authority_quote: |
+          planted = (
+              "# Mission\n\n"
+              "See §Extension over enumeration and §Extension over the phantom heading.\n"
+          )
+      - symbol: report names file
+        kind: predicate
+        resolves_to: decision
+        resolution: the reach test requires the planted file path in the linter output
+        authority: scripts/test-lint-rfc-anchors-reach.py
+        authority_quote: |
+          if "missions/m.md:" not in planted_run.stdout:
+              print(f"FAIL: the linter did not name the planted file:\n{planted_run.stdout}")
+              return 1
+      - symbol: workflow witness step
+        kind: construction
+        resolves_to: source
+        resolution: CI runs the reach test as its own step after the anchor lint step
+        authority: .github/workflows/lint.yml
+        authority_quote: '- name: Witness the anchor capture on a scratch corpus'
+closure:
+  universe: >
+    The locations that implement, index, witness, wire or record the anchor
+    reference capture, numbered resolution, summary counters and verified
+    floor.
+  derivation: >
+    Read the anchor script from its opening docstring through its scan loop,
+    extraction definitions, counter updates and closing output; read the
+    scratch-corpus test script, the regenerated baseline file, the workflow
+    step that runs the test, the local-check runner entry, and the mission
+    file's implementation record. The list is the places those reads returned.
+  result: >
+    Eleven implementation and witness locations plus two changed evidence and
+    mission-record locations that the derivation yielded but the claim does not
+    treat as mechanism members.
+  members:
+    - scripts/lint-rfc-anchors.py CONNECTORS
+    - scripts/lint-rfc-anchors.py ANCHOR
+    - scripts/lint-rfc-anchors.py ID_THEN_CONNECTOR
+    - scripts/lint-rfc-anchors.py NUMBERED_ANCHOR
+    - scripts/lint-rfc-anchors.py verified_count
+    - scripts/lint-rfc-anchors.py unchecked_count
+    - scripts/lint-rfc-anchors.py VERIFIED_FLOOR
+    - scripts/lint-rfc-anchors.py summary print
+    - scripts/test-lint-rfc-anchors-reach.py reach test
+    - .github/workflows/lint.yml anchor capture step
+    - scripts/run-local-checks.sh anchor capture reach
+  count: 11
+  derivation_output:
+    - scripts/lint-rfc-anchors.py CONNECTORS
+    - scripts/lint-rfc-anchors.py ANCHOR
+    - scripts/lint-rfc-anchors.py ID_THEN_CONNECTOR
+    - scripts/lint-rfc-anchors.py NUMBERED_ANCHOR
+    - scripts/lint-rfc-anchors.py verified_count
+    - scripts/lint-rfc-anchors.py unchecked_count
+    - scripts/lint-rfc-anchors.py VERIFIED_FLOOR
+    - scripts/lint-rfc-anchors.py summary print
+    - scripts/test-lint-rfc-anchors-reach.py reach test
+    - .github/workflows/lint.yml anchor capture step
+    - scripts/run-local-checks.sh anchor capture reach
+    - scripts/lint-rfc-anchors-baseline.txt regenerated baseline
+    - missions/claimed/lint-rfc-anchors-cannot-verify-a-reference-with-a-lowercase-word.md implementation record
+  non_members:
+    - location: scripts/lint-rfc-anchors-baseline.txt regenerated baseline
+      reason: The baseline is regenerated evidence of the corpus debt the widened capture surfaces, not a rule an implementer builds against.
+    - location: missions/claimed/lint-rfc-anchors-cannot-verify-a-reference-with-a-lowercase-word.md implementation record
+      reason: The mission record states the acceptance evidence and declared limits; it is documentation, not mechanism.
+  layers_note: >
+    The linter is a single Python entry point with no layer split; every rule
+    binds that one implementation directly, so no layer list is needed.
+claims:
+  - claim: The repository run reports verified 15498, unresolved 1297 and unchecked 15033, with 1253 findings all baselined.
+    document: missions/claimed/lint-rfc-anchors-cannot-verify-a-reference-with-a-lowercase-word.md
+    authority: scripts/lint-rfc-anchors.py
+    authority_quote: |
+      print(
+          f"references: verified={verified_count} unresolved={len(unresolved)} "
+          f"unchecked={unchecked_count}"
+      )
+    document_quote: "references: verified=15498 unresolved=1297 unchecked=15033, 1253 findings, all baselined"
+    measurement: Ran python3 scripts/lint-rfc-anchors.py over the repository corpus and read the printed counters and baselined count.
+  - claim: The verified floor is 14961 and is enforced only on the repository corpus so fixture corpora are exempt.
+    document: missions/claimed/lint-rfc-anchors-cannot-verify-a-reference-with-a-lowercase-word.md
+    authority: scripts/lint-rfc-anchors.py
+    authority_quote: |
+      # The floor on references the linter actually verified, measured against the
+      # pre-widening corpus (named 8824 + numeric 6137 = 14961 occurrences).
+    document_quote: "`VERIFIED_FLOOR = 14961` (named 8824 + numeric 6137 before widening) is enforced on the repository corpus only; fixture corpora set `--root` and are exempt."
+    measurement: Read the floor constant and its guard condition, then ran the linter with --root against scratch corpora where the floor would otherwise fail.
+falsification:
+  - case: named-lowercase-connector
+    check: the widened capture ends at a capitalized word boundary and reports the full dangling name
+    witness: scripts/test-lint-rfc-anchors-reach.py plants a dangling reference containing a lowercase connector and observes the planted file and anchor named in the output
+    outcome: removing the dangling reference makes the same scratch corpus exit 0 with zero unresolved
+  - case: numbered-reference-scoping
+    check: a scoped numeric anchor resolves against a numbered heading and fails when absent
+    witness: scripts/test-lint-rfc-anchors-reach.py plants a corpus with and without the numbered heading, and an unscoped numeric anchor on an external-spec line
+    outcome: with the heading present verified is 1; with it absent the run exits 1 naming 4.1; unscoped exits 0 with unchecked at least 1 and verified 0
+  - case: counters-and-verified-floor
+    check: verified below the floor returns exit 1 and unscoped numeric anchors never increment verified
+    witness: the scratch reach test asserts verified 0 and unchecked at least 1 for an unscoped numeric line, and the floor branch is exercised by the repository run with verified above 14961
+    outcome: deleting the unscoped branch would either count that line as unresolved or verified, contradicting the asserted counters; the floor branch returns 1 on a short repository corpus because fixture runs set --root
+defect_class: >
+  A reference capture that terminates at a space followed by a lowercase word,
+  truncating every multi-word reference to a single token, together with a
+  linter that collapsed unverifiable reference classes into a clean pass and
+  had no witness that a dangling reference could make it fail.
+class_sweep:
+  - site: scripts/lint-rfc-anchors.py §C1 and §C2 compound anchor capture
+    method: Searched the connector continuation and identifier lookahead for adjacent anchors joined by a connector
+    finding: A compound reference such as section C1 and section C2 still captures only the second anchor because the identifier lookahead ends the first token at the connector
+    class: reference class silently dropped rather than counted unchecked
+    disposition: out_of_scope
+  - site: scripts/lint-line-refs.py path:line citation gate
+    method: Read the sibling citation gate for a summary that counts unchecked references as clean
+    finding: The path:line gate reports unresolved citations as findings against its baseline and does not print a pass count of checked citations
+    class: reference class silently dropped rather than counted unchecked
+    disposition: not_an_instance
+    disposition_note: The path:line gate reports each unresolved citation and has no verified-count summary to collapse unchecked references into.
+surface_added:
+  - surface: widened section-name capture and identifier lookahead
+    purpose: Keep lowercase connector words inside multi-word names while keeping prose and review-finding ids out of the captured name.
+    kind: other
+    bypass_attempted: Tried to make the continuation swallow trailing prose in a sentence such as section Extension over enumeration is the rule, and tried to make a single-token review id capture prose such as section A5 is the rule; the closed connector set ends the name at is and the identifier lookahead keeps A5 single-token and unchecked.
+  - surface: separate verified, unresolved and unchecked counters with stray-mark accounting
+    purpose: State how many references resolved, how many were dangling, and how many could not be checked, so an unchecked class is never reported as clean.
+    kind: other
+    bypass_attempted: Tried to hide an unscoped numeric anchor or a stray section mark from the unchecked count by matching it in no extractor; the unmatched-mark residue term counts every section mark not consumed by either extractor.
+  - surface: repository verified-count floor
+    purpose: Fail the gate when the verified count falls below the pre-widening count and prevent unchecked references from satisfying the floor.
+    kind: precondition
+    bypass_attempted: Tried to satisfy the floor by lowering the capture and counting unchecked single-token anchors; the floor compares only verified_count, which increments only on a resolved reference, and fixture corpora are exempt through --root rather than by lowering the floor.
+  - surface: scratch-corpus reach witness
+    purpose: Prove the capture can fail on a planted dangling multi-word reference and pass after it is removed.
+    kind: other
+    bypass_attempted: Tried to satisfy the witness with a corpus that only exercises the clean path; the test plants the dangling reference first, asserts the file and anchor appear in the failure output, then removes the plant and asserts exit 0.
+sweep_method: >
+  Read every changed file from git diff and git status for the anchor-linter
+  batch, swept the script's regex definitions, scan loop, counters, floor and
+  output, the reach test and its wiring, the regenerated baseline, and the
+  mission record, and ran the repository and scratch corpora in both directions.
+objects_touched:
+  - anchor capture regex
+  - numbered reference extractor
+  - verified and unchecked counters
+  - verified reference floor
+  - scratch-corpus reach witness
+  - CI and local-check gate wiring
+  - regenerated anchor baseline
+  - anchor-linter mission record
+sweep:
+  - site: scripts/lint-rfc-anchors.py CONNECTORS
+    asserts: The closed connector set and continuation grammar define which lowercase words stay inside a section name.
+    method: Diff and read of the regex block.
+    object: anchor capture regex
+    rule_subject: section-name capture
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/lint-rfc-anchors.py ANCHOR
+    asserts: The capture admits lowercase connectors and terminates at whitespace or listed punctuation.
+    method: Diff and read of the regex construction.
+    object: anchor capture regex
+    rule_subject: section-name capture
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/lint-rfc-anchors.py ID_THEN_CONNECTOR
+    asserts: A short identifier followed by a lowercase connector stays single-token rather than capturing prose.
+    method: Diff and read of the lookahead.
+    object: anchor capture regex
+    rule_subject: section-name capture
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/lint-rfc-anchors.py NUMBERED_ANCHOR
+    asserts: Bare numbered anchors are matched separately and gated by project RFC scope.
+    method: Diff and read of the numeric branch and its scope check.
+    object: numbered reference extractor
+    rule_subject: numbered reference resolution
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/lint-rfc-anchors.py verified_count
+    asserts: Only a resolved named or scoped numeric reference increments the verified counter.
+    method: Diff and read of both increment branches.
+    object: verified and unchecked counters
+    rule_subject: verified and unchecked reference counting
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/lint-rfc-anchors.py unchecked_count
+    asserts: Single-token anchors, unscoped numeric anchors, stray section marks and unmatched marks increment the unchecked counter.
+    method: Diff and read of every counter increment.
+    object: verified and unchecked counters
+    rule_subject: verified and unchecked reference counting
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/lint-rfc-anchors.py VERIFIED_FLOOR
+    asserts: The repository corpus must verify at least 14961 references and fixture corpora with --root are exempt.
+    method: Diff and read of the floor constant and guard.
+    object: verified reference floor
+    rule_subject: verified reference floor
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/lint-rfc-anchors.py summary print
+    asserts: Each run and baseline write prints verified, unresolved and unchecked counts together.
+    method: Diff and read of the summary output branches.
+    object: verified and unchecked counters
+    rule_subject: verified and unchecked reference counting
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/test-lint-rfc-anchors-reach.py reach test
+    asserts: A planted dangling multi-word reference fails by file and anchor, removing it is clean, and numbered references resolve and count unchecked separately.
+    method: Read of the added test and execution of it.
+    object: scratch-corpus reach witness
+    rule_subject: reach test for the widened capture
+    qualifiers_present: "yes"
+    status: changed
+  - site: .github/workflows/lint.yml anchor capture step
+    asserts: CI runs the reach test after the anchor lint.
+    method: Diff of the workflow step.
+    object: CI and local-check gate wiring
+    rule_subject: gate wiring for the reach witness
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/run-local-checks.sh anchor capture reach
+    asserts: The local check runner invokes the reach test in its guard suite.
+    method: Diff of the runner entry.
+    object: CI and local-check gate wiring
+    rule_subject: gate wiring for the reach witness
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/lint-rfc-anchors-baseline.txt regenerated baseline
+    asserts: The baseline records the 1253 dangling (name, site) findings the widened scan now sees.
+    method: Diff of the baseline line count and full repository run.
+    object: regenerated anchor baseline
+    rule_subject: baseline evidence of widened findings
+    qualifiers_present: "yes"
+    status: changed
+  - site: missions/claimed/lint-rfc-anchors-cannot-verify-a-reference-with-a-lowercase-word.md implementation record
+    asserts: The mission records implementation, acceptance evidence, declared limits and the measured counters.
+    method: Read of the updated mission file.
+    object: anchor-linter mission record
+    rule_subject: mission acceptance record
+    qualifiers_present: "yes"
+    status: changed
+conflicts_checked:
+  - rule: The anchor lint's failure is baselined by (name, site) so existing corpus debt stays green while new occurrences fail.
+    verdict: compatible
+    counterexample: Ran the repository lint after the widening and baseline rewrite; it exited 0 with 1253 baselined of 1253 and zero stale entries, while the broken fixture still exited 1.
+  - rule: The verified floor must not be satisfied by unchecked references.
+    verdict: compatible
+    counterexample: The reach test plants an unscoped numeric anchor and asserts unchecked at least 1 with verified 0; the floor branch reads verified_count only.
+out_of_scope:
+  - site: scripts/lint-rfc-anchors.py §C1 and §C2 compound anchor capture
+    reason: Two anchors joined by a connector still capture only the second one because the identifier lookahead ends the first token; the mission records this as a declared limit rather than widening the grammar in this batch.
+  - site: corpus dangling occurrences already recorded in the anchor baseline
+    reason: The 1297 unresolved occurrences are existing debt recorded in the baseline; this batch surfaces and counts them and does not rewrite the citing documents.
+divergence:
+  answer: "no"
+  evidence: >
+    The linter is deterministic over its corpus: the regex definitions, the
+    connector set, the identifier lookahead, the project RFC set derived from
+    file names, the counters and the floor are fixed inputs. Two runs over the
+    same tree produce identical verified, unresolved, unchecked and finding
+    counts; the reach test and repository run reproduce the recorded counts.

@@ -140,6 +140,16 @@ pub const BUILTIN_MIGRATIONS: &[octo_storage_core::_legacy_StaticMigration] = &[
         "add_retention_fields_and_marks",
         include_str!("../migrations/v024__add_retention_fields_and_marks.sql"),
     ),
+    octo_storage_core::_legacy_StaticMigration::new(
+        25,
+        "create_did_retention_ledger",
+        include_str!("../migrations/v025__create_did_retention_ledger.sql"),
+    ),
+    octo_storage_core::_legacy_StaticMigration::new(
+        26,
+        "create_did_retention_anchors",
+        include_str!("../migrations/v026__create_did_retention_anchors.sql"),
+    ),
 ];
 
 /// Substrate-form reference slice. `&[&'static dyn Migration]` is what
@@ -168,6 +178,8 @@ pub(super) static BUILTIN_MIGRATION_CATALOG:
     &BUILTIN_MIGRATIONS[18],
     &BUILTIN_MIGRATIONS[19],
     &BUILTIN_MIGRATIONS[20],
+    &BUILTIN_MIGRATIONS[21],
+    &BUILTIN_MIGRATIONS[22],
 ];
 
 /// Migration errors.

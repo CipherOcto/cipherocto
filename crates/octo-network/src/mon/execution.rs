@@ -354,8 +354,21 @@ pub fn compute_result_hash(task_id: &[u8; 32], result_payload: &[u8]) -> [u8; 32
 mod tests {
     use super::*;
 
+    fn test_settings() -> octo_ident::MissionDescriptorSettings {
+        octo_ident::MissionDescriptorSettings::new(
+            0x0001,
+            0x0002,
+            0x0001,
+            10,
+            2,
+            100,
+            0,
+            octo_ident::EpochRetentionPolicyId::DOCUMENT_HIGH_WATER,
+        )
+    }
+
     fn test_mission_id() -> MissionId {
-        MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1)
+        MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1, &test_settings())
     }
 
     fn make_task(task_type: u16, priority: u8) -> ExecutionTask {

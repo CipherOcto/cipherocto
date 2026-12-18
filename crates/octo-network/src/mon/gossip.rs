@@ -223,8 +223,21 @@ impl Gossip {
 mod tests {
     use super::*;
 
+    fn test_settings() -> octo_ident::MissionDescriptorSettings {
+        octo_ident::MissionDescriptorSettings::new(
+            0x0001,
+            0x0002,
+            0x0001,
+            10,
+            2,
+            100,
+            0,
+            octo_ident::EpochRetentionPolicyId::DOCUMENT_HIGH_WATER,
+        )
+    }
+
     fn test_mission_id() -> MissionId {
-        MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1)
+        MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1, &test_settings())
     }
 
     #[test]
@@ -300,7 +313,14 @@ mod tests {
             signature: [0u8; 64],
         };
         assert!(msg.belongs_to_mission(&test_mission_id()));
-        assert!(!msg.belongs_to_mission(&MissionId::new(2, &[0xDD; 32], 200, &[0xEE; 32], 1)));
+        assert!(!msg.belongs_to_mission(&MissionId::new(
+            2,
+            &[0xDD; 32],
+            200,
+            &[0xEE; 32],
+            1,
+            &test_settings()
+        )));
     }
 
     #[test]
@@ -341,7 +361,7 @@ mod tests {
             sender_gateway: [0xCC; 32],
             signature: [0u8; 64],
         };
-        let other = MissionId::new(99, &[0xFF; 32], 300, &[0xFE; 32], 1);
+        let other = MissionId::new(99, &[0xFF; 32], 300, &[0xFE; 32], 1, &test_settings());
         assert!(!verify_mission_scope(&msg, &other));
     }
 
@@ -357,7 +377,7 @@ mod tests {
     }
 
     fn phase12_test_mission_id() -> MissionId {
-        MissionId::new(12, &[0xCC; 32], 1200, &[0xDD; 32], 1)
+        MissionId::new(12, &[0xCC; 32], 1200, &[0xDD; 32], 1, &test_settings())
     }
 
     #[test]
@@ -406,8 +426,8 @@ mod tests {
 
     #[test]
     fn tv_phase12_substrate_4_gossip_stats_distinct_per_mission() {
-        let mid_a = MissionId::new(12, &[0xAA; 32], 1200, &[0xBB; 32], 1);
-        let mid_b = MissionId::new(13, &[0xAA; 32], 1200, &[0xBB; 32], 1);
+        let mid_a = MissionId::new(12, &[0xAA; 32], 1200, &[0xBB; 32], 1, &test_settings());
+        let mid_b = MissionId::new(13, &[0xAA; 32], 1200, &[0xBB; 32], 1, &test_settings());
         let g_a = Gossip::new(mid_a, 7, 100, 95, 5, 3, 1200);
         let g_b = Gossip::new(mid_b, 7, 100, 95, 5, 3, 1200);
         let s_a = g_a.stats();

@@ -325,6 +325,19 @@ impl MissionInvitationCache {
 mod tests {
     use super::*;
 
+    fn test_settings() -> octo_ident::MissionDescriptorSettings {
+        octo_ident::MissionDescriptorSettings::new(
+            0x0001,
+            0x0002,
+            0x0001,
+            10,
+            2,
+            100,
+            0,
+            octo_ident::EpochRetentionPolicyId::DOCUMENT_HIGH_WATER,
+        )
+    }
+
     #[test]
     fn test_scope_repr_values() {
         assert_eq!(MissionDiscoveryScope::Public as u16, 0x0100);
@@ -380,7 +393,7 @@ mod tests {
     #[test]
     fn test_advertisement_new() {
         let adv = MissionAdvertisement::new(
-            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1),
+            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1, &test_settings()),
             [0xBB; 32],
             MissionDiscoveryScope::Public,
             5,
@@ -396,7 +409,7 @@ mod tests {
     #[test]
     fn test_advertisement_hash_deterministic() {
         let adv = MissionAdvertisement::new(
-            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1),
+            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1, &test_settings()),
             [0xBB; 32],
             MissionDiscoveryScope::Public,
             5,
@@ -412,7 +425,7 @@ mod tests {
     #[test]
     fn test_advertisement_encrypted_for_stealth() {
         let adv = MissionAdvertisement::new(
-            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1),
+            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1, &test_settings()),
             [0xBB; 32],
             MissionDiscoveryScope::Stealth,
             5,
@@ -426,7 +439,7 @@ mod tests {
     #[test]
     fn test_advertisement_not_encrypted_for_public() {
         let adv = MissionAdvertisement::new(
-            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1),
+            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1, &test_settings()),
             [0xBB; 32],
             MissionDiscoveryScope::Public,
             5,
@@ -440,7 +453,7 @@ mod tests {
     #[test]
     fn test_advertisement_expiry() {
         let adv = MissionAdvertisement::new(
-            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1),
+            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1, &test_settings()),
             [0xBB; 32],
             MissionDiscoveryScope::Stealth,
             5,
@@ -456,7 +469,7 @@ mod tests {
     #[test]
     fn test_invitation_new() {
         let inv = MissionInvitation::new(
-            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1),
+            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1, &test_settings()),
             [0xBB; 32],
             [0xCC; 32],
             1000,
@@ -468,7 +481,7 @@ mod tests {
     #[test]
     fn test_invitation_signing_bytes_deterministic() {
         let inv = MissionInvitation::new(
-            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1),
+            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1, &test_settings()),
             [0xBB; 32],
             [0xCC; 32],
             1000,
@@ -528,7 +541,7 @@ mod tests {
 
     fn make_advertisement(scope: MissionDiscoveryScope) -> MissionAdvertisement {
         MissionAdvertisement::new(
-            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1),
+            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1, &test_settings()),
             [0xBB; 32],
             scope,
             5,
@@ -580,7 +593,7 @@ mod tests {
         // Two advertisements with distinct gateway_ids produce
         // distinct hashes — BTreeMap iter is sorted ascending
         let adv_a = MissionAdvertisement::new(
-            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1),
+            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1, &test_settings()),
             [0xBB; 32],
             MissionDiscoveryScope::Public,
             5,
@@ -589,7 +602,7 @@ mod tests {
             1000,
         );
         let adv_b = MissionAdvertisement::new(
-            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1),
+            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1, &test_settings()),
             [0xBB; 32],
             MissionDiscoveryScope::Public,
             5,
@@ -624,7 +637,7 @@ mod tests {
 
     fn make_invitation() -> MissionInvitation {
         MissionInvitation::new(
-            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1),
+            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1, &test_settings()),
             [0xBB; 32],
             [0xCC; 32],
             1000,
@@ -675,13 +688,13 @@ mod tests {
     fn t_invitation_cache_iter_returns_inserted_entries_in_btreemap_order() {
         let mut cache = MissionInvitationCache::default();
         let inv_a = MissionInvitation::new(
-            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1),
+            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1, &test_settings()),
             [0xBB; 32],
             [0xCC; 32],
             1000,
         );
         let inv_b = MissionInvitation::new(
-            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1),
+            MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1, &test_settings()),
             [0xDD; 32],
             [0xEE; 32],
             2000,

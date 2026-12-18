@@ -163,6 +163,9 @@ impl From<DidRegistryError> for ResolverBackendError {
             DidRegistryError::Retention(error) => {
                 Self::Backing(format!("registry: retention policy refused: {error}"))
             }
+            DidRegistryError::RetentionLedger(error) => {
+                Self::Backing(format!("registry: retention ledger refused: {error}"))
+            }
             DidRegistryError::EpochUnavailable(reason) => {
                 Self::Backing(format!("registry: chain epoch unavailable: {reason}"))
             }

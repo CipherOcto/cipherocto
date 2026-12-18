@@ -418,9 +418,20 @@ mod tests {
         let id = proposal_id(&input);
         assert_eq!(id, proposal_id(&tv.input()), "identity is deterministic");
 
-        // The digest matches the spec construction over the pinned preimage.
-        // The RFC leaves the expected digest outstanding; this asserts only
-        // the construction.
+        // TV-0985-1 expected digest, pinned from the independent DCS encoder
+        // in `tests/tv_0985_1_proposal_identity.rs`:
+        // BLAKE3-256(PROPOSAL_ID_DOMAIN ‖ expected preimage).
+        //
+        // e232b222a555b4cca93b5321034b23c4b95e632f06ea45178604c98de802d260
+        const EXPECTED_DIGEST: [u8; 32] = [
+            0xe2, 0x32, 0xb2, 0x22, 0xa5, 0x55, 0xb4, 0xcc, 0xa9, 0x3b, 0x53, 0x21, 0x03, 0x4b,
+            0x23, 0xc4, 0xb9, 0x5e, 0x63, 0x2f, 0x06, 0xea, 0x45, 0x17, 0x86, 0x04, 0xc9, 0x8d,
+            0xe8, 0x02, 0xd2, 0x60,
+        ];
+        assert_eq!(id, EXPECTED_DIGEST);
+
+        // The digest also matches the spec construction over the pinned
+        // preimage.
         let mut hasher = blake3::Hasher::new();
         hasher.update(PROPOSAL_ID_DOMAIN);
         hasher.update(&expected);

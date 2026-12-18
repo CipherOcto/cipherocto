@@ -4044,7 +4044,18 @@ fn network_topology_render(args: &TopologyRenderArgs, cli: &Octo) -> Result<(), 
     // follows on; for now the handler exercises the
     // render() method surface end-to-end through the CLI
     // dispatch layer.
-    let mid = octo_network::mon::mission_id::MissionId::new(0, &[0u8; 32], 0, &[0u8; 32], 1);
+    let settings = octo_ident::MissionDescriptorSettings::new(
+        0x0001,
+        0x0002,
+        0x0001,
+        10,
+        2,
+        100,
+        0,
+        octo_ident::EpochRetentionPolicyId::DOCUMENT_HIGH_WATER,
+    );
+    let mid =
+        octo_network::mon::mission_id::MissionId::new(0, &[0u8; 32], 0, &[0u8; 32], 1, &settings);
     let tc = octo_network::mon::topology::TopologyCommitment::compute(
         mid,
         octo_network::mon::topology::TopologyModel::Mesh,
@@ -4095,7 +4106,18 @@ fn network_gossip_stats(args: &GossipStatsArgs, cli: &Octo) -> Result<(), OctoCl
     // (Layer D) follows on; for now the handler exercises the
     // stats() method surface to confirm the trait-shape
     // pairing works end-to-end through the CLI dispatch layer.
-    let mid = octo_network::mon::mission_id::MissionId::new(0, &[0u8; 32], 0, &[0u8; 32], 1);
+    let settings = octo_ident::MissionDescriptorSettings::new(
+        0x0001,
+        0x0002,
+        0x0001,
+        10,
+        2,
+        100,
+        0,
+        octo_ident::EpochRetentionPolicyId::DOCUMENT_HIGH_WATER,
+    );
+    let mid =
+        octo_network::mon::mission_id::MissionId::new(0, &[0u8; 32], 0, &[0u8; 32], 1, &settings);
     let gossip = octo_network::mon::gossip::Gossip::new(mid, 0, 0, 0, 0, 0, 0);
     let stats = gossip.stats();
     let env = OutputEnvelope::new(
@@ -6892,7 +6914,21 @@ mod tests {
         // R3 MAJOR-1 lesson: dispatch tests must inspect
         // body contract, not just is_ok).
         let tc = octo_network::mon::topology::TopologyCommitment::compute(
-            octo_network::mon::mission_id::MissionId::new(1, &[0u8; 32], 42, &[0u8; 32], 1),
+            {
+                let settings = octo_ident::MissionDescriptorSettings::new(
+                    0x0001,
+                    0x0002,
+                    0x0001,
+                    10,
+                    2,
+                    100,
+                    0,
+                    octo_ident::EpochRetentionPolicyId::DOCUMENT_HIGH_WATER,
+                );
+                octo_network::mon::mission_id::MissionId::new(
+                    1, &[0u8; 32], 42, &[0u8; 32], 1, &settings,
+                )
+            },
             octo_network::mon::topology::TopologyModel::Mesh,
             [0x11; 32],
             [0x22; 32],
@@ -6931,7 +6967,21 @@ mod tests {
         // Substrate body contract: depth=full footer for
         // omitted depth (default dispatch case).
         let tc = octo_network::mon::topology::TopologyCommitment::compute(
-            octo_network::mon::mission_id::MissionId::new(1, &[0u8; 32], 42, &[0u8; 32], 1),
+            {
+                let settings = octo_ident::MissionDescriptorSettings::new(
+                    0x0001,
+                    0x0002,
+                    0x0001,
+                    10,
+                    2,
+                    100,
+                    0,
+                    octo_ident::EpochRetentionPolicyId::DOCUMENT_HIGH_WATER,
+                );
+                octo_network::mon::mission_id::MissionId::new(
+                    1, &[0u8; 32], 42, &[0u8; 32], 1, &settings,
+                )
+            },
             octo_network::mon::topology::TopologyModel::Mesh,
             [0x11; 32],
             [0x22; 32],
@@ -7099,8 +7149,25 @@ mod tests {
         // Substrate body contract: all 6 counter fields +
         // mission_id_hex + format label (R1.5 substrate layer
         // inspection per Phase 10 + Phase 11 R3 MAJOR-1 lesson).
+        let settings = octo_ident::MissionDescriptorSettings::new(
+            0x0001,
+            0x0002,
+            0x0001,
+            10,
+            2,
+            100,
+            0,
+            octo_ident::EpochRetentionPolicyId::DOCUMENT_HIGH_WATER,
+        );
         let stats = octo_network::mon::gossip::Gossip::new(
-            octo_network::mon::mission_id::MissionId::new(12, &[0xCC; 32], 1200, &[0xDD; 32], 1),
+            octo_network::mon::mission_id::MissionId::new(
+                12,
+                &[0xCC; 32],
+                1200,
+                &[0xDD; 32],
+                1,
+                &settings,
+            ),
             7,
             100,
             95,

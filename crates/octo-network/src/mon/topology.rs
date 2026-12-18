@@ -1,5 +1,10 @@
 //! Mission Topology (RFC-0855 §5)
 
+use octo_determin::dcs::dcs_serialize_struct;
+use octo_ident::{
+    EpochRetentionPolicyId, GovernanceModelId, MissionConfigError, MissionDescriptorFields,
+    MissionParams,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::mon::governance::GovernanceModel;
@@ -169,7 +174,10 @@ pub const MISSION_FLAG_AUTO_RECOVER: u64 = 0x0002;
 pub const MISSION_FLAG_PROOF_REQUIRED: u64 = 0x0004;
 pub const MISSION_FLAG_EPHEMERAL: u64 = 0x0008;
 
-/// Mission descriptor (RFC-0855 §2.2)
+/// Mission descriptor (RFC-0855 §2.2, amended by RFC-0985 §C6.3).
+///
+/// `retention_policy` is appended after `flags` so the descriptor carries the
+/// retention policy the mission runs (RFC-0984 §R1).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[repr(C)]
 pub struct MissionDescriptor {
@@ -184,6 +192,86 @@ pub struct MissionDescriptor {
     pub min_participants: u32,
     pub ttl_epochs: u64,
     pub flags: u64,
+    pub retention_policy: u16,
+}
+
+impl MissionDescriptor {
+    /// Serialize the descriptor as a DCS struct (RFC-0126).
+    ///
+    /// Fields in declaration order, raw big-endian values, field ids `1..=12`:
+    ///
+    /// | id | field | encoding |
+    /// |----|-------|----------|
+    /// | 1 | `mission_id` | 38 raw canonical bytes |
+    /// | 2 | `descriptor_version` | u64 BE |
+    /// | 3 | `mission_type` | u16 BE |
+    /// | 4 | `creation_epoch` | u64 BE |
+    /// | 5 | `governance_model` | u16 BE |
+    /// | 6 | `cryptographic_suite` | u16 BE |
+    /// | 7 | `mission_root` | 32 raw bytes |
+    /// | 8 | `max_participants` | u32 BE |
+    /// | 9 | `min_participants` | u32 BE |
+    /// | 10 | `ttl_epochs` | u64 BE |
+    /// | 11 | `flags` | u64 BE |
+    /// | 12 | `retention_policy` | u16 BE |
+    #[must_use]
+    pub fn to_canonical_dcs_bytes(&self) -> Vec<u8> {
+        let mission_id = self.mission_id.to_canonical_bytes();
+        let descriptor_version = self.descriptor_version.to_be_bytes();
+        let mission_type = (self.mission_type as u16).to_be_bytes();
+        let creation_epoch = self.creation_epoch.to_be_bytes();
+        let governance_model = (self.governance_model as u16).to_be_bytes();
+        let cryptographic_suite = self.cryptographic_suite.to_be_bytes();
+        let mission_root = self.mission_root;
+        let max_participants = self.max_participants.to_be_bytes();
+        let min_participants = self.min_participants.to_be_bytes();
+        let ttl_epochs = self.ttl_epochs.to_be_bytes();
+        let flags = self.flags.to_be_bytes();
+        let retention_policy = self.retention_policy.to_be_bytes();
+        dcs_serialize_struct(&[
+            (1, &mission_id[..]),
+            (2, &descriptor_version[..]),
+            (3, &mission_type[..]),
+            (4, &creation_epoch[..]),
+            (5, &governance_model[..]),
+            (6, &cryptographic_suite[..]),
+            (7, &mission_root[..]),
+            (8, &max_participants[..]),
+            (9, &min_participants[..]),
+            (10, &ttl_epochs[..]),
+            (11, &flags[..]),
+            (12, &retention_policy[..]),
+        ])
+        .unwrap_or_default()
+    }
+
+    /// Project the descriptor's chain-narrowable fields into [`MissionParams`]
+    /// (RFC-0985 §C6.3).
+    ///
+    /// # Errors
+    /// Returns [`MissionConfigError::MissingRetentionPolicy`] when the
+    /// descriptor carries no retention policy.
+    pub fn mission_params(&self) -> Result<MissionParams, MissionConfigError> {
+        MissionParams::from_descriptor(self)
+    }
+}
+
+impl MissionDescriptorFields for MissionDescriptor {
+    fn retention_policy(&self) -> Option<EpochRetentionPolicyId> {
+        Some(EpochRetentionPolicyId(self.retention_policy))
+    }
+
+    fn max_participants(&self) -> u32 {
+        self.max_participants
+    }
+
+    fn ttl_epochs(&self) -> u64 {
+        self.ttl_epochs
+    }
+
+    fn governance_model(&self) -> GovernanceModelId {
+        GovernanceModelId(self.governance_model as u16)
+    }
 }
 
 /// Mission state root (RFC-0855 §12.1)
@@ -203,6 +291,36 @@ pub struct MissionStateRoot {
 mod tests {
     use super::*;
     use crate::mon::mission_id::MissionId;
+
+    fn test_settings() -> octo_ident::MissionDescriptorSettings {
+        octo_ident::MissionDescriptorSettings::new(
+            0x0001,
+            0x0002,
+            0x0001,
+            10,
+            2,
+            100,
+            0,
+            EpochRetentionPolicyId::DOCUMENT_HIGH_WATER,
+        )
+    }
+
+    fn test_descriptor() -> MissionDescriptor {
+        MissionDescriptor {
+            mission_id: MissionId::new(1, &[0xAA; 32], 100, &[0xBB; 32], 1, &test_settings()),
+            descriptor_version: 1,
+            mission_type: MissionType::AiSwarm,
+            creation_epoch: 100,
+            governance_model: GovernanceModel::Dao,
+            cryptographic_suite: 0x0001,
+            mission_root: [0xCC; 32],
+            max_participants: 10,
+            min_participants: 2,
+            ttl_epochs: 100,
+            flags: 0x0004,
+            retention_policy: 0x0002,
+        }
+    }
 
     #[test]
     fn test_topology_model_repr() {
@@ -224,7 +342,7 @@ mod tests {
     fn test_topology_commitment_deterministic() {
         let peer = [1u8; 32];
         let nonce = [2u8; 32];
-        let mid = MissionId::new(1, &peer, 100, &nonce, 1);
+        let mid = MissionId::new(1, &peer, 100, &nonce, 1, &test_settings());
         let tc1 = TopologyCommitment::compute(mid, TopologyModel::Mesh, [0xAA; 32], [0xBB; 32], 50);
         let tc2 = TopologyCommitment::compute(mid, TopologyModel::Mesh, [0xAA; 32], [0xBB; 32], 50);
         assert_eq!(tc1.commitment, tc2.commitment);
@@ -234,7 +352,7 @@ mod tests {
     fn test_topology_commitment_different_roots() {
         let peer = [1u8; 32];
         let nonce = [2u8; 32];
-        let mid = MissionId::new(1, &peer, 100, &nonce, 1);
+        let mid = MissionId::new(1, &peer, 100, &nonce, 1, &test_settings());
         let tc1 = TopologyCommitment::compute(mid, TopologyModel::Mesh, [0xAA; 32], [0xBB; 32], 50);
         let tc2 = TopologyCommitment::compute(mid, TopologyModel::Mesh, [0xCC; 32], [0xBB; 32], 50);
         assert_ne!(tc1.commitment, tc2.commitment);
@@ -246,12 +364,79 @@ mod tests {
         assert_eq!(MISSION_FLAG_EPHEMERAL, 0x0008);
     }
 
+    #[test]
+    fn test_descriptor_dcs_retention_policy_is_last_field() {
+        let descriptor = test_descriptor();
+        let bytes = descriptor.to_canonical_dcs_bytes();
+        // The final field is field id 12 (u32 BE) followed by the u16 BE value.
+        let field12 = [0x00, 0x00, 0x00, 0x0C];
+        let tail = [0x00, 0x00, 0x00, 0x0C, 0x00, 0x02];
+        assert!(
+            bytes.ends_with(&tail),
+            "descriptor DCS must end with field id 12 and retention policy 0x0002; tail bytes: {:?}",
+            &bytes[bytes.len().saturating_sub(12)..]
+        );
+        // Field id 11 (`flags`) is the 8 bytes of flags preceded by its id,
+        // immediately before field id 12.
+        let field11_pos = bytes.len() - tail.len() - 8 - 4;
+        assert_eq!(
+            &bytes[field11_pos..field11_pos + 4],
+            &[0x00, 0x00, 0x00, 0x0B]
+        );
+        assert_eq!(
+            &bytes[field11_pos + 4..field11_pos + 12],
+            descriptor.flags.to_be_bytes().as_slice()
+        );
+        assert_eq!(&bytes[field11_pos + 12..], &tail[..]);
+        assert_eq!(&bytes[bytes.len() - 6..bytes.len() - 2], &field12[..]);
+        assert!(bytes.ends_with(&[0x00, 0x02]));
+    }
+
+    #[test]
+    fn test_descriptor_mission_params_reads_retention_policy() {
+        let descriptor = test_descriptor();
+        let params = descriptor.mission_params().unwrap();
+        assert_eq!(params.retention_policy, EpochRetentionPolicyId(0x0002));
+        assert_eq!(
+            params.retention_policy,
+            EpochRetentionPolicyId::DOCUMENT_HIGH_WATER
+        );
+        assert_eq!(params.max_participants, descriptor.max_participants);
+        assert_eq!(params.ttl_epochs, descriptor.ttl_epochs);
+        assert_eq!(params.governance_model, GovernanceModelId(0x0002));
+    }
+
+    struct NoPolicyDescriptor;
+
+    impl MissionDescriptorFields for NoPolicyDescriptor {
+        fn retention_policy(&self) -> Option<EpochRetentionPolicyId> {
+            None
+        }
+        fn max_participants(&self) -> u32 {
+            10
+        }
+        fn ttl_epochs(&self) -> u64 {
+            100
+        }
+        fn governance_model(&self) -> GovernanceModelId {
+            GovernanceModelId(0x0002)
+        }
+    }
+
+    #[test]
+    fn test_mission_params_refuses_descriptor_without_retention_policy() {
+        assert_eq!(
+            MissionParams::from_descriptor(&NoPolicyDescriptor),
+            Err(MissionConfigError::MissingRetentionPolicy)
+        );
+    }
+
     // === Phase 11 G14 substrate tests (RFC-0011-s) ===
 
     fn phase11_mid() -> MissionId {
         let peer = [0u8; 32];
         let nonce = [0u8; 32];
-        MissionId::new(1, &peer, 42, &nonce, 1)
+        MissionId::new(1, &peer, 42, &nonce, 1, &test_settings())
     }
 
     fn phase11_commitment() -> TopologyCommitment {
@@ -300,7 +485,7 @@ mod tests {
     fn tv_phase11_substrate_4_render_distinct_per_topology_model() {
         let peer = [0u8; 32];
         let nonce = [0u8; 32];
-        let mid = MissionId::new(1, &peer, 42, &nonce, 1);
+        let mid = MissionId::new(1, &peer, 42, &nonce, 1, &test_settings());
         let tc_mesh =
             TopologyCommitment::compute(mid, TopologyModel::Mesh, [0x11; 32], [0x22; 32], 1234);
         let tc_swarm =

@@ -1,9 +1,9 @@
 ---
 title: "RFC-0855: Mission Overlay Networks (MON)"
 status: Accepted
-version: 1.2.0
+version: 1.3.0
 created: 2026-05-25
-updated: 2026-11-22
+updated: 2026-12-18
 authors:
   - CipherOcto Core Team
 related:
@@ -18,7 +18,7 @@ related:
 
 ## Status
 
-Accepted (2026-06-17)
+Accepted (2026-06-17), v1.3.0.
 
 ## Authors
 
@@ -187,17 +187,30 @@ struct MissionId {
 }
 ```
 
-**Derivation:**
+**Derivation (amended by RFC-0985 §C6.3):**
 
 ```text
 mission_hash = BLAKE3-256(
     creator_peer_id: [u8; 32] ||
     creation_epoch: u64 (8 bytes, big-endian) ||
-    genesis_nonce: [u8; 32]
+    genesis_nonce: [u8; 32] ||
+    mission_type: u16 (2 bytes, big-endian) ||
+    governance_model: u16 (2 bytes, big-endian) ||
+    cryptographic_suite: u16 (2 bytes, big-endian) ||
+    max_participants: u32 (4 bytes, big-endian) ||
+    min_participants: u32 (4 bytes, big-endian) ||
+    ttl_epochs: u64 (8 bytes, big-endian) ||
+    flags: u64 (8 bytes, big-endian) ||
+    retention_policy: u16 (2 bytes, big-endian)
 )
 ```
 
-**Determinism Requirement:** `mission_hash` MUST be derived deterministically from genesis material. Given identical genesis inputs, all nodes MUST compute identical `MissionId`.
+The preimage covers every descriptor field that determines what a mission is,
+excluding `descriptor_version` (optimistic concurrency) and `mission_root`
+(derived after genesis). Two missions with identical `creator_peer_id`,
+`creation_epoch` and `genesis_nonce` but different settings MUST NOT collide.
+
+**Determinism Requirement:** `mission_hash` MUST be derived deterministically from genesis material and descriptor settings. Given identical genesis inputs and descriptor settings, all nodes MUST compute identical `MissionId`.
 
 #### 2.2 Mission Descriptor
 
@@ -227,6 +240,8 @@ struct MissionDescriptor {
     ttl_epochs: u64,
     /// Mission flags (bitmask)
     flags: u64,
+    /// Retention policy in force (RFC-0984 §R1; appended by RFC-0985 §C6.3)
+    retention_policy: u16,
 }
 
 /// Bit layout for MissionDescriptor.flags: u64
@@ -237,7 +252,7 @@ const MISSION_FLAG_EPHEMERAL: u64     = 0x0008;  // Mission auto-terminates on T
 // Bits 4-63: Reserved (MUST be zero)
 ```
 
-**Canonical Serialization Order (MON-M6 fix):** Fields MUST be serialized in declaration order using RFC-0126 DCS: `mission_id, descriptor_version, mission_type, creation_epoch, governance_model, cryptographic_suite, mission_root, max_participants, min_participants, ttl_epochs, flags`. Multi-byte integers are big-endian.
+**Canonical Serialization Order (MON-M6 fix, amended by RFC-0985 §C6.3):** Fields MUST be serialized in declaration order using RFC-0126 DCS: `mission_id, descriptor_version, mission_type, creation_epoch, governance_model, cryptographic_suite, mission_root, max_participants, min_participants, ttl_epochs, flags, retention_policy`. Multi-byte integers are big-endian. `retention_policy` is appended after `flags` with no existing field reordered, and is encoded as the two-byte big-endian inner value of `EpochRetentionPolicyId` (RFC-0984 §R1).
 
 #### 2.3 Mission Types
 
@@ -1288,9 +1303,21 @@ Input:
   creator_peer_id = [0x01; 32]
   creation_epoch = 1000
   genesis_nonce = [0xAB; 32]
+  mission_type = 0x0001
+  governance_model = 0x0002
+  cryptographic_suite = 0x0001
+  max_participants = 10
+  min_participants = 2
+  ttl_epochs = 100
+  flags = 0x0004
+  retention_policy = 0x0002
 
 Expected:
-  mission_hash = BLAKE3-256([0x01; 32] || 0x00000000000003E8 || [0xAB; 32])
+  mission_hash = BLAKE3-256(
+    [0x01; 32] || 0x00000000000003E8 || [0xAB; 32] ||
+    0x0001 || 0x0002 || 0x0001 || 0x0000000A || 0x00000002 ||
+    0x0000000000000064 || 0x0000000000000004 || 0x0002
+  )
   mission_id = { network_id: 1, mission_hash: [computed], version: 1 }
 ```
 
@@ -1470,11 +1497,12 @@ One governance model cannot serve all use cases.
 
 ## Version History
 
-| Version | Date       | Changes                                                              |
-| ------- | ---------- | -------------------------------------------------------------------- |
-| 1.0.0   | 2026-05-25 | Initial draft — identity, lifecycle, membership, topology, execution |
-| 1.1.0 | 2026-11-22 | **Amendment — §18.1's future-concealment list no longer offers cover traffic as a way to hide traffic volume.** RFC-0858's cover traffic is a rate with no timing model and no volume equality, it is off by default, and it does not hide the presence of real traffic (RFC-0858 §6.2, §6.3, §What This Protocol Does Not Do item 3). **No MON identity, lifecycle or membership rule changed** |
-| 1.2.0 | 2026-11-22 | **Amendment — the `§Related Use Cases` links now resolve.** They pointed at `../../docs/use-cases/…`, which from `rfcs/<status>/<category>/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist — so **every** use-case link in this document was broken. The prefix is now `../../../docs/use-cases/…`, and every link resolves. **No rule, field, byte, version or wire format changed** — this is a documentation correction |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.0.0   | 2026-05-25 | Initial draft — identity, lifecycle, membership, topology, execution                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 1.1.0   | 2026-11-22 | **Amendment — §18.1's future-concealment list no longer offers cover traffic as a way to hide traffic volume.** RFC-0858's cover traffic is a rate with no timing model and no volume equality, it is off by default, and it does not hide the presence of real traffic (RFC-0858 §6.2, §6.3, §What This Protocol Does Not Do item 3). **No MON identity, lifecycle or membership rule changed**                                                                                                                                                                                                                                                                                                                                  |
+| 1.2.0   | 2026-11-22 | **Amendment — the `§Related Use Cases` links now resolve.** They pointed at `../../docs/use-cases/…`, which from `rfcs/<status>/<category>/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist — so **every** use-case link in this document was broken. The prefix is now `../../../docs/use-cases/…`, and every link resolves. **No rule, field, byte, version or wire format changed** — this is a documentation correction                                                                                                                                                                                                                                                                                |
+| 1.3.0   | 2026-12-18 | **Amendment — `MissionDescriptor` carries a retention policy and `mission_hash` covers the descriptor settings.** `retention_policy: u16` is appended after `flags` in §2.2 and in the canonical serialization order, encoded as the two-byte big-endian `EpochRetentionPolicyId` inner value. §2.1's `mission_hash` preimage is widened to cover `mission_type`, `governance_model`, `cryptographic_suite`, `max_participants`, `min_participants`, `ttl_epochs`, `flags` and `retention_policy` in that stated order, excluding `descriptor_version` and `mission_root`; the §Test Vectors mission-id input is updated to match. The amendment is required by RFC-0985 §C6.3 and is a clean break with no compatibility window. |
 
 ## Related RFCs
 

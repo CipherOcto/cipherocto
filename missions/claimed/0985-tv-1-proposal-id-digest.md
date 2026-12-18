@@ -16,10 +16,18 @@ metadata:
 
 ## Status
 
-Claimed 2026-12-17 by @mmacedoeu. RFC-0985 §Test Vectors records the TV-0985-1 digest as outstanding and
+Claimed 2026-12-17 by @mmacedoeu. Implemented 2026-12-18.
+
+RFC-0985 §Test Vectors records the TV-0985-1 digest as outstanding and
 requires it be pinned against an independent DCS implementation before the
 vector is claimed. The inputs, field ids and field order are normative now; the
 digest is the missing half.
+
+Independent-encoder result: the preimage matched `proposal_id_preimage` byte
+for byte and the digest is
+`e232b222a555b4cca93b5321034b23c4b95e632f06ea45178604c98de802d260`. No encoding
+defect was found. RFC-0985 v0.3.8 replaces the outstanding-digest paragraph with
+this pinned digest.
 
 ## RFC
 
@@ -36,14 +44,14 @@ RFC-0985 (Networking): The Configuration Carrier — §C4.1, §C4.1.3 and
 
 ## What exists, measured
 
-| Fact                                                                              | Where                                         | State                                                            |
-| --------------------------------------------------------------------------------- | --------------------------------------------- | ---------------------------------------------------------------- |
-| `PROPOSAL_ID_DOMAIN` is the 36-byte `cipherocto/governance-proposal-id/v1`        | `crates/octo-governance-core/src/proposal.rs` | present                                                          |
-| `proposal_id_preimage` encodes the ten-field DCS struct with pinned ids and order | `crates/octo-governance-core/src/proposal.rs` | present                                                          |
-| `proposal_id` hashes `PROPOSAL_ID_DOMAIN ‖ preimage` with BLAKE3                  | `crates/octo-governance-core/src/proposal.rs` | present                                                          |
-| `tv_0985_1_proposal_identity` asserts determinism, field sensitivity and layout   | `crates/octo-governance-core/src/proposal.rs` | present; leaves the expected digest unpinned                     |
-| An independent DCS encoder over the §C4.1.3 tables                                | none                                          | absent — the defining implementation is the only one in the tree |
-| The pinned expected digest in the vector                                          | none                                          | absent — RFC-0985 records it as outstanding                      |
+| Fact                                                                              | Where                                                              | State                                 |
+| --------------------------------------------------------------------------------- | ------------------------------------------------------------------ | ------------------------------------- |
+| `PROPOSAL_ID_DOMAIN` is the 36-byte `cipherocto/governance-proposal-id/v1`        | `crates/octo-governance-core/src/proposal.rs`                      | present                               |
+| `proposal_id_preimage` encodes the ten-field DCS struct with pinned ids and order | `crates/octo-governance-core/src/proposal.rs`                      | present                               |
+| `proposal_id` hashes `PROPOSAL_ID_DOMAIN ‖ preimage` with BLAKE3                  | `crates/octo-governance-core/src/proposal.rs`                      | present                               |
+| `tv_0985_1_proposal_identity` asserts determinism, field sensitivity and layout   | `crates/octo-governance-core/src/proposal.rs`                      | present; now pins the expected digest |
+| An independent DCS encoder over the §C4.1.3 tables                                | `crates/octo-governance-core/tests/tv_0985_1_proposal_identity.rs` | present                               |
+| The pinned expected digest in the vector                                          | `rfcs/accepted/networking/0985-the-configuration-carrier.md`       | present; RFC-0985 v0.3.8 pins it      |
 
 ## Target
 
@@ -67,17 +75,26 @@ RFC-0985 (Networking): The Configuration Carrier — §C4.1, §C4.1.3 and
 
 ## Acceptance Criteria
 
-- [ ] An independent DCS encoder written from the RFC tables produces the same
+- [x] An independent DCS encoder written from the RFC tables produces the same
       preimage bytes as `proposal_id_preimage` for TV-0985-1.
-- [ ] An independent BLAKE3 over `PROPOSAL_ID_DOMAIN ‖ preimage` produces the
-      expected digest, recorded as a hex string in the mission notes.
-- [ ] The TV-0985-1 test pins the expected digest and fails if any field id,
-      field order, tag, length or domain byte changes.
-- [ ] The RFC-0985 §Test Vectors update replacing the outstanding digest is
+      `tv_0985_1_independent_preimage_matches_implementation` in
+      `crates/octo-governance-core/tests/tv_0985_1_proposal_identity.rs`
+      compares the two byte for byte without calling `octo_determin`.
+- [x] An independent BLAKE3 over `PROPOSAL_ID_DOMAIN ‖ preimage` produces the
+      expected digest, recorded as a hex string in the mission notes:
+      `e232b222a555b4cca93b5321034b23c4b95e632f06ea45178604c98de802d260`.
+- [x] The TV-0985-1 test pins the expected digest and fails if any field id,
+      field order, tag, length or domain byte changes. Both
+      `tv_0985_1_independent_preimage_matches_implementation` and the unit test in
+      `crates/octo-governance-core/src/proposal.rs` assert the expected digest
+      `e232b222a555b4cca93b5321034b23c4b95e632f06ea45178604c98de802d260`.
+- [x] The RFC-0985 §Test Vectors update replacing the outstanding digest is
       prepared for the maintainer; the vector is not claimed pinned until that
-      text lands.
-- [ ] A defect found by the independent encoder is reported and fixed rather
-      than absorbed into the expected value.
+      text lands. The text landed in RFC-0985 v0.3.8 (§Test Vectors and Version
+      History).
+- [x] A defect found by the independent encoder is reported and fixed rather
+      than absorbed into the expected value. The independent encoder matched the
+      defining implementation byte for byte; no defect was found.
 
 ## Key Files to Modify
 

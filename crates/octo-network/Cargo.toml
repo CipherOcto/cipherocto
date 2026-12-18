@@ -85,6 +85,10 @@ libloading = "0.8"
 # `serde` is enabled because MON structs serialise `MissionId` (moved into
 # octo-ident) and the governance carrier serialises `ChainId` / `GovernanceModelId`.
 octo-ident = { path = "../octo-ident", features = ["serde"] }
+# Layer A canonical encoding (RFC-0126): `MissionDescriptor::to_canonical_dcs_bytes`
+# serializes the descriptor's fields with `dcs_serialize_struct`. Same patched
+# source the identity substrate reaches for its own DCS encodings.
+octo-determin = { git = "https://github.com/CipherOcto/cipherocto", branch = "next" }
 octo-algo-ed25519 = { path = "../octo-algo-ed25519" }
 # The WebAssembly runtime for the optional `wasm` feature: the Layer C
 # execution node's sandbox. It is optional and off by default, because
@@ -161,7 +165,6 @@ octo-protocol = { path = "../octo-protocol" }
 # The registry trait the composed node answers through, and the records the
 # end-to-end delivery proof writes: a holder record and a signed revocation.
 octo-cap-macaroon = { path = "../octo-cap-macaroon" }
-octo-determin = { git = "https://github.com/CipherOcto/cipherocto", branch = "next" }
 # Mission 0855p-b / 0968 Phase 4 — 2-node mesh integration test
 octo-adapter-p2p = { path = "../octo-adapter-p2p" }
 # Second registered algorithm (Layer A, RFC-0009 AC#11). Dev-only, and the

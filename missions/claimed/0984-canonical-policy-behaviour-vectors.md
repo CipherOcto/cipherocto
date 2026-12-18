@@ -15,11 +15,14 @@ metadata:
 
 ## Status
 
-Claimed 2026-12-17 by @mmacedoeu. RFC-0984 §Test Vectors records the behaviour vectors as outstanding and
+Claimed 2026-12-17 by @mmacedoeu. Implemented 2026-12-18.
+
+RFC-0984 §Test Vectors records the behaviour vectors as outstanding and
 §Future Work names them once the policies exist. The four canonical policies —
 `METHOD_SET_ONLY`, `DOCUMENT_HIGH_WATER`, `APPEND_ONLY_LEDGER` and
 `MARK_AND_REPORT` — now exist in `crates/octo-ident/src/retention.rs`, so the
-condition is met.
+condition is met. RFC-0984 v0.3.13 publishes TV-0984-1 through TV-0984-4 in
+§Test Vectors and marks the behaviour vectors landed in §Future Work.
 
 ## RFC
 
@@ -38,10 +41,10 @@ RFC-0984 (Networking): The Epoch Retention Policy Seam — §Test Vectors and
 
 | Canonical policy      | Id       | Enforcement   | Strength         | Behaviour vector |
 | --------------------- | -------- | ------------- | ---------------- | ---------------- |
-| `METHOD_SET_ONLY`     | `0x0001` | `ReportsOnly` | `Unretained`     | absent           |
-| `DOCUMENT_HIGH_WATER` | `0x0002` | `Refuses`     | `Marked`         | absent           |
-| `APPEND_ONLY_LEDGER`  | `0x0003` | `Refuses`     | `Ledgered`       | absent           |
-| `MARK_AND_REPORT`     | `0x0004` | `ReportsOnly` | wrapped medium's | absent           |
+| `METHOD_SET_ONLY`     | `0x0001` | `ReportsOnly` | `Unretained`     | TV-0984-1        |
+| `DOCUMENT_HIGH_WATER` | `0x0002` | `Refuses`     | `Marked`         | TV-0984-2        |
+| `APPEND_ONLY_LEDGER`  | `0x0003` | `Refuses`     | `Ledgered`       | TV-0984-3        |
+| `MARK_AND_REPORT`     | `0x0004` | `ReportsOnly` | wrapped medium's | TV-0984-4        |
 
 The policy values, strengths and admission outcomes are defined in
 `crates/octo-ident/src/retention.rs`; the write boundary that invokes them is in
@@ -71,18 +74,27 @@ Vectors names:
 
 ## Acceptance Criteria
 
-- [ ] Each of the four canonical policies has one behaviour vector with a stored
-      document, an incoming document and an expected outcome.
-- [ ] Each vector is exercised by a test over the pure policy interface, and
+- [x] Each of the four canonical policies has one behaviour vector with a stored
+      document, an incoming document and an expected outcome. TV-0984-1 through
+      TV-0984-4 are in RFC-0984 §Test Vectors and in
+      `crates/octo-ident/tests/tv_0984_canonical_policy_vectors.rs`.
+- [x] Each vector is exercised by a test over the pure policy interface, and
       changing that vector's policy to a different canonical policy changes the
-      outcome or the declared contract as the vector states.
-- [ ] Refusing policies return the RFC-0984 §R2 refusal for the vector's input;
+      outcome or the declared contract as the vector states. Each test asserts
+      its own policy's outcome and the same input under the other canonical
+      policies, turning on the differing enforcement class, strength or mark.
+- [x] Refusing policies return the RFC-0984 §R2 refusal for the vector's input;
       `ReportsOnly` policies return `AdmittedWithMark` where they detect a
-      reuse rather than silently admitting it.
-- [ ] RFC-0984 §Test Vectors carries the four vectors in place of the
+      reuse rather than silently admitting it. TV-0984-2 returns
+      `EpochEvicted { epoch: 9 }`; TV-0984-3 returns `EpochReused { epoch: 7 }`;
+      TV-0984-4 returns `AdmittedWithMark` with `RecordLoss` at epoch 9 and
+      `EvictedEpochReuse` at epoch 7.
+- [x] RFC-0984 §Test Vectors carries the four vectors in place of the
       outstanding paragraph, §Future Work marks the item landed, and the RFC
-      version history records the change.
-- [ ] No vector is claimed in prose without the test that exercises it.
+      version history records the change. RFC-0984 v0.3.13 records all three.
+- [x] No vector is claimed in prose without the test that exercises it. The RFC
+      table names the test module and every vector has a passing test in
+      `tv_0984_canonical_policy_vectors.rs`.
 
 ## Key Files to Modify
 

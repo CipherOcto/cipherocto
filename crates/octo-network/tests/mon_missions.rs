@@ -19,13 +19,26 @@ use octo_network::mon::routing::{
 
 // ── MissionId lifecycle ──
 
+fn mission_settings() -> octo_ident::MissionDescriptorSettings {
+    octo_ident::MissionDescriptorSettings::new(
+        0x0001,
+        0x0002,
+        0x0001,
+        10,
+        2,
+        100,
+        0,
+        octo_ident::EpochRetentionPolicyId::DOCUMENT_HIGH_WATER,
+    )
+}
+
 #[test]
 fn test_mission_id_deterministic_creation() {
     let peer = [0x42; 32];
     let nonce = [0x99; 32];
 
-    let id1 = MissionId::new(1, &peer, 100, &nonce, 1);
-    let id2 = MissionId::new(1, &peer, 100, &nonce, 1);
+    let id1 = MissionId::new(1, &peer, 100, &nonce, 1, &mission_settings());
+    let id2 = MissionId::new(1, &peer, 100, &nonce, 1, &mission_settings());
     assert_eq!(id1, id2);
 }
 
@@ -33,7 +46,7 @@ fn test_mission_id_deterministic_creation() {
 fn test_mission_id_serialization_roundtrip() {
     let peer = [0x42; 32];
     let nonce = [0x99; 32];
-    let id = MissionId::new(7, &peer, 500, &nonce, 2);
+    let id = MissionId::new(7, &peer, 500, &nonce, 2, &mission_settings());
 
     let bytes = id.to_canonical_bytes();
     assert_eq!(bytes.len(), MissionId::SIZE);
@@ -46,8 +59,8 @@ fn test_mission_id_serialization_roundtrip() {
 fn test_mission_id_different_genesis_different_hash() {
     let nonce = [0x99; 32];
 
-    let id1 = MissionId::new(1, &[0x01; 32], 100, &nonce, 1);
-    let id2 = MissionId::new(1, &[0x02; 32], 100, &nonce, 1);
+    let id1 = MissionId::new(1, &[0x01; 32], 100, &nonce, 1, &mission_settings());
+    let id2 = MissionId::new(1, &[0x02; 32], 100, &nonce, 1, &mission_settings());
     assert_ne!(id1.mission_hash, id2.mission_hash);
 }
 

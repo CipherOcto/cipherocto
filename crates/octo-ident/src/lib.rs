@@ -46,10 +46,10 @@ pub use chain::{
     amendment_context, chain_params_amendment_purpose, decode_chain_params_dcs,
     encode_chain_params_dcs, encode_mission_bounds_dcs, encode_scope_id_dcs, AmendmentAuthority,
     ChainConfig, ChainConfigError, ChainGenesis, ChainId, ChainNamespace, ChainNamespaceError,
-    ChainParams, MissionBounds, MissionConfigError, MissionParams, NamespaceVariant,
-    ParamsDecodeError, ParamsValidationContext, ParamsViolation, PayloadKind, PendingAmendment,
-    ProposalPayload, CHAIN_PARAMS_AMENDMENT_DOMAIN, CIPHEROCTO_MAINNET, CIPHEROCTO_MAINNET_TAG,
-    MAX_NAMESPACE_LEN, RFC_CHAIN_NAMESPACES,
+    ChainParams, MissionBounds, MissionConfigError, MissionDescriptorFields, MissionParams,
+    NamespaceVariant, ParamsDecodeError, ParamsValidationContext, ParamsViolation, PayloadKind,
+    PendingAmendment, ProposalPayload, CHAIN_PARAMS_AMENDMENT_DOMAIN, CIPHEROCTO_MAINNET,
+    CIPHEROCTO_MAINNET_TAG, MAX_NAMESPACE_LEN, RFC_CHAIN_NAMESPACES,
 };
 pub use chain_config::{
     AmendmentAuthorization, ChainConfigStore, GenesisBindError, ParamsAmendment, ProposalRecord,
@@ -66,12 +66,14 @@ pub use did_forms::{
     legacy_hex_did_to_key, parse_identity_did, signature_did_from_key,
 };
 pub use governance_model::GovernanceModelId;
-pub use in_memory_did_registry::InMemoryDidRegistry;
-pub use mission::{MissionId, MissionIdError};
+pub use in_memory_did_registry::{InMemoryDidRegistry, InMemoryRetentionLedger};
+pub use mission::{MissionDescriptorSettings, MissionId, MissionIdError};
 pub use registry::{
-    enforce_epoch_rules, validate_document_write, validate_methods, DidDocument, DidRegistry,
-    DidRegistryError, DocumentWriteAuthorization, EpochRule, MethodSetViolation, NoRetainedEpochs,
-    RetainedEpochsSource, RetentionBoundary,
+    enforce_epoch_rules, publish_anchor_over_ledger, resolve_anchor_witness,
+    validate_document_write, validate_methods, verify_ledger_against_anchor, DidDocument,
+    DidRegistry, DidRegistryError, DocumentWriteAuthorization, EpochRule, LedgerRetainedEpochs,
+    MethodSetViolation, NoRetainedEpochs, RetainedEpochsSource, RetentionAnchorSurface,
+    RetentionAnchorWitnessKey, RetentionBoundary,
 };
 pub use resolver_backend::{
     BackendResolveOutcome, LocalResolverBackend, PeerDirectory, ResolverBackend,
@@ -89,10 +91,12 @@ pub use retention_record::{
     anchor_signature_preimage, append_epoch_record, build_proof, empty_leaf,
     encode_epoch_retention_record_dcs, encode_retention_anchor_dcs,
     epoch_record_signature_preimage, expected_previous, genesis_previous, record_leaf, record_link,
-    retention_merkle_root, verify_consistency_proof, verify_presented_ledger,
-    verify_retention_anchor, verify_retention_ledger, verify_signed_epoch_record, ConsistencyProof,
-    EpochRetentionRecord, RetentionAnchor, RetentionRecordError, SignedEpochRecord,
-    RETENTION_ANCHOR_DOMAIN, RETENTION_CHAIN_DOMAIN, RETENTION_LEAF_DOMAIN, RETENTION_NODE_DOMAIN,
+    retention_merkle_root, unsigned_retention_anchor, verify_append_record,
+    verify_consistency_proof, verify_presented_ledger, verify_retention_anchor,
+    verify_retention_ledger, verify_signed_epoch_record, AnchorWitness, ConsistencyProof,
+    EpochRetentionRecord, PublishedRetentionAnchor, RetentionAnchor, RetentionAnchorStore,
+    RetentionLedger, RetentionRecordError, SignedEpochRecord, RETENTION_ANCHOR_DOMAIN,
+    RETENTION_CHAIN_DOMAIN, RETENTION_LEAF_DOMAIN, RETENTION_NODE_DOMAIN,
     RETENTION_RECORD_SIGNATURE_DOMAIN,
 };
 pub use rich_document::{

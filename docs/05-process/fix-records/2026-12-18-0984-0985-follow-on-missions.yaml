@@ -1,0 +1,693 @@
+id: 2026-12-18-0984-0985-follow-on-missions
+kind: mechanism
+object: 'The five RFC-0984 and RFC-0985 follow-on missions: the persistent retention ledger, the witness-signed retention anchor, the RFC-0855 descriptor and mission_hash amendment, the pinned TV-0985-1 digest and the four RFC-0984 canonical-policy behaviour vectors.'
+acceptance: The ledger append verifies the root signature before linkage and refuses forged, tampered, reserved, non-ascending, duplicate and broken-link records while persisting nothing refused; the anchor is produced only from the chain's genesis governance authority, not the holder, at most once per identity per epoch with head_epoch at or below the current epoch, over the full written prefix; presented-ledger verification checks the witness signature first and closes the two gaps when an anchor exists; MissionDescriptor carries retention_policy after flags and mission_hash covers the descriptor settings in a stated byte order; TV-0985-1's digest is pinned from an independent DCS encoder; and each canonical policy has one behaviour vector whose outcome turns on the behaviour separating it from the other three.
+acceptance_test: Ran cargo test -p octo-ident --lib, cargo test -p octo-ident --test tv_0984_canonical_policy_vectors --test tv_0985_retention_record, cargo test -p octo-governance-core --test tv_0985_1_proposal_identity, cargo test -p octo-ident-storage --test retention_ledger, cargo test -p octo-network --lib and cargo clippy -p octo-ident -p octo-ident-storage --all-targets --all-features -- -D warnings; read every new refusal and its failing witness test; and ran fix-protocol check, verify-quotes and self-test.
+documents:
+- rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md
+- rfcs/accepted/networking/0985-the-configuration-carrier.md
+- rfcs/accepted/networking/0855-mission-overlay-networks.md
+- missions/claimed/0984-canonical-policy-behaviour-vectors.md
+- missions/claimed/0985-retention-ledger-storage.md
+- missions/claimed/0985-the-retention-anchor.md
+- missions/claimed/0855-mission-descriptor-carries-a-retention-policy.md
+- missions/claimed/0985-tv-1-proposal-id-digest.md
+cases:
+- id: ledger-first-record
+  trigger: a signed epoch record is appended to an identity's empty ledger
+  rule: verify the root signature first, refuse a record for another identity or the RESERVED_EPOCH, and require previous = genesis_previous(identity)
+  scope: every ledger implementation through verify_append_record, both in-memory and Stoolap
+  symbols:
+  - symbol: signature-first order
+    kind: predicate
+    resolves_to: decision
+    resolution: verify_signed_epoch_record runs before the identity, reserved-epoch and link checks
+    authority: crates/octo-ident/src/retention_record.rs
+    authority_quote: "verify_signed_epoch_record(signed, root_public_key, algorithm)?;\n    let record = &signed.record;"
+  - symbol: RESERVED_EPOCH refusal
+    kind: predicate
+    resolves_to: decision
+    resolution: record.epoch == RESERVED_EPOCH returns ReservedEpoch
+    authority: crates/octo-ident/src/retention_record.rs
+    authority_quote: if record.epoch == octo_time::epoch::RESERVED_EPOCH {
+  - symbol: genesis previous link
+    kind: construction
+    resolves_to: bytes
+    resolution: the first record's previous is the 32-byte genesis_previous(identity) link
+    authority: crates/octo-ident/src/retention_record.rs
+    authority_quote: 'pub fn genesis_previous(identity: &str) -> [u8; 32] {'
+- id: ledger-later-record-refusals
+  trigger: a later record arrives for an existing ledger, validly signed or not
+  rule: require a strictly ascending epoch, refuse a duplicate rewrite, and require previous = record_link(greatest retained epoch strictly lower) or genesis_previous
+  scope: every append through verify_append_record on either registry
+  symbols:
+  - symbol: expected previous
+    kind: construction
+    resolves_to: bytes
+    resolution: expected_previous(ledger, identity, record.epoch) returns the link hash of the greatest lower epoch or genesis_previous
+    authority: crates/octo-ident/src/retention_record.rs
+    authority_quote: let expected = expected_previous(ledger, identity, record.epoch)?;
+  - symbol: non-ascending epoch refusal
+    kind: predicate
+    resolves_to: decision
+    resolution: record.epoch < existing.epoch returns EpochNotAscending
+    authority: crates/octo-ident/src/retention_record.rs
+    authority_quote: if record.epoch < existing.epoch {
+  - symbol: duplicate rewrite refusal
+    kind: predicate
+    resolves_to: decision
+    resolution: expected_previous returns DuplicateEpoch when the ledger already holds that epoch
+    authority: crates/octo-ident/src/retention_record.rs
+    authority_quote: if record.epoch == epoch {
+  - symbol: previous mismatch refusal
+    kind: predicate
+    resolves_to: decision
+    resolution: record.previous != expected returns PreviousMismatch
+    authority: crates/octo-ident/src/retention_record.rs
+    authority_quote: if record.previous != expected {
+- id: anchor-witness-and-cadence
+  trigger: an anchor is published for an identity's ledger
+  rule: the witness is the chain's genesis governance authority and not the holder; at most one anchor per identity per epoch; head_epoch <= current_epoch
+  scope: every publish_anchor_over_ledger call through the in-memory or Stoolap registry
+  symbols:
+  - symbol: witness is not the holder
+    kind: predicate
+    resolves_to: decision
+    resolution: identity_dids_equal(authority_did, anchored_identity) returns WitnessIsLedgerHolder
+    authority: crates/octo-ident/src/registry.rs
+    authority_quote: if identity_dids_equal(&authority_did, anchored_identity) {
+  - symbol: head epoch at most current
+    kind: predicate
+    resolves_to: decision
+    resolution: anchor.head_epoch > current_epoch returns AnchorHeadAheadOfCurrentEpoch
+    authority: crates/octo-ident/src/registry.rs
+    authority_quote: if anchor.head_epoch > current_epoch {
+  - symbol: one anchor per epoch
+    kind: predicate
+    resolves_to: decision
+    resolution: latest.published_at_epoch == current_epoch returns AnchorAlreadyPublishedAtEpoch
+    authority: crates/octo-ident/src/registry.rs
+    authority_quote: if latest.published_at_epoch == current_epoch {
+- id: anchor-presented-ledger-rules
+  trigger: a presented ledger is verified against a witness-signed anchor after prune, truncation or rewrite
+  rule: verify the witness signature first, then head_epoch and head_record_hash, then predecessor inclusion and the record_count lower bound
+  scope: verify_presented_ledger and verify_ledger_against_anchor
+  symbols:
+  - symbol: witness signature checked first
+    kind: predicate
+    resolves_to: decision
+    resolution: verify_retention_anchor runs before any ledger comparison
+    authority: crates/octo-ident/tests/tv_0985_retention_record.rs
+    authority_quote: Witness signature is checked before ledger checks
+  - symbol: truncation head check
+    kind: predicate
+    resolves_to: decision
+    resolution: a newest-end truncation fails head_epoch or head_record_hash
+    authority: RFC-0985 §C7.1.1
+    authority_quote: truncation removes records from the newest end and changes the head, so `head_epoch` and `head_record_hash` fail
+  - symbol: pruned ledger inclusion proof
+    kind: predicate
+    resolves_to: decision
+    resolution: a policy prune leaves the head intact and verifies through an inclusion proof against the anchor root
+    authority: RFC-0985 §C7.1.1
+    authority_quote: a policy prune removes from the oldest end and leaves the head intact, so an inclusion proof against the anchor's `root` still verifies
+  - symbol: record count lower bound
+    kind: predicate
+    resolves_to: decision
+    resolution: a presented ledger shorter than record_count with no inclusion proof returns LedgerShorterThanRecordCount
+    authority: RFC-0985 §C7.1.1
+    authority_quote: refuse a presented ledger holding fewer records than `record_count` when no such inclusion proof is supplied
+- id: descriptor-and-hash-amendment
+  trigger: a mission descriptor is serialized or a MissionId is derived from genesis material and settings
+  rule: retention_policy is a u16 appended after flags as DCS field id 12, mission_hash covers the descriptor settings in a stated byte order, and a descriptor without a policy is refused
+  scope: MissionDescriptor, MissionId and MissionParams across octo-network, octo-ident and octo-cli
+  symbols:
+  - symbol: descriptor field ids
+    kind: construction
+    resolves_to: bytes
+    resolution: fields serialize in declaration order as DCS field ids 1..=12 with retention_policy as field 12 u16 big-endian
+    authority: crates/octo-network/src/mon/topology.rs
+    authority_quote: 'Fields in declaration order, raw big-endian values, field ids `1..=12`:'
+  - symbol: descriptor policy field
+    kind: construction
+    resolves_to: value
+    resolution: MissionDescriptor.retention_policy is a u16 holding EpochRetentionPolicyId's inner value
+    authority: crates/octo-network/src/mon/topology.rs
+    authority_quote: 'pub retention_policy: u16,
+
+      }
+
+
+      impl MissionDescriptor {'
+  - symbol: missing policy refusal
+    kind: predicate
+    resolves_to: decision
+    resolution: a descriptor returning None from retention_policy is refused with MissingRetentionPolicy
+    authority: crates/octo-ident/src/chain.rs
+    authority_quote: "let retention_policy = descriptor\n            .retention_policy()\n            .ok_or(MissionConfigError::MissingRetentionPolicy)?;"
+  - symbol: hash preimage coverage
+    kind: construction
+    resolves_to: bytes
+    resolution: the mission_hash preimage is creator, epoch, nonce then the eight descriptor settings in declaration order, big-endian
+    authority: RFC-0855 §2.1
+    authority_quote: The preimage covers every descriptor field that determines what a mission is, excluding `descriptor_version` (optimistic concurrency) and `mission_root` (derived after genesis).
+- id: tv-0985-1-independent-digest
+  trigger: TV-0985-1's proposal identity is derived for the fixed inputs
+  rule: an independent DCS encoder written from the RFC tables reproduces the preimage byte for byte and BLAKE3 over the 36-byte domain and preimage yields the pinned digest
+  scope: the TV-0985-1 test files in octo-governance-core
+  symbols:
+  - symbol: independent encoder agreement
+    kind: predicate
+    resolves_to: decision
+    resolution: the independent encoder and proposal_id_preimage agree byte for byte on TV-0985-1's ten fields
+    authority: crates/octo-governance-core/tests/tv_0985_1_proposal_identity.rs
+    authority_quote: Implementation agrees byte for byte with the independent encoder.
+  - symbol: pinned digest
+    kind: construction
+    resolves_to: bytes
+    resolution: 32-byte BLAKE3 digest e232b222a555b4cca93b5321034b23c4b95e632f06ea45178604c98de802d260
+    authority: crates/octo-governance-core/tests/tv_0985_1_proposal_identity.rs
+    authority_quote: 'TV-0985-1 expected digest, pinned from the independent encoder above:'
+- id: canonical-policy-behaviour-vectors
+  trigger: each canonical retention policy is asked to admit a stored-and-incoming document pair
+  rule: each vector's expected outcome turns on its policy's enforcement class, strength or mark and is distinct from the other three canonical policies
+  scope: the four canonical policies METHOD_SET_ONLY, DOCUMENT_HIGH_WATER, APPEND_ONLY_LEDGER and MARK_AND_REPORT
+  symbols:
+  - symbol: METHOD_SET_ONLY outcome
+    kind: predicate
+    resolves_to: decision
+    resolution: TV-0984-1 returns Admitted while the other three refuse or mark the same input
+    authority: RFC-0984 §Test Vectors
+    authority_quote: Each vector turns on what separates its policy from the other three
+  - symbol: DOCUMENT_HIGH_WATER refusal
+    kind: predicate
+    resolves_to: decision
+    resolution: 'TV-0984-2 returns EpochEvicted { epoch: 9 }'
+    authority: crates/octo-ident/tests/tv_0984_canonical_policy_vectors.rs
+    authority_quote: 'TV-0984-2 `DOCUMENT_HIGH_WATER`: `Refuses` / `Marked`, refuses a lowered'
+  - symbol: APPEND_ONLY_LEDGER refusal
+    kind: predicate
+    resolves_to: decision
+    resolution: 'TV-0984-3 returns EpochReused { epoch: 7 }'
+    authority: crates/octo-ident/tests/tv_0984_canonical_policy_vectors.rs
+    authority_quote: 'TV-0984-3 `APPEND_ONLY_LEDGER`: `Refuses` / `Ledgered`, refuses an'
+  - symbol: MARK_AND_REPORT mark
+    kind: predicate
+    resolves_to: decision
+    resolution: TV-0984-4 returns AdmittedWithMark with RecordLoss at epoch 9 and EvictedEpochReuse at epoch 7, delegating strength
+    authority: RFC-0984 §Test Vectors
+    authority_quote: converts `DOCUMENT_HIGH_WATER`'s refusal into a `RecordLoss` mark at epoch 9 and delegates strength to the wrapped medium
+sweep_method: listed every modified and untracked path from git status --porcelain for this batch, read each diff, and swept each changed RFC section, mission file, implementation file and migration for the rule it states about the five missions
+closure:
+  universe: every path changed by this five-mission batch that states or implements a retention ledger, anchor, mission descriptor and hash, TV-0985-1 digest or canonical-policy behaviour vector rule
+  derivation: enumerated every modified and untracked path from git status --porcelain, excluding the fix record itself, and kept every path carrying a rule or implementation for the five missions
+  result: thirty-three rule-bearing paths plus the RFC anchor baseline line-shift rewrite accounted for as a non-member
+  members:
+  - crates/octo-cli/src/commands/network.rs
+  - crates/octo-governance-core/src/proposal.rs
+  - crates/octo-governance-core/tests/tv_0985_1_proposal_identity.rs
+  - crates/octo-ident-storage/src/did_registry.rs
+  - crates/octo-ident-storage/tests/retention_ledger.rs
+  - crates/octo-ident/src/chain.rs
+  - crates/octo-ident/src/in_memory_did_registry.rs
+  - crates/octo-ident/src/lib.rs
+  - crates/octo-ident/src/mission.rs
+  - crates/octo-ident/src/registry.rs
+  - crates/octo-ident/src/resolver_backend.rs
+  - crates/octo-ident/src/retention_record.rs
+  - crates/octo-ident/tests/tv_0984_canonical_policy_vectors.rs
+  - crates/octo-identity-resolver-node/src/handlers/mod.rs
+  - crates/octo-network/Cargo.toml
+  - crates/octo-network/src/mon/discovery.rs
+  - crates/octo-network/src/mon/execution.rs
+  - crates/octo-network/src/mon/gossip.rs
+  - crates/octo-network/src/mon/reconciliation.rs
+  - crates/octo-network/src/mon/topology.rs
+  - crates/octo-network/tests/mon_deep.rs
+  - crates/octo-network/tests/mon_missions.rs
+  - crates/quota-router-storage/migrations/v025__create_did_retention_ledger.sql
+  - crates/quota-router-storage/migrations/v026__create_did_retention_anchors.sql
+  - crates/quota-router-storage/src/migrations.rs
+  - missions/claimed/0855-mission-descriptor-carries-a-retention-policy.md
+  - missions/claimed/0984-canonical-policy-behaviour-vectors.md
+  - missions/claimed/0985-retention-ledger-storage.md
+  - missions/claimed/0985-the-retention-anchor.md
+  - missions/claimed/0985-tv-1-proposal-id-digest.md
+  - rfcs/accepted/networking/0855-mission-overlay-networks.md
+  - rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md
+  - rfcs/accepted/networking/0985-the-configuration-carrier.md
+  count: 33
+  derivation_output:
+  - crates/octo-cli/src/commands/network.rs
+  - crates/octo-governance-core/src/proposal.rs
+  - crates/octo-governance-core/tests/tv_0985_1_proposal_identity.rs
+  - crates/octo-ident-storage/src/did_registry.rs
+  - crates/octo-ident-storage/tests/retention_ledger.rs
+  - crates/octo-ident/src/chain.rs
+  - crates/octo-ident/src/in_memory_did_registry.rs
+  - crates/octo-ident/src/lib.rs
+  - crates/octo-ident/src/mission.rs
+  - crates/octo-ident/src/registry.rs
+  - crates/octo-ident/src/resolver_backend.rs
+  - crates/octo-ident/src/retention_record.rs
+  - crates/octo-ident/tests/tv_0984_canonical_policy_vectors.rs
+  - crates/octo-identity-resolver-node/src/handlers/mod.rs
+  - crates/octo-network/Cargo.toml
+  - crates/octo-network/src/mon/discovery.rs
+  - crates/octo-network/src/mon/execution.rs
+  - crates/octo-network/src/mon/gossip.rs
+  - crates/octo-network/src/mon/reconciliation.rs
+  - crates/octo-network/src/mon/topology.rs
+  - crates/octo-network/tests/mon_deep.rs
+  - crates/octo-network/tests/mon_missions.rs
+  - crates/quota-router-storage/migrations/v025__create_did_retention_ledger.sql
+  - crates/quota-router-storage/migrations/v026__create_did_retention_anchors.sql
+  - crates/quota-router-storage/src/migrations.rs
+  - missions/claimed/0855-mission-descriptor-carries-a-retention-policy.md
+  - missions/claimed/0984-canonical-policy-behaviour-vectors.md
+  - missions/claimed/0985-retention-ledger-storage.md
+  - missions/claimed/0985-the-retention-anchor.md
+  - missions/claimed/0985-tv-1-proposal-id-digest.md
+  - rfcs/accepted/networking/0855-mission-overlay-networks.md
+  - rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md
+  - rfcs/accepted/networking/0985-the-configuration-carrier.md
+  - scripts/lint-rfc-anchors-baseline.txt
+  non_members:
+  - location: scripts/lint-rfc-anchors-baseline.txt
+    reason: line-shift baseline rewrite for the amended RFCs; carries no retention, anchor, descriptor, digest or vector rule
+  layers:
+  - layer: the retention ledger and anchor implementations
+    binds: both registry implementations share the RetentionLedger and RetentionAnchorStore traits and the pure verification functions in octo-ident
+    shared_mechanism: RetentionLedger, RetentionAnchorStore, verify_append_record and verify_presented_ledger in crates/octo-ident/src/retention_record.rs
+  - layer: the mission descriptor and hash implementations
+    binds: MissionDescriptor implements MissionDescriptorFields for MissionParams::from_descriptor and MissionId::derive_hash is the single derivation
+    shared_mechanism: MissionDescriptorFields in crates/octo-ident/src/chain.rs and MissionId::derive_hash in crates/octo-ident/src/mission.rs
+falsification:
+- case: ledger-first-record
+  check: deleted the RESERVED_EPOCH refusal in verify_append_record and ran append_refuses_bad_signature_reserved_epoch_order_link_rewrite_and_hash
+  witness: the test submits a root-signed record with epoch 0 against a ledger holding epoch 5 and asserts ReservedEpoch
+  outcome: the assertion fails with EpochNotAscending because the lower epoch check catches it instead, so the reserved check is what produces ReservedEpoch
+- case: ledger-later-record-refusals
+  check: deleted the duplicate-epoch refusal in expected_previous and ran append_refuses_bad_signature_reserved_epoch_order_link_rewrite_and_hash
+  witness: the test submits a validly signed epoch 5 record over an existing epoch 5 with a genesis previous link and asserts DuplicateEpoch
+  outcome: without the check expected_previous returns genesis_previous for that epoch and the record is accepted, so the assertion fails and DuplicateEpoch is the guard
+- case: anchor-witness-and-cadence
+  check: removed the identity_dids_equal authority-is-holder check in resolve_anchor_witness and ran anchor_end_to_end_prune_truncation_rewrite_and_witness_authority
+  witness: the test configures the holder's DID as the genesis authority and asserts WitnessIsLedgerHolder
+  outcome: resolution succeeds and the assertion fails, showing the check is what refuses a self-witness
+- case: anchor-presented-ledger-rules
+  check: reordered verify_presented_ledger to check the head before the witness signature and ran anchor_layout_signature_and_presented_ledger_rules
+  witness: the test submits an anchor with both a flipped witness signature and head_epoch 99 and asserts WitnessSignatureInvalid
+  outcome: the call returns AnchorHeadEpochMismatch instead, so the assertion fails and the signature-first order is what it pins
+- case: descriptor-and-hash-amendment
+  check: replaced the ok_or(MissingRetentionPolicy) refusal in MissionParams::from_descriptor with an unwrap and ran mission_params_from_descriptor_refuses_missing_retention_policy
+  witness: the test passes PolylessDescriptor whose retention_policy returns None and asserts MissingRetentionPolicy
+  outcome: the call panics instead of returning the refusal, so the test fails and the refusal is the guard
+- case: tv-0985-1-independent-digest
+  check: changed one byte of EXPECTED_DIGEST_HEX and ran tv_0985_1_expected_digest_is_pinned
+  witness: the test compares the independent BLAKE3 output against the pinned digest and the proposal_id output
+  outcome: the equality assertion fails, so the pinned bytes are what the test checks
+- case: anchor-witness-and-cadence
+  check: removed the latest.published_at_epoch == current_epoch refusal in publish_anchor_over_ledger and the duplicate-epoch refusal in InMemoryRetentionLedger::publish_anchor, then ran anchor_end_to_end_prune_truncation_rewrite_and_witness_authority
+  witness: the test publishes a second anchor for the same identity at epoch 12 and asserts AnchorAlreadyPublishedAtEpoch
+  outcome: with both guards removed the second publication at epoch 12 is accepted, so the test's assertion of AnchorAlreadyPublishedAtEpoch fails and the cadence refusal is what makes it hold; either single guard alone would still return the variant
+- case: anchor-witness-and-cadence
+  check: removed the anchor.head_epoch > current_epoch refusal in publish_anchor_over_ledger and ran anchor_end_to_end_prune_truncation_rewrite_and_witness_authority
+  witness: the test publishes at current_epoch 11 with head_epoch 12 and asserts AnchorHeadAheadOfCurrentEpoch
+  outcome: publication succeeds at epoch 11, so the assertion fails and the head-epoch bound is the guard
+objects_touched:
+- RetentionLedger
+- RetentionAnchor
+- MissionDescriptor retention policy
+- MissionId mission_hash
+- TV-0985-1 digest
+- TV-0984 behaviour vectors
+claims:
+- claim: TV-0985-1's expected digest is pinned from an independent DCS encoder
+  document: rfcs/accepted/networking/0985-the-configuration-carrier.md
+  authority: crates/octo-governance-core/tests/tv_0985_1_proposal_identity.rs
+  authority_quote: 'TV-0985-1 expected digest, pinned from the independent encoder above:'
+  document_quote: The expected digest is e232b222a555b4cca93b5321034b23c4b95e632f06ea45178604c98de802d260 (32 bytes, lowercase hex).
+  measurement: ran the independent encoder test and compared its preimage and digest against proposal_id_preimage and proposal_id
+- claim: an anchor is published at most once per identity per epoch
+  document: rfcs/accepted/networking/0985-the-configuration-carrier.md
+  authority: crates/octo-ident/src/registry.rs
+  authority_quote: if latest.published_at_epoch == current_epoch {
+  document_quote: An anchor may be published at most once per identity per chain epoch and its `head_epoch` MUST NOT exceed the current epoch
+  measurement: called publish_retention_anchor twice at epoch 12 and asserted AnchorAlreadyPublishedAtEpoch
+- claim: an anchor's head_epoch must not exceed the current publication epoch
+  document: rfcs/accepted/networking/0985-the-configuration-carrier.md
+  authority: crates/octo-ident/src/registry.rs
+  authority_quote: if anchor.head_epoch > current_epoch {
+  document_quote: An anchor may be published at most once per identity per chain epoch and its `head_epoch` MUST NOT exceed the current epoch
+  measurement: called publish_retention_anchor at current_epoch 11 with head_epoch 12 and asserted AnchorHeadAheadOfCurrentEpoch
+- claim: retention_policy is appended after flags and encoded as two big-endian bytes
+  document: rfcs/accepted/networking/0855-mission-overlay-networks.md
+  authority: crates/octo-network/src/mon/topology.rs
+  authority_quote: '| 12 | `retention_policy` | u16 BE |'
+  document_quote: '`retention_policy` is appended after `flags` with no existing field reordered, and is encoded as the two-byte big-endian inner value of `EpochRetentionPolicyId`'
+  measurement: read to_canonical_dcs_bytes and ran test_descriptor_dcs_retention_policy_is_last_field
+- claim: mission_hash covers the descriptor settings including retention_policy
+  document: rfcs/accepted/networking/0855-mission-overlay-networks.md
+  authority: crates/octo-ident/src/mission.rs
+  authority_quote: let expected = *blake3::hash(&preimage).as_bytes();
+  document_quote: The preimage covers every descriptor field that determines what a mission is, excluding `descriptor_version` (optimistic concurrency) and `mission_root` (derived after genesis).
+  measurement: ran test_mission_id_hash_matches_hand_built_preimage, test_mission_id_retention_policy_changes_hash and test_mission_id_each_covered_setting_changes_hash
+- claim: the persistent ledger and storage-backed RetainedEpochsSource are implemented with migrations v025 and v026
+  document: rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md
+  authority: crates/octo-ident-storage/tests/retention_ledger.rs
+  authority_quote: 'Proves persistence across a reopen: records and anchors written through a'
+  document_quote: The persistent ledger, its append and read paths and the storage-backed `RetainedEpochsSource` are implemented in
+  measurement: ran cargo test -p octo-ident-storage --test retention_ledger and listed the v025 and v026 migration files
+- claim: each canonical policy has one behaviour vector in RFC-0984 Test Vectors exercised by the integration test
+  document: rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md
+  authority: crates/octo-ident/tests/tv_0984_canonical_policy_vectors.rs
+  authority_quote: Each vector supplies a stored document (or stored state), an incoming
+  document_quote: Each vector names a stored document (or stored state), an incoming document, and the expected outcome of the policy's pure `admit`
+  measurement: ran cargo test -p octo-ident --test tv_0984_canonical_policy_vectors and counted four vector tests
+defect_class: a rule stated without the witness or enforcement point that makes it checkable, and an expected value asserted only by the implementation that defines it
+class_sweep:
+- site: rfcs/accepted/networking/0985-the-configuration-carrier.md §C7.1.1
+  method: read the anchor section for every MUST and matched it to a test or refusal
+  finding: the witness set, cadence and storage are now stated and each has a refusal tested
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the section now names the witness, cadence and storage and each refusal has a witness
+- site: rfcs/accepted/networking/0855-mission-overlay-networks.md §2.1
+  method: checked the preimage field list against MissionId::derive_hash and its sensitivity tests
+  finding: the preimage covers every named descriptor setting and each setting has a sensitivity assertion
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: no field is stated without a corresponding hash input or test
+- site: rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md §Test Vectors
+  method: checked each vector row against a test and its distinct outcome
+  finding: four vectors exist and each asserts its own outcome and another policy's differing outcome
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: each vector is exercised and no vector is claimed without a test
+surface_added:
+- surface: verify_append_record ordering rule and RetentionLedger append contract
+  purpose: ensure a refused record is never persisted and signature is verified before any link comparison
+  kind: must
+  party: every RetentionLedger implementation
+  party_holds: the candidate signed record, the identity's root public key, the signature algorithm and the existing ledger rows
+  party_holds_object: RetentionLedger
+  bypass_attempted: tried appending a record with a forged signature but a correctly computed previous link and a reserved epoch 0 with a valid signature; both were refused before persistence and nothing was stored
+- surface: four new RetentionRecordError refusal variants for anchor production
+  purpose: make witness mismatch, self-witness, future head epoch and duplicate publication distinguishable refusals
+  kind: error_variant
+  bypass_attempted: tried publishing with the holder's DID as witness, with the holder as genesis authority, with head_epoch 12 above current_epoch 11, and twice at the same epoch; each returned the named variant and stored no anchor
+- surface: MissionDescriptor.retention_policy field and widened mission_hash preimage
+  purpose: give MissionParams.retention_policy a serialized home and bind mission identity to the descriptor settings
+  kind: construction
+  bypass_attempted: tried two missions with the same creator, epoch and nonce but a changed retention_policy or another setting; the hashes differ, and try reading params from a descriptor returning None; it is refused
+- surface: three new DidRegistryError::RetentionLedger refusals and LedgerRetainedEpochs provider
+  purpose: surface ledger refusals and let APPEND_ONLY_LEDGER admission read stored epochs without fabricating any
+  kind: state
+  bypass_attempted: tried a default registry with no ledger source on a retained-epoch reuse; it admits because it fabricates no retained epochs, and with_ledger refuses the reuse while reading only stored rows
+conflicts_checked:
+- rule: RFC-0985 C7.1.1 anchor signature covers five fields excluding witness_signature
+  verdict: compatible
+  note: the anchor production reuses anchor_signature_preimage and verify_retention_anchor unchanged
+  counterexample: tried signing an anchor over a sixth field or a different domain; the existing preimage test pins the five-field DCS layout and the domain
+- rule: RFC-0984 R2 retained_epochs agreed state read from the ledger
+  verdict: compatible
+  note: LedgerRetainedEpochs reads the presented ledger through the same RetentionLedger trait
+  counterexample: tried answering admission from a per-node cache; the provider reads only stored rows and a default registry returns no epochs
+- rule: RFC-0855 §2.2 canonical serialization order has no existing field reordered
+  verdict: compatible
+  note: retention_policy is appended as field id 12 after flags
+  counterexample: tried inserting the field before flags; test_descriptor_dcs_retention_policy_is_last_field asserts field 11 flags immediately precedes field 12
+divergence:
+  answer: 'no'
+  evidence: every changed derivation and verification is a pure function of explicit bytes (Ed25519 signatures, DCS preimages and BLAKE3 over fixed domains); the storage implementations share the same traits and validation functions, so two nodes given the same records and genesis compute identical outcomes
+out_of_scope:
+- site: crates/octo-ident/tests/tv_0985_retention_record.rs
+  reason: the existing anchor surface tests and their pinned bytes are unchanged by this batch, which adds only the production and storage path around them
+- site: docs/05-process/fix-records/2026-12-16-0984-0985-round1-review.yaml
+  reason: the earlier round-1 record is historical and is not rewritten by this batch
+sweep:
+- site: crates/octo-cli/src/commands/network.rs
+  object: MissionDescriptor retention policy
+  asserts: implements or pins the rule for MissionDescriptor retention policy
+  rule_subject: the rule for MissionDescriptor retention policy
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/octo-governance-core/src/proposal.rs
+  object: TV-0985-1 digest
+  asserts: implements or pins the rule for TV-0985-1 digest
+  rule_subject: the rule for TV-0985-1 digest
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/octo-governance-core/tests/tv_0985_1_proposal_identity.rs
+  object: TV-0985-1 digest
+  asserts: implements or pins the rule for TV-0985-1 digest
+  rule_subject: the rule for TV-0985-1 digest
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/octo-ident-storage/src/did_registry.rs
+  object: RetentionLedger
+  asserts: implements or pins the rule for RetentionLedger
+  rule_subject: the rule for RetentionLedger
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/octo-ident-storage/tests/retention_ledger.rs
+  object: RetentionAnchor
+  asserts: implements or pins the rule for RetentionAnchor
+  rule_subject: the rule for RetentionAnchor
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/octo-ident/src/chain.rs
+  object: MissionDescriptor retention policy
+  asserts: implements or pins the rule for MissionDescriptor retention policy
+  rule_subject: the rule for MissionDescriptor retention policy
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/octo-ident/src/in_memory_did_registry.rs
+  object: RetentionLedger
+  asserts: implements or pins the rule for RetentionLedger
+  rule_subject: the rule for RetentionLedger
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/octo-ident/src/lib.rs
+  object: RetentionLedger
+  asserts: implements or pins the rule for RetentionLedger
+  rule_subject: the rule for RetentionLedger
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/octo-ident/src/mission.rs
+  object: MissionId mission_hash
+  asserts: implements or pins the rule for MissionId mission_hash
+  rule_subject: the rule for MissionId mission_hash
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/octo-ident/src/registry.rs
+  object: RetentionAnchor
+  asserts: implements or pins the rule for RetentionAnchor
+  rule_subject: the rule for RetentionAnchor
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/octo-ident/src/resolver_backend.rs
+  object: RetentionLedger
+  asserts: implements or pins the rule for RetentionLedger
+  rule_subject: the rule for RetentionLedger
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/octo-ident/src/retention_record.rs
+  object: RetentionLedger
+  asserts: implements or pins the rule for RetentionLedger
+  rule_subject: the rule for RetentionLedger
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/octo-ident/tests/tv_0984_canonical_policy_vectors.rs
+  object: TV-0984 behaviour vectors
+  asserts: implements or pins the rule for TV-0984 behaviour vectors
+  rule_subject: the rule for TV-0984 behaviour vectors
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/octo-network/Cargo.toml
+  object: MissionDescriptor retention policy
+  asserts: implements or pins the rule for MissionDescriptor retention policy
+  rule_subject: the rule for MissionDescriptor retention policy
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/octo-network/src/mon/discovery.rs
+  object: MissionDescriptor retention policy
+  asserts: implements or pins the rule for MissionDescriptor retention policy
+  rule_subject: the rule for MissionDescriptor retention policy
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/octo-network/src/mon/execution.rs
+  object: MissionDescriptor retention policy
+  asserts: implements or pins the rule for MissionDescriptor retention policy
+  rule_subject: the rule for MissionDescriptor retention policy
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/octo-network/src/mon/gossip.rs
+  object: MissionDescriptor retention policy
+  asserts: implements or pins the rule for MissionDescriptor retention policy
+  rule_subject: the rule for MissionDescriptor retention policy
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/octo-network/src/mon/reconciliation.rs
+  object: MissionDescriptor retention policy
+  asserts: implements or pins the rule for MissionDescriptor retention policy
+  rule_subject: the rule for MissionDescriptor retention policy
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/octo-network/src/mon/topology.rs
+  object: MissionDescriptor retention policy
+  asserts: implements or pins the rule for MissionDescriptor retention policy
+  rule_subject: the rule for MissionDescriptor retention policy
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/octo-network/tests/mon_deep.rs
+  object: MissionDescriptor retention policy
+  asserts: implements or pins the rule for MissionDescriptor retention policy
+  rule_subject: the rule for MissionDescriptor retention policy
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/octo-network/tests/mon_missions.rs
+  object: MissionDescriptor retention policy
+  asserts: implements or pins the rule for MissionDescriptor retention policy
+  rule_subject: the rule for MissionDescriptor retention policy
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/quota-router-storage/migrations/v025__create_did_retention_ledger.sql
+  object: RetentionLedger
+  asserts: implements or pins the rule for RetentionLedger
+  rule_subject: the rule for RetentionLedger
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/quota-router-storage/migrations/v026__create_did_retention_anchors.sql
+  object: RetentionAnchor
+  asserts: implements or pins the rule for RetentionAnchor
+  rule_subject: the rule for RetentionAnchor
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: crates/quota-router-storage/src/migrations.rs
+  object: RetentionLedger
+  asserts: implements or pins the rule for RetentionLedger
+  rule_subject: the rule for RetentionLedger
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''
+- site: missions/claimed/0855-mission-descriptor-carries-a-retention-policy.md
+  object: MissionDescriptor retention policy
+  asserts: records the claimed mission for MissionDescriptor retention policy and its acceptance evidence
+  rule_subject: the mission obligation for MissionDescriptor retention policy
+  qualifiers_present: 'yes'
+  method: read the mission file against the implementation and tests
+  status: changed
+  note: ''
+- site: missions/claimed/0984-canonical-policy-behaviour-vectors.md
+  object: TV-0984 behaviour vectors
+  asserts: records the claimed mission for TV-0984 behaviour vectors and its acceptance evidence
+  rule_subject: the mission obligation for TV-0984 behaviour vectors
+  qualifiers_present: 'yes'
+  method: read the mission file against the implementation and tests
+  status: changed
+  note: ''
+- site: missions/claimed/0985-retention-ledger-storage.md
+  object: RetentionLedger
+  asserts: records the claimed mission for RetentionLedger and its acceptance evidence
+  rule_subject: the mission obligation for RetentionLedger
+  qualifiers_present: 'yes'
+  method: read the mission file against the implementation and tests
+  status: changed
+  note: ''
+- site: missions/claimed/0985-tv-1-proposal-id-digest.md
+  object: TV-0985-1 digest
+  asserts: records the claimed mission for TV-0985-1 digest and its acceptance evidence
+  rule_subject: the mission obligation for TV-0985-1 digest
+  qualifiers_present: 'yes'
+  method: read the mission file against the implementation and tests
+  status: changed
+  note: ''
+- site: missions/claimed/0985-the-retention-anchor.md
+  object: RetentionAnchor
+  asserts: records the claimed mission for RetentionAnchor and its acceptance evidence
+  rule_subject: the mission obligation for RetentionAnchor
+  qualifiers_present: 'yes'
+  method: read the mission file against the implementation and tests
+  status: changed
+  note: ''
+- site: rfcs/accepted/networking/0855-mission-overlay-networks.md
+  object: MissionDescriptor retention policy
+  asserts: states the amended rule for MissionDescriptor retention policy and its obligation on implementers
+  rule_subject: the amended rule for MissionDescriptor retention policy
+  qualifiers_present: 'yes'
+  method: read the changed sections of the RFC and its diff
+  status: changed
+  note: ''
+- site: rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md
+  object: TV-0984 behaviour vectors
+  asserts: states the amended rule for TV-0984 behaviour vectors and its obligation on implementers
+  rule_subject: the amended rule for TV-0984 behaviour vectors
+  qualifiers_present: 'yes'
+  method: read the changed sections of the RFC and its diff
+  status: changed
+  note: ''
+- site: rfcs/accepted/networking/0985-the-configuration-carrier.md
+  object: RetentionAnchor
+  asserts: states the amended rule for RetentionAnchor and its obligation on implementers
+  rule_subject: the amended rule for RetentionAnchor
+  qualifiers_present: 'yes'
+  method: read the changed sections of the RFC and its diff
+  status: changed
+  note: ''
+- site: crates/octo-identity-resolver-node/src/handlers/mod.rs
+  object: RetentionLedger
+  asserts: implements or pins the rule for RetentionLedger
+  rule_subject: the rule for RetentionLedger
+  qualifiers_present: 'yes'
+  method: read the file and its diff against the working tree
+  status: changed
+  note: ''

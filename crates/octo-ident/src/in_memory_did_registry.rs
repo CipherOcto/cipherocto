@@ -22,10 +22,16 @@ use parking_lot::RwLock;
 use crate::chain::ChainId;
 use crate::chain_config::ChainConfigStore;
 use crate::registry::{
-    enforce_epoch_rules, validate_document_write, DidDocument, DidRegistry, DidRegistryError,
-    DocumentWriteAuthorization, RetainedEpochsSource, RetentionBoundary,
+    canonical_hash_for_key, enforce_epoch_rules, validate_document_write, DidDocument, DidRegistry,
+    DidRegistryError, DocumentWriteAuthorization, LedgerRetainedEpochs, RetainedEpochsSource,
+    RetentionAnchorSurface, RetentionBoundary,
 };
 use crate::retention::{EpochRetentionPolicyRegistry, RetentionMarkRecord};
+use crate::retention_record::{
+    verify_append_record, EpochRetentionRecord, PublishedRetentionAnchor, RetentionAnchor,
+    RetentionAnchorStore, RetentionLedger, RetentionRecordError, SignedEpochRecord,
+};
+use crate::signature_algorithm::SignatureAlgorithm;
 
 /// One persisted mark, keyed by the write's chain and canonical hash.
 #[derive(Clone)]
@@ -33,6 +39,162 @@ struct MarkEntry {
     chain_id: ChainId,
     canonical_hash: [u8; 32],
     record: RetentionMarkRecord,
+}
+
+/// One in-memory ledger row: the signed record and whether a policy has
+/// pruned it from the presented ledger.
+#[derive(Clone)]
+struct LedgerRow {
+    record: EpochRetentionRecord,
+    signature: Vec<u8>,
+    pruned: bool,
+}
+
+/// The in-memory counterpart of the persistent retention ledger and anchor
+/// store (RFC-0985 §C7; missions 0985-retention-ledger-storage and
+/// 0985-the-retention-anchor).
+///
+/// Records are held per canonical hash in ascending epoch order. Pruning marks
+/// a row pruned in the presented ledger while keeping it in the full written
+/// prefix, so an anchor over the prefix never changes.
+#[derive(Default)]
+pub struct InMemoryRetentionLedger {
+    entries: RwLock<HashMap<[u8; 32], Vec<LedgerRow>>>,
+    anchors: RwLock<HashMap<[u8; 32], Vec<PublishedRetentionAnchor>>>,
+}
+
+impl std::fmt::Debug for InMemoryRetentionLedger {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InMemoryRetentionLedger")
+            .field("identities", &self.entries.read().len())
+            .field("anchored_identities", &self.anchors.read().len())
+            .finish()
+    }
+}
+
+impl InMemoryRetentionLedger {
+    /// An empty in-memory ledger and anchor store.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    fn signed(rows: &[LedgerRow]) -> Vec<SignedEpochRecord> {
+        let mut out: Vec<SignedEpochRecord> = rows
+            .iter()
+            .map(|row| SignedEpochRecord {
+                record: row.record.clone(),
+                signature: row.signature.clone(),
+            })
+            .collect();
+        out.sort_by_key(|signed| signed.record.epoch);
+        out
+    }
+}
+
+impl RetentionLedger for InMemoryRetentionLedger {
+    fn append_signed_record(
+        &self,
+        canonical_hash: &[u8; 32],
+        signed: &SignedEpochRecord,
+        root_public_key: &[u8; 32],
+        algorithm: &dyn SignatureAlgorithm,
+    ) -> Result<(), DidRegistryError> {
+        if canonical_hash_for_key(root_public_key) != *canonical_hash
+            && root_public_key != canonical_hash
+        {
+            return Err(DidRegistryError::HashMismatch);
+        }
+        let mut guard = self.entries.write();
+        let rows = guard.entry(*canonical_hash).or_default();
+        let existing: Vec<EpochRetentionRecord> =
+            rows.iter().map(|row| row.record.clone()).collect();
+        let identity = signed.record.identity.clone();
+        verify_append_record(&existing, signed, &identity, root_public_key, algorithm)
+            .map_err(DidRegistryError::RetentionLedger)?;
+        rows.push(LedgerRow {
+            record: signed.record.clone(),
+            signature: signed.signature.clone(),
+            pruned: false,
+        });
+        rows.sort_by_key(|row| row.record.epoch);
+        Ok(())
+    }
+
+    fn signed_records(
+        &self,
+        canonical_hash: &[u8; 32],
+    ) -> Result<Vec<SignedEpochRecord>, DidRegistryError> {
+        let guard = self.entries.read();
+        let presented: Vec<LedgerRow> = guard
+            .get(canonical_hash)
+            .map(|rows| rows.iter().filter(|row| !row.pruned).cloned().collect())
+            .unwrap_or_default();
+        Ok(Self::signed(&presented))
+    }
+
+    fn full_prefix_records(
+        &self,
+        canonical_hash: &[u8; 32],
+    ) -> Result<Vec<SignedEpochRecord>, DidRegistryError> {
+        let guard = self.entries.read();
+        Ok(guard
+            .get(canonical_hash)
+            .map(|rows| Self::signed(rows))
+            .unwrap_or_default())
+    }
+
+    fn prune_before(&self, canonical_hash: &[u8; 32], cutoff: u64) -> Result<(), DidRegistryError> {
+        let mut guard = self.entries.write();
+        if let Some(rows) = guard.get_mut(canonical_hash) {
+            for row in rows.iter_mut() {
+                if row.record.epoch < cutoff {
+                    row.pruned = true;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl RetentionAnchorStore for InMemoryRetentionLedger {
+    fn publish_anchor(
+        &self,
+        canonical_hash: &[u8; 32],
+        anchor: &RetentionAnchor,
+        published_at_epoch: u64,
+    ) -> Result<(), DidRegistryError> {
+        let mut guard = self.anchors.write();
+        let anchors = guard.entry(*canonical_hash).or_default();
+        if anchors
+            .iter()
+            .any(|published| published.published_at_epoch == published_at_epoch)
+        {
+            return Err(DidRegistryError::RetentionLedger(
+                RetentionRecordError::AnchorAlreadyPublishedAtEpoch {
+                    epoch: published_at_epoch,
+                },
+            ));
+        }
+        anchors.push(PublishedRetentionAnchor {
+            anchor: anchor.clone(),
+            published_at_epoch,
+        });
+        Ok(())
+    }
+
+    fn latest_anchor(
+        &self,
+        canonical_hash: &[u8; 32],
+    ) -> Result<Option<PublishedRetentionAnchor>, DidRegistryError> {
+        let guard = self.anchors.read();
+        Ok(guard.get(canonical_hash).and_then(|anchors| {
+            anchors
+                .iter()
+                .max_by_key(|published| published.published_at_epoch)
+                .cloned()
+        }))
+    }
 }
 
 /// In-memory `DidRegistry` impl. Thread-safe.
@@ -47,7 +209,8 @@ struct MarkEntry {
 /// [`RetentionBoundary`]. An unconfigured chain refuses writes; there is no
 /// code-level default genesis or default regime. Inject wiring through the
 /// builder methods ([`Self::with_chain_config`], [`Self::with_policies`],
-/// [`Self::with_epoch_source`], [`Self::with_retained_epochs`]).
+/// [`Self::with_epoch_source`], [`Self::with_retained_epochs`],
+/// [`Self::with_ledger`]).
 pub struct InMemoryDidRegistry {
     /// Maps canonical 32-byte DID hash → `DidDocument`. Revoked DIDs
     /// remain in the map with `revoked: true` (so re-register fails
@@ -58,6 +221,8 @@ pub struct InMemoryDidRegistry {
     marks: RwLock<Vec<MarkEntry>>,
     /// The shared retention-policy boundary wiring.
     boundary: Arc<RetentionBoundary>,
+    /// The in-memory retention ledger and anchor store (RFC-0985 §C7).
+    ledger: Arc<InMemoryRetentionLedger>,
 }
 
 impl Default for InMemoryDidRegistry {
@@ -86,6 +251,7 @@ impl InMemoryDidRegistry {
             inner: RwLock::new(HashMap::new()),
             marks: RwLock::new(Vec::new()),
             boundary: Arc::new(RetentionBoundary::new()),
+            ledger: Arc::new(InMemoryRetentionLedger::new()),
         }
     }
 
@@ -96,6 +262,7 @@ impl InMemoryDidRegistry {
             inner: RwLock::new(self.inner.read().clone()),
             marks: RwLock::new(self.marks.read().clone()),
             boundary,
+            ledger: Arc::clone(&self.ledger),
         }
     }
 
@@ -133,6 +300,27 @@ impl InMemoryDidRegistry {
     #[must_use]
     pub fn retention_boundary(&self) -> &Arc<RetentionBoundary> {
         &self.boundary
+    }
+
+    /// The in-memory retention ledger this registry persists records in and
+    /// reads anchors from (RFC-0985 §C7; mission 0985-retention-ledger-storage).
+    #[must_use]
+    pub fn retention_ledger(&self) -> Arc<InMemoryRetentionLedger> {
+        Arc::clone(&self.ledger)
+    }
+
+    /// Install the ledger-backed retained-epochs provider over this registry's
+    /// in-memory retention ledger (RFC-0984 §R2; RFC-0985 §C7; mission
+    /// 0985-retention-ledger-storage).
+    ///
+    /// A default construction keeps [`crate::NoRetainedEpochs`] and returns no
+    /// retained epochs; nothing is fabricated.
+    #[must_use]
+    pub fn with_ledger(&self) -> Self {
+        let provider: Arc<dyn RetainedEpochsSource> = Arc::new(LedgerRetainedEpochs::new(
+            Arc::clone(&self.ledger) as Arc<dyn RetentionLedger>,
+        ));
+        self.with_retained_epochs(provider)
     }
 
     /// Read the marks persisted beside the rows for `(chain_id,
@@ -247,6 +435,62 @@ impl DidRegistry for InMemoryDidRegistry {
             d.public_key
         });
         Ok(docs)
+    }
+}
+
+impl RetentionLedger for InMemoryDidRegistry {
+    fn append_signed_record(
+        &self,
+        canonical_hash: &[u8; 32],
+        signed: &SignedEpochRecord,
+        root_public_key: &[u8; 32],
+        algorithm: &dyn SignatureAlgorithm,
+    ) -> Result<(), DidRegistryError> {
+        self.ledger
+            .append_signed_record(canonical_hash, signed, root_public_key, algorithm)
+    }
+
+    fn signed_records(
+        &self,
+        canonical_hash: &[u8; 32],
+    ) -> Result<Vec<SignedEpochRecord>, DidRegistryError> {
+        self.ledger.signed_records(canonical_hash)
+    }
+
+    fn full_prefix_records(
+        &self,
+        canonical_hash: &[u8; 32],
+    ) -> Result<Vec<SignedEpochRecord>, DidRegistryError> {
+        self.ledger.full_prefix_records(canonical_hash)
+    }
+
+    fn prune_before(&self, canonical_hash: &[u8; 32], cutoff: u64) -> Result<(), DidRegistryError> {
+        self.ledger.prune_before(canonical_hash, cutoff)
+    }
+}
+
+impl RetentionAnchorStore for InMemoryDidRegistry {
+    fn publish_anchor(
+        &self,
+        canonical_hash: &[u8; 32],
+        anchor: &RetentionAnchor,
+        published_at_epoch: u64,
+    ) -> Result<(), DidRegistryError> {
+        self.ledger
+            .publish_anchor(canonical_hash, anchor, published_at_epoch)
+    }
+
+    fn latest_anchor(
+        &self,
+        canonical_hash: &[u8; 32],
+    ) -> Result<Option<PublishedRetentionAnchor>, DidRegistryError> {
+        self.ledger.latest_anchor(canonical_hash)
+    }
+}
+
+impl RetentionAnchorSurface for InMemoryDidRegistry {
+    fn retention_boundary(&self) -> &Arc<RetentionBoundary> {
+        InMemoryDidRegistry::retention_boundary(self)
     }
 }
 
@@ -1286,5 +1530,680 @@ mod tests {
 
         // An empty vector under the same policy is admitted.
         write_doc(&r, 1, sample_doc(1)).expect("empty high-water admitted");
+    }
+}
+
+#[cfg(test)]
+mod retention_ledger_tests {
+    //! Persistent retention ledger and anchor substrate over the in-memory
+    //! registry (RFC-0985 §C7; missions 0985-retention-ledger-storage and
+    //! 0985-the-retention-anchor).
+
+    use std::collections::BTreeMap;
+
+    use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+
+    use super::*;
+    use crate::registry::{
+        canonical_hash_for_key, resolve_anchor_witness, DidRegistry, DocumentWriteAuthorization,
+    };
+    use crate::retention::{BindingRegime, EpochRetentionError, EpochRetentionPolicyId};
+    use crate::retention_record::{
+        append_epoch_record, build_proof, epoch_record_signature_preimage, genesis_previous,
+        record_link, retention_merkle_root, verify_consistency_proof, verify_retention_anchor,
+        AnchorWitness, EpochRetentionRecord, PublishedRetentionAnchor, RetentionLedger,
+        RetentionRecordError, SignedEpochRecord,
+    };
+    use crate::signature_algorithm::{AlgorithmId, SignatureAlgorithm, SignatureError, ZkSupport};
+
+    const TEST_ALG: &str = "ledger-test-ed25519";
+
+    struct TestEd25519;
+
+    impl SignatureAlgorithm for TestEd25519 {
+        fn id(&self) -> AlgorithmId {
+            AlgorithmId::derive(TEST_ALG)
+        }
+
+        fn name(&self) -> &'static str {
+            TEST_ALG
+        }
+
+        fn public_key_len(&self) -> usize {
+            32
+        }
+
+        fn signature_len(&self) -> usize {
+            64
+        }
+
+        fn zk_support(&self) -> ZkSupport {
+            ZkSupport::None
+        }
+
+        fn verify(
+            &self,
+            public_key: &[u8],
+            message: &[u8],
+            signature: &[u8],
+        ) -> Result<(), SignatureError> {
+            if public_key.len() != 32 {
+                return Err(SignatureError::BadKeyLength {
+                    alg: TEST_ALG,
+                    got: public_key.len(),
+                    expected: 32,
+                });
+            }
+            if signature.len() != 64 {
+                return Err(SignatureError::BadSignatureLength {
+                    alg: TEST_ALG,
+                    got: signature.len(),
+                    expected: 64,
+                });
+            }
+            let mut key = [0u8; 32];
+            key.copy_from_slice(public_key);
+            let verifying =
+                VerifyingKey::from_bytes(&key).map_err(|_| SignatureError::Invalid(TEST_ALG))?;
+            let mut sig = [0u8; 64];
+            sig.copy_from_slice(signature);
+            verifying
+                .verify_strict(message, &Signature::from_bytes(&sig))
+                .map_err(|_| SignatureError::Invalid(TEST_ALG))
+        }
+    }
+
+    fn key(seed: u8) -> SigningKey {
+        crate::test_signing::sample_signing_key(seed)
+    }
+
+    fn pubkey(key: &SigningKey) -> [u8; 32] {
+        key.verifying_key().to_bytes()
+    }
+
+    fn did_of(public_key: &[u8; 32]) -> String {
+        crate::did_forms::canonical_did_from_key(public_key)
+            .as_str()
+            .to_owned()
+    }
+
+    fn sign_bytes(key: &SigningKey, preimage: &[u8]) -> Vec<u8> {
+        key.sign(preimage).to_bytes().to_vec()
+    }
+
+    fn signed_at(
+        ledger: &[EpochRetentionRecord],
+        identity: &str,
+        epoch: u64,
+        key: &SigningKey,
+        body: &[u8],
+    ) -> SignedEpochRecord {
+        let record = append_epoch_record(ledger, identity, epoch, body.to_vec()).expect("author");
+        let signature = sign_bytes(key, &epoch_record_signature_preimage(&record));
+        SignedEpochRecord { record, signature }
+    }
+
+    fn write_auth(seed: u8, doc: &DidDocument) -> DocumentWriteAuthorization {
+        crate::test_signing::install();
+        crate::register_proof_purpose(crate::document_write_purpose());
+        DocumentWriteAuthorization {
+            proof: crate::test_signing::proof_over(
+                seed,
+                &crate::document_write_purpose(),
+                &crate::document_write_context(doc),
+            ),
+        }
+    }
+
+    fn chain_with_authority(
+        chain: ChainId,
+        authority_did: String,
+        policy: EpochRetentionPolicyId,
+    ) -> Arc<ChainConfigStore> {
+        let params = crate::test_helpers::test_chain_params(
+            BindingRegime::ChainFixed,
+            policy,
+            BTreeMap::new(),
+        );
+        let mut genesis = crate::test_helpers::test_chain_genesis(chain, params);
+        genesis.amendment_authority.authority_did = authority_did;
+        crate::test_helpers::configured_chain_config(genesis)
+    }
+
+    fn configured_registry_with_holder(
+        witness_seed: u8,
+        holder_seed: u8,
+        policy: EpochRetentionPolicyId,
+    ) -> (InMemoryDidRegistry, ChainId, Arc<ChainConfigStore>) {
+        let chain = ChainId::default();
+        let witness_did = did_of(&pubkey(&key(witness_seed)));
+        let config = chain_with_authority(chain.clone(), witness_did, policy);
+        let reg = InMemoryDidRegistry::new()
+            .with_chain_config(Arc::clone(&config))
+            .with_ledger();
+        for seed in [witness_seed, holder_seed] {
+            let doc = DidDocument {
+                public_key: pubkey(&key(seed)),
+                revoked: false,
+                ..Default::default()
+            };
+            reg.register_in_chain(
+                &chain,
+                &pubkey(&key(seed)),
+                doc.clone(),
+                Some(&write_auth(seed, &doc)),
+            )
+            .expect("register fixture identity");
+        }
+        (reg, chain, config)
+    }
+
+    struct TestWitness {
+        did: String,
+        key: SigningKey,
+    }
+
+    impl AnchorWitness for TestWitness {
+        fn witness_did(&self) -> &str {
+            &self.did
+        }
+
+        fn sign_anchor(&self, preimage: &[u8]) -> Vec<u8> {
+            sign_bytes(&self.key, preimage)
+        }
+    }
+
+    #[test]
+    fn ledger_round_trip_links_non_contiguous_epochs_and_proves_inclusion() {
+        let root = key(1);
+        let root_pk = pubkey(&root);
+        let hash = canonical_hash_for_key(&root_pk);
+        let identity = did_of(&root_pk);
+        let reg = InMemoryDidRegistry::new();
+
+        let mut records: Vec<EpochRetentionRecord> = Vec::new();
+        let mut expected: Vec<SignedEpochRecord> = Vec::new();
+        for epoch in [2u64, 9, 20] {
+            let signed = signed_at(
+                &records,
+                &identity,
+                epoch,
+                &root,
+                format!("fact-{epoch}").as_bytes(),
+            );
+            reg.append_signed_record(&hash, &signed, &root_pk, &TestEd25519)
+                .expect("append");
+            records.push(signed.record.clone());
+            expected.push(signed);
+        }
+
+        // Non-contiguous epochs link to the greatest lower epoch, not epoch - 1.
+        assert_eq!(records[0].previous, genesis_previous(&identity));
+        assert_eq!(records[1].previous, record_link(&records[0]));
+        assert_eq!(records[2].previous, record_link(&records[1]));
+        assert_ne!(records[1].previous, genesis_previous(&identity));
+
+        assert_eq!(reg.signed_records(&hash).unwrap(), expected);
+        assert_eq!(reg.full_prefix_records(&hash).unwrap(), expected);
+
+        // Inclusion proofs over the stored records verify.
+        let root_hash = retention_merkle_root(&records, &identity).unwrap();
+        for record in &records {
+            let proof = build_proof(&records, &identity, record.epoch).unwrap();
+            assert_eq!(proof.root, root_hash);
+            verify_consistency_proof(record, &proof).unwrap();
+        }
+    }
+
+    #[test]
+    fn append_refuses_bad_signature_reserved_epoch_order_link_rewrite_and_hash() {
+        let root = key(1);
+        let root_pk = pubkey(&root);
+        let hash = canonical_hash_for_key(&root_pk);
+        let identity = did_of(&root_pk);
+        let reg = InMemoryDidRegistry::new();
+
+        let first = signed_at(&[], &identity, 5, &root, b"fact-5");
+        reg.append_signed_record(&hash, &first, &root_pk, &TestEd25519)
+            .expect("seed record");
+        let ledger = vec![first.record.clone()];
+
+        // A forged signature is refused before linkage.
+        let forged = {
+            let record = append_epoch_record(&ledger, &identity, 9, b"forged".to_vec()).unwrap();
+            let signature = sign_bytes(&key(2), &epoch_record_signature_preimage(&record));
+            SignedEpochRecord { record, signature }
+        };
+        assert_eq!(
+            reg.append_signed_record(&hash, &forged, &root_pk, &TestEd25519),
+            Err(DidRegistryError::RetentionLedger(
+                RetentionRecordError::SignatureInvalid { epoch: 9 }
+            ))
+        );
+
+        // A tampered payload no longer matches its signature.
+        let tampered = {
+            let mut signed = signed_at(&ledger, &identity, 9, &root, b"payload");
+            signed.record.body = b"rewritten".to_vec();
+            signed
+        };
+        assert_eq!(
+            reg.append_signed_record(&hash, &tampered, &root_pk, &TestEd25519),
+            Err(DidRegistryError::RetentionLedger(
+                RetentionRecordError::SignatureInvalid { epoch: 9 }
+            ))
+        );
+
+        // RESERVED_EPOCH (zero) is refused.
+        let reserved = {
+            let record = EpochRetentionRecord {
+                identity: identity.clone(),
+                epoch: 0,
+                previous: genesis_previous(&identity),
+                body: b"reserved".to_vec(),
+            };
+            let signature = sign_bytes(&root, &epoch_record_signature_preimage(&record));
+            SignedEpochRecord { record, signature }
+        };
+        assert_eq!(
+            reg.append_signed_record(&hash, &reserved, &root_pk, &TestEd25519),
+            Err(DidRegistryError::RetentionLedger(
+                RetentionRecordError::ReservedEpoch { epoch: 0 }
+            ))
+        );
+
+        // A non-ascending epoch is refused.
+        let lower = signed_at(&[], &identity, 3, &root, b"lower");
+        assert_eq!(
+            reg.append_signed_record(&hash, &lower, &root_pk, &TestEd25519),
+            Err(DidRegistryError::RetentionLedger(
+                RetentionRecordError::EpochNotAscending {
+                    previous: 5,
+                    current: 3,
+                }
+            ))
+        );
+
+        // A rewrite of an earlier epoch is refused as a duplicate.
+        let rewrite = signed_at(&[], &identity, 5, &root, b"rewritten-5");
+        assert_eq!(
+            reg.append_signed_record(&hash, &rewrite, &root_pk, &TestEd25519),
+            Err(DidRegistryError::RetentionLedger(
+                RetentionRecordError::DuplicateEpoch { epoch: 5 }
+            ))
+        );
+
+        // A validly signed record with a broken previous link is refused.
+        let broken = {
+            let record = EpochRetentionRecord {
+                identity: identity.clone(),
+                epoch: 9,
+                previous: [0xFF; 32],
+                body: b"broken-link".to_vec(),
+            };
+            let signature = sign_bytes(&root, &epoch_record_signature_preimage(&record));
+            SignedEpochRecord { record, signature }
+        };
+        assert_eq!(
+            reg.append_signed_record(&hash, &broken, &root_pk, &TestEd25519),
+            Err(DidRegistryError::RetentionLedger(
+                RetentionRecordError::PreviousMismatch {
+                    epoch: 9,
+                    expected: record_link(&first.record),
+                    found: [0xFF; 32],
+                }
+            ))
+        );
+
+        // A root key that does not name the canonical hash is refused.
+        let other_pk = pubkey(&key(3));
+        let valid = signed_at(&ledger, &identity, 9, &root, b"valid");
+        assert_eq!(
+            reg.append_signed_record(&hash, &valid, &other_pk, &TestEd25519),
+            Err(DidRegistryError::HashMismatch)
+        );
+
+        // Nothing refused was persisted.
+        assert_eq!(reg.signed_records(&hash).unwrap(), vec![first]);
+    }
+
+    #[test]
+    fn ledger_backed_source_feeds_append_only_ledger_admission() {
+        let chain = ChainId::default();
+        let config = chain_with_authority(
+            chain.clone(),
+            did_of(&pubkey(&key(7))),
+            EpochRetentionPolicyId::APPEND_ONLY_LEDGER,
+        );
+        let reg = InMemoryDidRegistry::new()
+            .with_chain_config(Arc::clone(&config))
+            .with_ledger();
+
+        let root = key(1);
+        let root_pk = pubkey(&root);
+        let hash = canonical_hash_for_key(&root_pk);
+        let identity = did_of(&root_pk);
+        let signed = signed_at(&[], &identity, 9, &root, b"retained-9");
+        reg.append_signed_record(&hash, &signed, &root_pk, &TestEd25519)
+            .expect("append");
+
+        // The boundary's retained-epochs provider reads the stored ledger.
+        let doc = DidDocument {
+            public_key: root_pk,
+            revoked: false,
+            ..Default::default()
+        };
+        reg.register_in_chain(&chain, &root_pk, doc.clone(), Some(&write_auth(1, &doc)))
+            .expect("holder document registers");
+
+        let incoming_reuse = DidDocument {
+            public_key: root_pk,
+            revoked: false,
+            verification_methods: vec![crate::VerificationMethod::derived(
+                crate::VerificationMethodId::from_bytes([2; 16]),
+                AlgorithmId::derive("ed25519"),
+                vec![2; 32],
+                crate::operational_key::OperationalPurpose::EnvelopeSign,
+                9,
+                crate::CustodyPosture::Software,
+            )],
+            ..Default::default()
+        };
+        let err = reg
+            .retention_boundary()
+            .enforce_write(&chain, &hash, Some(&doc), &incoming_reuse)
+            .unwrap_err();
+        assert_eq!(
+            err,
+            DidRegistryError::Retention(EpochRetentionError::EpochReused { epoch: 9 })
+        );
+
+        // An eviction of a derived method whose epoch the ledger does not hold
+        // is refused; an epoch the ledger does hold is allowed to be evicted.
+        let stored_with_4 = DidDocument {
+            public_key: root_pk,
+            revoked: false,
+            verification_methods: vec![crate::VerificationMethod::derived(
+                crate::VerificationMethodId::from_bytes([4; 16]),
+                AlgorithmId::derive("ed25519"),
+                vec![4; 32],
+                crate::operational_key::OperationalPurpose::EnvelopeSign,
+                4,
+                crate::CustodyPosture::Software,
+            )],
+            ..Default::default()
+        };
+        let err = reg
+            .retention_boundary()
+            .enforce_write(&chain, &hash, Some(&stored_with_4), &doc)
+            .unwrap_err();
+        assert_eq!(
+            err,
+            DidRegistryError::Retention(EpochRetentionError::EpochEvicted { epoch: 4 })
+        );
+
+        // The same incoming reuse is admitted by a default construction that
+        // installs no ledger source: it fabricates no retained epochs, so
+        // APPEND_ONLY_LEDGER sees an empty retained set.
+        let unreduced = InMemoryDidRegistry::new().with_chain_config(config);
+        unreduced
+            .retention_boundary()
+            .enforce_write(&chain, &hash, Some(&doc), &incoming_reuse)
+            .expect("default construction fabricates no retained epochs");
+    }
+
+    #[test]
+    fn anchor_end_to_end_prune_truncation_rewrite_and_witness_authority() {
+        let (reg, chain, _config) =
+            configured_registry_with_holder(7, 1, EpochRetentionPolicyId::METHOD_SET_ONLY);
+        let root = key(1);
+        let root_pk = pubkey(&root);
+        let hash = canonical_hash_for_key(&root_pk);
+        let identity = did_of(&root_pk);
+
+        let mut records: Vec<EpochRetentionRecord> = Vec::new();
+        for epoch in [3u64, 8, 12] {
+            let signed = signed_at(
+                &records,
+                &identity,
+                epoch,
+                &root,
+                format!("fact-{epoch}").as_bytes(),
+            );
+            reg.append_signed_record(&hash, &signed, &root_pk, &TestEd25519)
+                .expect("append");
+            records.push(signed.record);
+        }
+
+        let witness = TestWitness {
+            did: did_of(&pubkey(&key(7))),
+            key: key(7),
+        };
+        // The head record is at epoch 12, so publication before that epoch is
+        // refused.
+        assert_eq!(
+            reg.publish_retention_anchor(&chain, &hash, &witness, 11, &TestEd25519),
+            Err(DidRegistryError::RetentionLedger(
+                RetentionRecordError::AnchorHeadAheadOfCurrentEpoch {
+                    head_epoch: 12,
+                    current_epoch: 11,
+                }
+            ))
+        );
+        let anchor = reg
+            .publish_retention_anchor(&chain, &hash, &witness, 12, &TestEd25519)
+            .expect("witness publishes anchor");
+        let head = records.last().unwrap();
+        assert_eq!(anchor.identity, identity);
+        assert_eq!(anchor.head_epoch, 12);
+        assert_eq!(anchor.head_record_hash, record_link(head));
+        assert_eq!(anchor.record_count, 3);
+        assert_eq!(
+            anchor.root,
+            retention_merkle_root(&records, &identity).unwrap()
+        );
+        verify_retention_anchor(&anchor, &pubkey(&key(7)), &TestEd25519).unwrap();
+
+        let published = reg.latest_retention_anchor(&hash).unwrap().unwrap();
+        assert_eq!(
+            published,
+            PublishedRetentionAnchor {
+                anchor: anchor.clone(),
+                published_at_epoch: 12,
+            }
+        );
+
+        // The complete ledger verifies without an inclusion proof.
+        reg.verify_presented_ledger_against_anchor(
+            &chain,
+            &hash,
+            &anchor,
+            None,
+            &TestEd25519,
+            &TestEd25519,
+        )
+        .expect("complete ledger verifies");
+
+        // Publication cadence: at most one anchor per epoch.
+        assert_eq!(
+            reg.publish_retention_anchor(&chain, &hash, &witness, 12, &TestEd25519),
+            Err(DidRegistryError::RetentionLedger(
+                RetentionRecordError::AnchorAlreadyPublishedAtEpoch { epoch: 12 }
+            ))
+        );
+
+        // A holder cannot mint an anchor for itself: a witness naming the
+        // holder's DID is not the chain's authority, and an authority that is
+        // the holder is refused when resolved.
+        let forged_witness = TestWitness {
+            did: identity.clone(),
+            key: key(1),
+        };
+        assert_eq!(
+            reg.publish_retention_anchor(&chain, &hash, &forged_witness, 13, &TestEd25519),
+            Err(DidRegistryError::RetentionLedger(
+                RetentionRecordError::WitnessAuthorityMismatch {
+                    expected: did_of(&pubkey(&key(7))),
+                    found: identity.clone(),
+                }
+            ))
+        );
+        let holder_authority_config = chain_with_authority(
+            chain.clone(),
+            identity.clone(),
+            EpochRetentionPolicyId::METHOD_SET_ONLY,
+        );
+        assert_eq!(
+            resolve_anchor_witness(&reg, &holder_authority_config, &chain, &identity),
+            Err(DidRegistryError::RetentionLedger(
+                RetentionRecordError::WitnessIsLedgerHolder {
+                    identity: identity.clone(),
+                }
+            ))
+        );
+
+        // A policy prune removes from the oldest end, leaves the head intact
+        // and verifies through an inclusion proof against the anchor root.
+        reg.prune_before(&hash, 8).expect("prune oldest");
+        let presented = reg.signed_records(&hash).unwrap();
+        assert_eq!(presented.len(), 2);
+        assert_eq!(presented[0].record.epoch, 8);
+        assert_eq!(presented[1].record.epoch, 12);
+        let no_proof = reg
+            .verify_presented_ledger_against_anchor(
+                &chain,
+                &hash,
+                &anchor,
+                None,
+                &TestEd25519,
+                &TestEd25519,
+            )
+            .unwrap_err();
+        assert_eq!(
+            no_proof,
+            DidRegistryError::RetentionLedger(RetentionRecordError::MissingPredecessor {
+                epoch: 8
+            })
+        );
+        let full_records: Vec<EpochRetentionRecord> = reg
+            .full_prefix_records(&hash)
+            .unwrap()
+            .into_iter()
+            .map(|signed| signed.record)
+            .collect();
+        assert_eq!(full_records.len(), 3);
+        let proof = build_proof(&full_records, &identity, 8).expect("inclusion proof");
+        reg.verify_presented_ledger_against_anchor(
+            &chain,
+            &hash,
+            &anchor,
+            Some(&proof),
+            &TestEd25519,
+            &TestEd25519,
+        )
+        .expect("pruned ledger verifies through the inclusion proof");
+
+        // Pruning never changes the anchor's five signed fields.
+        let republished = reg
+            .publish_retention_anchor(&chain, &hash, &witness, 13, &TestEd25519)
+            .expect("republish after prune");
+        assert_eq!(republished.identity, anchor.identity);
+        assert_eq!(republished.head_epoch, anchor.head_epoch);
+        assert_eq!(republished.head_record_hash, anchor.head_record_hash);
+        assert_eq!(republished.record_count, anchor.record_count);
+        assert_eq!(republished.root, anchor.root);
+
+        // Truncation removes from the newest end and fails the head check.
+        let (truncated, _, _) =
+            configured_registry_with_holder(7, 1, EpochRetentionPolicyId::METHOD_SET_ONLY);
+        let mut trunc_records: Vec<EpochRetentionRecord> = Vec::new();
+        for epoch in [3u64, 8] {
+            let signed = signed_at(
+                &trunc_records,
+                &identity,
+                epoch,
+                &root,
+                format!("fact-{epoch}").as_bytes(),
+            );
+            truncated
+                .append_signed_record(&hash, &signed, &root_pk, &TestEd25519)
+                .expect("append");
+            trunc_records.push(signed.record);
+        }
+        assert_eq!(
+            truncated.verify_presented_ledger_against_anchor(
+                &chain,
+                &hash,
+                &anchor,
+                None,
+                &TestEd25519,
+                &TestEd25519,
+            ),
+            Err(DidRegistryError::RetentionLedger(
+                RetentionRecordError::AnchorHeadEpochMismatch {
+                    anchor_epoch: 12,
+                    head_epoch: 8,
+                }
+            ))
+        );
+
+        // A whole-chain rewrite re-signed from genesis fails the original
+        // witness-signed anchor: root and head link differ.
+        let (rewritten, _, _) =
+            configured_registry_with_holder(7, 1, EpochRetentionPolicyId::METHOD_SET_ONLY);
+        let mut rewrite_records: Vec<EpochRetentionRecord> = Vec::new();
+        for epoch in [3u64, 8, 12] {
+            let signed = signed_at(
+                &rewrite_records,
+                &identity,
+                epoch,
+                &root,
+                format!("rewritten-{epoch}").as_bytes(),
+            );
+            rewritten
+                .append_signed_record(&hash, &signed, &root_pk, &TestEd25519)
+                .expect("append");
+            rewrite_records.push(signed.record);
+        }
+        assert_ne!(
+            retention_merkle_root(&rewrite_records, &identity).unwrap(),
+            anchor.root
+        );
+        assert_eq!(
+            rewritten.verify_presented_ledger_against_anchor(
+                &chain,
+                &hash,
+                &anchor,
+                None,
+                &TestEd25519,
+                &TestEd25519,
+            ),
+            Err(DidRegistryError::RetentionLedger(
+                RetentionRecordError::AnchorHeadHashMismatch
+            ))
+        );
+    }
+
+    #[test]
+    fn ledger_builder_shares_storage_across_rebuilt_registries() {
+        // Rebuilding a registry around the same boundary keeps the same
+        // ledger storage; a fresh construction holds an empty ledger and
+        // fabricates no epochs.
+        let root = key(4);
+        let root_pk = pubkey(&root);
+        let hash = canonical_hash_for_key(&root_pk);
+        let identity = did_of(&root_pk);
+        let reg = InMemoryDidRegistry::new();
+        let ledger = reg.retention_ledger();
+        let signed = signed_at(&[], &identity, 1, &root, b"one");
+        reg.append_signed_record(&hash, &signed, &root_pk, &TestEd25519)
+            .expect("append");
+        let rebuilt = reg.with_retention_boundary(Arc::clone(reg.retention_boundary()));
+        assert_eq!(ledger.signed_records(&hash).unwrap(), vec![signed.clone()]);
+        assert_eq!(rebuilt.signed_records(&hash).unwrap(), vec![signed]);
+        assert!(InMemoryDidRegistry::new()
+            .signed_records(&hash)
+            .unwrap()
+            .is_empty());
     }
 }

@@ -19,12 +19,17 @@
 //! verifies on its own.
 //!
 //! RFC-0985 §C7.1.1 specifies [`RetentionAnchor`] as the surface that closes
-//! the truncation gap and §C7.5's [`RetentionGap::WholeChainRewrite`] gap. The
-//! anchor's **storage**, its **publication cadence** and its **witness set**
-//! are deliberately left to `missions/claimed/0985-the-retention-anchor.md`,
-//! claimed 2026-12-17. This module therefore implements only the anchor surface
-//! (its signed five-field layout and the presented-ledger verification rules)
-//! and does **not** claim either gap is closed.
+//! the truncation gap and §C7.5's [`RetentionGap::WholeChainRewrite`] gap.
+//! Mission `0985-the-retention-anchor` (claimed 2026-12-17) chose the witness
+//! set and publication cadence: the witness is the chain's governance authority
+//! fixed at genesis, whose key is read from its DID document in the registry —
+//! never the ledger holder — and an anchor is published at most once per
+//! identity per chain epoch. With an anchor published by that witness and
+//! presented with the ledger, truncation and whole-chain rewrite fail the rules
+//! in [`verify_presented_ledger`]; a deployment that never publishes an anchor
+//! has no anchor to verify against, so the gap stays open without one. The
+//! ledger and anchor storage substrate lives in the registry implementations
+//! (`InMemoryDidRegistry`, `StoolapDidRegistry`).
 //!
 //! # Pinned record-signature preimage (RFC-0985 leaves it unallocated)
 //!
@@ -65,6 +70,7 @@ use octo_determin::dcs::{
 };
 use thiserror::Error;
 
+use crate::registry::DidRegistryError;
 use crate::signature_algorithm::SignatureAlgorithm;
 
 /// Domain prefix for a Merkle leaf: `BLAKE3(RETENTION_LEAF_DOMAIN ‖
@@ -321,6 +327,38 @@ pub enum RetentionRecordError {
         presented: u64,
         /// The anchor's `record_count`.
         record_count: u64,
+    },
+    /// The chain's governance authority is the identity whose ledger is being
+    /// anchored: a ledger holder cannot witness its own ledger (RFC-0985
+    /// §C7.1.1).
+    #[error(
+        "anchor witness for {identity} is the ledger holder and cannot witness its own ledger"
+    )]
+    WitnessIsLedgerHolder {
+        /// The identity whose ledger was being anchored.
+        identity: String,
+    },
+    /// The supplied witness authority is not the chain's governance authority.
+    #[error("anchor witness {found} is not the chain's governance authority {expected}")]
+    WitnessAuthorityMismatch {
+        /// The authority DID fixed at genesis.
+        expected: String,
+        /// The DID the supplied witness named.
+        found: String,
+    },
+    /// The anchor's head epoch is ahead of the current publication epoch.
+    #[error("anchor head epoch {head_epoch} is ahead of the current epoch {current_epoch}")]
+    AnchorHeadAheadOfCurrentEpoch {
+        /// The anchor's head epoch.
+        head_epoch: u64,
+        /// The current publication epoch.
+        current_epoch: u64,
+    },
+    /// An anchor was already published for this identity at this epoch.
+    #[error("an anchor was already published at epoch {epoch}")]
+    AnchorAlreadyPublishedAtEpoch {
+        /// The publication epoch already recorded.
+        epoch: u64,
     },
 }
 
@@ -1038,6 +1076,208 @@ pub fn verify_presented_ledger(
     }
 
     Ok(())
+}
+
+// -----------------------------------------------------------------------------
+// Ledger storage contracts and anchor production
+// (missions 0985-retention-ledger-storage, 0985-the-retention-anchor)
+// -----------------------------------------------------------------------------
+
+/// Verify a candidate signed record for append to an existing ledger
+/// (RFC-0985 §C7.2, §C7.4).
+///
+/// The order is fixed: the root key's signature over the record first, then
+/// the identity, the `RESERVED_EPOCH` refusal, the strictly-ascending epoch
+/// rule (a new record's epoch must exceed every retained epoch) and the
+/// `previous` link computed with [`expected_previous`] — the greatest retained
+/// epoch strictly lower than the new one, or [`genesis_previous`] when none
+/// exists. `ledger` may hold the full written prefix or the presented set; a
+/// record whose epoch is already present is refused as
+/// [`RetentionRecordError::DuplicateEpoch`] and a lower epoch as
+/// [`RetentionRecordError::EpochNotAscending`].
+///
+/// # Errors
+/// [`RetentionRecordError::SignatureInvalid`] first; then
+/// [`RetentionRecordError::IdentityMismatch`],
+/// [`RetentionRecordError::ReservedEpoch`],
+/// [`RetentionRecordError::DuplicateEpoch`],
+/// [`RetentionRecordError::EpochNotAscending`] and
+/// [`RetentionRecordError::PreviousMismatch`].
+pub fn verify_append_record(
+    ledger: &[EpochRetentionRecord],
+    signed: &SignedEpochRecord,
+    identity: &str,
+    root_public_key: &[u8],
+    algorithm: &dyn SignatureAlgorithm,
+) -> Result<(), RetentionRecordError> {
+    verify_signed_epoch_record(signed, root_public_key, algorithm)?;
+    let record = &signed.record;
+    if record.identity != identity {
+        return Err(RetentionRecordError::IdentityMismatch {
+            expected: identity.to_string(),
+            found: record.identity.clone(),
+        });
+    }
+    if record.epoch == octo_time::epoch::RESERVED_EPOCH {
+        return Err(RetentionRecordError::ReservedEpoch {
+            epoch: record.epoch,
+        });
+    }
+    for existing in ledger {
+        if existing.identity != identity {
+            return Err(RetentionRecordError::IdentityMismatch {
+                expected: identity.to_string(),
+                found: existing.identity.clone(),
+            });
+        }
+        if record.epoch < existing.epoch {
+            return Err(RetentionRecordError::EpochNotAscending {
+                previous: existing.epoch,
+                current: record.epoch,
+            });
+        }
+    }
+    let expected = expected_previous(ledger, identity, record.epoch)?;
+    if record.previous != expected {
+        return Err(RetentionRecordError::PreviousMismatch {
+            epoch: record.epoch,
+            expected,
+            found: record.previous,
+        });
+    }
+    Ok(())
+}
+
+/// Build the five-field part of a [`RetentionAnchor`] over the full written
+/// prefix of an identity's ledger (RFC-0985 §C7.1.1), leaving
+/// `witness_signature` empty.
+///
+/// The prefix is every record ever written for the identity in ascending
+/// epoch order — including records a retention policy has since pruned from
+/// the presented ledger. `root` and `record_count` are computed over this
+/// prefix, so pruning never changes the anchor.
+///
+/// # Errors
+/// [`RetentionRecordError::EmptyLedger`] when the prefix is empty; the
+/// sequence refusals of [`retention_merkle_root`] otherwise.
+pub fn unsigned_retention_anchor(
+    identity: &str,
+    prefix: &[EpochRetentionRecord],
+) -> Result<RetentionAnchor, RetentionRecordError> {
+    let head = prefix.last().ok_or(RetentionRecordError::EmptyLedger)?;
+    let root = retention_merkle_root(prefix, identity)?;
+    Ok(RetentionAnchor {
+        identity: identity.to_string(),
+        head_epoch: head.epoch,
+        head_record_hash: record_link(head),
+        record_count: u64::try_from(prefix.len()).unwrap_or(u64::MAX),
+        root,
+        witness_signature: Vec::new(),
+    })
+}
+
+/// The witness authority that signs a [`RetentionAnchor`] (RFC-0985 §C7.1.1;
+/// mission 0985-the-retention-anchor).
+///
+/// The witness is the chain's governance authority fixed at genesis — never
+/// the ledger holder. Implementations sign [`anchor_signature_preimage`] with
+/// the authority's root key; the public key is resolved from agreed state and
+/// the signature is verified before an anchor is accepted.
+pub trait AnchorWitness: Send + Sync {
+    /// The witness identity's DID.
+    fn witness_did(&self) -> &str;
+    /// Sign `preimage` with the witness key.
+    fn sign_anchor(&self, preimage: &[u8]) -> Vec<u8>;
+}
+
+/// A persisted [`RetentionAnchor`] and the epoch it was published at.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PublishedRetentionAnchor {
+    /// The witness-signed anchor.
+    pub anchor: RetentionAnchor,
+    /// The chain epoch at which the anchor was published. An identity has at
+    /// most one published anchor per epoch.
+    pub published_at_epoch: u64,
+}
+
+/// Storage-neutral contract for an identity's persistent retention ledger
+/// (RFC-0985 §C7; mission 0985-retention-ledger-storage).
+///
+/// A record is verified before it is persisted (see [`verify_append_record`]);
+/// a refused record is not stored. Both the presented ledger and the full
+/// written prefix are read back in ascending epoch order.
+pub trait RetentionLedger: Send + Sync {
+    /// Verify `signed` and append it to `canonical_hash`'s ledger.
+    ///
+    /// # Errors
+    /// [`DidRegistryError::RetentionLedger`] carrying the
+    /// [`RetentionRecordError`] refusal, [`DidRegistryError::HashMismatch`]
+    /// when the root key does not name `canonical_hash`, or
+    /// [`DidRegistryError::Storage`].
+    fn append_signed_record(
+        &self,
+        canonical_hash: &[u8; 32],
+        signed: &SignedEpochRecord,
+        root_public_key: &[u8; 32],
+        algorithm: &dyn SignatureAlgorithm,
+    ) -> Result<(), DidRegistryError>;
+
+    /// The presented ledger: records not pruned from the oldest end, ascending
+    /// by epoch.
+    ///
+    /// # Errors
+    /// [`DidRegistryError::Storage`] on a storage failure.
+    fn signed_records(
+        &self,
+        canonical_hash: &[u8; 32],
+    ) -> Result<Vec<SignedEpochRecord>, DidRegistryError>;
+
+    /// The full written prefix, including records a retention policy has since
+    /// pruned, ascending by epoch.
+    ///
+    /// # Errors
+    /// [`DidRegistryError::Storage`] on a storage failure.
+    fn full_prefix_records(
+        &self,
+        canonical_hash: &[u8; 32],
+    ) -> Result<Vec<SignedEpochRecord>, DidRegistryError>;
+
+    /// Mark every record with `epoch < cutoff` as pruned from the presented
+    /// ledger. The records stay in the full written prefix, so an anchor over
+    /// it never changes.
+    ///
+    /// # Errors
+    /// [`DidRegistryError::Storage`] on a storage failure.
+    fn prune_before(&self, canonical_hash: &[u8; 32], cutoff: u64) -> Result<(), DidRegistryError>;
+}
+
+/// Storage-neutral contract for published retention anchors (RFC-0985
+/// §C7.1.1; mission 0985-the-retention-anchor).
+pub trait RetentionAnchorStore: Send + Sync {
+    /// Persist `anchor` as published at `published_at_epoch`. At most one
+    /// anchor is stored per identity per publication epoch.
+    ///
+    /// # Errors
+    /// [`DidRegistryError::RetentionLedger`] with
+    /// [`RetentionRecordError::AnchorAlreadyPublishedAtEpoch`] when an anchor
+    /// already exists for `canonical_hash` at `published_at_epoch`, or
+    /// [`DidRegistryError::Storage`].
+    fn publish_anchor(
+        &self,
+        canonical_hash: &[u8; 32],
+        anchor: &RetentionAnchor,
+        published_at_epoch: u64,
+    ) -> Result<(), DidRegistryError>;
+
+    /// The most recently published anchor for `canonical_hash`, by
+    /// `published_at_epoch` descending.
+    ///
+    /// # Errors
+    /// [`DidRegistryError::Storage`] on a storage failure.
+    fn latest_anchor(
+        &self,
+        canonical_hash: &[u8; 32],
+    ) -> Result<Option<PublishedRetentionAnchor>, DidRegistryError>;
 }
 
 #[cfg(test)]

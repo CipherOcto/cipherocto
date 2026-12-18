@@ -19,7 +19,17 @@ use octo_network::mon::lifecycle::{
 use octo_network::mon::mission_id::MissionId;
 
 fn make_mission_id(byte: u8) -> MissionId {
-    MissionId::new(1, &[byte; 32], 100, &[byte; 32], 1)
+    let settings = octo_ident::MissionDescriptorSettings::new(
+        0x0001,
+        0x0002,
+        0x0001,
+        10,
+        2,
+        100,
+        0,
+        octo_ident::EpochRetentionPolicyId::DOCUMENT_HIGH_WATER,
+    );
+    MissionId::new(1, &[byte; 32], 100, &[byte; 32], 1, &settings)
 }
 
 // ── Execution tasks ──

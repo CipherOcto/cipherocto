@@ -41,7 +41,7 @@ use thiserror::Error;
 
 use crate::derived_identity::{request_context, ProofContext, ProofPurpose};
 use crate::governance_model::GovernanceModelId;
-use crate::mission::MissionId;
+use crate::mission::{MissionDescriptorSettings, MissionId};
 use crate::retention::{
     canonical_strength, BindingRegime, EpochRetentionPolicyId, EpochRetentionPolicySnapshot,
     RetentionStrength,
@@ -629,6 +629,43 @@ pub struct PendingAmendment {
     pub proposal_id: [u8; 32],
 }
 
+/// The descriptor fields [`MissionParams::from_descriptor`] reads
+/// (RFC-0985 §C6.3 / RFC-0855 §2.2).
+///
+/// A mission descriptor implements this trait so its chain-narrowable fields
+/// can be projected into [`MissionParams`] without the identity substrate
+/// knowing the descriptor's full shape. A descriptor that carries no
+/// retention policy returns `None` from [`Self::retention_policy`] and is
+/// refused with [`MissionConfigError::MissingRetentionPolicy`].
+pub trait MissionDescriptorFields {
+    /// The retention policy the descriptor names, if any.
+    fn retention_policy(&self) -> Option<EpochRetentionPolicyId>;
+    /// The participant ceiling.
+    fn max_participants(&self) -> u32;
+    /// The lifetime in epochs.
+    fn ttl_epochs(&self) -> u64;
+    /// The governance model.
+    fn governance_model(&self) -> GovernanceModelId;
+}
+
+impl MissionDescriptorFields for MissionDescriptorSettings {
+    fn retention_policy(&self) -> Option<EpochRetentionPolicyId> {
+        Some(self.retention_policy)
+    }
+
+    fn max_participants(&self) -> u32 {
+        self.max_participants
+    }
+
+    fn ttl_epochs(&self) -> u64 {
+        self.ttl_epochs
+    }
+
+    fn governance_model(&self) -> GovernanceModelId {
+        GovernanceModelId(self.governance_model)
+    }
+}
+
 /// A chain's active configuration plus its pending amendments (RFC-0985 §C3).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChainConfig {
@@ -652,6 +689,29 @@ pub struct MissionParams {
 }
 
 impl MissionParams {
+    /// Build a mission's narrowed settings from a mission descriptor
+    /// (RFC-0985 §C6.3).
+    ///
+    /// Reads the retention policy, participant ceiling, lifetime and
+    /// governance model from the descriptor.
+    ///
+    /// # Errors
+    /// Returns [`MissionConfigError::MissingRetentionPolicy`] when the
+    /// descriptor carries no retention policy.
+    pub fn from_descriptor<D: MissionDescriptorFields + ?Sized>(
+        descriptor: &D,
+    ) -> Result<Self, MissionConfigError> {
+        let retention_policy = descriptor
+            .retention_policy()
+            .ok_or(MissionConfigError::MissingRetentionPolicy)?;
+        Ok(Self {
+            retention_policy,
+            max_participants: descriptor.max_participants(),
+            ttl_epochs: descriptor.ttl_epochs(),
+            governance_model: descriptor.governance_model(),
+        })
+    }
+
     /// Refuse any value that widens a chain-fixed bound (RFC-0985 §C6).
     ///
     /// This is a pure function of its six inputs: `MissionParams`,
@@ -738,6 +798,9 @@ pub enum MissionConfigError {
     /// The mission's governance model is not one the chain permits.
     #[error("mission governance model is not permitted by the chain")]
     GovernanceModelNotPermitted,
+    /// The mission descriptor carries no retention policy.
+    #[error("mission descriptor carries no retention policy")]
+    MissingRetentionPolicy,
     /// Under `ChainFixed`, the mission's `retention_policy` is not the chain's
     /// own. A mismatch, not a widening: there is no choice to make (§C6.4).
     #[error("mission retention policy differs from the chain's fixed policy (chain {chain})")]
@@ -1619,7 +1682,23 @@ mod tests {
     }
 
     fn test_mission_id() -> MissionId {
-        MissionId::new(1, &[0x01; 32], 1, &[0x02; 32], 1)
+        MissionId::new(
+            1,
+            &[0x01; 32],
+            1,
+            &[0x02; 32],
+            1,
+            &MissionDescriptorSettings::new(
+                0x0001,
+                0x0002,
+                0x0001,
+                10,
+                2,
+                100,
+                0,
+                EpochRetentionPolicyId::DOCUMENT_HIGH_WATER,
+            ),
+        )
     }
 
     fn test_bounds() -> MissionBounds {
@@ -1638,6 +1717,55 @@ mod tests {
             ttl_epochs: 100,
             governance_model: GovernanceModelId::DAO,
         }
+    }
+
+    #[test]
+    fn mission_params_from_descriptor_reads_all_four_fields() {
+        let descriptor = MissionDescriptorSettings::new(
+            0x0001,
+            GovernanceModelId::FEDERATED.0,
+            0x0001,
+            25,
+            3,
+            42,
+            0x0004,
+            EpochRetentionPolicyId::APPEND_ONLY_LEDGER,
+        );
+        let params = MissionParams::from_descriptor(&descriptor).unwrap();
+        assert_eq!(
+            params,
+            MissionParams {
+                retention_policy: EpochRetentionPolicyId::APPEND_ONLY_LEDGER,
+                max_participants: 25,
+                ttl_epochs: 42,
+                governance_model: GovernanceModelId::FEDERATED,
+            }
+        );
+    }
+
+    struct PolylessDescriptor;
+
+    impl MissionDescriptorFields for PolylessDescriptor {
+        fn retention_policy(&self) -> Option<EpochRetentionPolicyId> {
+            None
+        }
+        fn max_participants(&self) -> u32 {
+            10
+        }
+        fn ttl_epochs(&self) -> u64 {
+            100
+        }
+        fn governance_model(&self) -> GovernanceModelId {
+            GovernanceModelId::DAO
+        }
+    }
+
+    #[test]
+    fn mission_params_from_descriptor_refuses_missing_retention_policy() {
+        assert_eq!(
+            MissionParams::from_descriptor(&PolylessDescriptor),
+            Err(MissionConfigError::MissingRetentionPolicy)
+        );
     }
 
     #[test]

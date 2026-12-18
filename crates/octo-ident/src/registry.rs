@@ -68,7 +68,7 @@ use crate::chain_config::ChainConfigStore;
 use crate::derived_identity::{
     document_write_context, document_write_purpose, resolve_actor, IdentityError, IdentityProof,
 };
-use crate::did_forms::canonical_did_from_key;
+use crate::did_forms::{canonical_did_from_key, identity_dids_equal, parse_identity_did};
 use crate::operational_key::OperationalPurpose;
 use crate::retention::{
     selection_policy_id, selection_scope, validate_high_water, BindingRegime, EpochAdmission,
@@ -76,10 +76,17 @@ use crate::retention::{
     EpochRetentionPolicyRegistry, EpochRetentionPolicySnapshot, RetentionHighWater,
     RetentionMarkRecord, RetentionSelection, RetentionSelectionError,
 };
+use crate::retention_record::{
+    anchor_signature_preimage, verify_presented_ledger, verify_retention_anchor,
+    verify_retention_ledger, AnchorWitness, ConsistencyProof, PublishedRetentionAnchor,
+    RetentionAnchor, RetentionAnchorStore, RetentionLedger, RetentionRecordError,
+};
 use crate::rich_document::{
     CapabilityDelegation, ControllerReference, ServiceEndpoint, VerificationMethod,
     MAX_PUBLIC_KEY_LEN, MAX_VERIFICATION_METHODS,
 };
+use crate::signature_algorithm::SignatureAlgorithm;
+use crate::{CanonicalCodec, DidCodec};
 
 /// DID document — the canonical storage record for a registered DID.
 ///
@@ -289,6 +296,11 @@ pub enum DidRegistryError {
     #[error("chain epoch unavailable: {0}")]
     EpochUnavailable(String),
 
+    /// A retention ledger or anchor operation was refused (RFC-0985 §C7;
+    /// missions 0985-retention-ledger-storage, 0985-the-retention-anchor).
+    #[error("retention ledger refused: {0}")]
+    RetentionLedger(RetentionRecordError),
+
     /// Underlying storage failure (e.g. Stoolap error).
     #[error("storage error: {0}")]
     Storage(String),
@@ -472,6 +484,43 @@ pub struct NoRetainedEpochs;
 impl RetainedEpochsSource for NoRetainedEpochs {
     fn retained_epochs(&self, _canonical_hash: &[u8; 32]) -> Result<Vec<u64>, DidRegistryError> {
         Ok(Vec::new())
+    }
+}
+
+/// A [`RetainedEpochsSource`] reading a persistent [`RetentionLedger`]
+/// (RFC-0984 §R2; RFC-0985 §C7; mission 0985-retention-ledger-storage).
+///
+/// Returns the presented ledger's epochs in ascending order. Installed on a
+/// registry through its `with_ledger` builder; a default construction keeps
+/// [`NoRetainedEpochs`] and never fabricates retained epochs.
+pub struct LedgerRetainedEpochs {
+    ledger: Arc<dyn RetentionLedger>,
+}
+
+impl LedgerRetainedEpochs {
+    /// Wrap `ledger` as a retained-epochs provider.
+    #[must_use]
+    pub fn new(ledger: Arc<dyn RetentionLedger>) -> Self {
+        Self { ledger }
+    }
+
+    /// The ledger this provider reads.
+    #[must_use]
+    pub fn ledger(&self) -> &Arc<dyn RetentionLedger> {
+        &self.ledger
+    }
+}
+
+impl RetainedEpochsSource for LedgerRetainedEpochs {
+    fn retained_epochs(&self, canonical_hash: &[u8; 32]) -> Result<Vec<u64>, DidRegistryError> {
+        let mut epochs: Vec<u64> = self
+            .ledger
+            .signed_records(canonical_hash)?
+            .into_iter()
+            .map(|signed| signed.record.epoch)
+            .collect();
+        epochs.sort_unstable();
+        Ok(epochs)
     }
 }
 
@@ -799,6 +848,287 @@ impl RetentionBoundary {
                 mark,
             })),
         }
+    }
+}
+
+/// The witness a chain's retention anchors are signed under: the chain's
+/// governance authority fixed at genesis (RFC-0985 §C7.1.1; mission
+/// 0985-the-retention-anchor).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RetentionAnchorWitnessKey {
+    /// The authority's DID in canonical form.
+    pub witness_did: String,
+    /// The authority's root public key, read from its DID document.
+    pub public_key: [u8; 32],
+}
+
+/// Resolve a chain's anchor witness from agreed state.
+///
+/// The witness set is the chain's governance authority fixed at genesis:
+/// `ChainGenesis::amendment_authority.authority_did` (RFC-0985 §C1). Its public
+/// key is the `public_key` of that identity's DID document in `registry` —
+/// never a key the ledger holder supplies. The authority MUST NOT be the
+/// identity whose ledger is anchored.
+///
+/// # Errors
+/// - [`DidRegistryError::ChainConfig`] with `UnconfiguredChain` when the chain
+///   has no bound genesis.
+/// - [`DidRegistryError::RetentionLedger`] with
+///   [`RetentionRecordError::WitnessIsLedgerHolder`] when the governance
+///   authority is the ledger holder.
+/// - [`DidRegistryError::UnknownDid`] when the authority's DID document does
+///   not resolve.
+/// - [`DidRegistryError::Storage`] when the authority DID cannot be parsed.
+pub fn resolve_anchor_witness<R: DidRegistry + ?Sized>(
+    registry: &R,
+    chain_config: &ChainConfigStore,
+    chain_id: &ChainId,
+    anchored_identity: &str,
+) -> Result<RetentionAnchorWitnessKey, DidRegistryError> {
+    let genesis = chain_config.genesis(chain_id).ok_or_else(|| {
+        DidRegistryError::ChainConfig(ChainConfigError::UnconfiguredChain {
+            chain: chain_id.clone(),
+        })
+    })?;
+    let authority_did = genesis.amendment_authority.authority_did;
+    if identity_dids_equal(&authority_did, anchored_identity) {
+        return Err(DidRegistryError::RetentionLedger(
+            RetentionRecordError::WitnessIsLedgerHolder {
+                identity: anchored_identity.to_string(),
+            },
+        ));
+    }
+    let wire = parse_identity_did(&authority_did).map_err(|_| {
+        DidRegistryError::Storage(format!(
+            "anchor witness DID is not an identity DID: {authority_did}"
+        ))
+    })?;
+    let raw = CanonicalCodec::wire_to_raw(&wire).map_err(|_| {
+        DidRegistryError::Storage(format!(
+            "anchor witness DID did not decode: {authority_did}"
+        ))
+    })?;
+    let doc = registry
+        .resolve(&raw.hash)?
+        .ok_or(DidRegistryError::UnknownDid)?;
+    let canonical = CanonicalCodec::raw_to_wire(&raw).map_err(|_| {
+        DidRegistryError::Storage("anchor witness DID re-encode failed".to_string())
+    })?;
+    Ok(RetentionAnchorWitnessKey {
+        witness_did: canonical.as_str().to_owned(),
+        public_key: doc.public_key,
+    })
+}
+
+/// Produce, verify and persist a witness-signed [`RetentionAnchor`] over an
+/// identity's full written prefix (RFC-0985 §C7.1.1; mission
+/// 0985-the-retention-anchor).
+///
+/// **Witness set.** The witness is the chain's governance authority resolved
+/// from agreed state by [`resolve_anchor_witness`]; a supplied witness whose
+/// DID is not that authority is refused, and the authority may not be the
+/// identity whose ledger is anchored.
+///
+/// **Publication cadence.** An anchor may be published at most once per
+/// identity per chain epoch, and its head epoch MUST NOT exceed the current
+/// epoch. The anchor is computed over the full written prefix, so policy
+/// pruning never changes its five signed fields.
+///
+/// # Errors
+/// The refusals of [`resolve_anchor_witness`], the ledger sequence refusals
+/// from [`verify_retention_ledger`], and
+/// [`RetentionRecordError::AnchorHeadAheadOfCurrentEpoch`],
+/// [`RetentionRecordError::AnchorAlreadyPublishedAtEpoch`],
+/// [`RetentionRecordError::WitnessAuthorityMismatch`] or
+/// [`RetentionRecordError::WitnessSignatureInvalid`] through
+/// [`DidRegistryError::RetentionLedger`]; [`DidRegistryError::UnknownDid`] or
+/// [`DidRegistryError::HashMismatch`] when the identity does not resolve.
+#[allow(clippy::too_many_arguments)]
+pub fn publish_anchor_over_ledger<L, A, R>(
+    ledger: &L,
+    anchor_store: &A,
+    registry: &R,
+    chain_config: &ChainConfigStore,
+    chain_id: &ChainId,
+    canonical_hash: &[u8; 32],
+    witness: &dyn AnchorWitness,
+    current_epoch: u64,
+    algorithm: &dyn SignatureAlgorithm,
+) -> Result<RetentionAnchor, DidRegistryError>
+where
+    L: RetentionLedger + ?Sized,
+    A: RetentionAnchorStore + ?Sized,
+    R: DidRegistry + ?Sized,
+{
+    let doc = registry
+        .resolve(canonical_hash)?
+        .ok_or(DidRegistryError::UnknownDid)?;
+    if canonical_hash_for_key(&doc.public_key) != *canonical_hash {
+        return Err(DidRegistryError::HashMismatch);
+    }
+    let prefix_signed = ledger.full_prefix_records(canonical_hash)?;
+    let mut prefix = Vec::with_capacity(prefix_signed.len());
+    for signed in &prefix_signed {
+        prefix.push(signed.record.clone());
+    }
+    let identity = prefix.first().map(|record| record.identity.clone()).ok_or(
+        DidRegistryError::RetentionLedger(RetentionRecordError::EmptyLedger),
+    )?;
+    verify_retention_ledger(&prefix_signed, &doc.public_key, algorithm)
+        .map_err(DidRegistryError::RetentionLedger)?;
+    let witness_key = resolve_anchor_witness(registry, chain_config, chain_id, &identity)?;
+    if !identity_dids_equal(witness.witness_did(), &witness_key.witness_did) {
+        return Err(DidRegistryError::RetentionLedger(
+            RetentionRecordError::WitnessAuthorityMismatch {
+                expected: witness_key.witness_did,
+                found: witness.witness_did().to_string(),
+            },
+        ));
+    }
+    let mut anchor = crate::retention_record::unsigned_retention_anchor(&identity, &prefix)
+        .map_err(DidRegistryError::RetentionLedger)?;
+    if anchor.head_epoch > current_epoch {
+        return Err(DidRegistryError::RetentionLedger(
+            RetentionRecordError::AnchorHeadAheadOfCurrentEpoch {
+                head_epoch: anchor.head_epoch,
+                current_epoch,
+            },
+        ));
+    }
+    if let Some(latest) = anchor_store.latest_anchor(canonical_hash)? {
+        if latest.published_at_epoch == current_epoch {
+            return Err(DidRegistryError::RetentionLedger(
+                RetentionRecordError::AnchorAlreadyPublishedAtEpoch {
+                    epoch: current_epoch,
+                },
+            ));
+        }
+    }
+    let preimage = anchor_signature_preimage(&anchor);
+    anchor.witness_signature = witness.sign_anchor(&preimage);
+    verify_retention_anchor(&anchor, &witness_key.public_key, algorithm)
+        .map_err(DidRegistryError::RetentionLedger)?;
+    anchor_store.publish_anchor(canonical_hash, &anchor, current_epoch)?;
+    Ok(anchor)
+}
+
+/// Verify the presented ledger for `canonical_hash` against `anchor` (RFC-0985
+/// §C7.1.1; mission 0985-the-retention-anchor).
+///
+/// Resolves the ledger holder's root key and the chain's governance authority
+/// key from agreed state, then applies [`verify_presented_ledger`]'s three
+/// rules — the witness signature is checked first.
+///
+/// # Errors
+/// The refusals of [`resolve_anchor_witness`] and of
+/// [`verify_presented_ledger`], surfaced through
+/// [`DidRegistryError::RetentionLedger`]; [`DidRegistryError::UnknownDid`]
+/// when the identity does not resolve.
+#[allow(clippy::too_many_arguments)]
+pub fn verify_ledger_against_anchor<L, R>(
+    ledger: &L,
+    registry: &R,
+    chain_config: &ChainConfigStore,
+    chain_id: &ChainId,
+    canonical_hash: &[u8; 32],
+    anchor: &RetentionAnchor,
+    inclusion_proof: Option<&ConsistencyProof>,
+    root_algorithm: &dyn SignatureAlgorithm,
+    witness_algorithm: &dyn SignatureAlgorithm,
+) -> Result<(), DidRegistryError>
+where
+    L: RetentionLedger + ?Sized,
+    R: DidRegistry + ?Sized,
+{
+    let presented = ledger.signed_records(canonical_hash)?;
+    let doc = registry
+        .resolve(canonical_hash)?
+        .ok_or(DidRegistryError::UnknownDid)?;
+    let witness_key = resolve_anchor_witness(registry, chain_config, chain_id, &anchor.identity)?;
+    verify_presented_ledger(
+        anchor,
+        &presented,
+        inclusion_proof,
+        &doc.public_key,
+        root_algorithm,
+        &witness_key.public_key,
+        witness_algorithm,
+    )
+    .map_err(DidRegistryError::RetentionLedger)
+}
+
+/// The anchor surface every ledger-backed registry exposes (RFC-0985 §C7.1.1;
+/// mission 0985-the-retention-anchor).
+///
+/// A registry implementing this trait is its own ledger, anchor store and DID
+/// registry, so the presented-ledger read path verifies against the same
+/// stored state the ledger and anchors live in.
+pub trait RetentionAnchorSurface: DidRegistry + RetentionLedger + RetentionAnchorStore {
+    /// The retention boundary holding this registry's chain configuration.
+    fn retention_boundary(&self) -> &Arc<RetentionBoundary>;
+
+    /// Publish a witness-signed anchor over `canonical_hash`'s full written
+    /// prefix (see [`publish_anchor_over_ledger`]).
+    ///
+    /// # Errors
+    /// The refusals of [`publish_anchor_over_ledger`].
+    fn publish_retention_anchor(
+        &self,
+        chain_id: &ChainId,
+        canonical_hash: &[u8; 32],
+        witness: &dyn AnchorWitness,
+        current_epoch: u64,
+        algorithm: &dyn SignatureAlgorithm,
+    ) -> Result<RetentionAnchor, DidRegistryError> {
+        publish_anchor_over_ledger(
+            self,
+            self,
+            self,
+            self.retention_boundary().chain_config(),
+            chain_id,
+            canonical_hash,
+            witness,
+            current_epoch,
+            algorithm,
+        )
+    }
+
+    /// The latest published anchor for `canonical_hash`.
+    ///
+    /// # Errors
+    /// [`DidRegistryError::Storage`] on a storage failure.
+    fn latest_retention_anchor(
+        &self,
+        canonical_hash: &[u8; 32],
+    ) -> Result<Option<PublishedRetentionAnchor>, DidRegistryError> {
+        self.latest_anchor(canonical_hash)
+    }
+
+    /// Verify the presented ledger for `canonical_hash` against `anchor` (see
+    /// [`verify_ledger_against_anchor`]).
+    ///
+    /// # Errors
+    /// The refusals of [`verify_ledger_against_anchor`].
+    fn verify_presented_ledger_against_anchor(
+        &self,
+        chain_id: &ChainId,
+        canonical_hash: &[u8; 32],
+        anchor: &RetentionAnchor,
+        inclusion_proof: Option<&ConsistencyProof>,
+        root_algorithm: &dyn SignatureAlgorithm,
+        witness_algorithm: &dyn SignatureAlgorithm,
+    ) -> Result<(), DidRegistryError> {
+        verify_ledger_against_anchor(
+            self,
+            self,
+            self.retention_boundary().chain_config(),
+            chain_id,
+            canonical_hash,
+            anchor,
+            inclusion_proof,
+            root_algorithm,
+            witness_algorithm,
+        )
     }
 }
 

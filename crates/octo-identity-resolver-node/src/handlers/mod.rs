@@ -286,6 +286,9 @@ impl From<DidRegistryError> for IdentityResolveError {
             DidRegistryError::Retention(error) => IdentityResolveError::AuthorizationFailed(
                 format!("registry retention policy refused: {error}"),
             ),
+            DidRegistryError::RetentionLedger(error) => IdentityResolveError::AuthorizationFailed(
+                format!("registry retention ledger refused: {error}"),
+            ),
             DidRegistryError::EpochUnavailable(reason) => {
                 IdentityResolveError::AuthorizationFailed(format!(
                     "registry chain epoch unavailable: {reason}"

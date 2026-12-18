@@ -167,7 +167,23 @@ mod tests {
     use crate::mon::mission_id::MissionId;
 
     fn test_mission_id() -> MissionId {
-        MissionId::new(1, &[1u8; 32], 100, &[2u8; 32], 1)
+        MissionId::new(
+            1,
+            &[1u8; 32],
+            100,
+            &[2u8; 32],
+            1,
+            &octo_ident::MissionDescriptorSettings::new(
+                0x0001,
+                0x0002,
+                0x0001,
+                10,
+                2,
+                100,
+                0,
+                octo_ident::EpochRetentionPolicyId::DOCUMENT_HIGH_WATER,
+            ),
+        )
     }
 
     #[test]

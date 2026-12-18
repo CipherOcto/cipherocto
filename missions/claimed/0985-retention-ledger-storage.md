@@ -18,11 +18,22 @@ metadata:
 
 ## Status
 
-Claimed 2026-12-17 by @mmacedoeu. RFC-0984 §Future Work names the ledger substrate and RFC-0985 Q3 leaves
+Claimed 2026-12-17 by @mmacedoeu. Implemented 2026-12-18.
+
+RFC-0984 §Future Work names the ledger substrate and RFC-0985 Q3 leaves
 the ledger's location to the deployment. This mission is the deployment
 substrate for the record shape, chaining and proofs RFC-0985 §C7 already
 specifies; it does not invent a second record shape or a second verification
 construction.
+
+Implementation: the ledger lives beside the DID rows in the same Stoolap
+database (migration `v025__create_did_retention_ledger.sql`, table
+`did_retention_ledger`) and has the in-memory counterpart
+`InMemoryRetentionLedger`. `RetentionLedger` is the storage-neutral contract;
+`verify_append_record` reuses `verify_signed_epoch_record`, `expected_previous`
+and `RetentionRecordError`; `LedgerRetainedEpochs` is the storage-backed
+`RetainedEpochsSource` installed by `with_ledger()` on both registries. A
+default construction keeps `NoRetainedEpochs`.
 
 ## RFC
 
@@ -44,14 +55,14 @@ RFC-0984 (Networking): The Epoch Retention Policy Seam — §R2 and §Determinis
 
 ## What exists, measured
 
-| Fact                                                                                   | Where                                       | State                                     |
-| -------------------------------------------------------------------------------------- | ------------------------------------------- | ----------------------------------------- |
-| `EpochRetentionRecord`, `SignedEpochRecord`, `ConsistencyProof` and their DCS encoders | `crates/octo-ident/src/retention_record.rs` | present                                   |
-| `genesis_previous`, `record_link`, `expected_previous`, `append_epoch_record`          | `crates/octo-ident/src/retention_record.rs` | present; pure functions, nothing persists |
-| `verify_signed_epoch_record`, `verify_retention_ledger`, `verify_consistency_proof`    | `crates/octo-ident/src/retention_record.rs` | present; pure verification                |
-| `RetainedEpochsSource` and the `NoRetainedEpochs` default                              | `crates/octo-ident/src/registry.rs`         | present; default returns no records       |
-| Persistent storage of a ledger, its append path and its read path                      | none                                        | absent                                    |
-| `APPEND_ONLY_LEDGER` seeing a default deployment's retained epochs                     | none                                        | sees an empty slice today                 |
+| Fact                                                                                   | Where                                                                                              | State                                       |
+| -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `EpochRetentionRecord`, `SignedEpochRecord`, `ConsistencyProof` and their DCS encoders | `crates/octo-ident/src/retention_record.rs`                                                        | present                                     |
+| `genesis_previous`, `record_link`, `expected_previous`, `append_epoch_record`          | `crates/octo-ident/src/retention_record.rs`                                                        | present; pure functions, nothing persists   |
+| `verify_signed_epoch_record`, `verify_retention_ledger`, `verify_consistency_proof`    | `crates/octo-ident/src/retention_record.rs`                                                        | present; pure verification                  |
+| `RetainedEpochsSource` and the `NoRetainedEpochs` default                              | `crates/octo-ident/src/registry.rs`                                                                | present; default returns no records         |
+| Persistent storage of a ledger, its append path and its read path                      | `crates/octo-ident-storage/src/did_registry.rs`, `crates/octo-ident/src/in_memory_did_registry.rs` | present; migration v025                     |
+| `APPEND_ONLY_LEDGER` seeing a default deployment's retained epochs                     | `LedgerRetainedEpochs` installed by `with_ledger()`                                                | present when installed; default stays empty |
 
 ## Target
 
@@ -79,24 +90,50 @@ Add the persistent ledger substrate and wire it into the write boundary:
 
 ## Acceptance Criteria
 
-- [ ] Ledger storage is persisted with a migration if Stoolap-backed, and reads
+- [x] Ledger storage is persisted with a migration if Stoolap-backed, and reads
       back the record's `identity`, `epoch`, `previous` and `body` unchanged.
-- [ ] An authoring helper computes a new record's `previous` from the greatest
+      Migration `v025__create_did_retention_ledger.sql`; exercised by
+      `crates/octo-ident-storage/tests/retention_ledger.rs`
+      (`ledger_and_anchor_persist_across_restart`) and
+      `InMemoryRetentionLedger` round-trip in
+      `crates/octo-ident/src/in_memory_did_registry.rs`.
+- [x] An authoring helper computes a new record's `previous` from the greatest
       retained epoch strictly lower than its own, or `genesis_previous` when
       none exists; non-contiguous epochs link correctly rather than to epoch
-      minus one.
-- [ ] Appending verifies the signature before linkage and refuses a forged
+      minus one. `append_epoch_record` over `expected_previous`, exercised by
+      `ledger_round_trip_links_non_contiguous_epochs_and_proves_inclusion`
+      (epochs 2, 9, 20).
+- [x] Appending verifies the signature before linkage and refuses a forged
       signature, a malformed payload, a reserved epoch, a non-ascending epoch, a
       broken `previous` link and a rewrite of an earlier record.
-- [ ] `RetainedEpochsSource` over the storage returns the persisted epochs and
+      `verify_append_record` checks the signature first; each refusal is
+      asserted in `append_refuses_bad_signature_reserved_epoch_order_link_rewrite_and_hash`
+      (forged signature, tampered body, reserved epoch 0, lower epoch 3, broken
+      link, duplicate epoch 5 rewrite, wrong root key) and nothing refused is
+      persisted.
+- [x] `RetainedEpochsSource` over the storage returns the persisted epochs and
       feeds `APPEND_ONLY_LEDGER`'s admission so a reused retained epoch is
       refused and an unretained eviction is refused as RFC-0984 §R2 defines.
-- [ ] `resolve_in_chain` and the retention boundary's constructed `store`
+      `LedgerRetainedEpochs` reads the stored presented ledger;
+      `ledger_backed_source_feeds_append_only_ledger_admission` asserts a reuse
+      of retained epoch 9 is refused (`EpochReused { epoch: 9 }`), eviction of
+      unretained epoch 4 is refused (`EpochEvicted { epoch: 4 }`), and a default
+      construction without a ledger source fabricates no retained epochs.
+- [x] `resolve_in_chain` and the retention boundary's constructed `store`
       read the same ledger; no per-node ledger state is kept outside storage.
-- [ ] Tests cover append, read, refusal cases, non-contiguous linking,
+      Both registries own one ledger `Arc`: `with_ledger()` installs
+      `LedgerRetainedEpochs` over that same `Arc`, and
+      `ledger_builder_shares_storage_across_rebuilt_registries` shows a rebuilt
+      registry sees the same storage while a fresh construction holds none.
+- [x] Tests cover append, read, refusal cases, non-contiguous linking,
       inclusion proofs over the stored records, and rebuilding after restart.
-- [ ] The ledger substrate does not create a second record encoding or a second
+      `crates/octo-ident/tests/tv_0985_retention_record.rs` and the test modules
+      in `in_memory_did_registry.rs` and `crates/octo-ident-storage/tests/retention_ledger.rs`.
+- [x] The ledger substrate does not create a second record encoding or a second
       link/leaf construction; the RFC-0985 constants and field ids are reused.
+      `verify_append_record` and the storage code call the existing
+      `verify_signed_epoch_record`, `expected_previous`, `record_link`,
+      `epoch_record_signature_preimage` and `encode_epoch_retention_record_dcs`.
 
 ## Key Files to Modify
 

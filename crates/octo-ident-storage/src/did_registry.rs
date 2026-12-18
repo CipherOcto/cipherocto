@@ -56,10 +56,13 @@ use std::sync::Arc;
 
 use octo_ident::DidDocument;
 use octo_ident::{
-    AlgorithmId, CapabilityDelegation, ChainConfigStore, ChainId, ControllerReference,
-    CustodyPosture, EpochRetentionPolicyRegistry, RetainedEpochsSource, RetentionBoundary,
-    RetentionHighWater, RetentionMarkRecord, RetentionSelection, ServiceEndpoint,
-    VerificationMethod, VerificationMethodId,
+    verify_append_record, AlgorithmId, CapabilityDelegation, ChainConfigStore, ChainId,
+    ControllerReference, CustodyPosture, EpochRetentionPolicyRegistry, EpochRetentionRecord,
+    LedgerRetainedEpochs, PublishedRetentionAnchor, RetainedEpochsSource, RetentionAnchor,
+    RetentionAnchorStore, RetentionAnchorSurface, RetentionBoundary, RetentionHighWater,
+    RetentionLedger, RetentionMarkRecord, RetentionRecordError, RetentionSelection,
+    ServiceEndpoint, SignatureAlgorithm, SignedEpochRecord, VerificationMethod,
+    VerificationMethodId,
 };
 use uuid::Uuid;
 
@@ -235,11 +238,279 @@ pub enum DidRegistryStorageError {
     Storage(String),
 }
 
+/// Stoolap-backed persistence for an identity's retention ledger and published
+/// anchors (RFC-0985 §C7; missions 0985-retention-ledger-storage and
+/// 0985-the-retention-anchor).
+///
+/// Holds the same `Database` handle as [`StoolapDidRegistry`], so the ledger,
+/// the anchors and the DID rows live in one store and survive a restart.
+#[derive(Clone)]
+pub struct StoolapRetentionLedger {
+    db: Arc<octo_storage_core::Database>,
+}
+
+impl std::fmt::Debug for StoolapRetentionLedger {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StoolapRetentionLedger")
+            .finish_non_exhaustive()
+    }
+}
+
+impl StoolapRetentionLedger {
+    /// Wrap an open database carrying the v025/v026 schema.
+    #[must_use]
+    pub fn new(db: Arc<octo_storage_core::Database>) -> Self {
+        Self { db }
+    }
+
+    fn decode_ledger_row(
+        row: &octo_storage_core::stoolap::ResultRow,
+    ) -> Result<SignedEpochRecord, octo_ident::DidRegistryError> {
+        let epoch_i: i64 = row.get(1).unwrap_or(0);
+        let epoch = u64::try_from(epoch_i).unwrap_or(0);
+        let identity_bytes: Vec<u8> = row.get(2).unwrap_or_default();
+        let identity = String::from_utf8(identity_bytes).map_err(|e| {
+            octo_ident::DidRegistryError::Storage(format!("retention ledger identity utf8: {e}"))
+        })?;
+        let previous_bytes: Vec<u8> = row.get(3).unwrap_or_default();
+        if previous_bytes.len() != 32 {
+            return Err(octo_ident::DidRegistryError::Storage(format!(
+                "retention ledger previous column length {} != 32",
+                previous_bytes.len()
+            )));
+        }
+        let mut previous = [0u8; 32];
+        previous.copy_from_slice(&previous_bytes);
+        let body: Vec<u8> = row.get(4).unwrap_or_default();
+        let signature: Vec<u8> = row.get(5).unwrap_or_default();
+        Ok(SignedEpochRecord {
+            record: EpochRetentionRecord {
+                identity,
+                epoch,
+                previous,
+                body,
+            },
+            signature,
+        })
+    }
+
+    fn query_records(
+        &self,
+        canonical_hash: &[u8; 32],
+        only_presented: bool,
+    ) -> Result<Vec<SignedEpochRecord>, octo_ident::DidRegistryError> {
+        let sql = if only_presented {
+            "SELECT canonical_hash, epoch, identity, previous, body, signature \
+             FROM did_retention_ledger \
+             WHERE canonical_hash = ? AND pruned = 0 ORDER BY epoch ASC"
+        } else {
+            "SELECT canonical_hash, epoch, identity, previous, body, signature \
+             FROM did_retention_ledger \
+             WHERE canonical_hash = ? ORDER BY epoch ASC"
+        };
+        let rows = self.db.query(sql, (canonical_hash.to_vec(),));
+        let iter = rows.map_err(|e| {
+            octo_ident::DidRegistryError::Storage(format!("retention ledger query: {e}"))
+        })?;
+        let mut records = Vec::new();
+        for row_result in iter {
+            let row = row_result.map_err(|e| {
+                octo_ident::DidRegistryError::Storage(format!("retention ledger iter: {e}"))
+            })?;
+            records.push(Self::decode_ledger_row(&row)?);
+        }
+        Ok(records)
+    }
+}
+
+impl RetentionLedger for StoolapRetentionLedger {
+    fn append_signed_record(
+        &self,
+        canonical_hash: &[u8; 32],
+        signed: &SignedEpochRecord,
+        root_public_key: &[u8; 32],
+        algorithm: &dyn SignatureAlgorithm,
+    ) -> Result<(), octo_ident::DidRegistryError> {
+        if octo_ident::registry::canonical_hash_for_key(root_public_key) != *canonical_hash
+            && root_public_key != canonical_hash
+        {
+            return Err(octo_ident::DidRegistryError::HashMismatch);
+        }
+        let prefix = self.query_records(canonical_hash, false)?;
+        let existing: Vec<EpochRetentionRecord> =
+            prefix.into_iter().map(|row| row.record).collect();
+        let identity = signed.record.identity.clone();
+        verify_append_record(&existing, signed, &identity, root_public_key, algorithm)
+            .map_err(octo_ident::DidRegistryError::RetentionLedger)?;
+        let epoch = i64::try_from(signed.record.epoch).unwrap_or(i64::MAX);
+        self.db
+            .execute(
+                "INSERT INTO did_retention_ledger \
+                 (canonical_hash, epoch, identity, previous, body, signature, pruned) \
+                 VALUES (?, ?, ?, ?, ?, ?, 0)",
+                (
+                    canonical_hash.to_vec(),
+                    epoch,
+                    signed.record.identity.as_bytes().to_vec(),
+                    signed.record.previous.to_vec(),
+                    signed.record.body.clone(),
+                    signed.signature.clone(),
+                ),
+            )
+            .map_err(|e| {
+                octo_ident::DidRegistryError::Storage(format!("retention ledger insert: {e}"))
+            })?;
+        Ok(())
+    }
+
+    fn signed_records(
+        &self,
+        canonical_hash: &[u8; 32],
+    ) -> Result<Vec<SignedEpochRecord>, octo_ident::DidRegistryError> {
+        self.query_records(canonical_hash, true)
+    }
+
+    fn full_prefix_records(
+        &self,
+        canonical_hash: &[u8; 32],
+    ) -> Result<Vec<SignedEpochRecord>, octo_ident::DidRegistryError> {
+        self.query_records(canonical_hash, false)
+    }
+
+    fn prune_before(
+        &self,
+        canonical_hash: &[u8; 32],
+        cutoff: u64,
+    ) -> Result<(), octo_ident::DidRegistryError> {
+        let cutoff_i = i64::try_from(cutoff).unwrap_or(i64::MAX);
+        self.db
+            .execute(
+                "UPDATE did_retention_ledger SET pruned = 1 \
+                 WHERE canonical_hash = ? AND epoch < ?",
+                (canonical_hash.to_vec(), cutoff_i),
+            )
+            .map_err(|e| {
+                octo_ident::DidRegistryError::Storage(format!("retention ledger prune: {e}"))
+            })?;
+        Ok(())
+    }
+}
+
+impl RetentionAnchorStore for StoolapRetentionLedger {
+    fn publish_anchor(
+        &self,
+        canonical_hash: &[u8; 32],
+        anchor: &RetentionAnchor,
+        published_at_epoch: u64,
+    ) -> Result<(), octo_ident::DidRegistryError> {
+        let published_i = i64::try_from(published_at_epoch).unwrap_or(i64::MAX);
+        let existing = self.db.query(
+            "SELECT published_at_epoch FROM did_retention_anchors \
+             WHERE canonical_hash = ? AND published_at_epoch = ? LIMIT 1",
+            (canonical_hash.to_vec(), published_i),
+        );
+        let mut iter = existing.map_err(|e| {
+            octo_ident::DidRegistryError::Storage(format!("retention anchor query: {e}"))
+        })?;
+        if let Some(row_result) = iter.next() {
+            row_result.map_err(|e| {
+                octo_ident::DidRegistryError::Storage(format!("retention anchor iter: {e}"))
+            })?;
+            return Err(octo_ident::DidRegistryError::RetentionLedger(
+                RetentionRecordError::AnchorAlreadyPublishedAtEpoch {
+                    epoch: published_at_epoch,
+                },
+            ));
+        }
+        self.db
+            .execute(
+                "INSERT INTO did_retention_anchors \
+                 (canonical_hash, identity, head_epoch, head_record_hash, record_count, \
+                  root, witness_signature, published_at_epoch) \
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    canonical_hash.to_vec(),
+                    anchor.identity.as_bytes().to_vec(),
+                    i64::try_from(anchor.head_epoch).unwrap_or(i64::MAX),
+                    anchor.head_record_hash.to_vec(),
+                    i64::try_from(anchor.record_count).unwrap_or(i64::MAX),
+                    anchor.root.to_vec(),
+                    anchor.witness_signature.clone(),
+                    published_i,
+                ),
+            )
+            .map_err(|e| {
+                octo_ident::DidRegistryError::Storage(format!("retention anchor insert: {e}"))
+            })?;
+        Ok(())
+    }
+
+    fn latest_anchor(
+        &self,
+        canonical_hash: &[u8; 32],
+    ) -> Result<Option<PublishedRetentionAnchor>, octo_ident::DidRegistryError> {
+        let rows = self.db.query(
+            "SELECT identity, head_epoch, head_record_hash, record_count, root, \
+                    witness_signature, published_at_epoch \
+             FROM did_retention_anchors \
+             WHERE canonical_hash = ? ORDER BY published_at_epoch DESC",
+            (canonical_hash.to_vec(),),
+        );
+        let mut iter = rows.map_err(|e| {
+            octo_ident::DidRegistryError::Storage(format!("retention anchor query: {e}"))
+        })?;
+        let Some(row_result) = iter.next() else {
+            return Ok(None);
+        };
+        let row = row_result.map_err(|e| {
+            octo_ident::DidRegistryError::Storage(format!("retention anchor iter: {e}"))
+        })?;
+        let identity_bytes: Vec<u8> = row.get(0).unwrap_or_default();
+        let identity = String::from_utf8(identity_bytes).map_err(|e| {
+            octo_ident::DidRegistryError::Storage(format!("retention anchor identity utf8: {e}"))
+        })?;
+        let head_record_hash_bytes: Vec<u8> = row.get(2).unwrap_or_default();
+        if head_record_hash_bytes.len() != 32 {
+            return Err(octo_ident::DidRegistryError::Storage(format!(
+                "retention anchor head_record_hash length {} != 32",
+                head_record_hash_bytes.len()
+            )));
+        }
+        let mut head_record_hash = [0u8; 32];
+        head_record_hash.copy_from_slice(&head_record_hash_bytes);
+        let root_bytes: Vec<u8> = row.get(4).unwrap_or_default();
+        if root_bytes.len() != 32 {
+            return Err(octo_ident::DidRegistryError::Storage(format!(
+                "retention anchor root length {} != 32",
+                root_bytes.len()
+            )));
+        }
+        let mut root = [0u8; 32];
+        root.copy_from_slice(&root_bytes);
+        let head_epoch: i64 = row.get(1).unwrap_or(0);
+        let record_count: i64 = row.get(3).unwrap_or(0);
+        let witness_signature: Vec<u8> = row.get(5).unwrap_or_default();
+        let published_at_epoch: i64 = row.get(6).unwrap_or(0);
+        Ok(Some(PublishedRetentionAnchor {
+            anchor: RetentionAnchor {
+                identity,
+                head_epoch: u64::try_from(head_epoch).unwrap_or(0),
+                head_record_hash,
+                record_count: u64::try_from(record_count).unwrap_or(0),
+                root,
+                witness_signature,
+            },
+            published_at_epoch: u64::try_from(published_at_epoch).unwrap_or(0),
+        }))
+    }
+}
+
 /// Stoolap-backed DID registry (production).
 #[derive(Clone)]
 pub struct StoolapDidRegistry {
     db: Arc<octo_storage_core::Database>,
     boundary: Arc<RetentionBoundary>,
+    ledger: Arc<StoolapRetentionLedger>,
 }
 
 impl std::fmt::Debug for StoolapDidRegistry {
@@ -264,8 +535,10 @@ impl StoolapDidRegistry {
             .map_err(|e| DidRegistryStorageError::Storage(format!("open_in_memory: {e}")))?;
         migrations::apply_pending(&db)
             .map_err(|e| DidRegistryStorageError::Storage(format!("apply_pending: {e}")))?;
+        let db = Arc::new(db);
         Ok(Self {
-            db: Arc::new(db),
+            ledger: Arc::new(StoolapRetentionLedger::new(Arc::clone(&db))),
+            db,
             boundary: Self::default_boundary(),
         })
     }
@@ -280,8 +553,10 @@ impl StoolapDidRegistry {
             .map_err(|e| DidRegistryStorageError::Storage(format!("open({path}): {e}")))?;
         migrations::apply_pending(&db)
             .map_err(|e| DidRegistryStorageError::Storage(format!("apply_pending: {e}")))?;
+        let db = Arc::new(db);
         Ok(Self {
-            db: Arc::new(db),
+            ledger: Arc::new(StoolapRetentionLedger::new(Arc::clone(&db))),
+            db,
             boundary: Self::default_boundary(),
         })
     }
@@ -303,8 +578,10 @@ impl StoolapDidRegistry {
     /// legacy shape" expressible at all.
     #[must_use]
     pub fn from_database(db: octo_storage_core::Database) -> Self {
+        let db = Arc::new(db);
         Self {
-            db: Arc::new(db),
+            ledger: Arc::new(StoolapRetentionLedger::new(Arc::clone(&db))),
+            db,
             boundary: Self::default_boundary(),
         }
     }
@@ -326,6 +603,7 @@ impl StoolapDidRegistry {
         Self {
             db: Arc::clone(&self.db),
             boundary,
+            ledger: Arc::clone(&self.ledger),
         }
     }
 
@@ -363,6 +641,28 @@ impl StoolapDidRegistry {
     #[must_use]
     pub fn retention_boundary(&self) -> &Arc<RetentionBoundary> {
         &self.boundary
+    }
+
+    /// The persistent retention ledger and anchor store backing this registry
+    /// (RFC-0985 §C7; missions 0985-retention-ledger-storage and
+    /// 0985-the-retention-anchor).
+    #[must_use]
+    pub fn retention_ledger(&self) -> Arc<StoolapRetentionLedger> {
+        Arc::clone(&self.ledger)
+    }
+
+    /// Install the storage-backed retained-epochs provider over this registry's
+    /// persistent retention ledger (RFC-0984 §R2; RFC-0985 §C7; mission
+    /// 0985-retention-ledger-storage).
+    ///
+    /// A default construction keeps [`octo_ident::NoRetainedEpochs`] and
+    /// returns no retained epochs; nothing is fabricated.
+    #[must_use]
+    pub fn with_ledger(&self) -> Self {
+        let provider: Arc<dyn RetainedEpochsSource> = Arc::new(LedgerRetainedEpochs::new(
+            Arc::clone(&self.ledger) as Arc<dyn RetentionLedger>,
+        ));
+        self.with_retained_epochs(provider)
     }
 
     /// Read the marks persisted beside the document row for `(chain_id,
@@ -602,6 +902,66 @@ fn persist_retention_mark(
     )
     .map_err(|e| octo_ident::DidRegistryError::Storage(format!("retention mark insert: {e}")))?;
     Ok(())
+}
+
+impl RetentionLedger for StoolapDidRegistry {
+    fn append_signed_record(
+        &self,
+        canonical_hash: &[u8; 32],
+        signed: &SignedEpochRecord,
+        root_public_key: &[u8; 32],
+        algorithm: &dyn SignatureAlgorithm,
+    ) -> Result<(), octo_ident::DidRegistryError> {
+        self.ledger
+            .append_signed_record(canonical_hash, signed, root_public_key, algorithm)
+    }
+
+    fn signed_records(
+        &self,
+        canonical_hash: &[u8; 32],
+    ) -> Result<Vec<SignedEpochRecord>, octo_ident::DidRegistryError> {
+        self.ledger.signed_records(canonical_hash)
+    }
+
+    fn full_prefix_records(
+        &self,
+        canonical_hash: &[u8; 32],
+    ) -> Result<Vec<SignedEpochRecord>, octo_ident::DidRegistryError> {
+        self.ledger.full_prefix_records(canonical_hash)
+    }
+
+    fn prune_before(
+        &self,
+        canonical_hash: &[u8; 32],
+        cutoff: u64,
+    ) -> Result<(), octo_ident::DidRegistryError> {
+        self.ledger.prune_before(canonical_hash, cutoff)
+    }
+}
+
+impl RetentionAnchorStore for StoolapDidRegistry {
+    fn publish_anchor(
+        &self,
+        canonical_hash: &[u8; 32],
+        anchor: &RetentionAnchor,
+        published_at_epoch: u64,
+    ) -> Result<(), octo_ident::DidRegistryError> {
+        self.ledger
+            .publish_anchor(canonical_hash, anchor, published_at_epoch)
+    }
+
+    fn latest_anchor(
+        &self,
+        canonical_hash: &[u8; 32],
+    ) -> Result<Option<PublishedRetentionAnchor>, octo_ident::DidRegistryError> {
+        self.ledger.latest_anchor(canonical_hash)
+    }
+}
+
+impl RetentionAnchorSurface for StoolapDidRegistry {
+    fn retention_boundary(&self) -> &Arc<RetentionBoundary> {
+        StoolapDidRegistry::retention_boundary(self)
+    }
 }
 
 impl DidRegistry for StoolapDidRegistry {

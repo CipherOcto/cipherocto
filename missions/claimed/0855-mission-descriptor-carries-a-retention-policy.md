@@ -16,12 +16,15 @@ metadata:
 
 ## Status
 
-Claimed 2026-12-17 by @mmacedoeu. RFC-0985 §C6.3 names this mission and this path as the carrier of the
+Claimed 2026-12-17 by @mmacedoeu. Implemented 2026-12-18.
+
+RFC-0985 §C6.3 names this mission and this path as the carrier of the
 amendment to RFC-0855 that gives `MissionDescriptor` a retention policy field.
 Filing it is the maintainer's step and is done here; the amendment belongs in
 its own change with its own review, not inside another RFC's fix pass. The
 `mission_hash` amendment RFC-0985 §Future Work records is the same change, so
-this mission carries both §C6.3 and that Future Work bullet.
+this mission carries both §C6.3 and that Future Work bullet. RFC-0855 v1.3.0
+carries the amendment.
 
 ## RFC
 
@@ -41,13 +44,13 @@ RFC-0855 (Networking): Mission Overlay Networks — §2.1 `mission_hash` and §2
 
 ## What exists, measured
 
-| Fact                                                                                         | Where                                     | State                                     |
-| -------------------------------------------------------------------------------------------- | ----------------------------------------- | ----------------------------------------- |
-| `MissionParams` carries `retention_policy` and `validate_against` narrows against the bounds | `crates/octo-ident/src/chain.rs`          | present as a validation view              |
-| `MissionDescriptor` fields and canonical serialization order end at `flags`                  | `crates/octo-network/src/mon/topology.rs` | present; no retention field               |
-| `mission_hash = BLAKE3-256(creator_peer_id ‖ creation_epoch ‖ genesis_nonce)`                | `crates/octo-ident/src/mission.rs`        | present; does not cover descriptor fields |
-| `retention_policy` in the mission descriptor                                                 | none                                      | absent — the field this amendment adds    |
-| `MissionParams` reading its policy from the descriptor and refusing when absent              | none                                      | absent                                    |
+| Fact                                                                                         | Where                                     | State                                       |
+| -------------------------------------------------------------------------------------------- | ----------------------------------------- | ------------------------------------------- |
+| `MissionParams` carries `retention_policy` and `validate_against` narrows against the bounds | `crates/octo-ident/src/chain.rs`          | present as a validation view                |
+| `MissionDescriptor` fields and canonical serialization order end at `flags`                  | `crates/octo-network/src/mon/topology.rs` | amended; `retention_policy` follows `flags` |
+| `mission_hash = BLAKE3-256(creator_peer_id ‖ creation_epoch ‖ genesis_nonce)`                | `crates/octo-ident/src/mission.rs`        | widened; covers the descriptor settings     |
+| `retention_policy` in the mission descriptor                                                 | `crates/octo-network/src/mon/topology.rs` | present, appended after `flags`             |
+| `MissionParams` reading its policy from the descriptor and refusing when absent              | `crates/octo-ident/src/chain.rs`          | present (`from_descriptor`)                 |
 
 ## Target
 
@@ -83,22 +86,39 @@ Apply the RFC-0985 §C6.3 amendment as one change:
 
 ## Acceptance Criteria
 
-- [ ] RFC-0855 §2.2's canonical serialization order carries
+- [x] RFC-0855 §2.2's canonical serialization order carries
       `retention_policy: u16` appended after `flags`, with its byte encoding
-      pinned.
-- [ ] RFC-0855 §2.1's `mission_hash` preimage covers `retention_policy` and the
+      pinned. RFC-0855 v1.3.0 pins the order and the two-byte big-endian
+      `EpochRetentionPolicyId` inner value;
+      `test_descriptor_dcs_retention_policy_is_last_field` pins field id 12 and
+      the two-byte encoding after field 11.
+- [x] RFC-0855 §2.1's `mission_hash` preimage covers `retention_policy` and the
       descriptor fields that determine what the mission is (excluding
       `descriptor_version` and `mission_root`) in a stated byte order; a changed
       policy or changed setting with identical creator, epoch and nonce changes
-      the hash.
-- [ ] `MissionDescriptor` in `crates/octo-network/src/mon/topology.rs` carries
-      the field in the same position and serialization order.
-- [ ] `MissionParams.retention_policy` is read from the descriptor and mission
+      the hash. RFC-0855 v1.3.0 states the byte order;
+      `test_mission_id_retention_policy_changes_hash` and
+      `test_mission_id_each_covered_setting_changes_hash` assert change per
+      field, and `test_mission_id_hash_matches_hand_built_preimage` pins the
+      preimage bytes.
+- [x] `MissionDescriptor` in `crates/octo-network/src/mon/topology.rs` carries
+      the field in the same position and serialization order. The struct field
+      follows `flags`, `to_canonical_dcs_bytes` emits it as field id 12, and the
+      descriptor fixtures were updated for the clean break.
+- [x] `MissionParams.retention_policy` is read from the descriptor and mission
       creation is refused when the descriptor cannot supply it.
-- [ ] A behaviour test pins the append position, the two-byte encoding and the
+      `MissionParams::from_descriptor` reads the `MissionDescriptorFields`
+      trait and returns `MissionConfigError::MissingRetentionPolicy` when the
+      descriptor provides none; both are tested in
+      `crates/octo-ident/src/chain.rs`.
+- [x] A behaviour test pins the append position, the two-byte encoding and the
       hash derivation; existing descriptor and mission-id fixtures are updated
-      for the clean break.
-- [ ] No parallel descriptor or retention-only carrier is introduced.
+      for the clean break. The tests named above cover all three, and every
+      `MissionId::new` / `MissionId::derive_hash` call site was updated to pass
+      `MissionDescriptorSettings`.
+- [x] No parallel descriptor or retention-only carrier is introduced.
+      `MissionDescriptor` itself carries the field and `MissionParams` is the
+      descriptor's validation view.
 
 ## Key Files to Modify
 

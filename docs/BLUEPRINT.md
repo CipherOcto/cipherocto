@@ -81,9 +81,8 @@ constraint gets written down as absent.
 > **A claim this section once made, and why it was wrong.** An earlier version
 > asserted that a Draft cannot spawn the work that closes its own gap. That was
 > inferred from the mission rule `Missions REQUIRE an approved RFC`, and the tree
-> contradicted it twice over: `missions/open/0979-operational-key-derivation.md`
-> is an open mission whose RFC is a Draft, and 7 open missions name no RFC at
-> all. The inference was also beside the point — the action available was to
+> contradicted it twice over: `missions/claimed/0979-operational-key-derivation.md`
+> is a mission whose RFC is a Draft, and 7 open missions name no RFC at all. The inference was also beside the point — the action available was to
 > draft the missing RFC, which needs no lifecycle approval. A constraint that
 > sounds structural is worth checking against the tree before it is written down
 > as a rule, **and against the rest of the document that states it**. The rule

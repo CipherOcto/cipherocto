@@ -14,8 +14,8 @@ metadata:
 
 ## Status
 
-Open. The gate is built and the corpus's debt is baselined; the debt itself is
-not fixed.
+Claimed 2026-12-18 by @mmacedoeu. The gate is built and the corpus's debt is
+baselined; the debt itself is not fixed.
 
 ## The defect
 

@@ -14,7 +14,7 @@ metadata:
 
 ## Status
 
-Open
+Claimed 2026-12-18 by @mmacedoeu.
 
 ## RFC
 
@@ -75,7 +75,7 @@ on name and site so a new occurrence is not hidden by an old entry.
 
 ## Claimant
 
-Unclaimed
+@mmacedoeu (claimed 2026-12-18)
 
 ## Pull Request
 

@@ -17,8 +17,8 @@ metadata:
 
 ## Status
 
-Open. This mission was filed as an RFC-0858 amendment and **restated** when the
-survey showed RFC-0858 to be the wrong home. The derivation now has its own
+Claimed 2026-12-18 by @mmacedoeu. This mission was filed as an RFC-0858
+amendment and **restated** when the survey showed RFC-0858 to be the wrong home. The derivation now has its own
 draft, RFC-0979, and this mission carries the code and the vectors.
 
 **R5 is satisfiable, and it has been amended.** RFC-0979's R5 requires the

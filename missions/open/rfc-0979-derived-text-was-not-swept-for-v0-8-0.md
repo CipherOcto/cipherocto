@@ -31,7 +31,7 @@ Missions that must be completed before this one:
 
 ### 1. Q10's refusal is restated with its scope
 
-- [ ] `missions/open/0979-operational-key-derivation.md` no longer says a derived key is refused as `Unbound` by every dispatcher in the tree.
+- [ ] `missions/claimed/0979-operational-key-derivation.md` no longer says a derived key is refused as `Unbound` by every dispatcher in the tree.
 - [ ] It names both variants as RFC-0979's Q10 does: `SignerBinding::Unbound` when a registry is attached, `SenderSignerMismatch` when none is.
 - [ ] It states that every dispatcher in the tree is registry-less today, so the refusal actually returned is `SenderSignerMismatch`.
 - [ ] `crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs` carries the same correction in its module doc.
@@ -39,7 +39,7 @@ Missions that must be completed before this one:
 
 ### 2. The saturation framing is not restated as tree state
 
-- [ ] `missions/open/0979-operational-key-derivation.md` no longer titles a section "R3's home is the DID document" without the correction that the home has no writer.
+- [ ] `missions/claimed/0979-operational-key-derivation.md` no longer titles a section "R3's home is the DID document" without the correction that the home has no writer.
 - [ ] The phrase "two methods is the whole budget" is replaced by what RFC-0979's Q6 and R3 say. **Do not copy any earlier revision's wording** — R3's accounting has now been wrong in four consecutive revisions, and this criterion has prescribed two of the wrong versions. The current account is: the bound is 2; the root key is a separate field; the bound counts **every method the document holds**; a signing key must be published to be admitted **when a registry is attached**, while a non-signing key is never checked but may still occupy a slot; and — the distinction every earlier version missed — **the bound caps retention depth, not rotation count**. `register` rewrites `verification_methods` wholesale and never calls `validate_methods`, so `{current, most-recent-retired}` is a valid write on every rotation indefinitely and rotation is unbounded at the current bound. What the bound costs is the record of older retired epochs.
 
 ### 3. R2's second permitted use is stated completely
@@ -49,12 +49,12 @@ Missions that must be completed before this one:
 
 ### 4. The cfg(test) characterization is corrected
 
-- [ ] `missions/open/0979-operational-key-derivation.md` no longer says `with_key_registry` has "no caller outside `#[cfg(test)]`".
+- [ ] `missions/claimed/0979-operational-key-derivation.md` no longer says `with_key_registry` has "no caller outside `#[cfg(test)]`".
 - [ ] It states what is true: the two callers are this RFC's end-to-end test, which is an integration-test target carrying no `#[cfg(test)]`, and the dispatcher's own test module, which is under `#[cfg(test)]`.
 
 ### 5. The vectors pin seeds, not keys
 
-- [ ] `missions/open/0979-operational-key-derivation.md` Scope item 2 no longer demands vectors pinning the derived **key** for a fixed root key, epoch and purpose.
+- [ ] `missions/claimed/0979-operational-key-derivation.md` Scope item 2 no longer demands vectors pinning the derived **key** for a fixed root key, epoch and purpose.
 - [ ] It demands the derived **seed**, matching RFC-0979's R5 and §Test Vectors, so an implementer following the mission does not write key vectors and diverge from the RFC.
 
 ### 6. The vector's header drops the retention-depth distinction

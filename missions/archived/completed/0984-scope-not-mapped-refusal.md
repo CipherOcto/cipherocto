@@ -1,6 +1,6 @@
 ---
 name: 0984-scope-not-mapped-refusal
-description: "RFC-0985 §C10.4 requires a write naming a scope absent from the active scope-to-policy mapping to be refused, but RFC-0984's RetentionSelectionError enumeration allocates no variant for that absence. The implementation added RetentionSelectionError::ScopeNotMapped, which is fail-closed and correct in behaviour but is a type-surface addition to an Accepted RFC's enum. This mission is the RFC-0984 amendment that either allocates the variant or names the existing variant that covers the refusal; it is deferred until that amendment is accepted."
+description: "CLOSED — RFC-0984 v0.3.14 allocates RetentionSelectionError::ScopeNotMapped { scope } and §Error Handling carries the absent-scope row with the storage boundary as its enforcement point on every write. The implementation in crates/octo-ident/src/retention.rs and crates/octo-ident/src/registry.rs already matches the declared variant and no longer describes it as implementation-added. Original finding: RFC-0985 §C10.4 requires a write naming a scope absent from the active scope-to-policy mapping to be refused, but RFC-0984's RetentionSelectionError enumeration allocated no variant for that absence."
 metadata:
   node_type: mission
   type: rfc-amendment
@@ -14,20 +14,20 @@ metadata:
 
 # Mission `0984-scope-not-mapped-refusal` v1.0
 
-> **DEFERRED — blocked on an RFC-0984 amendment.**
+## Status
+
+**Closed 2026-12-18.** RFC-0984 v0.3.14 allocates `ScopeNotMapped { scope }` in
+`RetentionSelectionError` and adds the absent-scope row to §Error Handling. The
+Rust enum already declares the variant, the boundary already raises it
+fail-closed, and the source comment now cites the RFC allocation.
+
+> **History — the blocker when this mission was filed.**
 >
 > `RetentionSelectionError` is normative surface declared in RFC-0984. Adding a
 > variant to it is an RFC change; the implementation added the variant
 > fail-closed and documented that RFC-0984 does not allocate it. This mission
 > must not be implemented while the RFC is unamended, because the decision
 > belongs to the RFC review, not to a mission.
-
-## Status
-
-Deferred (2026-12-17). Owner: the RFC-0984 maintainer. Unblocking condition: an
-amendment to RFC-0984 that allocates `ScopeNotMapped` (or states which existing
-variant covers an absent scope mapping) is accepted; this mission then moves to
-`missions/open/` and aligns the implementation with it.
 
 ## RFC
 
@@ -74,17 +74,17 @@ Amend RFC-0984 to close the enum gap, then align the implementation:
 
 ## Acceptance Criteria
 
-- [ ] RFC-0984's `RetentionSelectionError` enumeration declares the absent-scope
+- [x] RFC-0984's `RetentionSelectionError` enumeration declares the absent-scope
       refusal, either as a `ScopeNotMapped { scope }` variant or by naming the
       existing variant that carries it.
-- [ ] RFC-0984's §Error Handling table carries the absent-scope row with its
+- [x] RFC-0984's §Error Handling table carries the absent-scope row with its
       enforcement point.
-- [ ] The Rust enum in `crates/octo-ident/src/retention.rs` matches the accepted
+- [x] The Rust enum in `crates/octo-ident/src/retention.rs` matches the accepted
       RFC enum variant for variant, with no variant the RFC does not declare.
-- [ ] A write under `ScopeMapped` naming an absent scope is refused with the
+- [x] A write under `ScopeMapped` naming an absent scope is refused with the
       accepted variant and the document is not stored; a mapped scope writes
       normally.
-- [ ] No test or doc comment claims `ScopeNotMapped` is implementation-added
+- [x] No test or doc comment claims `ScopeNotMapped` is implementation-added
       once the RFC declares it.
 
 ## Key Files to Modify

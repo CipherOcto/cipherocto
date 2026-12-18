@@ -883,16 +883,13 @@ pub enum ChainConfigError {
     /// The proposal names a different chain than the one being amended.
     #[error("the proposal names a different chain than the one being amended")]
     ChainMismatch,
-    /// The proof's context is bound to a different chain.
-    ///
-    /// `IdentityProof` carries only an algorithm and a signature; it does not
-    /// carry the context digest it signed, so the current proof carrier cannot
-    /// separate "another chain" from any other failed verification. The
-    /// write path therefore maps a context mismatch to [`Self::ProofRejected`]
-    /// and never fabricates this variant. It is retained because RFC-0985 §C2
-    /// allocates it for a future proof carrier that can carry the context.
-    #[error("the proof's context is bound to a different chain")]
-    ProofChainMismatch,
+    /// A `PayloadKind::CHAIN_PARAMS` proposal body is not the canonical
+    /// `ChainParams` DCS encoding (RFC-0985 §C2.4).
+    #[error("payload body for kind {kind} is not the canonical encoding")]
+    InvalidPayloadBody {
+        /// The payload kind whose body did not decode canonically.
+        kind: PayloadKind,
+    },
     /// A pending amendment already exists for `epoch`, or the pending list
     /// already holds its two-entry bound (RFC-0985 §C3.2).
     #[error("pending amendment conflict at epoch {epoch}")]
@@ -983,11 +980,12 @@ impl<'a> DcsCursor<'a> {
 }
 
 /// Decode a [`ChainParams`] from the DCS encoding
-/// [`encode_chain_params_dcs`] produces (RFC-0985 §C4.1.3.2).
+/// [`encode_chain_params_dcs`] produces (RFC-0985 §C2.4, §C4.1.3.2).
 ///
-/// RFC-0985 does not pin a separate body encoding for the
-/// `PayloadKind::CHAIN_PARAMS` proposal payload, so the body is the canonical
-/// `encode_chain_params_dcs` encoding. The decoder is strict: every pinned
+/// The `PayloadKind::CHAIN_PARAMS` proposal body MUST be exactly the canonical
+/// `encode_chain_params_dcs` encoding (RFC-0985 §C2.4); a body that does not
+/// decode canonically is refused with
+/// [`ChainConfigError::InvalidPayloadBody`]. The decoder is strict: every pinned
 /// field id is checked, the input must be consumed exactly, and the decoded
 /// value must re-encode byte-for-byte (rejecting non-canonical inputs such as
 /// duplicate or out-of-order scope entries).

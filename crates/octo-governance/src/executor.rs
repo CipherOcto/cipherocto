@@ -10,13 +10,14 @@
 //! `ChainConfigStore::amend_params`, which performs the root-key authority
 //! check itself (§C2.1, §C5.3) — the executor adds no authority of its own.
 //!
-//! ## Proof plumbing gap
+//! ## Proof plumbing (§C5.5)
 //!
 //! RFC-0985 §C5's trait signatures carry no authority proof, DID document or
-//! retention snapshot, while §C2.1's write path requires all three. Those
-//! inputs are therefore request-scoped construction inputs of
-//! [`ChainParamsApplier`] (which holds the caller's proof, never a key), and
-//! the RFC traits stay exactly as §C5 declares them.
+//! retention snapshot, while §C2.1's write path requires all three. RFC-0985
+//! §C5.5 specifies that those inputs are request-scoped construction inputs of
+//! [`ChainParamsApplier`] (which holds the caller's proof, never a key) and
+//! that the executor holds no authority of its own; the RFC traits stay
+//! exactly as §C5 declares them.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, RwLock};
@@ -159,20 +160,21 @@ impl PayloadApplierRegistry {
     }
 }
 
-/// The `PayloadKind::CHAIN_PARAMS` applier (RFC-0985 §C5, §C2).
+/// The `PayloadKind::CHAIN_PARAMS` applier (RFC-0985 §C5, §C2.4).
 ///
-/// The payload body is the canonical
+/// The payload body MUST be exactly the canonical
 /// [`encode_chain_params_dcs`](octo_ident::encode_chain_params_dcs) encoding of
-/// the replacement [`octo_ident::ChainParams`] — RFC-0985 pins no separate body
-/// encoding for this kind, so the canonical encoding is used and decoded
-/// strictly by [`decode_chain_params_dcs`]. `epoch` is the current chain epoch
-/// at execution, i.e. `proposed_at_epoch`; the applier schedules the amendment
-/// at the earliest permitted boundary, `epoch + active amendment_delay_epochs`.
+/// the replacement [`octo_ident::ChainParams`] (RFC-0985 §C2.4), decoded
+/// strictly by [`decode_chain_params_dcs`]; a body that does not decode
+/// canonically is refused with [`ChainConfigError::InvalidPayloadBody`].
+/// `epoch` is the current chain epoch at execution, i.e. `proposed_at_epoch`;
+/// the applier schedules the amendment at the earliest permitted boundary,
+/// `epoch + active amendment_delay_epochs`.
 ///
 /// The request-scoped [`AmendmentAuthorization`] and frozen
-/// [`EpochRetentionPolicySnapshot`] are construction inputs because the §C5
-/// trait carries neither; the authorization carries the caller's root-key
-/// proof, never a key.
+/// [`EpochRetentionPolicySnapshot`] are construction inputs, as RFC-0985 §C5.5
+/// specifies; the executor holds no authority of its own, and the authorization
+/// carries the caller's root-key proof, never a key.
 pub struct ChainParamsApplier {
     chain_id: ChainId,
     store: Arc<ChainConfigStore>,
@@ -212,13 +214,14 @@ impl PayloadApplier for ChainParamsApplier {
         proposal_id: &[u8; 32],
         epoch: u64,
     ) -> Result<AppliedAmendment, ChainConfigError> {
-        // The body must be the canonical ChainParams encoding; a body that is
-        // not a covered ChainParams value is refused rather than defaulted.
-        // RFC-0985's ChainConfigError defines no decode-error variant, and
-        // PayloadNotCovered is the fail-closed refusal that the identity does
-        // not cover a usable value for this kind.
-        let params = decode_chain_params_dcs(&payload.body)
-            .map_err(|_| ChainConfigError::PayloadNotCovered)?;
+        // The body MUST be the canonical ChainParams DCS encoding (RFC-0985
+        // §C2.4); a body that does not decode canonically is refused rather
+        // than defaulted.
+        let params = decode_chain_params_dcs(&payload.body).map_err(|_| {
+            ChainConfigError::InvalidPayloadBody {
+                kind: PayloadKind::CHAIN_PARAMS,
+            }
+        })?;
         let config = self.store.config(&self.chain_id)?;
         let applies_at_epoch = epoch.saturating_add(config.active.amendment_delay_epochs);
         let request = ParamsAmendment {
@@ -935,6 +938,31 @@ mod tests {
     }
 
     #[test]
+    fn executor_holds_no_authority_of_its_own() {
+        // RFC-0985 §C5.5: the executor is constructed with only a proposal store
+        // and an applier registry; the authorization is the request-scoped
+        // input the applier was built with, and an unauthorized caller is
+        // refused by the chain-config write, not by any authority the executor
+        // holds.
+        let proposal = valid_approved_proposal();
+        let (chain_store, proposal_store) = store_with_genesis();
+        proposal_store.insert(proposal.clone());
+        // Seed 8 is not the genesis authority (seed 7).
+        let (executor, _registry) =
+            executor_with_chain_params(chain_store.clone(), proposal_store.clone(), &proposal, 8);
+        let payload = proposal.payload.clone();
+        assert_eq!(
+            executor.execute(&proposal, &payload, 10).unwrap_err(),
+            ChainConfigError::InvalidAuthority
+        );
+        assert_eq!(
+            proposal_store.get(&proposal.proposal_id).unwrap().state,
+            ProposalState::Approved
+        );
+        assert!(chain_store.config(&chain()).unwrap().pending.is_empty());
+    }
+
+    #[test]
     fn chain_params_applier_rejects_non_canonical_body_without_transitioning() {
         let mut proposal = valid_approved_proposal();
         proposal.payload.body = vec![0xDE, 0xAD];
@@ -946,7 +974,9 @@ mod tests {
         let payload = proposal.payload.clone();
         assert_eq!(
             executor.execute(&proposal, &payload, 10).unwrap_err(),
-            ChainConfigError::PayloadNotCovered
+            ChainConfigError::InvalidPayloadBody {
+                kind: PayloadKind::CHAIN_PARAMS
+            }
         );
         assert_eq!(
             proposal_store.get(&proposal.proposal_id).unwrap().state,

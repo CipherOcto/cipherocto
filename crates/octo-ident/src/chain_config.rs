@@ -323,10 +323,9 @@ impl ChainConfigStore {
     ///    (exact comparison) → [`ChainConfigError::InvalidAuthority`];
     /// 3. the root-key proof over
     ///    [`amendment_context(chain, proposal_id, params)`](amendment_context)
-    ///    does not verify → [`ChainConfigError::ProofRejected`] (see the
-    ///    [`ChainConfigError::ProofChainMismatch`] note: the current
-    ///    `IdentityProof` carries no separable chain binding, so a proof made
-    ///    for another chain is a verification failure here);
+    ///    does not verify → [`ChainConfigError::ProofRejected`] (§C2.5: the
+    ///    current `IdentityProof` carries no separable chain binding, so a
+    ///    proof made for another chain is a verification failure here);
     /// 4. the replacement params fail [`ChainParams::validate`] →
     ///    [`ChainConfigError::Invalid`];
     /// 5. the proposal preconditions of §C2.2.1: lookup through `proposals`;

@@ -1,6 +1,6 @@
 ---
 name: 0985-the-carrier-clarifying-amendment
-description: "RFC-0985 allocates the configuration carrier's types and rules but leaves five inputs unresolved: no signature preimage for SignedEpochRecord, no body encoding for PayloadKind::CHAIN_PARAMS, a ProofChainMismatch variant the current IdentityProof carrier cannot reach, executor trait signatures that carry no proof or snapshot, and no stated boundary epoch when no EpochSource is injected. Its Open Questions also leave the MissionBounds versus DocumentNamed precedence and execute-time versus proposal-time refusal of an unregistered payload kind open. Every one of these is a normative decision an Accepted RFC owns, so the implementation had to pin a choice and say so. This mission is the RFC-0985 clarifying amendment that settles them; it is deferred until that amendment is accepted."
+description: "CLOSED — RFC-0985 v0.4.0 settles every input this mission named: §C7.4 allocates the SignedEpochRecord signature preimage and RETENTION_RECORD_SIGNATURE_DOMAIN, §C2.4 pins the CHAIN_PARAMS body as the canonical ChainParams DCS encoding with InvalidPayloadBody { kind } for a malformed body, §C2.5 withdraws ProofChainMismatch (a cross-chain proof is ProofRejected), §C5.5 states the request-scoped applier construction with no authority held by the executor, §C3.1.2 fixes the no-EpochSource boundary epoch at ChainGenesis::genesis_epoch, and Q1 and Q2 are resolved (the document selection is the policy in force while the mission field is a floor-checked declaration; an unregistered payload kind is refused at execution time with UnknownPayloadKind). The implementation now matches the accepted text and no source comment calls a value implementation-pinned."
 metadata:
   node_type: mission
   type: rfc-amendment
@@ -14,27 +14,27 @@ metadata:
 
 # Mission `0985-the-carrier-clarifying-amendment` v1.0
 
-> **DEFERRED — blocked on an RFC-0985 amendment.**
->
-> Each item below is a normative decision RFC-0985 either leaves unallocated or
-> records as an open question. The implementation that landed RFC-0985 had to
-> choose a fail-closed value so the code could compile and be tested; those
-> choices are documented in source as implementation-pinned and are not normative.
-> This mission must not be implemented while the RFC is unamended, because the
-> decision belongs to the RFC review, not to a mission.
-
 ## Status
 
-Deferred (2026-12-17). Owner: the RFC-0985 maintainer. Unblocking condition: an
-amendment to RFC-0985 that decides the items below is accepted; this mission then
-moves to `missions/open/` and implements the accepted decisions.
+**Closed 2026-12-18.** RFC-0985 v0.4.0 settles every input this mission named.
+The implementation in `crates/octo-ident/src/chain.rs`,
+`crates/octo-ident/src/retention_record.rs`,
+`crates/octo-ident/src/registry.rs`, `crates/octo-ident/src/chain_config.rs`
+and `crates/octo-governance/src/executor.rs` now matches the accepted text:
+`ProofChainMismatch` is removed in favour of
+`InvalidPayloadBody { kind }` and `ProofRejected`, the record-signature
+preimage and `RETENTION_RECORD_SIGNATURE_DOMAIN` cite §C7.4, the no-`EpochSource`
+boundary resolves at `ChainGenesis::genesis_epoch` and is pinned by a test, and
+no source comment calls a value implementation-pinned.
 
-Blocker, recorded in RFC-0985's source comments and its §Open Questions:
-
-- **RFC-0985 has no clarifying amendment** settling the unallocated encodings,
-  the unreachable error variant, the executor trait inputs, the epoch fallback
-  and the two open questions. Until one is accepted, the current implementation
-  pins choices and states that it does.
+> **History — the blocker when this mission was filed.**
+>
+> Each item below was a normative decision RFC-0985 either left unallocated or
+> recorded as an open question. The implementation that landed RFC-0985 had to
+> choose a fail-closed value so the code could compile and be tested; those
+> choices were documented in source as implementation-pinned and were not
+> normative. This mission could not be implemented while the RFC was unamended,
+> because the decision belonged to the RFC review, not to a mission.
 
 ## RFC
 
@@ -94,22 +94,22 @@ accepted text:
 
 ## Acceptance Criteria
 
-- [ ] The RFC-0985 amendment is accepted and names the record signature preimage
+- [x] The RFC-0985 amendment is accepted and names the record signature preimage
       or states the existing authorized-write preimage covers the record.
-- [ ] The `PayloadKind::CHAIN_PARAMS` body encoding and its refusal for a
+- [x] The `PayloadKind::CHAIN_PARAMS` body encoding and its refusal for a
       malformed body are pinned in RFC-0985, and `encode_chain_params_dcs` /
       `decode_chain_params_dcs` match the accepted encoding byte for byte.
-- [ ] `ProofChainMismatch` is either reachable through a specified carrier with a
+- [x] `ProofChainMismatch` is either reachable through a specified carrier with a
       test that produces it from a cross-chain context, or removed from §C2 and
       the implementation, with `ProofRejected` covering the mismatch.
-- [ ] The §C5 trait signatures either carry the proof and snapshot, or the RFC
+- [x] The §C5 trait signatures either carry the proof and snapshot, or the RFC
       states the request-scoped construction is the specified shape; a test
       shows the executor itself holds no authority.
-- [ ] The boundary's epoch resolution without an `EpochSource` matches the
+- [x] The boundary's epoch resolution without an `EpochSource` matches the
       accepted rule and a test pins it.
-- [ ] Q1 and Q2 have recorded decisions and the implementation matches each; no
+- [x] Q1 and Q2 have recorded decisions and the implementation matches each; no
       test asserts behaviour the accepted text contradicts.
-- [ ] Every source comment that says a value is implementation-pinned because
+- [x] Every source comment that says a value is implementation-pinned because
       RFC-0985 leaves it unallocated is updated to cite the accepted text.
 
 ## Key Files to Modify
@@ -135,4 +135,4 @@ accepted text:
 - Each item above was reported in the RFC-0984 / RFC-0985 implementation gaps
   report; this mission is the single carrier for the RFC-0985 side of it.
 - `ScopeNotMapped` on the RFC-0984 side is a separate decision and lives in
-  `missions/deferred/0984-scope-not-mapped-refusal.md`.
+  `missions/archived/completed/0984-scope-not-mapped-refusal.md`.

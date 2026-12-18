@@ -908,6 +908,32 @@ mod tests {
     }
 
     #[test]
+    fn no_epoch_source_resolves_boundary_at_genesis_epoch() {
+        // RFC-0985 §C3.1.2: with no EpochSource injected the boundary resolves
+        // at the bound ChainGenesis::genesis_epoch, not at zero or a clock.
+        let chain = test_chain();
+        let snapshot = EpochRetentionPolicySnapshot::of(&EpochRetentionPolicyRegistry::new());
+        let mut genesis = crate::test_helpers::test_chain_genesis(
+            chain.clone(),
+            params_with(
+                BindingRegime::ChainFixed,
+                EpochRetentionPolicyId::METHOD_SET_ONLY,
+                BTreeMap::new(),
+            ),
+        );
+        genesis.genesis_epoch = 5;
+        let config = Arc::new(ChainConfigStore::new());
+        config
+            .bind_genesis(genesis, &snapshot)
+            .expect("genesis binds");
+        let r = InMemoryDidRegistry::default().with_chain_config(config.clone());
+
+        write_doc(&r, 1, sample_doc(1)).expect("first write at the genesis epoch");
+
+        assert_eq!(config.highest_resolved_epoch(&chain), Some(5));
+    }
+
+    #[test]
     fn chain_fixed_requires_none_selection_and_admits() {
         let r = registry_with_params(params_with(
             BindingRegime::ChainFixed,

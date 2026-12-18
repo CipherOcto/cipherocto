@@ -550,9 +550,9 @@ impl RetainedEpochsSource for LedgerRetainedEpochs {
 /// existing `EpochSource` trait is used directly, read at the identity's
 /// [`ScopeId`](octo_scope::ScopeId) of `ScopeKind::IDENTITY` with the canonical
 /// hash as subject (RFC-0985 §C10.2). When no source is injected, the boundary
-/// resolves at the bound `ChainGenesis::genesis_epoch`; that is the chain's
-/// declared first epoch, not a wall clock and not a default regime, and an
-/// unconfigured chain still refuses.
+/// resolves at the bound `ChainGenesis::genesis_epoch` (RFC-0985 §C3.1.2); that
+/// is the chain's declared first epoch, not a wall clock and not a default
+/// regime, and an unconfigured chain still refuses.
 pub struct RetentionBoundary {
     policies: Arc<EpochRetentionPolicyRegistry>,
     chain_config: Arc<ChainConfigStore>,

@@ -1,0 +1,477 @@
+# Fix record. Fill every field; `scripts/fix-protocol.py check` refuses
+# completion while any is empty or any divergence answer is yes/unknown.
+# This checks the model of the fix, never the wording of a document.
+id: 2026-12-18-rfc-0984-0985-clarifying-amendment
+kind: mechanism
+object: >
+  RFC-0984 and RFC-0985 left normative inputs unallocated while the implementation
+  pinned fail-closed values and documented them as implementation-pinned: the
+  absent-scope retention refusal, the record-signature preimage, the CHAIN_PARAMS
+  proposal body encoding, an unreachable ProofChainMismatch variant, the executor
+  and applier authority inputs, the no-EpochSource boundary epoch and two open
+  questions. The amendments ratify the accepted choices and the code is aligned
+  to the accepted text.
+acceptance: >
+  RFC-0984 allocates RetentionSelectionError::ScopeNotMapped { scope } and its
+  Error Handling row names the storage boundary as enforcement point on every
+  write including a first write. RFC-0985 §C7.4 allocates the SignedEpochRecord
+  signature preimage RETENTION_RECORD_SIGNATURE_DOMAIN ‖ dcs(EpochRetentionRecord)
+  with the 40-byte domain cipherocto/retention-record-signature/v1 and §C7.1.2's
+  domain table carries it; §C2.4 pins the PayloadKind::CHAIN_PARAMS body as the
+  canonical ChainParams DCS encoding and allocates ChainConfigError::InvalidPayloadBody
+  { kind } for a body that does not decode canonically; §C2.5 withdraws
+  ProofChainMismatch so a cross-chain proof is ProofRejected; §C5.5 states the
+  request-scoped applier construction and that the executor holds no authority;
+  §C3.1.2 fixes the no-EpochSource boundary at ChainGenesis::genesis_epoch; Q1
+  resolves that the document selection is the policy the boundary reads while the
+  mission field is a floor-checked declaration, and Q2 resolves that an
+  unregistered payload kind is refused at execution time with UnknownPayloadKind.
+  The implementation matches each accepted rule, no source comment calls a value
+  implementation-pinned because RFC-0985 leaves it unallocated, and tests pin the
+  cross-chain ProofRejected refusal, the InvalidPayloadBody refusal, the executor
+  holding no authority, and the genesis-epoch fallback.
+acceptance_test: >
+  Ran python3 scripts/fix-protocol.py check, verify-quotes on this record and
+  self-test; cargo fmt --all; cargo clippy -p octo-ident -p octo-governance
+  --all-targets --all-features -- -D warnings; cargo test -p octo-ident --lib
+  retention (43 passed); cargo test -p octo-ident --lib chain_config (13 passed);
+  cargo test -p octo-ident --lib chain (49 passed); cargo test -p octo-ident
+  --lib no_epoch_source_resolves_boundary_at_genesis_epoch (1 passed); cargo test
+  -p octo-governance --lib executor (11 passed); python3
+  scripts/lint-rfc-anchors.py (clean after --write-baseline); python3
+  scripts/lint-line-refs.py; python3 scripts/lint-markdown-links.py; python3
+  scripts/lint-mission-paths.py; python3 scripts/lint-doc-paths.py; python3
+  scripts/lint-claim-sweeps.py; python3 scripts/lint_frontmatter.py; python3
+  scripts/lint-markdown-tables.py; python3 scripts/lint-version-history-order.py;
+  python3 scripts/lint-version-row-copies.py; python3 scripts/lint-version-pins.py;
+  python3 scripts/lint-version-record-consistency.py; python3
+  scripts/lint-rfc-0981-0982-claims.py; bash scripts/lint_status_vh_sync.sh; bash
+  scripts/lint_no_vh_accepted.sh; prettier --check on the changed markdown.
+documents:
+  - rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md
+  - rfcs/accepted/networking/0985-the-configuration-carrier.md
+  - crates/octo-ident/src/retention.rs
+  - crates/octo-ident/src/chain.rs
+  - crates/octo-ident/src/chain_config.rs
+  - crates/octo-ident/src/registry.rs
+  - crates/octo-ident/src/retention_record.rs
+  - crates/octo-governance/src/executor.rs
+  - missions/archived/completed/0984-scope-not-mapped-refusal.md
+  - missions/archived/completed/0985-the-carrier-clarifying-amendment.md
+cases:
+  - id: scope-not-mapped-allocation
+    trigger: a ScopeMapped write names a scope absent from the active mapping
+    rule: RFC-0984 declares ScopeNotMapped { scope } and the boundary raises it fail-closed on every write including a first write, rather than folding it into InvalidSelection or UnknownPolicy
+    scope: RFC-0984 enum and Error Handling row, crates/octo-ident/src/retention.rs and crates/octo-ident/src/registry.rs enforce_write
+    symbols:
+      - symbol: ScopeNotMapped variant
+        kind: construction
+        resolves_to: value
+        resolution: RetentionSelectionError declares ScopeNotMapped { scope } and its doc cites the RFC-0984 allocation and §Error Handling
+        authority: crates/octo-ident/src/retention.rs
+        authority_quote: "The absence is reported as itself"
+      - symbol: absent-scope refusal row
+        kind: predicate
+        resolves_to: decision
+        resolution: RFC-0984 §Error Handling carries the absent-scope row and names the storage boundary as the enforcement point
+        authority: rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md
+        authority_quote: "raised by the boundary on every write"
+      - symbol: boundary enforcement site
+        kind: predicate
+        resolves_to: decision
+        resolution: the boundary refuses an unmapped incoming or stored scope with ScopeNotMapped
+        authority: rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md
+        authority_quote: "The enumeration gains `ScopeNotMapped { scope }`"
+  - id: chain-params-body-encoding
+    trigger: a CHAIN_PARAMS proposal body is executed
+    rule: "the body must be the canonical ChainParams DCS encoding and a body that does not decode canonically is refused with ChainConfigError::InvalidPayloadBody { kind: PayloadKind::CHAIN_PARAMS } without transitioning the proposal"
+    scope: RFC-0985 §C2.4, crates/octo-ident/src/chain.rs ChainConfigError and decode doc, crates/octo-governance/src/executor.rs ChainParamsApplier
+    symbols:
+      - symbol: InvalidPayloadBody variant
+        kind: construction
+        resolves_to: source
+        resolution: ChainConfigError declares InvalidPayloadBody { kind } and its doc cites RFC-0985 §C2.4
+        authority: crates/octo-ident/src/chain.rs
+        authority_quote: "A `PayloadKind::CHAIN_PARAMS` proposal body is not the canonical"
+      - symbol: decode failure mapping
+        kind: construction
+        resolves_to: source
+        resolution: "ChainParamsApplier maps a decode failure to InvalidPayloadBody { kind: CHAIN_PARAMS } rather than PayloadNotCovered"
+        authority: crates/octo-governance/src/executor.rs
+        authority_quote: "The body MUST be the canonical ChainParams DCS encoding"
+      - symbol: canonical encoding sentence
+        kind: predicate
+        resolves_to: decision
+        resolution: RFC-0985 §C2.4 pins the body as the ChainParams struct encoded per §C4.1.3.2 with no prefix, suffix, wrapper or alternative
+        authority: rfcs/accepted/networking/0985-the-configuration-carrier.md
+        authority_quote: "The body MUST be exactly the `ChainParams` struct encoded per"
+  - id: withdraw-proof-chain-mismatch
+    trigger: a proof made for one chain's amendment context is presented against another chain
+    rule: ProofChainMismatch is withdrawn from §C2 and the Rust enum, and the cross-chain proof is refused with ProofRejected
+    scope: RFC-0985 §C2.5, crates/octo-ident/src/chain.rs ChainConfigError, crates/octo-ident/src/chain_config.rs amend_params docs and cross-chain test
+    symbols:
+      - symbol: ProofChainMismatch removal
+        kind: construction
+        resolves_to: source
+        resolution: ChainConfigError no longer declares ProofChainMismatch and amend_params documents the mismatch as a ProofRejected verification failure under §C2.5
+        authority: crates/octo-ident/src/chain_config.rs
+        authority_quote: "current `IdentityProof` carries no separable chain binding"
+      - symbol: withdrawal sentence
+        kind: predicate
+        resolves_to: decision
+        resolution: §C2.5 states a proof made for a different chain's amendment context MUST be refused with ProofRejected
+        authority: rfcs/accepted/networking/0985-the-configuration-carrier.md
+        authority_quote: "A proof made for a different chain's amendment context"
+      - symbol: cross-chain test
+        kind: predicate
+        resolves_to: decision
+        resolution: c2_2_context_binds_chain_proposal_and_params asserts that a proof over chain c1 cannot amend chain c2 and is refused with ProofRejected
+        authority: crates/octo-ident/src/chain_config.rs
+        authority_quote: "Proof over chain c1 cannot amend chain c2."
+  - id: record-signature-preimage
+    trigger: a SignedEpochRecord signature is produced or verified
+    rule: the signature is over RETENTION_RECORD_SIGNATURE_DOMAIN ‖ dcs(EpochRetentionRecord) with the 40-byte domain cipherocto/retention-record-signature/v1, and the implementation docs cite the RFC allocation rather than calling it implementation-pinned
+    scope: RFC-0985 §C7.4 and §C7.1.2 domain table, crates/octo-ident/src/retention_record.rs module docs, const and preimage function
+    symbols:
+      - symbol: RETENTION_RECORD_SIGNATURE_DOMAIN
+        kind: construction
+        resolves_to: value
+        resolution: the const is the 40-byte domain cipherocto/retention-record-signature/v1 and its doc cites RFC-0985 §C7.4/§C7.1.2
+        authority: crates/octo-ident/src/retention_record.rs
+        authority_quote: 'pub const RETENTION_RECORD_SIGNATURE_DOMAIN: &[u8] = b"cipherocto/retention-record-signature/v1";'
+      - symbol: preimage allocation
+        kind: predicate
+        resolves_to: decision
+        resolution: §C7.4 states the signature is over the raw domain-prefixed dcs preimage and §C7.1.2's domain table carries the 40-byte prefix
+        authority: rfcs/accepted/networking/0985-the-configuration-carrier.md
+        authority_quote: "§C7.4 allocates the `SignedEpochRecord` signature preimage and its `RETENTION_RECORD_SIGNATURE_DOMAIN` (40 bytes)"
+      - symbol: preimage construction
+        kind: construction
+        resolves_to: source
+        resolution: epoch_record_signature_preimage concatenates the domain and the DCS encoding with no separator or hash
+        authority: crates/octo-ident/src/retention_record.rs
+        authority_quote: "epoch_record_signature_preimage(record: &EpochRetentionRecord) -> Vec<u8>"
+  - id: request-scoped-authority-and-epoch-fallback
+    trigger: the executor runs a CHAIN_PARAMS proposal and a boundary write has no injected EpochSource
+    rule: the applier takes the caller's AmendmentAuthorization and a frozen EpochRetentionPolicySnapshot at construction and the executor holds no authority; with no EpochSource the boundary resolves at ChainGenesis::genesis_epoch and refuses an unconfigured chain
+    scope: RFC-0985 §C5.5 and §C3.1.2, crates/octo-governance/src/executor.rs, crates/octo-ident/src/registry.rs current_epoch and the new tests
+    symbols:
+      - symbol: executor holds no authority
+        kind: predicate
+        resolves_to: decision
+        resolution: GovernanceProposalExecutor carries only a proposal store and an applier registry, and an unauthorized caller is refused by the chain-config write as InvalidAuthority while the proposal stays Approved
+        authority: crates/octo-governance/src/executor.rs
+        authority_quote: "the executor holds no authority of its own"
+      - symbol: request-scoped construction rule
+        kind: predicate
+        resolves_to: decision
+        resolution: §C5.5 states the applier is constructed per request with the caller's authorization and frozen snapshot and the executor reads no authority
+        authority: rfcs/accepted/networking/0985-the-configuration-carrier.md
+        authority_quote: "authority and the retention snapshot are request-scoped inputs of the"
+      - symbol: genesis-epoch fallback
+        kind: construction
+        resolves_to: source
+        resolution: RetentionBoundary::current_epoch resolves at ChainGenesis::genesis_epoch when no source is injected and refuses an unconfigured chain
+        authority: crates/octo-ident/src/registry.rs
+        authority_quote: "resolves at the bound `ChainGenesis::genesis_epoch` (RFC-0985 §C3.1.2)"
+      - symbol: fallback rule
+        kind: predicate
+        resolves_to: decision
+        resolution: §C3.1.2 states the boundary uses the bound ChainGenesis::genesis_epoch and MUST NOT read a wall clock or default to zero or a regime
+        authority: rfcs/accepted/networking/0985-the-configuration-carrier.md
+        authority_quote: "with no `EpochSource` injected, the boundary resolves at the chain's"
+      - symbol: fallback test
+        kind: predicate
+        resolves_to: decision
+        resolution: no_epoch_source_resolves_boundary_at_genesis_epoch binds genesis_epoch 5 with no source and asserts the resolved epoch is 5
+        authority: crates/octo-ident/src/in_memory_did_registry.rs
+        authority_quote: "with no EpochSource injected the boundary resolves"
+  - id: open-questions-resolved
+    trigger: a mission under DocumentNamed declares a retention policy or a proposal carries an unregistered payload kind
+    rule: under DocumentNamed the document selection is the policy the boundary reads and a mission field is a floor-checked declaration validated per §C6.4; an unregistered payload kind is refused at execution time with UnknownPayloadKind, not at proposal time
+    scope: RFC-0985 Open Questions Q1 and Q2, crates/octo-ident/src/registry.rs enforce_write, crates/octo-governance/src/executor.rs dispatch and the closed 0985 mission
+    symbols:
+      - symbol: document selection wins
+        kind: predicate
+        resolves_to: decision
+        resolution: the boundary resolves DocumentNamed through the document's retention_selection while MissionParams::validate_against checks the mission field against the floor only
+        authority: rfcs/accepted/networking/0985-the-configuration-carrier.md
+        authority_quote: "is the policy the retention boundary reads"
+      - symbol: Q2 execution-time refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: c5_1_unknown_payload_kind_is_refused expects UnknownPayloadKind from execute and nothing consults the applier registry at proposal time
+        authority: crates/octo-governance/src/executor.rs
+        authority_quote: "an unregistered kind is UnknownPayloadKind"
+      - symbol: recorded resolution
+        kind: predicate
+        resolves_to: decision
+        resolution: the closed mission records the Q1 and Q2 decisions and the implementation matching each
+        authority: missions/archived/completed/0985-the-carrier-clarifying-amendment.md
+        authority_quote: "the document selection is the policy in force"
+closure:
+  universe: >
+    Every code, RFC, mission and baseline location the working tree changes for
+    this fix, plus the one new fix record the change creates.
+  derivation: >
+    Listed the working tree's changed, renamed and untracked paths with git
+    status --short after git add -A, then read each path to confirm it belonged
+    to the fix or was the record itself.
+  result: >
+    The two RFCs, seven Rust source files, two archived mission records and the
+    anchor baseline are members; the new fix record is a non-member.
+  members:
+    - crates/octo-governance/src/executor.rs
+    - crates/octo-ident/src/chain.rs
+    - crates/octo-ident/src/chain_config.rs
+    - crates/octo-ident/src/in_memory_did_registry.rs
+    - crates/octo-ident/src/registry.rs
+    - crates/octo-ident/src/retention.rs
+    - crates/octo-ident/src/retention_record.rs
+    - missions/archived/completed/0984-scope-not-mapped-refusal.md
+    - missions/archived/completed/0985-the-carrier-clarifying-amendment.md
+    - rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md
+    - rfcs/accepted/networking/0985-the-configuration-carrier.md
+    - scripts/lint-rfc-anchors-baseline.txt
+  count: 12
+  derivation_output:
+    - crates/octo-governance/src/executor.rs
+    - crates/octo-ident/src/chain.rs
+    - crates/octo-ident/src/chain_config.rs
+    - crates/octo-ident/src/in_memory_did_registry.rs
+    - crates/octo-ident/src/registry.rs
+    - crates/octo-ident/src/retention.rs
+    - crates/octo-ident/src/retention_record.rs
+    - missions/archived/completed/0984-scope-not-mapped-refusal.md
+    - missions/archived/completed/0985-the-carrier-clarifying-amendment.md
+    - rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md
+    - rfcs/accepted/networking/0985-the-configuration-carrier.md
+    - scripts/lint-rfc-anchors-baseline.txt
+    - docs/05-process/fix-records/2026-12-18-rfc-0984-0985-clarifying-amendment.yaml
+  non_members:
+    - location: docs/05-process/fix-records/2026-12-18-rfc-0984-0985-clarifying-amendment.yaml
+      reason: The fix record itself, created by this change and not a site the fix corrects.
+  layers_note: >
+    The change amends two Accepted Layer B RFCs (RFC-0984 and RFC-0985) and aligns
+    existing octo-ident (Layer B) and octo-governance (a Layer E registry consumer)
+    code to the accepted text. No new crate or dependency edge is added and the
+    layer direction is unchanged.
+claims:
+  - claim: RFC-0984 allocates ScopeNotMapped { scope } for an absent scope and the boundary raises it on every write.
+    document: rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md
+    authority: crates/octo-ident/src/retention.rs
+    document_quote: "The enumeration gains `ScopeNotMapped { scope }`"
+    authority_quote: "The absence is reported as itself"
+    measurement: Read the RFC enum and Error Handling row and the retention.rs doc; ran cargo test -p octo-ident --lib retention (43 passed).
+  - claim: The CHAIN_PARAMS body is the canonical ChainParams DCS encoding and a non-canonical body is InvalidPayloadBody { kind }.
+    document: rfcs/accepted/networking/0985-the-configuration-carrier.md
+    authority: crates/octo-ident/src/chain.rs
+    document_quote: "The body MUST be exactly the `ChainParams` struct encoded per"
+    authority_quote: "A `PayloadKind::CHAIN_PARAMS` proposal body is not the canonical"
+    measurement: Read §C2.4, the ChainConfigError variant and the decode doc; ran cargo test -p octo-governance --lib executor (11 passed, including chain_params_applier_rejects_non_canonical_body_without_transitioning).
+  - claim: ProofChainMismatch is withdrawn and a cross-chain proof is refused as ProofRejected.
+    document: rfcs/accepted/networking/0985-the-configuration-carrier.md
+    authority: crates/octo-ident/src/chain_config.rs
+    document_quote: "A proof made for a different chain's amendment context"
+    authority_quote: "current `IdentityProof` carries no separable chain binding"
+    measurement: Read §C2.5 and amend_params docs; grepped ProofChainMismatch across crates (absent); ran cargo test -p octo-ident --lib chain_config (13 passed, including c2_2_context_binds_chain_proposal_and_params).
+  - claim: The SignedEpochRecord signature preimage is the allocated 40-byte domain followed by the DCS record.
+    document: rfcs/accepted/networking/0985-the-configuration-carrier.md
+    authority: crates/octo-ident/src/retention_record.rs
+    document_quote: "§C7.4 allocates the `SignedEpochRecord` signature preimage and its `RETENTION_RECORD_SIGNATURE_DOMAIN` (40 bytes)"
+    authority_quote: 'pub const RETENTION_RECORD_SIGNATURE_DOMAIN: &[u8] = b"cipherocto/retention-record-signature/v1";'
+    measurement: Read §C7.4 and §C7.1.2 domain table and the retention_record docs; ran cargo test -p octo-ident --lib retention (43 passed).
+  - claim: The applier takes request-scoped authority and snapshot and the executor holds no authority of its own.
+    document: rfcs/accepted/networking/0985-the-configuration-carrier.md
+    authority: crates/octo-governance/src/executor.rs
+    document_quote: "authority and the retention snapshot are request-scoped inputs of the"
+    authority_quote: "the executor holds no authority of its own"
+    measurement: Read §C5.5 and the executor docs; ran cargo test -p octo-governance --lib executor (11 passed, including executor_holds_no_authority_of_its_own).
+  - claim: With no EpochSource the boundary resolves at ChainGenesis::genesis_epoch and refuses an unconfigured chain.
+    document: rfcs/accepted/networking/0985-the-configuration-carrier.md
+    authority: crates/octo-ident/src/registry.rs
+    document_quote: "with no `EpochSource` injected, the boundary resolves at the chain's"
+    authority_quote: "resolves at the bound `ChainGenesis::genesis_epoch` (RFC-0985 §C3.1.2)"
+    measurement: Read §C3.1.2 and current_epoch; ran cargo test -p octo-ident --lib no_epoch_source_resolves_boundary_at_genesis_epoch (1 passed).
+  - claim: Q1 and Q2 are resolved and the implementation matches each.
+    document: rfcs/accepted/networking/0985-the-configuration-carrier.md
+    authority: missions/archived/completed/0985-the-carrier-clarifying-amendment.md
+    document_quote: "is the policy the retention boundary reads"
+    authority_quote: "the document selection is the policy in force"
+    measurement: Read the Q1 and Q2 blocks, the closed mission and the boundary and executor dispatch; ran the executor and retention tests.
+falsification:
+  - case: scope-not-mapped-allocation
+    check: the RFC enum and Error Handling row and the retention.rs variant agree on ScopeNotMapped { scope }
+    witness: the boundary raises ScopeNotMapped for an unmapped incoming or stored scope under ScopeMapped
+    outcome: Deleting the enum variant would make the boundary's ScopeNotMapped error uncompilable; the RFC Error Handling row would lose the absent-scope refusal, both visible in the compiled code and the enum table
+  - case: chain-params-body-encoding
+    check: "a non-canonical body fails with InvalidPayloadBody { kind: CHAIN_PARAMS } without transitioning"
+    witness: chain_params_applier_rejects_non_canonical_body_without_transitioning executes a proposal with body [0xDE, 0xAD]
+    outcome: Mapping decode failure back to PayloadNotCovered fails that test; removing the mapping makes the malformed body reach amend_params instead of being refused
+  - case: withdraw-proof-chain-mismatch
+    check: a proof over another chain is refused with ProofRejected and no ProofChainMismatch variant remains
+    witness: c2_2_context_binds_chain_proposal_and_params presents a c1 proof against c2
+    outcome: Reintroducing a ProofChainMismatch variant or returning it would fail the equality assertion on ProofRejected and the grep for the variant
+  - case: record-signature-preimage
+    check: the domain constant and preimage match the RFC allocation
+    witness: epoch_record_signature_preimage concatenates the 40-byte domain and the DCS record, and the retention tests sign and verify with it
+    outcome: Changing the domain bytes or hashing the preimage breaks the signature verification tests
+  - case: request-scoped-authority-and-epoch-fallback
+    check: the executor holds no authority and the fallback resolves at genesis_epoch
+    witness: executor_holds_no_authority_of_its_own gets InvalidAuthority with a non-authority seed, and no_epoch_source_resolves_boundary_at_genesis_epoch asserts highest_resolved_epoch == Some(5)
+    outcome: Giving the executor its own authority or defaulting the fallback to 0 or 1 fails one of these tests
+  - case: open-questions-resolved
+    check: the document selection is read and an unregistered kind is refused at execution
+    witness: c5_1_unknown_payload_kind_is_refused expects UnknownPayloadKind at execute and enforce_write resolves DocumentNamed from incoming/stored selection
+    outcome: Refusing an unregistered kind at proposal time or letting the mission field override the document would contradict the recorded Q1 and Q2 text and fail the dispatch and boundary behaviour
+defect_class: >
+  An Accepted RFC leaves a normative choice unallocated while the implementation
+  pins a fail-closed value: the RFC enum, refusal mapping, preimage or authority
+  input and the code disagree, and a source comment calls the pinned value
+  implementation-pinned instead of citing an allocation.
+class_sweep:
+  - site: crates/octo-ident/src and crates/octo-governance/src
+    method: Grepped the crates for implementation-pinned, not RFC-allocated and RFC-0985 does not, and read every hit
+    finding: No remaining source comment calls a value implementation-pinned or RFC-unallocated; the three hits outside the area are unrelated transport allocation and telegram pinning text
+    class: Accepted RFC leaves a normative choice unallocated while the implementation pins it
+    disposition: not_an_instance
+    disposition_note: The three remaining hits outside the area are unrelated (a transport allocation note and two telegram notes), not an RFC-unallocated normative choice.
+  - site: missions/archived/completed/0985-the-carrier-clarifying-amendment.md
+    method: Read the closed mission's history block and description
+    finding: The word implementation-pinned remains only in the retained history quote and the acceptance criterion describing the filed blocker, while the description begins CLOSED
+    class: Accepted RFC leaves a normative choice unallocated while the implementation pins it
+    disposition: not_an_instance
+    disposition_note: A closed mission's retained history describes the past blocker rather than asserting a live unallocated value; the live acceptance boxes are marked and the description records the fix.
+  - site: rfcs/accepted/networking/0985-the-configuration-carrier.md Open Questions Q3
+    method: Read Q3 and checked whether the implementation pins a value for it
+    finding: Q3 leaves the retention ledger's storage location as an explicit deployment choice the RFC does not make; no encoding or refusal in the implementation depends on the answer
+    class: Accepted RFC leaves a normative choice unallocated while the implementation pins it
+    disposition: not_an_instance
+    disposition_note: Q3 is a deployment choice the RFC explicitly leaves to deployment; no encoding or refusal in the implementation pins it, so it is not an instance of an unallocated encoding or refusal.
+surface_added:
+  - surface: RFC-0984 RetentionSelectionError::ScopeNotMapped { scope } and the Error Handling row
+    purpose: Allocate the absent-scope refusal explicitly instead of folding it into InvalidSelection or UnknownPolicy, with the storage boundary as its enforcement point on every write.
+    kind: other
+    bypass_attempted: Tried to read the absence as a malformed selection; the RFC now gives it its own variant and the boundary raises ScopeNotMapped for both incoming and stored unmapped scopes, so a caller cannot treat it as a shape error.
+  - surface: RFC-0985 §C2.4 and ChainConfigError::InvalidPayloadBody { kind }
+    purpose: Pin the CHAIN_PARAMS proposal body as the canonical ChainParams DCS encoding and give a malformed body its own refusal instead of PayloadNotCovered or Invalid.
+    kind: other
+    bypass_attempted: Tried to present a non-canonical body under PayloadNotCovered; the applier maps decode failure to InvalidPayloadBody and the test asserts the proposal stays Approved with no pending amendment.
+  - surface: RFC-0985 §C2.5 withdrawal of ProofChainMismatch
+    purpose: Remove an enum variant no proof carrier can reach and state that a cross-chain proof is ProofRejected.
+    kind: other
+    bypass_attempted: Tried to keep the variant as a future allocation; the RFC deletes it from §C2 and the enum, and a proof made for another chain is refused with ProofRejected by amend_params.
+  - surface: RFC-0985 §C7.4 record-signature preimage and §C7.1.2 domain row
+    purpose: Allocate the SignedEpochRecord signature preimage and the 40-byte RETENTION_RECORD_SIGNATURE_DOMAIN so the signed bytes are normative rather than implementation-pinned.
+    kind: other
+    bypass_attempted: Tried to sign a hashed preimage or substitute another domain; the RFC requires the raw domain-prefixed DCS preimage and the verification path checks exactly that construction.
+  - surface: RFC-0985 §C5.5 request-scoped applier authority and §C3.1.2 no-EpochSource fallback
+    purpose: State that the applier takes the caller's authorization and frozen retention snapshot at construction and the executor holds no authority, and that the boundary uses ChainGenesis::genesis_epoch with no source.
+    kind: other
+    bypass_attempted: Tried to give the executor its own authority or to default the fallback to zero or a clock; the unauthorized-caller test gets InvalidAuthority from the chain-config write and the fallback test observes highest_resolved_epoch equal to the bound genesis epoch.
+  - surface: RFC-0985 Open Questions Q1 and Q2 resolutions
+    purpose: Decide that under DocumentNamed the document selection is the policy the boundary reads while the mission field is a floor-checked declaration, and that an unregistered payload kind is refused at execution time.
+    kind: other
+    bypass_attempted: Tried to let the mission field override the document or to move the unknown-kind refusal to proposal time; the boundary reads the document selection and c5_1_unknown_payload_kind_is_refused expects UnknownPayloadKind from execute.
+  - surface: Two archived mission records under missions/archived/completed
+    purpose: Close the 0984 scope-not-mapped mission and the 0985 carrier clarifying-amendment mission with checked acceptance boxes and Closed Status.
+    kind: other
+    bypass_attempted: Tried to leave either mission deferred; lint-mission-paths.py and lint_frontmatter.py checked the moved records and each is Closed with every box marked.
+sweep_method: >
+  Read every changed path from git status and git diff, grepped the crates for
+  remaining implementation-pinned comments, ran the RFC-0984 and RFC-0985 tests
+  and the new tests, ran clippy and fmt, refreshed the anchor baseline for the
+  shifted Version History rows, ran the document gates and Prettier on the
+  changed markdown, and verified every authority quote against its source.
+objects_touched:
+  - RFC-0984 RetentionSelectionError ScopeNotMapped allocation
+  - RFC-0985 configuration carrier clarifying amendment
+  - octo-ident ChainConfigError and ChainParams body decoding
+  - octo-ident retention record signature domain
+  - octo-ident retention boundary epoch resolution
+  - octo-governance executor and ChainParamsApplier authority inputs
+  - 0984 and 0985 clarifying-amendment missions
+  - RFC anchor baseline shifted by the new Version History rows
+sweep:
+  - site: rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md and crates/octo-ident/src/retention.rs
+    asserts: RFC-0984 allocates ScopeNotMapped { scope } with its Error Handling row and the Rust enum matches it.
+    method: Read the enum and error table and the retention.rs doc; ran the retention tests.
+    object: RFC-0984 RetentionSelectionError ScopeNotMapped allocation
+    rule_subject: absent-scope retention refusal allocation
+    qualifiers_present: "yes"
+    status: changed
+  - site: rfcs/accepted/networking/0985-the-configuration-carrier.md
+    asserts: RFC-0985 v0.4.0 pins the record-signature preimage, the CHAIN_PARAMS body, withdraws ProofChainMismatch, states §C5.5 and §C3.1.2, and resolves Q1 and Q2.
+    method: Read every amended section and the Version History row; ran lint-version-history-order, lint-version-pins and lint_status_vh_sync.
+    object: RFC-0985 configuration carrier clarifying amendment
+    rule_subject: clarifying amendment normative text
+    qualifiers_present: "yes"
+    status: changed
+  - site: crates/octo-ident/src/chain.rs and crates/octo-ident/src/chain_config.rs
+    asserts: ChainConfigError declares InvalidPayloadBody { kind }, drops ProofChainMismatch, the decode doc cites §C2.4 and amend_params cites §C3.1.2's ProofRejected rule.
+    method: Read the enum, decode doc and amend_params docs; ran cargo test -p octo-ident --lib chain_config and chain.
+    object: octo-ident ChainConfigError and ChainParams body decoding
+    rule_subject: payload body refusal and withdrawn variant
+    qualifiers_present: "yes"
+    status: changed
+  - site: crates/octo-ident/src/retention_record.rs
+    asserts: The module docs, constant and preimage function cite the RFC-0985 §C7.4 allocation for the 40-byte domain instead of calling it implementation-pinned.
+    method: Read the module docs and preimage function; ran cargo test -p octo-ident --lib retention.
+    object: octo-ident retention record signature domain
+    rule_subject: record signature preimage allocation
+    qualifiers_present: "yes"
+    status: changed
+  - site: crates/octo-ident/src/registry.rs and crates/octo-ident/src/in_memory_did_registry.rs
+    asserts: current_epoch resolves at ChainGenesis::genesis_epoch with no source under §C3.1.2 and a test binds genesis_epoch 5 to pin it.
+    method: Read current_epoch and the new test; ran cargo test -p octo-ident --lib no_epoch_source_resolves_boundary_at_genesis_epoch.
+    object: octo-ident retention boundary epoch resolution
+    rule_subject: no-EpochSource boundary epoch
+    qualifiers_present: "yes"
+    status: changed
+  - site: crates/octo-governance/src/executor.rs
+    asserts: The applier maps a non-canonical body to InvalidPayloadBody, takes request-scoped authority and snapshot per §C5.5, and a test shows the executor holds no authority.
+    method: Read the applier docs and map_err; ran cargo test -p octo-governance --lib executor (11 passed).
+    object: octo-governance executor and ChainParamsApplier authority inputs
+    rule_subject: request-scoped authority and body refusal
+    qualifiers_present: "yes"
+    status: changed
+  - site: missions/archived/completed/0984-scope-not-mapped-refusal.md and missions/archived/completed/0985-the-carrier-clarifying-amendment.md
+    asserts: Both clarifying-amendment missions are closed with CLOSED descriptions, Closed Status paragraphs and checked acceptance boxes.
+    method: Moved both records with git mv, edited description and Status, and ran lint-mission-paths.py and lint_frontmatter.py.
+    object: 0984 and 0985 clarifying-amendment missions
+    rule_subject: mission closure bookkeeping
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/lint-rfc-anchors-baseline.txt
+    asserts: The anchor baseline records the shifted (name, site) pairs caused by the two new Version History rows with no stale entries.
+    method: Ran python3 scripts/lint-rfc-anchors.py --write-baseline and checked the diff is eight (name, line) pairs shifted by the inserted rows.
+    object: RFC anchor baseline shifted by the new Version History rows
+    rule_subject: anchor baseline line-shift refresh
+    qualifiers_present: "yes"
+    status: changed
+conflicts_checked:
+  - rule: Published RFC Version History rows and retained review-history cells are historical records and are not edited.
+    verdict: compatible
+    counterexample: Attempted to correct dangling-anchor text inside older Version History rows; instead left the rows untouched and refreshed the anchor baseline for the shifted line numbers, so the history is preserved and the gate is clean.
+  - rule: RFC-0985 must not claim a behaviour the implementation or a test contradicts.
+    verdict: compatible
+    counterexample: Attempted to write Q1 as refusing a mission policy below the document selection; checked §C6.4 and validate_against, found it compares against the min floor, and rewrote Q1 to the floor-checked declaration so the RFC matches the code.
+  - rule: No source comment may call a value implementation-pinned once the RFC allocates it.
+    verdict: compatible
+    counterexample: Attempted to leave the constructor doc saying the trait carries neither input, and corrected it to cite §C5.5; grepped crates for implementation-pinned and confirmed only the closed mission's history mentions it.
+out_of_scope:
+  - site: the remaining deferred missions blocked on other Accepted-RFC decisions
+    reason: This batch closes the RFC-0984 and RFC-0985 clarifying-amendment missions; other blocked missions are a separate slice.
+divergence:
+  answer: "no"
+  evidence: >
+    Every change makes the RFC text state a refusal, preimage, encoding or
+    authority input that the code already implements, or moves the implementation
+    onto the accepted value (InvalidPayloadBody instead of PayloadNotCovered,
+    ProofChainMismatch removed in favour of ProofRejected, docs citing the §C7.4
+    allocation, the genesis-epoch fallback documented and tested). Two
+    implementations holding identical inputs reach the same refusal, encoding and
+    epoch: the decode failure maps deterministically to InvalidPayloadBody { kind:
+    CHAIN_PARAMS }, the preimage is the fixed domain concatenated with the DCS
+    record, and the boundary resolves at the bound genesis epoch when no source is
+    injected.

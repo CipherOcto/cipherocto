@@ -1,7 +1,7 @@
 ---
 title: "RFC-0985: The Configuration Carrier"
 status: Accepted
-version: 0.3.9
+version: 0.4.0
 created: 2026-12-11
 updated: 2026-12-18
 authors:
@@ -19,7 +19,7 @@ related:
 
 ## Status
 
-Accepted (2026-12-16), v0.3.9.
+Accepted (2026-12-16), v0.4.0.
 
 ## Authors
 
@@ -528,8 +528,9 @@ pub enum ChainConfigError {
     NoApprovedProposal,
     /// The proposal names a different chain than the one being amended.
     ChainMismatch,
-    /// The proof's context is bound to a different chain.
-    ProofChainMismatch,
+    /// A `PayloadKind::CHAIN_PARAMS` proposal body is not the canonical
+    /// `ChainParams` DCS encoding of §C4.1.3.2 (§C2.4).
+    InvalidPayloadBody { kind: PayloadKind },
     /// A pending amendment already exists for `epoch`, or the pending list
     /// already holds its two-entry bound. One variant, two causes, both refusals
     /// about the same resource (§C3.2).
@@ -612,6 +613,29 @@ proposal's _record_; the terminal state is its _protection_.
 boundary in §C3. A write path that applied immediately would make configuration
 non-constant across an interval.
 
+**C2.4 — the `PayloadKind::CHAIN_PARAMS` body is the canonical `ChainParams`
+DCS encoding.** The body MUST be exactly the `ChainParams` struct encoded per
+§C4.1.3.2 — the same byte string the amendment context hashes — with no prefix,
+suffix, wrapper or alternative encoding. A body that does not decode canonically
+(a bad field id, short input, a trailing byte, an invalid enum tag, or a
+non-canonical ordering such as duplicate or out-of-order scope entries) MUST be
+refused with `ChainConfigError::InvalidPayloadBody { kind: PayloadKind::CHAIN_PARAMS }`.
+It is not `PayloadNotCovered`, which names a proposal identity that disagrees
+with a proposal's stored fields, and not `Invalid(ParamsViolation)`, which is
+about a decoded value failing validation. An earlier revision left this body
+unallocated, so an implementation chose its own encoding and mapped decode
+failure to `PayloadNotCovered`; this section withdraws that gap.
+
+**C2.5 — a proof context bound to another chain is `ProofRejected`.** An
+earlier revision allocated `ChainConfigError::ProofChainMismatch`, but the
+`IdentityProof` carrier carries only an algorithm and a signature and no context
+digest, so a verifier cannot separate "another chain" from any other failed
+verification and an implementation never fabricated the variant. **The variant
+is withdrawn from §C2.** A proof made for a different chain's amendment context
+MUST be refused with `ChainConfigError::ProofRejected`; reaching the
+distinction needs a proof carrier that carries the context, which is a separate
+amendment.
+
 ### C3 — the pending/active pair and the epoch boundary
 
 ```rust
@@ -652,6 +676,16 @@ because the epoch went backwards. `active` is a function of the **highest**
 epoch at which the configuration was resolved, and a reader that resolves a
 lower epoch MUST refuse rather than rewind. §C8.3's validity comparison reads the
 same epoch index and inherits the same fence.
+
+**C3.1.2 — with no `EpochSource` injected, the boundary resolves at the chain's
+genesis epoch.** A retention boundary that must read the current epoch and has
+no injected `EpochSource` uses the bound `ChainGenesis::genesis_epoch` — the
+chain's declared first epoch — and an unconfigured chain refuses with
+`ChainConfigError::UnconfiguredChain`. It MUST NOT read a wall clock and MUST NOT
+default to `0` or to a regime. An injected `EpochSource` is read directly at the
+identity's `ScopeKind::IDENTITY` scope; the fallback is only for absence of a
+source, and it changes neither the regime the active params names nor the
+no-clock rule of §C3.3.
 
 **C3.2 — at most one pending entry per `applies_at_epoch`, and at most two
 entries overall.** An earlier revision said two amendments accepted in the same
@@ -1028,6 +1062,17 @@ transition ran first and left an `Approved` proposal re-executable if it ran
 later. The params change at the epoch boundary (§C3). A proposal that has
 executed is fully accounted for: the pending entry is its record.
 
+**C5.5 — authority and the retention snapshot are request-scoped inputs of the
+applier, and the executor holds none of its own.** The §C5 trait signatures
+carry neither a proof nor a retention snapshot, and this is the specified shape
+rather than an omission: a caller constructs the `PayloadApplier` for one
+request with the caller's `AmendmentAuthorization` and a frozen
+`EpochRetentionPolicySnapshot`, then hands it to the executor. The
+authorization is verified by `amend_params` itself (§C2.1, §C5.3); the executor
+reads no authority and performs no privileged effect, so it cannot widen the
+caller's authority by construction. A future trait signature that carried the
+proof and snapshot would be a separate amendment.
+
 ### C6 — mission-scoped settings narrow, never widen
 
 ```rust
@@ -1195,7 +1240,8 @@ pub struct EpochRetentionRecord {
 pub struct SignedEpochRecord {
     /// The record.
     pub record: EpochRetentionRecord,
-    /// The root key's signature, per RFC-0983's authorized write.
+    /// The root key's signature over `RETENTION_RECORD_SIGNATURE_DOMAIN ‖
+    /// dcs(EpochRetentionRecord)` (§C7.4), authorized by RFC-0983's write.
     pub signature: Vec<u8>,
 }
 
@@ -1406,12 +1452,13 @@ construction is pinned here.
 
 **The domains.**
 
-| Constant                  | Value                            | Length   |
-| ------------------------- | -------------------------------- | -------- |
-| `RETENTION_LEAF_DOMAIN`   | `cipherocto/retention-leaf/v1`   | 28 bytes |
-| `RETENTION_NODE_DOMAIN`   | `cipherocto/retention-node/v1`   | 28 bytes |
-| `RETENTION_CHAIN_DOMAIN`  | `cipherocto/retention-chain/v1`  | 29 bytes |
-| `RETENTION_ANCHOR_DOMAIN` | `cipherocto/retention-anchor/v1` | 30 bytes |
+| Constant                            | Value                                      | Length   |
+| ----------------------------------- | ------------------------------------------ | -------- |
+| `RETENTION_LEAF_DOMAIN`             | `cipherocto/retention-leaf/v1`             | 28 bytes |
+| `RETENTION_NODE_DOMAIN`             | `cipherocto/retention-node/v1`             | 28 bytes |
+| `RETENTION_CHAIN_DOMAIN`            | `cipherocto/retention-chain/v1`            | 29 bytes |
+| `RETENTION_ANCHOR_DOMAIN`           | `cipherocto/retention-anchor/v1`           | 30 bytes |
+| `RETENTION_RECORD_SIGNATURE_DOMAIN` | `cipherocto/retention-record-signature/v1` | 40 bytes |
 
 **The record's own field ids**, so `dcs(EpochRetentionRecord)` is determined:
 
@@ -1477,11 +1524,30 @@ record's own hash and `root` equals it. An empty path is what a correct proof
 looks like for a one-leaf tree. An implementation MUST NOT treat the empty path
 as a missing proof.
 
-**C7.4 — the ledger's writer is not a second authority.** `APPEND_ONLY_LEDGER`'s
-records are written through RFC-0983's authorized write, authorized by the
-identity's **root** key. This answers RFC-0984's Q4: whoever holds the ledger
-does not decide what it contains, because a record that does not verify against
-the root key is refused at the storage boundary.
+**C7.4 — the ledger's writer is not a second authority, and the record's
+signature preimage is allocated.** `APPEND_ONLY_LEDGER`'s records are written
+through RFC-0983's authorized write, authorized by the identity's **root** key.
+This answers RFC-0984's Q4: whoever holds the ledger does not decide what it
+contains, because a record that does not verify against the root key is refused
+at the storage boundary.
+
+`SignedEpochRecord::signature` is the root key's signature over the raw
+preimage
+
+```text
+RETENTION_RECORD_SIGNATURE_DOMAIN ‖ dcs(EpochRetentionRecord)
+```
+
+where `RETENTION_RECORD_SIGNATURE_DOMAIN` is
+`cipherocto/retention-record-signature/v1` (40 bytes). The domain is a prefix
+with no separator, suffix or length field, and the signature is made over that
+preimage directly under the root key — not a hash of it — exactly as
+`verify_signed_epoch_record` checks it. The prefix is distinct from
+`RETENTION_LEAF_DOMAIN`, `RETENTION_NODE_DOMAIN`, `RETENTION_CHAIN_DOMAIN` and
+`RETENTION_ANCHOR_DOMAIN`, so a signed record cannot be mistaken for a link,
+leaf or anchor preimage. An implementation MUST NOT substitute another domain
+or hash the preimage before signing. An earlier revision allocates only the
+authority and leaves the preimage unstated; this paragraph closes that gap.
 
 **C7.5 — the chain's own gap is declared, not implied.** A writer that rewrites
 the whole chain from genesis and re-signs every record produces a chain that
@@ -1955,7 +2021,7 @@ must measure them rather than assert them.
 | ------------------------------------------------------------------ | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A compromised node amends params with its operational key          | the chain's configuration is rewritten                      | §C2.1 requires the root key's proof, verified at the write                                                                                                                                                                                                    |
 | An old proof is replayed to resurrect a superseded value           | a withdrawn configuration returns                           | §C2.2.2: the proposal's terminal `ProposalState::Executed` — a terminal state cannot return to `Approved`, so its payload can never be applied twice. The pending entry is not the protection: §C3.2.4 prunes it at exactly the epoch the replay would target |
-| A proof from one chain amends another                              | cross-chain configuration forgery                           | §C2.2 binds `chain_id` into the context; `ChainMismatch` and `ProofChainMismatch` refuse                                                                                                                                                                      |
+| A proof from one chain amends another                              | cross-chain configuration forgery                           | §C2.2 binds `chain_id` into the context; `ChainMismatch` refuses and §C2.5 refuses a proof bound to another chain as `ProofRejected`                                                                                                                          |
 | A payload is substituted after approval                            | the executor applies something nobody voted for             | §C4.1's identity covers the payload; §C5.1 re-derives before any applier sees it                                                                                                                                                                              |
 | Two amendments target one epoch                                    | the boundary's outcome depends on an order no field records | §C3.2.1 refuses the second with `AmendmentConflict`                                                                                                                                                                                                           |
 | A majority approves a model that replaces the one constraining it  | a one-time majority permanently escapes its own constraint  | §C1.5.1: `AmendmentAuthority::governance_model` is genesis-fixed and not amendable                                                                                                                                                                            |
@@ -2217,19 +2283,19 @@ pinned digest above.
 
 ## Open Questions
 
-**Q1 — the `MissionBounds` band's interaction with `DocumentNamed`.** §C6.4 says
-a mission does not select a policy under `ChainFixed`. Under `DocumentNamed` the
-document names the policy and the chain's `retention_policy` is a floor. A
-mission's `MissionParams.retention_policy` is then redundant with the document's
-field, and two fields naming one policy is a divergence surface. This RFC does
-not say which one wins.
+**Q1 — the `MissionBounds` band's interaction with `DocumentNamed`.** Resolved:
+under `DocumentNamed` (and `ScopeMapped`) the document's `retention_selection`
+is the policy the retention boundary reads; a mission's
+`MissionParams.retention_policy` is a floor-checked declaration, validated per
+§C6.4 at or above the chain's `min_retention_policy` floor, and it never
+displaces or overrides the document's selection.
 
 **Q2 — whether the executor may execute a proposal whose payload kind is
-unregistered.** §C5 dispatches through the applier registry, and an unregistered
-kind has no applier. The refusal is `UnknownPayloadKind`, which is
-fail-closed — but a governance decision that can never be applied is a decision
-the chain accepted and cannot honour, and this RFC does not say whether an
-unregistered kind should be refused at **proposal** time instead.
+unregistered.** Resolved: an unregistered payload kind is refused at
+**execution** time with `UnknownPayloadKind`, not at proposal time. Proposal
+admission does not consult the applier registry, so a proposal carrying an
+unregistered kind is accepted by governance and refused, fail-closed, when the
+executor dispatches it.
 
 **Q3 — the retention ledger's location.** §C7.4 routes writes through RFC-0983's
 authorized write, which fixes the authority. It does not fix where the ledger
@@ -2241,6 +2307,7 @@ choice this RFC does not make.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.4.0   | 2026-12-18 | (Current) **The clarifying amendment decides the carrier's unallocated inputs.** §C7.4 allocates the `SignedEpochRecord` signature preimage and its `RETENTION_RECORD_SIGNATURE_DOMAIN` (40 bytes), and §C7.1.2's domain table adds it. §C2.4 pins the `PayloadKind::CHAIN_PARAMS` proposal body as the canonical `ChainParams` DCS encoding and allocates `ChainConfigError::InvalidPayloadBody { kind }` for a body that does not decode canonically. §C2.5 withdraws `ChainConfigError::ProofChainMismatch`: a proof bound to another chain is `ProofRejected` because the current `IdentityProof` carries no context digest. §C5.5 states that the applier and executor take request-scoped authority and a frozen snapshot at construction and that the executor holds no authority of its own. §C3.1.2 fixes the boundary epoch at `ChainGenesis::genesis_epoch` when no `EpochSource` is injected. Q1 and Q2 are resolved: the document selection is the policy in force under `DocumentNamed` while a mission's field is a floor-checked declaration, and an unregistered payload kind is refused at execution time with `UnknownPayloadKind`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | 0.3.9   | 2026-12-18 | **The RFC-0855 amendment wording is corrected to the landed state.** The Dependencies table, §C6.3 and the Related RFCs table now state that RFC-0855 v1.3.0 added `retention_policy` to `MissionDescriptor` and widened `mission_hash` over the descriptor settings, instead of describing the widening as pending in §Future Work. No requirement changed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | 0.3.8   | 2026-12-18 | **TV-0985-1's digest is pinned and the anchor mission's choices are recorded.** The proposal-identity digest is `e232b222a555b4cca93b5321034b23c4b95e632f06ea45178604c98de802d260`, computed with an independent DCS encoder that reproduces the §C4.1.3 preimage byte for byte. §C7.1.1 records the witness set the anchor mission chose — the chain's governance authority fixed at genesis, its key read from the registry's DID document, never the ledger holder — the cadence (at most one anchor per identity per chain epoch, `head_epoch` at or below the current epoch, computed over the full written prefix) and the storage (beside the ledger in migrations `v025` and `v026`, with pruning marked rather than deleted). §C7.5 states that the witness-signed path has landed and that a deployment publishing no anchor retains both gaps. §C6.3, §Future Work and the Implicit Assumptions Audit record the RFC-0855 descriptor and `mission_hash` amendment landed in RFC-0855 v1.3.0, and §Rationale keeps the outstanding-digest history in past tense.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | 0.3.7   | 2026-12-17 | **The two mission paths this RFC names moved to `missions/claimed/`.** The RFC-0855 descriptor amendment mission and the retention-anchor mission were claimed by the maintainer on 2026-12-17, so the live references at §C6.3, §C7.1.1, §C7.5 and the Implicit Assumptions Audit name their claimed paths. No requirement changed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |

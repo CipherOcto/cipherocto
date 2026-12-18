@@ -749,11 +749,12 @@ pub enum RetentionSelectionError {
     /// Under `ScopeMapped`, a document's scope is absent from the active
     /// scope-to-policy mapping (RFC-0984 §R5, RFC-0985 §C10.4).
     ///
-    /// RFC-0984's `RetentionSelectionError` enumeration does not allocate a
-    /// dedicated variant for this fail-closed refusal; this implementation
-    /// adds one so the absence is reported as itself rather than folded into
-    /// `InvalidSelection` (which describes the document's selection shape) or
-    /// `UnknownPolicy` (which names a policy id the document did not carry).
+    /// Allocated by RFC-0984 §R4's `RetentionSelectionError` enumeration;
+    /// §Error Handling names the boundary as the enforcement point on every
+    /// write, including a first write. The absence is reported as itself
+    /// rather than folded into `InvalidSelection` (which describes the
+    /// document's selection shape) or `UnknownPolicy` (which names a policy id
+    /// the document did not carry).
     #[error("retention scope {scope:?} is not mapped to a policy in the active chain params")]
     ScopeNotMapped {
         /// The scope absent from the active mapping.

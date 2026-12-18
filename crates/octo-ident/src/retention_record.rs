@@ -31,28 +31,24 @@
 //! ledger and anchor storage substrate lives in the registry implementations
 //! (`InMemoryDidRegistry`, `StoolapDidRegistry`).
 //!
-//! # Pinned record-signature preimage (RFC-0985 leaves it unallocated)
+//! # Record-signature preimage (RFC-0985 §C7.4)
 //!
 //! RFC-0985 §C7.4 says records are written through RFC-0983's authorized write
-//! under the identity's root key, and [`SignedEpochRecord::signature`] says
-//! "the root key's signature, per RFC-0983's authorized write". RFC-0985 does
-//! **not** allocate a signature domain, purpose or preimage for the record
-//! signature itself. This crate pins one construction and uses it in every
-//! verification path here:
+//! under the identity's root key, and allocates the signature preimage used in
+//! every verification path here:
 //!
 //! ```text
 //! signature_preimage = RETENTION_RECORD_SIGNATURE_DOMAIN
 //!                      ‖ dcs(EpochRetentionRecord)
 //! ```
 //!
-//! [`RETENTION_RECORD_SIGNATURE_DOMAIN`] is an implementation-pinned prefix
-//! (`cipherocto/retention-record-signature/v1`), not an RFC-allocated domain.
-//! It is distinct from [`RETENTION_CHAIN_DOMAIN`] and
-//! [`RETENTION_LEAF_DOMAIN`], so the signed bytes can never be mistaken for the
-//! link-hash or leaf-hash preimage (those are hashed with BLAKE3; the signature
-//! is over this raw preimage under the caller-supplied root key). A future RFC
-//! may allocate the preimage; until then [`epoch_record_signature_preimage`] is
-//! the single source of truth here.
+//! [`RETENTION_RECORD_SIGNATURE_DOMAIN`] is the RFC-0985 §C7.4 allocation
+//! (`cipherocto/retention-record-signature/v1`, 40 bytes). It is distinct from
+//! [`RETENTION_CHAIN_DOMAIN`] and [`RETENTION_LEAF_DOMAIN`], so the signed bytes
+//! can never be mistaken for the link-hash or leaf-hash preimage (those are
+//! hashed with BLAKE3; the signature is over this raw preimage under the
+//! caller-supplied root key). [`epoch_record_signature_preimage`] is the single
+//! source of truth here.
 //!
 //! # Layer and purity
 //!
@@ -90,13 +86,12 @@ pub const RETENTION_CHAIN_DOMAIN: &[u8] = b"cipherocto/retention-chain/v1";
 /// §C7.1.1/§C7.1.2, 30 bytes).
 pub const RETENTION_ANCHOR_DOMAIN: &[u8] = b"cipherocto/retention-anchor/v1";
 
-/// Implementation-pinned domain prefix for a [`SignedEpochRecord`]'s signature
-/// over the record.
+/// Domain prefix for a [`SignedEpochRecord`]'s signature over the record
+/// (RFC-0985 §C7.4/§C7.1.2, 40 bytes).
 ///
-/// **Not RFC-allocated.** RFC-0985 §C7.4 routes records through RFC-0983's
-/// authorized write but allocates no record-signature domain or preimage; this
-/// crate pins `RETENTION_RECORD_SIGNATURE_DOMAIN ‖ dcs(record)` (see the module
-/// docs). It is a distinct prefix from the link, leaf, node and anchor domains.
+/// The signature preimage is `RETENTION_RECORD_SIGNATURE_DOMAIN ‖ dcs(record)`
+/// (see the module docs). It is a distinct prefix from the link, leaf, node and
+/// anchor domains.
 pub const RETENTION_RECORD_SIGNATURE_DOMAIN: &[u8] = b"cipherocto/retention-record-signature/v1";
 
 /// One retained fact about one identity at one epoch (RFC-0985 §C7).
@@ -127,9 +122,9 @@ pub struct EpochRetentionRecord {
 pub struct SignedEpochRecord {
     /// The record.
     pub record: EpochRetentionRecord,
-    /// The root key's signature over the record under
-    /// [`RETENTION_RECORD_SIGNATURE_DOMAIN`] — see the module docs; the RFC
-    /// leaves this preimage unallocated.
+    /// The root key's signature over
+    /// `RETENTION_RECORD_SIGNATURE_DOMAIN ‖ dcs(record)` (RFC-0985 §C7.4) —
+    /// see the module docs.
     pub signature: Vec<u8>,
 }
 
@@ -473,14 +468,14 @@ pub fn empty_leaf() -> [u8; 32] {
 }
 
 // -----------------------------------------------------------------------------
-// Signatures (see module docs for the pinned preimage)
+// Signatures (see module docs for the RFC-0985 §C7.4 preimage)
 // -----------------------------------------------------------------------------
 
-/// The pinned preimage a [`SignedEpochRecord::signature`] signs:
+/// The preimage a [`SignedEpochRecord::signature`] signs (RFC-0985 §C7.4):
 /// `RETENTION_RECORD_SIGNATURE_DOMAIN ‖ dcs(record)`.
 ///
-/// RFC-0985 does not allocate this preimage; see the module docs. It is
-/// domain-separated from the link and leaf constructions by its own prefix.
+/// It is domain-separated from the link and leaf constructions by its own
+/// prefix; see the module docs.
 #[must_use]
 pub fn epoch_record_signature_preimage(record: &EpochRetentionRecord) -> Vec<u8> {
     let encoded_record = encode_epoch_retention_record_dcs(record);

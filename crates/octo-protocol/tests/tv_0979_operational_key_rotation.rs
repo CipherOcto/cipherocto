@@ -10,10 +10,11 @@
 //!
 //! **What this vector does not show.** It demonstrates a document *shape*, not a
 //! reachable network publication path. Its registry is an in-memory one that
-//! stores whatever document it is handed; `PublishMethodRequest` and
-//! `RegisterHandler::handle_publication` form a handler-level publication path,
-//! but no payload kind allocates a publication message and no non-test caller
-//! invokes it (RFC-0979 Q5). With a registry attached a derived key absent from
+//! stores whatever document it is handed; `IDENTITY_PUBLISH_METHOD` carries
+//! `PublishMethodRequest` to `RegisterHandler::handle_publication`, but no
+//! non-test caller constructs a derived method and the resolver node's
+//! `write_coordinator` defaults to `None` (RFC-0979 Q5, Q10). With a registry
+//! attached a derived key absent from
 //! the document is refused as `SignerBinding::Unbound` (or `UnknownIdentity`
 //! when the identity has no document); without one the dispatcher returns
 //! `SenderSignerMismatch`. The identity-resolver node attaches a registry to its
@@ -110,8 +111,9 @@ const LOCAL_NODE_ID: [u8; 32] = [0x01; 32];
 /// The epoch is in the id, and that is the point: a retired epoch stays
 /// identifiable after it is revoked, which is what would let R3's "retained as a
 /// record" be a property of the document rather than a side table — if any
-/// non-test path published one: a handler-level publication request exists, but
-/// no wire payload kind or non-test caller drives it.
+/// non-test path published one: the request travels over
+/// `IDENTITY_PUBLISH_METHOD`, but no non-test caller constructs a derived
+/// method and the resolver node's `write_coordinator` defaults to `None`.
 fn method_id(epoch: u64) -> VerificationMethodId {
     VerificationMethodId::derive(&format!("operational:envelope-sign:{epoch}"))
 }

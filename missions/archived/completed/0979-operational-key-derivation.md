@@ -1,6 +1,6 @@
 ---
 name: 0979-operational-key-derivation
-description: "A root key that outlives its derived operational keys needs a labelled derivation, and the tree has none. RFC-0858 carries the onion family's labelled derivations but is the wrong home: its family is onion-routing purposes, its wire is frozen at 0x0106, and whether its exhaustiveness obligation is scoped to its own derivations or is global is open and blocking (RFC-0979 Q1). RFC-0979 specifies the derivation at its own home. This mission carries the implementation and the byte-exact test vector."
+description: "A root key that outlives its derived operational keys needs a labelled derivation, and the tree had none. RFC-0858 carries the onion family's labelled derivations but is the wrong home: its family is onion-routing purposes, its wire is frozen at 0x0106, and whether its exhaustiveness obligation is scoped to its own derivations or is global was Q1's question until RFC-0979 v0.22.0 settled it — the table governs RFC-0858's own labelled derivations and this RFC's label needs no row. RFC-0979 specifies the derivation at its own home. This mission carries the implementation and the byte-exact test vector."
 metadata:
   node_type: mission
   type: implementation
@@ -20,7 +20,7 @@ metadata:
 **Closed 2026-12-18 — implemented and verified.** Claimed 2026-12-18 by @mmacedoeu. Implemented 2026-12-18. This mission was
 filed as an RFC-0858 amendment and **restated** when the survey showed RFC-0858
 to be the wrong home. The derivation now has its own
-draft, RFC-0979, and this mission carries the code and the vectors.
+RFC, RFC-0979 (now Accepted), and this mission carries the code and the vectors.
 
 **R5 is satisfiable, and it has been amended.** RFC-0979's R5 requires the
 derivation to have exactly one implementation, "in the identity substrate".
@@ -40,21 +40,19 @@ that the original gap caused and the fix that closed it.
 The first version of this mission proposed adding a row to RFC-0858 §4.1's
 family table. Four measured properties argued against it.
 
-| Criterion            | Finding                                                                                                                                                                                                                                                  |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Scope fit            | RFC-0858's family is `ocrypt:onion:v2:*` and every row is an onion-routing purpose. An identity derivation is not one.                                                                                                                                   |
-| Wire freeze          | RFC-0858's wire is frozen at `0x0106` since v1.101.0, when F19's per-hop outer header moved it; every revision from v1.4.4 to v1.100.0 was a rule change on `0x0105`.                                                                                    |
-| Exhaustiveness scope | RFC-0858's obligation covers every derivation **that carries a label** using a label from **its** table, while RFC-0853 section 10 states the same obligation globally. The two Accepted texts conflict and RFC-0979 Q1 records it as open and blocking. |
-| Primitive reuse      | RFC-0853 §1.1 is the normative primitive and is already shared, so a new RFC cites it rather than restating it — no parallel construction.                                                                                                               |
+| Criterion            | Finding                                                                                                                                                                                                                         |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Scope fit            | RFC-0858's family is `ocrypt:onion:v2:*` and every row is an onion-routing purpose. An identity derivation is not one.                                                                                                          |
+| Wire freeze          | RFC-0858's wire is frozen at `0x0106` since v1.101.0, when F19's per-hop outer header moved it; every revision from v1.4.4 to v1.100.0 was a rule change on `0x0105`.                                                           |
+| Exhaustiveness scope | RFC-0979 Q1 settles the scope in v0.22.0: RFC-0858 v1.113.0's table is exhaustive over RFC-0858's own labelled derivations, RFC-0853 v1.7.0 scopes §10's clause the same way, and this RFC's label is admissible without a row. |
+| Primitive reuse      | RFC-0853 §1.1 is the normative primitive and is already shared, so a new RFC cites it rather than restating it — no parallel construction.                                                                                      |
 
-The third row is **open, not settled**. RFC-0858 scopes its obligation to its
-own labelled derivations; RFC-0853 section 10 states it globally, over every
-derivation run through the primitive. Under the first reading an identity
-derivation with its own label does not violate the obligation; under the second
-it does. RFC-0979 does not choose between them, and Q1 records the decision as
-a maintainer one because each option amends an Accepted RFC.
+The third row is **settled in RFC-0979 v0.22.0**. RFC-0858 scopes its
+obligation to its own labelled derivations and RFC-0853 section 10 scopes its
+clause the same way, so under the settled narrow reading the thirteen labels
+outside the table require no row and this RFC's label is admissible without one.
 
-The rest of the argument does not turn on that choice. A row smuggled into the
+The rest of the argument does not turn on that scope. A row smuggled into the
 onion table under an `ocrypt:onion:v2:*` label would satisfy the letter of
 RFC-0858's obligation while putting a non-onion purpose inside an onion family.
 
@@ -94,10 +92,11 @@ framing was incomplete, and the follow-up measurement corrected it twice: first
 to "a missing mechanism", then to "the mechanism is already here". **The second
 correction was itself wrong and is withdrawn here.** The dispatcher can read a
 method list, and RFC-0983's proof-carrying write now authorizes an entry at the
-storage boundary. What is still absent is a producer and a wire route: a
-handler-level publication request exists, but no payload kind allocates a
-publication message and no non-test caller invokes it, and no non-test caller
-constructs a derived method.
+storage boundary. The wire route exists — `IDENTITY_PUBLISH_METHOD` carries
+`PublishMethodRequest` and `IdentityResolverNode::handle_envelope` dispatches it
+to `RegisterHandler::handle_publication` — but no non-test caller constructs a
+derived method, and the resolver node's `write_coordinator` defaults to `None`
+at every construction site.
 
 | Question                                              | What the tree has                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -109,9 +108,10 @@ constructs a derived method.
 So the linkage does not travel in the envelope. It would live in the identity's
 document, and the dispatcher is given the registry trait rather than any store,
 which keeps storage out of the protocol. The write authorization has landed at
-the storage boundary; what is missing is not the place or the authorization but
-the route: no payload kind or non-test caller drives the handler-level
-publication request.
+the storage boundary; what is missing is not the place, the authorization or
+the wire route but a caller: no non-test caller constructs a derived method, and
+the resolver node's `write_coordinator` defaults to `None` at every construction
+site.
 
 ### What landed
 
@@ -119,13 +119,13 @@ publication request.
 check 10. With one, `from_did` names an **identity** and the signing key must
 appear as an unrevoked verification method of that identity's document:
 
-| The signing key is…              | Outcome                                                                                                                                                                                                                                                      |
-| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| the identity's own root key      | refused — RFC-0979 R2                                                                                                                                                                                                                                        |
-| an unrevoked verification method | admitted — handler-level publication exists (`PublishMethodRequest`, `RegisterHandler::handle_publication`), but no wire payload kind or non-test caller drives it, and no non-test caller constructs a derived method, so no node-path key reaches it today |
-| a revoked verification method    | refused                                                                                                                                                                                                                                                      |
-| not in the document              | refused                                                                                                                                                                                                                                                      |
-| and the identity has no document | refused                                                                                                                                                                                                                                                      |
+| The signing key is…              | Outcome                                                                                                                                                                                                                                                                    |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| the identity's own root key      | refused — RFC-0979 R2                                                                                                                                                                                                                                                      |
+| an unrevoked verification method | admitted — `PublishMethodRequest` travels over `IDENTITY_PUBLISH_METHOD` to `RegisterHandler::handle_publication`, but no non-test caller constructs a derived method and the resolver node's `write_coordinator` defaults to `None`, so no node-path key reaches it today |
+| a revoked verification method    | refused                                                                                                                                                                                                                                                                    |
+| not in the document              | refused                                                                                                                                                                                                                                                                    |
+| and the identity has no document | refused                                                                                                                                                                                                                                                                    |
 
 Without a registry the dispatcher keeps the RFC-0976 Rule G5/G6 rule, because it
 cannot tell an operational key from a stranger's. The two are not alternatives:
@@ -145,11 +145,12 @@ implementation landed the root-key authorization (`validate_document_write`),
 the method-set validation and the epoch rules at the write boundary, and the
 derived constructors `VerificationMethod::derived` / `ed25519_derived` populate
 the provenance. What the tree still lacks is a non-test caller: no non-test code
-constructs a derived method or drives the handler-level publication request
-(`PublishMethodRequest`, `RegisterHandler::handle_publication`), and no payload
-kind allocates a publication message, so the rows below are exercised by that
-vector and by nothing else. With no record constructed by a running path, "MUST
-NOT reuse a retired epoch" has nothing to check against.
+constructs a derived method, so the rows below are exercised by that vector and
+by nothing else. The wire route exists — `IDENTITY_PUBLISH_METHOD` carries
+`PublishMethodRequest` to `RegisterHandler::handle_publication` — but the
+resolver node's `write_coordinator` defaults to `None` at every construction
+site. With no record constructed by a running path, "MUST NOT reuse a retired
+epoch" has nothing to check against.
 
 | R3's requirement                                  | How the document carries it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -168,8 +169,10 @@ Two limits of the vector are worth stating, because a reader would otherwise
 take it as proof that the mechanism is live. Its registry is an in-memory one
 that stores whatever document it is handed, so it demonstrates a document
 **shape** rather than a reachable publication path; and its rotated document
-carries exactly two methods, which is the entire bound, so a third epoch would
-have nowhere to go.
+carries exactly two methods, which is the entire bound. The bound caps retention
+depth, not rotation count: the identity retains the most recent retired epoch
+and loses the record of any older one, while rotation itself remains unbounded
+because `register` rewrites the method list wholesale.
 
 ### Decided: no `signed_at` field
 
@@ -226,10 +229,13 @@ authorization no longer applies.
 **Deriving keys is still separate from publishing them.** RFC-0979's derivation
 produces an operational key, and the vector shows what publishing it looks like,
 but no node derives one, constructs a derived method, publishes it as a
-verification method, and signs with it. The handler-level `PublishMethodRequest`
-and `RegisterHandler::handle_publication` exist, but no payload kind allocates a
-publication message and no non-test caller invokes it. Until that producer and
-route land, the admission branch has no node-path producer.
+verification method, and signs with it. The wire route exists —
+`IDENTITY_PUBLISH_METHOD` allocates the publication message and
+`IdentityResolverNode::handle_envelope` dispatches `PublishMethodRequest` to
+`RegisterHandler::handle_publication` — but no non-test caller constructs a
+derived method and the resolver node's `write_coordinator` defaults to `None` at
+every construction site. Until that producer and an operator-supplied
+coordinator land, the admission branch has no node-path producer.
 
 ## Scope
 

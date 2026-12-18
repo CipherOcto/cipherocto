@@ -1,6 +1,6 @@
 ---
 name: rfc-0979-derived-text-was-not-swept-for-v0-8-0
-description: "Three sites outside RFC-0979 still restate claims v0.8.0 corrected. First, mission 0979 and the end-to-end vector both say a derived key is refused as Unbound by every dispatcher in the tree, which drops v0.8.0's scoping: Unbound is the registry-attached variant, every dispatcher in the tree is registry-less and returns SenderSignerMismatch, and the no-registry branch admits a key whose own canonical DID equals from_did. Second, mission 0979's heading and its budget phrasing restate the saturation framing Q6 was corrected away from. Third, four source comments state R2's second permitted use as signing rotation linkage, omitting revocation, so a reader could conclude the root key may not sign revocation linkage."
+description: "Three sites outside RFC-0979 restated claims v0.8.0 corrected. First, mission 0979 and the end-to-end vector both said a derived key is refused as Unbound by every dispatcher in the tree, which dropped v0.8.0's scoping: Unbound is the registry-attached variant, the dispatchers were registry-less when the finding was filed and returned SenderSignerMismatch, and the no-registry branch admits a key whose own canonical DID equals from_did. Second, mission 0979's heading and its budget phrasing restated the saturation framing Q6 was corrected away from. Third, four source comments stated R2's second permitted use as signing rotation linkage, omitting revocation, so a reader could conclude the root key may not sign revocation linkage."
 metadata:
   node_type: mission
   type: documentation
@@ -19,7 +19,8 @@ metadata:
 The seven correction groups below are applied. The mission text, the end-to-end
 vector, the four source comments and the `operational_key` module doc now state
 the scoped Q10 refusal, the corrected R3 accounting, the three R2 root uses,
-the two real `with_key_registry` callers, seed vectors and the DID-document
+the resolver node's two non-test `with_key_registry` callers beside the
+integration test and dispatcher test module, seed vectors and the DID-document
 retention home without the withdrawn phrasing.
 
 ## RFC
@@ -39,14 +40,14 @@ Missions that must be completed before this one:
 
 - [x] `missions/archived/completed/0979-operational-key-derivation.md` no longer says a derived key is refused as `Unbound` by every dispatcher in the tree.
 - [x] It names both variants as RFC-0979's Q10 does: `SignerBinding::Unbound` when a registry is attached, `SenderSignerMismatch` when none is.
-- [x] It states that every dispatcher in the tree is registry-less today, so the refusal actually returned is `SenderSignerMismatch`.
+- [x] It states the split as RFC-0979 Q10 does: the identity-resolver node attaches its registry, so a derived key absent from the document is refused as `SignerBinding::Unbound` (or `UnknownIdentity` when the identity has no document), while the other three node crates' dispatchers are registry-less and return `SenderSignerMismatch`.
 - [x] `crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs` carries the same correction in its module doc.
 - [x] Neither site drops the scoping v0.8.0 added: without a registry the dispatcher admits a key whose own canonical DID equals `from_did`, which is the operational key signing as itself rather than for an identity.
 
 ### 2. The saturation framing is not restated as tree state
 
-- [x] `missions/archived/completed/0979-operational-key-derivation.md` no longer titles a section "R3's home is the DID document" without the correction that the home has no writer.
-- [x] The phrase "two methods is the whole budget" is replaced by what RFC-0979's Q6 and R3 say. **Do not copy any earlier revision's wording** — R3's accounting has now been wrong in four consecutive revisions, and this criterion has prescribed two of the wrong versions. The current account is: the bound is 2; the root key is a separate field; the bound counts **every method the document holds**; a signing key must be published to be admitted **when a registry is attached**, while a non-signing key is never checked but may still occupy a slot; and — the distinction every earlier version missed — **the bound caps retention depth, not rotation count**. `register` rewrites `verification_methods` wholesale and never calls `validate_methods`, so `{current, most-recent-retired}` is a valid write on every rotation indefinitely and rotation is unbounded at the current bound. What the bound costs is the record of older retired epochs.
+- [x] `missions/archived/completed/0979-operational-key-derivation.md` no longer titles a section "R3's home is the DID document" without the correction that the home has a write boundary and no non-test producer.
+- [x] The phrase "two methods is the whole budget" is replaced by what RFC-0979's Q6 and R3 say. **Do not copy any earlier revision's wording** — R3's accounting has now been wrong in four consecutive revisions, and this criterion has prescribed two of the wrong versions. The current account is: the bound is 2; the root key is a separate field; the bound counts **every method the document holds**; a signing key must be published to be admitted **when a registry is attached**, while a non-signing key is never checked but may still occupy a slot; and — the distinction every earlier version missed — **the bound caps retention depth, not rotation count**. `register` rewrites `verification_methods` wholesale, and the write boundary calls `validate_methods` through `validate_document_write` and enforces the epoch rules, so `{current, most-recent-retired}` is within the bound and a valid write on every rotation indefinitely; the bound still costs the record of older retired epochs.
 
 ### 3. R2's second permitted use is stated completely
 
@@ -56,7 +57,7 @@ Missions that must be completed before this one:
 ### 4. The cfg(test) characterization is corrected
 
 - [x] `missions/archived/completed/0979-operational-key-derivation.md` no longer says `with_key_registry` has "no caller outside `#[cfg(test)]`".
-- [x] It states what is true: the two callers are this RFC's end-to-end test, which is an integration-test target carrying no `#[cfg(test)]`, and the dispatcher's own test module, which is under `#[cfg(test)]`.
+- [x] It states the callers accurately: the RFC-0979 end-to-end test (an integration-test target carrying no `#[cfg(test)]`), the dispatcher's own test module (under `#[cfg(test)]`), and the two non-test resolver-node callers RFC-0983's implementation added.
 
 ### 5. The vectors pin seeds, not keys
 
@@ -71,7 +72,7 @@ Missions that must be completed before this one:
 ### 7. The withdrawn "nowhere to retain" formulation
 
 - [x] `crates/octo-ident/src/operational_key.rs` no longer says "there is nowhere to retain a retired epoch".
-- [x] It states what RFC-0979's R3 states: the DID document is the retention home and `register` persists methods into it; what the tree lacks is a **producer** that publishes a method and an **authorization artifact** saying who may add one.
+- [x] It states what RFC-0979's R3, Q5, Q7 and Q10 state: the DID document is the retention home and `register` persists methods into it through the root-authorized storage boundary (`validate_document_write`, `validate_methods` and `enforce_epoch_rules`); the publication route and derived constructors exist, but the tree lacks a **non-test caller** that constructs a derived method and an **operator-supplied write coordinator**.
 - [x] No other source comment asserts the withdrawn formulation.
 
 ### Type Coverage
@@ -104,10 +105,11 @@ found it.
 
 **Measured, so the corrections do not have to be re-derived.**
 
-- `crates/octo-protocol/src/dispatch.rs:495` returns `Unbound` on the registry
-  branch only; `:552-559` returns `SenderSignerMismatch` on the no-registry
-  branch. No node crate attaches a registry, so the second is what the tree
-  actually returns.
+- `crates/octo-protocol/src/dispatch.rs` returns `SignerBinding::Unbound` on the
+  registry branch and `SenderSignerMismatch` on the no-registry branch. The
+  identity-resolver node attaches its registry, so that node returns `Unbound`
+  (or `UnknownIdentity` when the identity has no document); the other three
+  node crates are registry-less and return `SenderSignerMismatch`.
 - `MAX_VERIFICATION_METHODS` is 2 (`crates/octo-ident/src/rich_document.rs`),
   and `DidDocument` keeps the root `public_key` in its own field
   (`crates/octo-ident/src/registry.rs`), so both slots are available to

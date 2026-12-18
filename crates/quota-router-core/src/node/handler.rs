@@ -1597,6 +1597,61 @@ mod tests {
         );
     }
 
+    /// TV-0981-32 (FW-0981-2) — one gossip sender processes at most
+    /// `MAX_GOSSIP_KNOWN_PEERS_PER_FRAME` `known_peers` ids per frame, and the
+    /// peer cache holds at most `MAX_DISCOVERED_PEERS_PER_SENDER` discovered
+    /// entries for that sender.
+    #[tokio::test]
+    async fn tv_0981_32_gossip_known_peers_is_capped_per_frame_and_per_sender() {
+        let node = make_node();
+        let ctx = make_ctx();
+        let gossip_key = sender_key(0x67);
+        let gossip_sender = node_id_for_key(&gossip_key);
+        let known_peers: Vec<RouterNodeId> = (0u8..40).map(|i| RouterNodeId([i; 32])).collect();
+        let mut gossip = super::super::gossip::CapacityGossipPayload {
+            sender_id: gossip_sender,
+            timestamp: 100,
+            capacities: vec![],
+            known_peers: known_peers.clone(),
+            hmac: [0u8; 32],
+        };
+        gossip.hmac = gossip.compute_hmac(&network_key_for(&node));
+        let body = bincode::serialize(&gossip).unwrap();
+        let payload = signed_envelope_to(
+            &node,
+            &gossip_key,
+            octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+            body,
+            60,
+        );
+        node.receive(&payload, &ctx)
+            .await
+            .expect("gossip with a matching sender_id is admitted");
+
+        let cache = node.peer_cache.lock().unwrap();
+        let owned = cache
+            .discovered
+            .values()
+            .filter(|info| info.discovered_by == Some(gossip_sender))
+            .count();
+        assert_eq!(
+            owned,
+            crate::node::MAX_DISCOVERED_PEERS_PER_SENDER,
+            "one sender must hold at most its own discovered bound"
+        );
+        // With the sender's own bound evicting its oldest entries, the last id
+        // the frame processes is index 31: index 31 is retained, and index 32
+        // was never seen because the per-frame cap stopped at 32.
+        assert!(
+            cache.trust_level(&known_peers[31]).is_some(),
+            "the 32nd known peer must be processed"
+        );
+        assert!(
+            cache.trust_level(&known_peers[32]).is_none(),
+            "a known_peers id past the per-frame cap must never be processed"
+        );
+    }
+
     /// TV-0981-30 (D11) — a `New`-form frame whose `admit` fails never
     /// reaches a handler.
     #[tokio::test]

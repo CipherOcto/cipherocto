@@ -492,10 +492,11 @@ pub struct ReferenceDispatcher {
     /// `DidDocument` still carries no authorization field; RFC-0983 instead
     /// verifies the root key's proof over the document at the storage boundary
     /// and restored RFC-0979's R7. A key is admitted here because it is
-    /// *listed* in a document whose writes now require that proof, and no wire
-    /// payload kind or non-test caller drives the handler-level publication
-    /// request, so the admitting branch has no node-path producer today. See
-    /// RFC-0979 Q5, Q7 and Q10.
+    /// *listed* in a document whose writes now require that proof; the wire
+    /// route (`IDENTITY_PUBLISH_METHOD` to `RegisterHandler::handle_publication`)
+    /// exists, but no non-test caller constructs a derived method and the
+    /// resolver node's `write_coordinator` defaults to `None`, so the admitting
+    /// branch has no node-path producer today. See RFC-0979 Q5, Q7 and Q10.
     ///
     /// The trait lives in `octo-ident` and the implementation in storage, so
     /// this crate depends on the abstraction and not on any store.

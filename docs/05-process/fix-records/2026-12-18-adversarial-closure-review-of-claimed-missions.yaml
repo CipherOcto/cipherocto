@@ -1,0 +1,57 @@
+id: 2026-12-18-adversarial-closure-review-of-claimed-missions
+kind: editorial
+object: Correct the closure text of three archived missions to the accepted RFC state, refresh the version-row overlap measurement, and add the missing TV-0981-32 per-frame gossip cap test.
+acceptance: Each archived mission states only facts the accepted RFC and current tree confirm, the derived-text confirmation bullet names the callers the mission actually records, the version-row overlap figures match --measure, and TV-0981-32 has a handler-level test proving the 32 known_peers per-frame cap alongside the 16 per-sender bound.
+documents:
+- missions/archived/completed/0979-operational-key-derivation.md
+- missions/archived/completed/0957-a2-d8-row-still-asserts-the-retention-a2-43-retracts.md
+- missions/archived/completed/eighty-two-version-row-references-name-a-sibling-row-of-their-own-table.md
+- missions/archived/completed/rfc-0979-derived-text-was-not-swept-for-v0-8-0.md
+sweep_method: Read all thirteen missions archived from missions/claimed, compared every factual sentence against RFC-0979 Q1/Q5/Q6/Q7/Q10 and RFC-0957-a2 D8/A2.44, re-ran scripts/lint-version-row-copies.py --measure, and verified the named tests and payload-kind route in source.
+objects_touched:
+- mission 0979 closure text
+- tv_0979 test header
+- mission 0957-a2 closure text
+- mission 82 measurement
+- derived-text closure bullets
+- TV-0981-32 per-frame cap test
+- dispatch.rs key_registry comment
+sweep:
+- site: missions/archived/completed/0979-operational-key-derivation.md
+  asserts: Q1 is recorded as settled in RFC-0979 v0.22.0, the publication wire route is recorded as existing with no non-test caller constructing a derived method, and the retention bound caps retention depth rather than rotation count.
+  method: Rewrote the description, the exhaustiveness-scope table row and paragraph, the R2 route statements, the R3 bound paragraph and the What this leaves open paragraph; ran prettier and the document gates.
+  object: mission 0979 closure text
+  status: changed
+- site: crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs
+  asserts: The vector header and method_id comment state that IDENTITY_PUBLISH_METHOD carries PublishMethodRequest to RegisterHandler::handle_publication, with no non-test caller constructing a derived method and the resolver write coordinator defaulting to None.
+  method: Rewrote the module-doc paragraph and the method_id doc comment; ran cargo fmt and the tv_0979 test binary.
+  object: tv_0979 test header
+  status: changed
+- site: missions/archived/completed/0957-a2-d8-row-still-asserts-the-retention-a2-43-retracts.md
+  asserts: 'The mission matches the A2.44 D8 row: the publication route exists, no non-test caller constructs a derived method, and the write coordinator defaults to None, so no running node retains a retired epoch.'
+  method: Rewrote the description, the first two acceptance criteria and the wording-caution note; ran prettier and the document gates.
+  object: mission 0957-a2 closure text
+  status: changed
+- site: missions/archived/completed/eighty-two-version-row-references-name-a-sibling-row-of-their-own-table.md
+  asserts: The overlap measurement is 4249 row-pairs in 38 documents, matching --measure on the corpus at closure.
+  method: Re-ran python3 scripts/lint-version-row-copies.py --measure and updated the acceptance bullet and Resolution record.
+  object: mission 82 measurement
+  status: changed
+- site: missions/archived/completed/rfc-0979-derived-text-was-not-swept-for-v0-8-0.md
+  asserts: 'Every acceptance bullet and note in the mission states the current tree and RFC-0979: resolver-node registry wiring, register''s validate_methods enforcement through validate_document_write, the four with_key_registry callers, the authorization boundary, and the facts the earlier correction cited.'
+  method: Rewrote the acceptance bullets, the measured notes block and the description's registry framing; removed stale line references in favour of branch names; ran prettier and the document gates.
+  object: derived-text closure bullets
+  status: changed
+- site: crates/quota-router-core/src/node/handler.rs
+  asserts: A gossip frame processes at most MAX_GOSSIP_KNOWN_PEERS_PER_FRAME known_peers ids and one sender holds at most MAX_DISCOVERED_PEERS_PER_SENDER discovered entries.
+  method: Added tv_0981_32_gossip_known_peers_is_capped_per_frame_and_per_sender, ran cargo test -p quota-router-core --lib tv_0981_32 and cargo clippy -p quota-router-core -p octo-protocol --all-targets.
+  object: TV-0981-32 per-frame cap test
+  status: changed
+- site: crates/octo-protocol/src/dispatch.rs
+  asserts: The key_registry doc comment states that the publication wire route exists with no non-test caller constructing a derived method and the resolver write coordinator defaulting to None.
+  method: Rewrote the doc comment paragraph on the admitting branch; ran cargo fmt and the tv_0979 test binary.
+  object: dispatch.rs key_registry comment
+  status: changed
+divergence:
+  answer: 'no'
+  evidence: The edits correct archived mission and test-doc prose and add one test over existing production behaviour; no mechanism, encoding or refusal changed, so two readers of the corrected text and two test runs reach the same state.

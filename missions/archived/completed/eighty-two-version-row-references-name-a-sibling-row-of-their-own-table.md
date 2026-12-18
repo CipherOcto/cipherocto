@@ -117,7 +117,7 @@ re-read by running the tool is a claim, not a measurement.
 - [x] The decision on the overlap class is written down with the measurement
       behind it, and a lint is either built and witnessed failing or the
       decision says why none is. See §Resolution record below: no lint is built,
-      with `--measure`'s 4246 row-pairs in 37 documents and the reason stated.
+      with `--measure`'s 4249 row-pairs in 38 documents and the reason stated.
 - [x] A run of the lint over the corpus reports no finding, or every finding it
       reports is a genuine sibling-row reference. `python3
 scripts/lint-version-row-copies.py` reports 0 findings and 0 baselined.
@@ -155,12 +155,12 @@ the table. `python3 scripts/lint-version-row-copies.py --write-baseline` shrank
 - redirect-excluded references (a data table's row as it stood): **1 in 1 row
   of 1 document**.
 
-**The overlap class is decided: no lint is built.** Measured on the current
-corpus with `python3 scripts/lint-version-row-copies.py --measure`:
-**4246 unordered row-pairs in 37 documents share eight or more consecutive
+**The overlap class is decided: no lint is built.** Measured on the corpus at
+closure with `python3 scripts/lint-version-row-copies.py --measure`:
+**4249 unordered row-pairs in 38 documents share eight or more consecutive
 words, the largest shared run being 71**. (Before the 50 row rewrites the
 measurement was 4244 pairs in 36 documents; the rewrites changed the wording of
-those rows.) A text-overlap gate cannot distinguish a copy of a mutable sibling
+those rows, and later revisions each added history rows.) A text-overlap gate cannot distinguish a copy of a mutable sibling
 row from published history: every version-history row is a cumulative record,
 and two revisions legitimately restate the same constants, counts, paths and
 sentences without either depending on the other's mutable wording. A lint

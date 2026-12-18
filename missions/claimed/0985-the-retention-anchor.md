@@ -17,7 +17,7 @@ metadata:
 
 ## Status
 
-Open. Named by RFC-0985 §C7.1.1 and §C7.5 as the mission that closes the
+Claimed 2026-12-17 by @mmacedoeu. Named by RFC-0985 §C7.1.1 and §C7.5 as the mission that closes the
 truncation gap and `RetentionGap::WholeChainRewrite`; the RFC says filing it is
 the maintainer's step and deliberately leaves the anchor's publication cadence,
 its witness set and its storage location to this mission.
@@ -39,7 +39,7 @@ RFC-0985 (Networking): The Configuration Carrier
   `RetentionGap`.
 - Depends on `missions/claimed/0985-the-configuration-carrier.md` for the
   retention record chain and the anchor surface, and on
-  `missions/open/0985-retention-ledger-storage.md` for a persistent ledger to
+  `missions/claimed/0985-retention-ledger-storage.md` for a persistent ledger to
   anchor.
 
 ## What exists, measured

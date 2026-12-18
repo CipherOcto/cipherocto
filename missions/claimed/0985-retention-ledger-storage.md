@@ -18,7 +18,7 @@ metadata:
 
 ## Status
 
-Open. RFC-0984 §Future Work names the ledger substrate and RFC-0985 Q3 leaves
+Claimed 2026-12-17 by @mmacedoeu. RFC-0984 §Future Work names the ledger substrate and RFC-0985 Q3 leaves
 the ledger's location to the deployment. This mission is the deployment
 substrate for the record shape, chaining and proofs RFC-0985 §C7 already
 specifies; it does not invent a second record shape or a second verification
@@ -117,4 +117,4 @@ Add the persistent ledger substrate and wire it into the write boundary:
   authorizes each record and a record that does not verify against it is
   refused at the storage boundary.
 - The anchor surface and its publication cadence are the separate mission
-  `missions/open/0985-the-retention-anchor.md`.
+  `missions/claimed/0985-the-retention-anchor.md`.

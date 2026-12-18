@@ -16,7 +16,7 @@ metadata:
 
 ## Status
 
-Open. RFC-0985 §Test Vectors records the TV-0985-1 digest as outstanding and
+Claimed 2026-12-17 by @mmacedoeu. RFC-0985 §Test Vectors records the TV-0985-1 digest as outstanding and
 requires it be pinned against an independent DCS implementation before the
 vector is claimed. The inputs, field ids and field order are normative now; the
 digest is the missing half.

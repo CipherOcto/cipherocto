@@ -16,7 +16,7 @@ metadata:
 
 ## Status
 
-Open. RFC-0985 §C6.3 names this mission and this path as the carrier of the
+Claimed 2026-12-17 by @mmacedoeu. RFC-0985 §C6.3 names this mission and this path as the carrier of the
 amendment to RFC-0855 that gives `MissionDescriptor` a retention policy field.
 Filing it is the maintainer's step and is done here; the amendment belongs in
 its own change with its own review, not inside another RFC's fix pass. The

@@ -15,7 +15,7 @@ metadata:
 
 ## Status
 
-Open. RFC-0984 §Test Vectors records the behaviour vectors as outstanding and
+Claimed 2026-12-17 by @mmacedoeu. RFC-0984 §Test Vectors records the behaviour vectors as outstanding and
 §Future Work names them once the policies exist. The four canonical policies —
 `METHOD_SET_ONLY`, `DOCUMENT_HIGH_WATER`, `APPEND_ONLY_LEDGER` and
 `MARK_AND_REPORT` — now exist in `crates/octo-ident/src/retention.rs`, so the

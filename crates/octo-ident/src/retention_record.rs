@@ -21,8 +21,8 @@
 //! RFC-0985 §C7.1.1 specifies [`RetentionAnchor`] as the surface that closes
 //! the truncation gap and §C7.5's [`RetentionGap::WholeChainRewrite`] gap. The
 //! anchor's **storage**, its **publication cadence** and its **witness set**
-//! are deliberately left to `missions/open/0985-the-retention-anchor.md`, filed
-//! 2026-12-17. This module therefore implements only the anchor surface
+//! are deliberately left to `missions/claimed/0985-the-retention-anchor.md`,
+//! claimed 2026-12-17. This module therefore implements only the anchor surface
 //! (its signed five-field layout and the presented-ledger verification rules)
 //! and does **not** claim either gap is closed.
 //!

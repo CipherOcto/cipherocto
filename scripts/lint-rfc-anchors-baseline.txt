@@ -407,7 +407,6 @@ definitions external	missions/open/0205-001-stewards-meta-bootstrap.md:121
 definitions external	missions/open/0205-001-stewards-meta-bootstrap.md:63
 definitions external	missions/open/0205-001-stewards-meta-bootstrap.md:90
 dependencies and in	rfcs/accepted/networking/0858-onion-relay-routing.md:6997
-dependencies and is why rfc-0979 is in the	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:327
 dependencies as substrate	rfcs/accepted/process/0011-g-governance-subcommands.md:59
 dependencies optional	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:96
 dependencies optional (rfc-0959	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1104

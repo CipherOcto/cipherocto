@@ -259,6 +259,8 @@ fn dispatcher_for(node_id: [u8; 32], registry: Arc<dyn DidRegistry>) -> Referenc
         // RFC-0981 D3: a specialized node supplies an empty set, leaving
         // RFC-0875 G5.10's delegation unchanged for its kinds.
         authorization_signature_only_kinds: Vec::new(),
+        broadcast_admitted_kinds: Vec::new(),
+        broadcast_admission_enabled: false,
     };
     // RFC-0983 §W9: a node crate attaches its DID registry to the dispatcher,
     // so `check_key_binding` is on the admission path and a published

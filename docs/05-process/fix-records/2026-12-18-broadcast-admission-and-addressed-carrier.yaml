@@ -1,0 +1,809 @@
+id: 2026-12-18-broadcast-admission-and-addressed-carrier
+kind: mechanism
+object: RFC-0982 v0.9 implements broadcast admission for the router's served kinds, the addressed-send
+  carrier, the CSPRNG outcome token, the reply and outcome bounds, and the discovery reservation fence,
+  closing FW-0981-4, FW-0981-7 and FW-0982-1 and resolving the forward-outcome amplification gap.
+acceptance: An addressed send reaches exactly one named peer and an unbound peer refuses without fan-out.
+  A Broadcast-addressed envelope is admitted at check 6 only with a non-empty served_kinds, an enabled
+  flag and a kind in both broadcast_admitted_kinds and served_kinds; the authorization arm reads broadcast_admitted_kinds;
+  every other broadcast kind is refused. route() derives request_id from a 32-byte CSPRNG; a relay preserves
+  it; an outcome naming no live entry is refused. A capacity reply is capped at 32 known_peers and charged
+  to a receiver-owned budget. The local-dispatch branch is slot-gated and an over-ceiling completion is
+  answered PayloadTooLarge. The seven discovery kinds are fenced into a bounded second reservation set
+  with both-sets lookup and release; seen_nonces is bounded. The router dispatches every kind in ROUTER_DISPATCHED_PAYLOAD_KINDS.
+  RFC-0981 and RFC-0982 Future Work close the addressed-carrier, nonce-bound and displacement items and
+  the mission is archived closed.
+acceptance_test: Ran cargo fmt --all; cargo test -p octo-protocol --lib dispatch (33 passed); cargo test
+  -p octo-protocol --tests; cargo test -p quota-router-core --lib node::handler (40 passed); cargo test
+  -p quota-router-core --lib node::handler::tests::tv_0982 (4 passed); cargo test -p quota-router-core
+  --lib node::handler::tests::d8a (2 passed); cargo test -p octo-adapter-tcp --test addressed_send (2
+  passed); cargo test -p octo-wallet-node -p octo-identity-resolver-node -p octo-reputation-anchor-node
+  -p octo-capability-issuer-node --lib; cargo clippy on the touched crates with -D warnings; prettier
+  and the document gates; fix-protocol.py check, verify-quotes and self-test.
+documents:
+- rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+- rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+- missions/archived/completed/0982-broadcast-admission-for-the-routers-served-kinds.md
+cases:
+- id: addressed-send-confined-to-one-peer
+  trigger: TcpAdapter has two peers bound, and send_message_to_peer names one of them
+  rule: the named peer receives exactly one frame and no other bound peer receives the frame
+  scope: RFC-0982 Rule D7c, RFC-0876 Rule G5.19, crates/octo-adapter-tcp/src/lib.rs and crates/octo-adapter-tcp/tests/addressed_send.rs
+  symbols:
+  - symbol: addressed carrier confinement
+    kind: predicate
+    resolves_to: decision
+    resolution: an adapter that cannot address one peer MUST NOT fall back to the fan-out
+    authority: crates/octo-network/src/dot/adapters/mod.rs
+    authority_quote: cannot address one peer MUST NOT fall back to the fan-out, because
+  - symbol: named peer receives one frame
+    kind: construction
+    resolves_to: value
+    resolution: the bound endpoint receives one frame carrying the payload and the other endpoint receives
+      none
+    authority: crates/octo-adapter-tcp/tests/addressed_send.rs
+    authority_quote: the named peer must receive exactly one frame
+- id: addressed-send-unbound-refuses
+  trigger: send_message_to_peer names a peer id with no bound endpoint while another peer is bound
+  rule: the adapter refuses with Unimplemented and writes to no endpoint
+  scope: RFC-0982 Rule D7c, crates/octo-adapter-tcp/src/lib.rs and addressed_send.rs
+  symbols:
+  - symbol: unbound peer refusal
+    kind: predicate
+    resolves_to: decision
+    resolution: a peer id with no binding is refused Unimplemented and never falls back to fan-out
+    authority: crates/octo-adapter-tcp/src/lib.rs
+    authority_quote: binding is refused `Unimplemented` — the adapter never falls back to
+  - symbol: bound peer witness
+    kind: construction
+    resolves_to: value
+    resolution: the test binds one peer so a fan-out would reach it and sends to an unbound id
+    authority: crates/octo-adapter-tcp/tests/addressed_send.rs
+    authority_quote: A bound peer exists, so a fan-out would reach it
+- id: unaddressable-adapter-unsupported
+  trigger: PlatformAdapterBridge sends to a peer through an adapter that keeps the default send_message_to_peer
+  rule: Unimplemented is mapped to TransportError::Unsupported so NodeTransport fails closed with PeerUnbound
+  scope: RFC-0982 Rule D7c, octo-transport/src/adapter_bridge.rs and crates/octo-network/src/dot/adapters/mod.rs
+  symbols:
+  - symbol: bridge maps unimplemented to unsupported
+    kind: predicate
+    resolves_to: decision
+    resolution: the bridge surfaces Unsupported for an adapter that cannot address one peer
+    authority: octo-transport/src/adapter_bridge.rs
+    authority_quote: 'The adapter cannot address one peer: surface `Unsupported` so'
+  - symbol: default adapter refusal message
+    kind: construction
+    resolves_to: value
+    resolution: the default refuses with Unimplemented naming the missing single-peer capability
+    authority: crates/octo-network/src/dot/adapters/mod.rs
+    authority_quote: a single named peer is not addressable by this adapter
+- id: broadcast-kind-admitted-behind-gate
+  trigger: a receiver with non-empty served_kinds, enabled broadcast_admission_enabled and the kind in
+    both sets receives a Broadcast envelope of a D2 kind
+  rule: check 6 admits the envelope when the kind is in broadcast_admitted_kinds and served_kinds
+  scope: RFC-0982 Rules D1, D1a, D1b, D1c, D2 and crates/octo-protocol/src/dispatch.rs
+  symbols:
+  - symbol: broadcast gate conditions
+    kind: predicate
+    resolves_to: decision
+    resolution: broadcast admission requires non-empty served_kinds, the enabled flag, and the kind in
+      both sets
+    authority: crates/octo-protocol/src/dispatch.rs
+    authority_quote: broadcast admission requires a non-empty served_kinds set (RFC-0982 D1a)
+  - symbol: served D2 broadcast kind admitted
+    kind: construction
+    resolves_to: value
+    resolution: tv_0982_4 dispatches a Broadcast QUOTA_FORWARD_REQUEST to a receiver serving it and succeeds
+    authority: crates/octo-protocol/src/dispatch.rs
+    authority_quote: 'TV-0982-4: a Broadcast frame of a kind the receiver serves and D2'
+- id: broadcast-refused-when-disabled-or-empty
+  trigger: a Broadcast envelope reaches a receiver whose served_kinds is empty or whose broadcast_admission_enabled
+    is unset
+  rule: each condition refuses the envelope InvalidRecipient before the kind check can admit it
+  scope: RFC-0982 Rules D1a, D1c and dispatch.rs tv_0982_1 and tv_0982_3
+  symbols:
+  - symbol: disabled flag refusal
+    kind: predicate
+    resolves_to: decision
+    resolution: an unset broadcast_admission_enabled refuses the broadcast envelope
+    authority: crates/octo-protocol/src/dispatch.rs
+    authority_quote: broadcast admission is not enabled on this receiver (RFC-0982 D1c)
+  - symbol: disabled flag test
+    kind: construction
+    resolves_to: value
+    resolution: tv_0982_3 constructs a receiver without the enabled flag and asserts InvalidRecipient
+    authority: crates/octo-protocol/src/dispatch.rs
+    authority_quote: 'TV-0982-3: a receiver with `broadcast_admission_enabled` unset refuses'
+- id: broadcast-kind-unserved-refused-check-five
+  trigger: a Broadcast envelope names a kind the receiver does not serve, even when the kind is D2
+  rule: check 5 refuses UnknownPayloadKind before check 6, as the receiver serves the kind or not
+  scope: RFC-0982 Rule D1 table, tv_0982_5 and tv_0982_6
+  symbols:
+  - symbol: unserved broadcast kind refusal
+    kind: predicate
+    resolves_to: decision
+    resolution: a broadcast kind not in the receiver's served_kinds is refused at check 5
+    authority: crates/octo-protocol/src/dispatch.rs
+    authority_quote: envelope addressed to the whole mesh, and its kind is not broadcast-admitted
+  - symbol: unserved broadcast kind test
+    kind: construction
+    resolves_to: value
+    resolution: tv_0982_5 serves IDENTITY_RESOLVE and broadcasts QUOTA_FORWARD_REQUEST, asserting UnknownPayloadKind
+    authority: crates/octo-protocol/src/dispatch.rs
+    authority_quote: 'TV-0982-5: a Broadcast frame of a kind the receiver does not serve is'
+- id: broadcast-d3-reads-broadcast-set
+  trigger: a Broadcast-addressed envelope admitted under D1 carries two Signature authorizations
+  rule: the authorization arm reads broadcast_admitted_kinds and requires exactly one Signature, refusing
+    AuthorizationFailed
+  scope: RFC-0982 Rule D3, RFC-0981 D3 and dispatch.rs d3_broadcast_authorization_arm_reads_the_broadcast_set
+  symbols:
+  - symbol: authorization arm reads broadcast set
+    kind: predicate
+    resolves_to: decision
+    resolution: the envelope is checked against broadcast_admitted_kinds and not served_kinds
+    authority: crates/octo-protocol/src/dispatch.rs
+    authority_quote: 'RFC-0982 Rule D3: for an envelope admitted under D1, the'
+  - symbol: duplicate signature refusal
+    kind: construction
+    resolves_to: value
+    resolution: the test duplicates the signature on a broadcast envelope and asserts AuthorizationFailed
+    authority: crates/octo-protocol/src/dispatch.rs
+    authority_quote: 'RFC-0982 Rule D3: for an envelope admitted under D1, the authorization'
+- id: request-id-csprng-distinct
+  trigger: route() emits two forward requests within the same second
+  rule: request_id is drawn from a 32-byte CSPRNG at route() and the two ids differ
+  scope: RFC-0982 Rules D7 and D7a, quota-router-core/src/node/mod.rs and handler.rs tv_0982_9
+  symbols:
+  - symbol: route csprng request id
+    kind: predicate
+    resolves_to: decision
+    resolution: the originating node derives request_id from a CSPRNG as 32 bytes at route()
+    authority: crates/quota-router-core/src/node/mod.rs
+    authority_quote: 'RFC-0982 Rule D7: the originating node derives'
+  - symbol: same-second ids differ
+    kind: construction
+    resolves_to: value
+    resolution: tv_0982_9 emits two forwards in the same second with distinct ids
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: 'TV-0982-9: two forwards issued in the same second carry distinct,'
+- id: relay-preserves-request-id
+  trigger: a relay forwards a request whose request_id the origin derived
+  rule: the relay preserves request_id unchanged, increments hop_count and decrements ttl, and emits Named
+  scope: RFC-0982 Rules D7b and D7a, handler.rs relay_forward and tv_0982_10
+  symbols:
+  - symbol: relay preserves request id
+    kind: predicate
+    resolves_to: decision
+    resolution: the relay clones the request and changes only ttl and hop_count
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: 'RFC-0876 Rule G5.19: the hop names the peer it is for by'
+  - symbol: relayed forward admission test
+    kind: construction
+    resolves_to: value
+    resolution: tv_0982_10 relays a request and asserts the origin id is preserved while emitting Named
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: 'TV-0982-10: a relayed forward request preserving the origin''s'
+- id: unknown-outcome-id-refused
+  trigger: a forward response or reject names a request_id matching no pending origin request or relay
+    entry
+  rule: the receiver refuses the outcome and completes or releases nothing
+  scope: RFC-0982 Rule D7, handler.rs handle_forward_response and handle_forward_reject
+  symbols:
+  - symbol: unknown response id refusal
+    kind: predicate
+    resolves_to: decision
+    resolution: an outcome whose request_id matches no live entry is refused
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: forward response names no live request
+  - symbol: unknown response id test
+    kind: construction
+    resolves_to: value
+    resolution: handle_forward_response_unknown_id_is_refused sends a response for id 99 and asserts an
+      error
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: 'TV-0982-8: an outcome naming a `request_id` that matches no live entry'
+- id: capacity-reply-capped-and-budgeted
+  trigger: a receiver handles a capacity request with more than 32 known peers and an exhausted reply
+    budget
+  rule: the reply's known_peers is truncated to 32, the reply charges one global budget unit, and an exhausted
+    budget emits no reply
+  scope: RFC-0982 Rule D8, handler.rs handle_capacity_request and tv_0982_12
+  symbols:
+  - symbol: capacity reply budget
+    kind: predicate
+    resolves_to: decision
+    resolution: a capacity reply emits only when the receiver's own reply budget has allowance and decrements
+      it
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: A capacity-request reply charges one unit of this budget; when the budget
+  - symbol: capacity reply cap test
+    kind: construction
+    resolves_to: value
+    resolution: tv_0982_12 sends a request with more than MAX_CAPACITY_REPLY_PEERS peers and an exhausted
+      budget
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: 'TV-0982-12: a capacity-request reply is capped and charged to the'
+- id: local-dispatch-slot-gated
+  trigger: a Broadcast-admitted forward request reaches handle_forward_request's local-dispatch branch
+    while all relay slots are occupied
+  rule: the branch admits a slot through try_admit_relay_forward or answers RateLimited without calling
+    the provider
+  scope: RFC-0982 Rule D8a, handler.rs handle_forward_request and d8a_local_dispatch_is_slot_gated
+  symbols:
+  - symbol: local dispatch slot gate
+    kind: predicate
+    resolves_to: decision
+    resolution: the local-dispatch branch shares max_concurrent_forwards admission and releases the slot
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: 'RFC-0982 Rule D8a: the local-dispatch branch is gated by the same'
+  - symbol: slot-gated local dispatch test
+    kind: construction
+    resolves_to: value
+    resolution: d8a_local_dispatch_is_slot_gated saturates relay slots and asserts a RateLimited reject
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: 'RFC-0982 Rule D8a: the local-dispatch branch is gated by the'
+- id: oversize-completion-payload-too-large
+  trigger: a local provider completion exceeds MAX_FORWARD_RESPONSE_BYTES (1 MiB)
+  rule: the handler answers ForwardRejectReason::PayloadTooLarge instead of broadcasting an over-ceiling
+    response
+  scope: RFC-0982 Rule D8a, handler.rs and d8a_oversize_response_is_refused_as_payload_too_large
+  symbols:
+  - symbol: response size ceiling
+    kind: predicate
+    resolves_to: decision
+    resolution: a completion over the ceiling is refused PayloadTooLarge rather than broadcast
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: 'RFC-0982 Rule D8a: the response size is bounded at a stated'
+  - symbol: oversize completion test
+    kind: construction
+    resolves_to: value
+    resolution: OversizeProvider returns one byte over the ceiling and the test asserts PayloadTooLarge
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: 'RFC-0982 Rule D8a: a completion over the stated response ceiling is'
+- id: discovery-fence-both-sets-and-bounded
+  trigger: a discovery-kind envelope flood and a general envelope id are recorded in ValidationCache
+  rule: discovery kinds write to the fenced set bounded at MAX_SEEN_DISCOVERY_ENVELOPE_IDS, a lookup consults
+    both sets, and release removes from both
+  scope: RFC-0982 Rule D9b and dispatch.rs tv_0982_13, tv_0982_14, tv_0982_15
+  symbols:
+  - symbol: fence lookup both sets
+    kind: predicate
+    resolves_to: decision
+    resolution: has_envelope_id consults both sets and release_envelope_id removes from both
+    authority: crates/octo-protocol/src/dispatch.rs
+    authority_quote: 'Lookup consults both sets, never the kind''s set alone: an id recorded'
+  - symbol: fence flood test
+    kind: construction
+    resolves_to: value
+    resolution: tv_0982_13 floods discovery ids and asserts a general reservation survives
+    authority: crates/octo-protocol/src/dispatch.rs
+    authority_quote: 'TV-0982-13: a discovery flood does not evict a general reservation,'
+- id: seen-nonces-bounded
+  trigger: more than MAX_SEEN_NONCES distinct nonces are recorded
+  rule: record_nonce evicts oldest-first so the map length stays at MAX_SEEN_NONCES (65536)
+  scope: RFC-0981 FW-0981-7 and dispatch.rs fw_0981_7_seen_nonces_are_bounded
+  symbols:
+  - symbol: bounded nonce map
+    kind: predicate
+    resolves_to: decision
+    resolution: seen_nonces is bounded oldest-first at MAX_SEEN_NONCES
+    authority: crates/octo-protocol/src/dispatch.rs
+    authority_quote: Record `(from_did, nonce, expires_at)`, bounded oldest-first at
+  - symbol: nonce bound test
+    kind: construction
+    resolves_to: value
+    resolution: fw_0981_7_seen_nonces_are_bounded records MAX_SEEN_NONCES + 1 nonces and asserts the length
+      and oldest eviction
+    authority: crates/octo-protocol/src/dispatch.rs
+    authority_quote: 'FW-0981-7: the per-sender nonce map is bounded and evicts oldest-first.'
+- id: dispatched-kinds-reach-handler
+  trigger: each kind in ROUTER_DISPATCHED_PAYLOAD_KINDS is dispatched through the router's New-branch
+  rule: every kind in the const reaches a handler arm rather than falling through
+  scope: RFC-0982 Rule D2 and handler.rs tv_0982_7_every_dispatched_kind_reaches_a_handler_arm
+  symbols:
+  - symbol: dispatched kinds const
+    kind: predicate
+    resolves_to: decision
+    resolution: the router derives served and broadcast sets from ROUTER_DISPATCHED_PAYLOAD_KINDS rather
+      than the announce list
+    authority: crates/quota-router-core/src/node/mod.rs
+    authority_quote: 'pub(crate) const ROUTER_DISPATCHED_PAYLOAD_KINDS: [PayloadKindId; 11]'
+  - symbol: behavioural probe test
+    kind: construction
+    resolves_to: value
+    resolution: tv_0982_7 probes each const kind through the New-branch match
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: 'TV-0982-7: a behavioural probe from D2''s const into the `New`-branch'
+closure:
+  universe: 'Every path changed in the working tree for this fix: the code sites, the new addressed-send
+    test, the baseline refresh, the two amended RFCs, the renamed mission''s old and new paths, and the
+    new fix record.'
+  derivation: Ran git status --short after git add -A and listed every modified, renamed and untracked
+    path; classified each as a corrected site, a document edit, a baseline refresh, the renamed old path,
+    or the record itself.
+  result: Twenty swept members cover the code, tests, RFCs, archived mission and anchor baseline; the
+    fix record and the old deferred mission path are non-members.
+  members:
+  - crates/octo-adapter-tcp/src/lib.rs
+  - crates/octo-adapter-tcp/tests/addressed_send.rs
+  - crates/octo-capability-issuer-node/src/node.rs
+  - crates/octo-identity-resolver-node/src/node.rs
+  - crates/octo-network/src/dot/adapters/mod.rs
+  - crates/octo-protocol/src/dispatch.rs
+  - crates/octo-protocol/tests/tv5_router_announce.rs
+  - crates/octo-protocol/tests/tv_0875_admission_check_set.rs
+  - crates/octo-protocol/tests/tv_0981_signature_authorization.rs
+  - crates/octo-reputation-anchor-node/src/node.rs
+  - crates/octo-wallet-node/src/node.rs
+  - octo-transport/src/adapter_bridge.rs
+  - crates/quota-router-cli/src/commands.rs
+  - crates/quota-router-core/src/node/forward.rs
+  - crates/quota-router-core/src/node/handler.rs
+  - crates/quota-router-core/src/node/mod.rs
+  - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+  - rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+  - missions/archived/completed/0982-broadcast-admission-for-the-routers-served-kinds.md
+  - scripts/lint-rfc-anchors-baseline.txt
+  count: 20
+  derivation_output:
+  - crates/octo-adapter-tcp/src/lib.rs
+  - crates/octo-adapter-tcp/tests/addressed_send.rs
+  - crates/octo-capability-issuer-node/src/node.rs
+  - crates/octo-identity-resolver-node/src/node.rs
+  - crates/octo-network/src/dot/adapters/mod.rs
+  - crates/octo-protocol/src/dispatch.rs
+  - crates/octo-protocol/tests/tv5_router_announce.rs
+  - crates/octo-protocol/tests/tv_0875_admission_check_set.rs
+  - crates/octo-protocol/tests/tv_0981_signature_authorization.rs
+  - crates/octo-reputation-anchor-node/src/node.rs
+  - crates/octo-wallet-node/src/node.rs
+  - octo-transport/src/adapter_bridge.rs
+  - crates/quota-router-cli/src/commands.rs
+  - crates/quota-router-core/src/node/forward.rs
+  - crates/quota-router-core/src/node/handler.rs
+  - crates/quota-router-core/src/node/mod.rs
+  - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+  - rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+  - missions/archived/completed/0982-broadcast-admission-for-the-routers-served-kinds.md
+  - scripts/lint-rfc-anchors-baseline.txt
+  - docs/05-process/fix-records/2026-12-18-broadcast-admission-and-addressed-carrier.yaml
+  - missions/deferred/0982-broadcast-admission-for-the-routers-served-kinds.md
+  non_members:
+  - location: docs/05-process/fix-records/2026-12-18-broadcast-admission-and-addressed-carrier.yaml
+    reason: The fix record itself, created by this change and not a site the fix corrects.
+  - location: missions/deferred/0982-broadcast-admission-for-the-routers-served-kinds.md
+    reason: The old path of the renamed mission; its content is the archived member.
+  layers_note: 'The change adds a Layer D adapter method and its bridge mapping (octo-network, octo-transport,
+    octo-adapter-tcp, quota-router-cli), a check-set change in Layer B (octo-protocol), and handler/configuration
+    changes in Layer C (quota-router-core), with tests at each layer. No layer dependency is reversed:
+    octo-protocol reads a config-supplied kind set and does not import quota-router-core.'
+claims:
+- claim: RFC-0982 §Status states the addressed-send carrier landed and rules D1 through D9b plus D8a are
+    implemented in the tree.
+  document: rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+  authority: crates/octo-adapter-tcp/src/lib.rs
+  authority_quote: The peer is resolved through the operator-configured node-id table and
+  document_quote: '**This document''s rules are implemented in the tree (v0.9).** The addressed-send'
+  measurement: 'Read §Status and ran cargo test -p octo-adapter-tcp --test addressed_send: 2 passed.'
+- claim: 'RFC-0982 D7c records the addressing decision: a peer''s node id is bound to one endpoint by
+    deployment configuration with no wire publication and no directory.'
+  document: rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+  authority: crates/octo-adapter-tcp/src/lib.rs
+  authority_quote: The binding is supplied by the deployment operator (for example the
+  document_quote: 'The addressing decision is that binding: no address is'
+  measurement: Read D7c and connect_peer; the addressing test binds each peer through connect_peer and
+    observes the exact endpoint.
+- claim: RFC-0982 TV-0982-16 requires the local-dispatch branch to be slot-gated and an over-ceiling completion
+    answered PayloadTooLarge.
+  document: rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+  authority: crates/quota-router-core/src/node/handler.rs
+  authority_quote: 'RFC-0982 Rule D8a: the local-dispatch branch is gated by the same'
+  document_quote: the local-dispatch branch is slot-gated at `max_concurrent_forwards`
+  measurement: 'Ran cargo test -p quota-router-core --lib node::handler::tests::d8a: 2 passed.'
+- claim: RFC-0982 D9b fences the seven discovery kinds into a separate bounded reservation set with both-sets
+    lookup and release.
+  document: rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+  authority: crates/octo-protocol/src/dispatch.rs
+  authority_quote: 'Lookup consults both sets, never the kind''s set alone: an id recorded'
+  document_quote: 'The discovery kinds are exactly these **seven**: the five announce'
+  measurement: 'Ran cargo test -p octo-protocol --lib dispatch: 33 passed including TV-0982-13..15.'
+- claim: RFC-0981 v0.18 records that the addressed carrier landed, FW-0981-7 closes, and FW-0981-4 and
+    FW-0981-7 are removed from Future Work.
+  document: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+  authority: crates/octo-protocol/src/dispatch.rs
+  authority_quote: Record `(from_did, nonce, expires_at)`, bounded oldest-first at
+  document_quote: 'FW-0981-7 closes: `ValidationCache::seen_nonces` is bounded oldest-first at'
+  measurement: Read RFC-0981 v0.18 and ran cargo test -p octo-protocol --lib dispatch (fw_0981_7_seen_nonces_are_bounded
+    passed).
+- claim: The 0982 mission is archived Closed with checked acceptance boxes covering TV-0982-1 through
+    -16.
+  document: missions/archived/completed/0982-broadcast-admission-for-the-routers-served-kinds.md
+  authority: crates/octo-adapter-tcp/tests/addressed_send.rs
+  authority_quote: no other peer may receive the addressed frame, got {b:?}
+  document_quote: '**Closed 2026-12-18.** RFC-0982 v0.9''s rules are implemented in the tree and'
+  measurement: git mv to missions/archived/completed and ran lint-mission-paths and lint_frontmatter.
+falsification:
+- case: addressed-send-confined-to-one-peer
+  check: the named peer receives exactly one frame and no other bound peer receives a frame
+  witness: addressed_send_reaches_only_the_named_peer binds two listeners and sends to peer_a
+  outcome: Replacing the endpoint lookup with a fan-out write would deliver to listener_b and fail the
+    empty-frames assertion
+- case: addressed-send-unbound-refuses
+  check: an unbound peer id is refused and writes to no endpoint
+  witness: addressed_send_to_an_unbound_peer_refuses_without_fanout binds peer 0xAA and names 0xCC
+  outcome: Falling back to the bound peer on a missing entry would deliver a frame and fail the refusal
+    assertion
+- case: unaddressable-adapter-unsupported
+  check: an adapter without send_message_to_peer yields Unsupported from the bridge
+  witness: PlatformAdapterBridge::send_to_peer matches PlatformAdapterError::Unimplemented and returns
+    Unsupported
+  outcome: Mapping Unimplemented through adapter_error_to_transport would return a different transport
+    error and NodeTransport would record the error instead of skipping it
+- case: broadcast-kind-admitted-behind-gate
+  check: an enabled receiver with non-empty served_kinds and the kind in both sets admits the broadcast
+    frame
+  witness: tv_0982_4_served_d2_kind_is_admitted_under_broadcast dispatches a Broadcast QUOTA_FORWARD_REQUEST
+  outcome: Removing the broadcast arm would restore InvalidRecipient and fail the admission assertion
+- case: broadcast-refused-when-disabled-or-empty
+  check: an unset enabled flag or empty served_kinds refuses InvalidRecipient
+  witness: tv_0982_3 constructs a receiver without the flag and tv_0982_1 leaves served_kinds empty
+  outcome: Admitting without the flag or served_kinds check would return Ok and fail both refusal assertions
+- case: broadcast-kind-unserved-refused-check-five
+  check: a kind the receiver does not serve fails at check 5 as UnknownPayloadKind
+  witness: tv_0982_5 serves IDENTITY_RESOLVE while broadcasting QUOTA_FORWARD_REQUEST and tv_0982_6 serves
+    a wallet kind
+  outcome: If the broadcast arm ran before check 5 or ignored served_kinds, the error would be InvalidRecipient
+    or Ok and fail the UnknownPayloadKind assertion
+- case: broadcast-d3-reads-broadcast-set
+  check: two signatures on a broadcast kind are refused AuthorizationFailed using broadcast_admitted_kinds
+  witness: d3_broadcast_authorization_arm_reads_the_broadcast_set duplicates the signature on a broadcast_config
+    envelope
+  outcome: Reading authorization_signature_only_kinds instead (which does not list the kind in broadcast_config)
+    would verify both and return Ok
+- case: request-id-csprng-distinct
+  check: two forwards emitted in the same second carry distinct CSPRNG ids
+  witness: tv_0982_9_two_forwards_in_one_second_carry_distinct_request_ids routes two requests in one
+    test second
+  outcome: Restoring blake3(consumer_id, monotonic_now_seconds) would produce equal ids for the same consumer
+    and second and fail the inequality assertion
+- case: relay-preserves-request-id
+  check: a relayed forward keeps the origin request_id unchanged and emits Named
+  witness: tv_0982_10_relayed_forward_preserves_the_origin_request_id relays a request and checks the
+    id
+  outcome: Re-deriving request_id in relay_forward would change the id and fail the preservation assertion
+- case: unknown-outcome-id-refused
+  check: an outcome with an unknown request_id is refused and mutates no pending or relay state
+  witness: handle_forward_response_unknown_id_is_refused sends request_id 99 with no pending entry
+  outcome: Deleting the live-entry check would release and complete unconditionally, returning Ok and
+    failing the error assertion
+- case: capacity-reply-capped-and-budgeted
+  check: the capacity reply is capped at 32 peers and an exhausted budget emits no reply
+  witness: tv_0982_12_capacity_reply_is_capped_and_budget_charged sets a 1-unit budget, sends a large
+    peer list, then exhausts the budget
+  outcome: Removing the truncate call or the budget consume would emit an over-cap or second reply and
+    fail the assertions
+- case: local-dispatch-slot-gated
+  check: a saturating relay slot set makes a local-dispatch forward answer RateLimited
+  witness: d8a_local_dispatch_is_slot_gated fills max_concurrent_forwards distinct slots and sends a local
+    forward
+  outcome: Deleting the try_admit_relay_forward gate would call the provider and emit a response instead
+    of the RateLimited reject
+- case: oversize-completion-payload-too-large
+  check: a completion over the 1 MiB ceiling is answered PayloadTooLarge
+  witness: d8a_oversize_response_is_refused_as_payload_too_large uses OversizeProvider returning ceiling
+    + 1 bytes
+  outcome: Removing the length comparison would send a ForwardResponse and fail the reject.reason assertion
+- case: discovery-fence-both-sets-and-bounded
+  check: a discovery flood does not evict a general reservation and lookup/release span both sets
+  witness: tv_0982_13 floods discovery ids past its bound, tv_0982_14 checks cross-set lookup and release,
+    tv_0982_15 checks set membership
+  outcome: Writing discovery ids into the general set or consulting only one set would evict the general
+    reservation or miss the lookup and fail the assertions
+- case: seen-nonces-bounded
+  check: the nonce map holds at most MAX_SEEN_NONCES entries and drops the oldest
+  witness: fw_0981_7_seen_nonces_are_bounded records MAX_SEEN_NONCES + 1 nonces and checks the length
+    and evicted first nonce
+  outcome: Removing the while-evict loop would leave the length at MAX_SEEN_NONCES + 1 and still contain
+    the first nonce
+- case: dispatched-kinds-reach-handler
+  check: every kind in ROUTER_DISPATCHED_PAYLOAD_KINDS reaches a New-branch handler arm
+  witness: tv_0982_7_every_dispatched_kind_reaches_a_handler_arm feeds each const kind through the router
+    dispatch
+  outcome: A kind in the const absent from the match would fall through and fail the probe's arm assertion
+defect_class: A rule pair depended on an unimplemented prerequisite carrier and on unbounded replay state
+  while the implementer-facing items stayed in Future Work, so broadcast admission could be neither enabled
+  nor safely tested.
+class_sweep:
+- site: rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Future Work
+  method: Read Future Work and D7c and grepped the RFC for other unresolved prerequisite or amplification
+    gaps
+  finding: FW-0981-4, FW-0981-7, FW-0982-1 and the forward-outcome amplification item were removed or
+    resolved in v0.9; the remaining Future Work items are FW-0981-6 (D2 closure) and FW-0981-8 (payload-size
+    ceiling)
+  class: unimplemented admission prerequisite left deferred
+  disposition: residual
+  disposition_note: 'The two remaining Future Work items are not the registration-carrier prerequisite
+    class: FW-0981-6 is the withdrawn private-field closure and FW-0981-8 is a separate inbound payload-size
+    ceiling, so they remain in Future Work and are carried as later items.'
+- site: crates/octo-protocol/src/dispatch.rs ValidationCache
+  method: Read ValidationCache bounds and grepped for all seen maps
+  finding: seen_envelope_ids, seen_discovery_envelope_ids and seen_nonces are each bounded; seen_nonce_order
+    and seen_discovery_envelope_id_order track eviction
+  class: unimplemented admission prerequisite left deferred
+  disposition: not_an_instance
+  disposition_note: The bounded-state class has no remaining unbounded map in ValidationCache.
+- site: crates/quota-router-core/src/node/mod.rs router dispatcher construction
+  method: Read the dispatcher construction and grepped for broadcast_admitted_kinds and broadcast_admission_enabled
+  finding: the router supplies ROUTER_DISPATCHED_PAYLOAD_KINDS for both sets and enables the flag; the
+    four specialized nodes leave the broadcast set empty and the flag unset
+  class: unimplemented admission prerequisite left deferred
+  disposition: not_an_instance
+  disposition_note: No receiver outside the router enables broadcast admission, and the flag representation
+    is the operator gate RFC-0982 D1c specifies.
+surface_added:
+- surface: RFC-0982 Rules D1, D1a, D1b, D1c, D2, D3 broadcast read and D9b
+  purpose: Admit the router's served kinds under Broadcast behind an operator gate while keeping every
+    other broadcast kind refused and the replay sets bounded.
+  kind: must
+  party: a receiver admitting a Broadcast-addressed envelope
+  party_holds: DispatcherConfig.served_kinds, broadcast_admitted_kinds and broadcast_admission_enabled
+    plus the ValidationCache sets
+  party_holds_object: dispatch broadcast admission and fence
+  bypass_attempted: Attempted to admit Broadcast with an empty served_kinds or without the enabled flag,
+    to read authorization_signature_only_kinds in the authorization arm, and to record a discovery id
+    in the general set; tests tv_0982_1, tv_0982_3, d3_broadcast_authorization_arm_reads_the_broadcast_set
+    and tv_0982_13 each refuse the bypass.
+- surface: RFC-0982 Rules D7, D7a, D7b, D8, D8a
+  purpose: Make an outcome token unguessable and hop-invariant, refuse outcomes for dead requests, and
+    bound the reply and local-dispatch work a broadcast request can cause.
+  kind: must
+  party: an originating or receiving quota router
+  party_holds: pending and relay_forwards live entries, the reply_budget token bucket and max_concurrent_forwards
+    admission
+  party_holds_object: router handler bounds and outcomes
+  bypass_attempted: Attempted to complete or release on an unknown request_id, to emit a capacity reply
+    beyond 32 peers or after budget exhaustion, to bypass slot admission on local dispatch, and to send
+    an over-ceiling completion; the tests assert each refusal.
+- surface: PlatformAdapter::send_message_to_peer and the TcpAdapter node-id binding
+  purpose: Provide a carrier that delivers an addressed send to exactly one named peer and fails closed
+    when no binding exists.
+  kind: must
+  party: a Layer D transport adapter used for addressed sends
+  party_holds: 'node_peers: the deployment-configured node-id to endpoint table'
+  party_holds_object: addressed send carrier
+  bypass_attempted: Attempted to send to an unbound peer and let it fall back to fan-out; addressed_send_to_an_unbound_peer_refuses_without_fanout
+    observes an empty listener and the refusal.
+sweep_method: Read every changed path from git status --short, grepped the RFCs and code for the broadcast
+  gate, request-id, outcome, capacity-reply, D8a and fence call sites, ran targeted tests per crate, verified
+  the external DispatcherConfig literal sites compile, and ran prettier and the document gates.
+objects_touched:
+- dispatch broadcast admission and fence
+- broadcast config literal sites
+- router handler bounds and outcomes
+- router dispatcher configuration
+- router request id derivation
+- addressed send carrier
+- bridge addressed send mapping
+- TCP addressed send test
+- CLI peer binding
+- RFC-0982 broadcast admission rules
+- RFC-0981 future work closure
+- archived broadcast admission mission
+- shifted RFC anchor baseline
+sweep:
+- site: crates/octo-protocol/src/dispatch.rs broadcast admission and fence
+  asserts: Broadcast admission requires served_kinds, the enabled flag and both kind sets; the authorization
+    arm reads broadcast_admitted_kinds; the fence reads both sets and bounds discovery ids and nonces.
+  method: Added check_broadcast_recipient, the broadcast fields, kind-aware reservation methods and 11
+    tests; ran cargo test -p octo-protocol --lib dispatch (33 passed).
+  object: dispatch broadcast admission and fence
+  rule_subject: broadcast admission check and reservation fence
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-wallet-node/src/node.rs DispatcherConfig literal
+  asserts: The wallet node literal sets an empty broadcast_admitted_kinds and broadcast_admission_enabled
+    false.
+  method: Added the two fields and ran cargo test -p octo-wallet-node --lib.
+  object: broadcast config literal sites
+  rule_subject: broadcast admission config default
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-identity-resolver-node/src/node.rs DispatcherConfig literal
+  asserts: The identity-resolver literal sets an empty broadcast_admitted_kinds and broadcast_admission_enabled
+    false.
+  method: Added the two fields and ran cargo test -p octo-identity-resolver-node --lib.
+  object: broadcast config literal sites
+  rule_subject: broadcast admission config default
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-reputation-anchor-node/src/node.rs DispatcherConfig literal
+  asserts: The reputation-anchor literal sets an empty broadcast_admitted_kinds and broadcast_admission_enabled
+    false.
+  method: Added the two fields and ran cargo test -p octo-reputation-anchor-node --lib.
+  object: broadcast config literal sites
+  rule_subject: broadcast admission config default
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-capability-issuer-node/src/node.rs DispatcherConfig literal
+  asserts: The capability-issuer literal sets an empty broadcast_admitted_kinds and broadcast_admission_enabled
+    false.
+  method: Added the two fields and ran cargo test -p octo-capability-issuer-node --lib.
+  object: broadcast config literal sites
+  rule_subject: broadcast admission config default
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-protocol/tests/tv5_router_announce.rs test literal
+  asserts: The integration test literal sets empty broadcast fields so the external struct literal still
+    compiles.
+  method: Added the two fields and ran cargo test -p octo-protocol --tests.
+  object: broadcast config literal sites
+  rule_subject: broadcast admission config default
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-protocol/tests/tv_0875_admission_check_set.rs test literals
+  asserts: The admission test literals set empty broadcast fields and pass the kind to the kind-aware
+    reservation calls.
+  method: Added the fields and kind arguments; ran cargo test -p octo-protocol --tests.
+  object: broadcast config literal sites
+  rule_subject: broadcast admission config default
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-protocol/tests/tv_0981_signature_authorization.rs test literal
+  asserts: The signature-authorization test literal sets empty broadcast fields.
+  method: Added the fields and ran cargo test -p octo-protocol --tests.
+  object: broadcast config literal sites
+  rule_subject: broadcast admission config default
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/quota-router-core/src/node/handler.rs bounds and outcomes
+  asserts: Unknown forward outcomes are refused, the capacity reply is capped and budget-charged, local
+    dispatch is slot-gated and over-ceiling completions answer PayloadTooLarge.
+  method: Added reply_budget, the live-entry checks, the D8a slot gate and ceiling, ForwardRejectReason
+    PartialEq and tests; ran cargo test -p quota-router-core --lib node::handler.
+  object: router handler bounds and outcomes
+  rule_subject: outcome token, reply budget and local-dispatch bound
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/quota-router-core/src/node/forward.rs reject reason derive
+  asserts: ForwardRejectReason compares equal for PayloadTooLarge assertions.
+  method: Derived PartialEq and Eq; ran the handler tests.
+  object: router handler bounds and outcomes
+  rule_subject: outcome rejection reason comparison
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/quota-router-core/src/node/mod.rs router dispatcher configuration
+  asserts: The router configures discovery kinds, the eleven served and broadcast kinds, enables broadcast
+    admission and derives request_id from OsRng.
+  method: Added ROUTER_DISCOVERY_PAYLOAD_KINDS, the dispatcher fields and the CSPRNG derivation; ran the
+    handler tv_0982_9 and tv_0982_10 tests.
+  object: router dispatcher configuration
+  rule_subject: router broadcast set and CSPRNG request id
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/quota-router-core/src/node/mod.rs route request id
+  asserts: route() fills request_id from rand OsRng as 32 bytes.
+  method: Called OsRng.try_fill_bytes and checked the two same-second forwards carry different ids.
+  object: router request id derivation
+  rule_subject: CSPRNG request id derivation
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-network/src/dot/adapters/mod.rs PlatformAdapter default
+  asserts: An adapter that cannot address one peer returns Unimplemented and never fans out.
+  method: Added the default send_message_to_peer returning Unimplemented.
+  object: addressed send carrier
+  rule_subject: addressed carrier default refusal
+  qualifiers_present: 'yes'
+  status: changed
+- site: octo-transport/src/adapter_bridge.rs PlatformAdapterBridge::send_to_peer
+  asserts: The bridge maps Unimplemented to TransportError::Unsupported for the addressed send.
+  method: Added the send_to_peer override and ran clippy on octo-network and the tests.
+  object: bridge addressed send mapping
+  rule_subject: addressed carrier bridge error mapping
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-adapter-tcp/src/lib.rs TcpAdapter
+  asserts: connect_peer binds a node id to an endpoint, send_message_to_peer writes one frame only to
+    that endpoint, an unbound peer refuses, and shutdown clears the binding table.
+  method: Added node_peers, connect_peer, frame_bytes, send_message_to_peer and shutdown clearing; ran
+    cargo test -p octo-adapter-tcp --test addressed_send.
+  object: addressed send carrier
+  rule_subject: TCP single-peer addressed carrier
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-adapter-tcp/tests/addressed_send.rs confinement tests
+  asserts: The named peer receives the one frame and an unbound peer receives none.
+  method: Added two token tests and ran cargo test -p octo-adapter-tcp --test addressed_send (2 passed).
+  object: TCP addressed send test
+  rule_subject: addressed carrier confinement witness
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/quota-router-cli/src/commands.rs peer configuration
+  asserts: serve binds each configured peer's node id to its endpoint through connect_peer.
+  method: Replaced the connect call with connect_peer and checked the CLI compiles under clippy.
+  object: CLI peer binding
+  rule_subject: deployment-configured peer binding
+  qualifiers_present: 'yes'
+  status: changed
+- site: rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Status, D1-D9b,
+    D8a and Future Work
+  asserts: RFC-0982 v0.9 records the implemented rules, adds Rule D8a, declares the G5.15/G5.16 displacement
+    and removes the closed Future Work items.
+  method: Edited the RFC sections, added the v0.9 history row and the new test-vector and adversary entries;
+    ran prettier and the RFC gates.
+  object: RFC-0982 broadcast admission rules
+  rule_subject: broadcast admission normative specification
+  qualifiers_present: 'yes'
+  status: changed
+- site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+    §Status and Future Work
+  asserts: RFC-0981 v0.18 records the carrier landing and the closed nonce/fenced bound and removes FW-0981-4
+    and FW-0981-7 from Future Work.
+  method: Swept Status and Future Work and appended the v0.18 history row; ran prettier and the RFC gates.
+  object: RFC-0981 future work closure
+  rule_subject: RFC-0981 Future Work closure
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/0982-broadcast-admission-for-the-routers-served-kinds.md archived
+    mission
+  asserts: The mission is Closed with all acceptance boxes checked and names the implemented rules and
+    tests.
+  method: git mv from missions/deferred and rewrote Status, history, what was implemented and checkboxes;
+    ran lint-mission-paths and lint_frontmatter.
+  object: archived broadcast admission mission
+  rule_subject: mission closure bookkeeping
+  qualifiers_present: 'yes'
+  status: changed
+- site: scripts/lint-rfc-anchors-baseline.txt baseline refresh
+  asserts: The anchor baseline records the post-edit anchor state with no new dangling references.
+  method: Ran python3 scripts/lint-rfc-anchors.py --write-baseline and then the lint gate.
+  object: shifted RFC anchor baseline
+  rule_subject: anchor baseline refresh
+  qualifiers_present: 'yes'
+  status: changed
+conflicts_checked:
+- rule: A broadcast envelope is refused at check 6 unless it is admitted behind the operator gate, with
+    no check relaxed, skipped or reordered.
+  verdict: compatible
+  counterexample: Attempted to admit Broadcast before check 5 or with only the broadcast set; tv_0982_5
+    and tv_0982_6 show check 5 still refuses an unserved kind, and check_broadcast_recipient requires
+    non-empty served_kinds and both sets.
+- rule: D7's request_id derivation binds the originating node only; a relay preserves the id unchanged
+    (D7b).
+  verdict: compatible
+  counterexample: Attempted to re-derive the id in relay_forward; tv_0982_10 asserts the origin id survives
+    the relay.
+- rule: D8's reply bound must not forbid the forward outcome it depends on, and D8a bounds the outcome's
+    own work.
+  verdict: compatible
+  counterexample: Attempted to widen D8 to the forward outcome, which has no known_peers; D8 stays scoped
+    to QUOTA_CAPACITY_REQUEST and D8a bounds local dispatch and response size separately.
+- rule: RFC-0982 Rule D9b displaces RFC-0875 G5.15/G5.16 and is declared in §Dependencies.
+  verdict: compatible
+  counterexample: Attempted to keep a single seen-id set; a discovery flood would evict a general reservation,
+    which tv_0982_13 refuses, and the G5.15/G5.16 displacement is declared and carried in Promotion Path
+    condition 9.
+- rule: Published Version History rows are historical records.
+  verdict: compatible
+  counterexample: Attempted to edit older version rows; instead appended v0.9 to RFC-0982 and v0.18 to
+    RFC-0981 and left older rows untouched.
+out_of_scope:
+- site: rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Future Work
+    — D2 broadcast-set closure enforcement (FW-0981-6)
+  reason: RFC-0982 withdrew private-field closure and const sealing because the four specialized nodes
+    need an empty broadcast set and the layer model forbids a quota-router-core type in octo-protocol;
+    the set remains a pub field and closure is not claimed.
+- site: rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Future Work
+    — inbound payload-size ceiling (FW-0981-8)
+  reason: A separate inbound frame size bound is not part of RFC-0982's broadcast-admission rules and
+    remains in RFC-0981 Future Work.
+- site: responder identity binding for outcomes (AC3 of the receive-path mission)
+  reason: D7 binds an outcome to an unguessable token and explicitly does not compare origins; origin
+    comparison stays an open fixed-knowledge item in RFC-0981.
+divergence:
+  answer: 'no'
+  evidence: The admission decision depends on the receiver's configured served_kinds, broadcast_admitted_kinds
+    and broadcast_admission_enabled and the envelope's payload_kind, compared by equality; the request
+    token is 32 CSPRNG bytes preserved by relays and compared by equality against live entries; the bounds
+    are stated constants; the fence membership is determined by the injected discovery kind set and exact
+    id equality. Two implementations holding the same configuration, envelope and live state therefore
+    admit, refuse, complete or reject identically.

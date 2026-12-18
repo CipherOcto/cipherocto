@@ -39,7 +39,7 @@ pub struct ForwardRejectPayload {
     pub reason: ForwardRejectReason,
 }
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ForwardRejectReason {
     TtlExpired,
     NoProvider,

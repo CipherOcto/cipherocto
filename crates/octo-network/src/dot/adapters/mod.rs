@@ -181,6 +181,28 @@ pub trait PlatformAdapter: Send + Sync {
         payload: &[u8],
     ) -> Result<DeliveryReceipt, PlatformAdapterError>;
 
+    /// Send a complete DOT message to **one** named peer, and to no other
+    /// peer (RFC-0876 Rule G5.19, RFC-0982 Rule D7c).
+    ///
+    /// `peer` is the 32-byte node id of the peer the envelope names. An
+    /// adapter whose carrier can reach one peer at a time (a TCP connection
+    /// to that peer's endpoint) overrides this and confines delivery to that
+    /// single peer. The default refuses with `Unimplemented`: an adapter that
+    /// cannot address one peer MUST NOT fall back to the fan-out, because
+    /// the fan-out delivers to peers the rule does not name.
+    async fn send_message_to_peer(
+        &self,
+        _peer: [u8; 32],
+        _domain: &BroadcastDomainId,
+        _envelope: &DeterministicEnvelope,
+        _payload: &[u8],
+    ) -> Result<DeliveryReceipt, PlatformAdapterError> {
+        Err(PlatformAdapterError::Unimplemented {
+            platform: "unknown".into(),
+            action: "a single named peer is not addressable by this adapter".into(),
+        })
+    }
+
     /// Receive raw messages from the platform (RFC-0850 S8.2: `receive_envelope`).
     async fn receive_messages(
         &self,

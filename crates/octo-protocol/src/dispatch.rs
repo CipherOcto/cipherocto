@@ -168,6 +168,23 @@ pub struct DispatcherConfig {
     /// a constructor that leaves it unset — `permissive()` — describes the
     /// *configuration* it carries, not the verdicts it produces.
     pub node_id: Option<[u8; 32]>,
+    /// Payload kinds a `RecipientRef::Broadcast` envelope may carry
+    /// (RFC-0982 Rules D1 and D2).
+    ///
+    /// Supplied at construction by the receiver; this crate hardcodes no
+    /// UUID list. A receiver admitting broadcast frames has a non-empty
+    /// `served_kinds` containing the frame's kind, so with `served_kinds`
+    /// derived from the dispatch table this set is the eleven router kinds.
+    /// A receiver that serves no broadcast kind leaves it empty and refuses
+    /// every `Broadcast` frame.
+    pub broadcast_admitted_kinds: Vec<PayloadKindId>,
+    /// Operator gate for broadcast admission (RFC-0982 Rule D1c).
+    ///
+    /// Defaults unset: a receiver that leaves it unset refuses every
+    /// `RecipientRef::Broadcast` envelope at check 6. Setting it is an
+    /// operator assertion that the rules D1c gates are enabled — nothing
+    /// derives it from their presence.
+    pub broadcast_admission_enabled: bool,
 }
 
 impl DispatcherConfig {
@@ -189,7 +206,24 @@ impl DispatcherConfig {
             served_kinds: Vec::new(),
             authorization_signature_only_kinds: Vec::new(),
             node_id: None,
+            broadcast_admitted_kinds: Vec::new(),
+            broadcast_admission_enabled: false,
         }
+    }
+
+    /// Declare the payload kinds admissible under `RecipientRef::Broadcast`
+    /// (RFC-0982 Rule D2).
+    #[must_use]
+    pub fn with_broadcast_admitted_kinds(mut self, kinds: Vec<PayloadKindId>) -> Self {
+        self.broadcast_admitted_kinds = kinds;
+        self
+    }
+
+    /// Enable broadcast admission (RFC-0982 Rule D1c). Unset by default.
+    #[must_use]
+    pub fn with_broadcast_admission_enabled(mut self, enabled: bool) -> Self {
+        self.broadcast_admission_enabled = enabled;
+        self
     }
 
     /// Set this dispatcher's own node id, enabling the recipient check
@@ -232,21 +266,52 @@ impl DispatcherConfig {
 /// for the whole of it.
 pub const MAX_SEEN_ENVELOPE_IDS: usize = 65_536;
 
+/// The fenced discovery reservation set's bound: 4096 envelope ids
+/// (RFC-0982 Rule D9b, RFC-0981 FW-0981-7).
+///
+/// The discovery kinds' ids are reserved in a set of their own, so a
+/// discovery flood evicts only discovery reservations and never a general
+/// one. Like the general set, it is bounded oldest-first, and an evicted id
+/// is a bounded replay window rather than a memory-exhaustion vector.
+pub const MAX_SEEN_DISCOVERY_ENVELOPE_IDS: usize = 4_096;
+
+/// Bound on the per-sender `seen_nonces` map: 65536 entries
+/// (RFC-0981 FW-0981-7).
+///
+/// The map used to carry only a TTL retain and grew without bound within the
+/// TTL window. It is now bounded oldest-first, the same shape as the seen-id
+/// set.
+pub const MAX_SEEN_NONCES: usize = 65_536;
+
 /// Per-receiver validation cache: tracks seen `envelope_id`s + per-sender
 /// nonces within the TTL window (RFC-0871 §Adversary Analysis A1).
 #[derive(Debug, Default)]
 pub struct ValidationCache {
-    /// Envelope ids currently reserved or spent.
+    /// Envelope ids currently reserved or spent in the general set.
     seen_envelope_ids: HashSet<[u8; 32]>,
-    /// Insertion order of the ids, so eviction is oldest-first. An id released
-    /// by [`ValidationCache::release_envelope_id`] leaves a stale slot here; it
-    /// is popped in turn and its removal from the set is then a no-op, which
-    /// keeps both the record and the release path O(1) amortized.
+    /// Insertion order of the general ids, so eviction is oldest-first. An id
+    /// released by [`ValidationCache::release_envelope_id`] leaves a stale
+    /// slot here; it is popped in turn and its removal from the set is then a
+    /// no-op, which keeps both the record and the release path O(1) amortized.
     seen_envelope_id_order: std::collections::VecDeque<[u8; 32]>,
-    /// `(from_did_wire, nonce, expires_at_unix_ms)` tuples. Keyed by
+    /// Envelope ids reserved or spent in the fenced discovery set
+    /// (RFC-0982 Rule D9b). Separate from the general set so a discovery
+    /// flood cannot evict a general reservation.
+    seen_discovery_envelope_ids: HashSet<[u8; 32]>,
+    /// Insertion order of the discovery ids, oldest-first eviction.
+    seen_discovery_envelope_id_order: std::collections::VecDeque<[u8; 32]>,
+    /// Kinds whose ids enter the fenced discovery set (RFC-0982 Rule D9b).
+    ///
+    /// Injecting the set through this builder is D9b's carrier: the cache
+    /// cannot classify the kinds itself, because the normative anchor is the
+    /// router's dispatch table in Layer C.
+    discovery_kinds: HashSet<PayloadKindId>,
+    /// `(from_did_wire, nonce) -> expires_at_unix_ms`. Keyed by
     /// `(from_did_wire, nonce)`; stored value carries the expires_at so we
     /// can evict stale entries.
     seen_nonces: HashMap<(String, [u8; 32]), u64>,
+    /// Insertion order of the nonce entries, oldest-first eviction.
+    seen_nonce_order: std::collections::VecDeque<(String, [u8; 32])>,
 }
 
 impl ValidationCache {
@@ -256,26 +321,50 @@ impl ValidationCache {
         Self::default()
     }
 
+    /// Declare the discovery kinds whose envelope ids enter the fenced
+    /// reservation set (RFC-0982 Rule D9b).
+    ///
+    /// This builder is the set's only carrier: `ReferenceDispatcher::new`
+    /// takes the cache by value, so no constructor signature changes.
+    #[must_use]
+    pub fn with_discovery_kinds(mut self, kinds: Vec<PayloadKindId>) -> Self {
+        self.discovery_kinds = kinds.into_iter().collect();
+        self
+    }
+
+    /// True when `kind` is one of the fence's discovery kinds.
+    fn is_discovery_kind(&self, kind: &PayloadKindId) -> bool {
+        self.discovery_kinds.contains(kind)
+    }
+
     /// Evict entries whose `expires_at_unix_ms <= now`. Called at the start of
     /// each `dispatch` to bound cache size.
     pub fn evict_expired(&mut self, now_unix_ms: u64) {
-        // The id set carries no expiry — an id is spent for as long as the
-        // receiver holds it — so it is bounded by insertion order instead, in
-        // `record_envelope_id`. The no-op `retain(|_| true)` that used to sit
-        // here is gone.
+        // The id sets carry no expiry — an id is spent for as long as the
+        // receiver holds it — so they are bounded by insertion order instead,
+        // in `record_envelope_id`. The no-op `retain(|_| true)` that used to
+        // sit here is gone.
         //
         // Nonce cache stores expires_at alongside; evict past entries.
         self.seen_nonces
             .retain(|_, expires_at| *expires_at > now_unix_ms);
     }
 
-    /// Returns true if `envelope_id` was already in the seen-set.
+    /// Returns true if `envelope_id` was already reserved or spent in
+    /// **either** set (RFC-0982 Rule D9b).
+    ///
+    /// Lookup consults both sets, never the kind's set alone: an id recorded
+    /// in the general set must still be seen by a lookup routed to the fenced
+    /// set, or RFC-0875 Rule G5.16 would no longer hold for any id presented
+    /// under two kinds.
     #[must_use]
-    pub fn has_envelope_id(&self, envelope_id: &[u8; 32]) -> bool {
+    pub fn has_envelope_id(&self, envelope_id: &[u8; 32], _kind: &PayloadKindId) -> bool {
         self.seen_envelope_ids.contains(envelope_id)
+            || self.seen_discovery_envelope_ids.contains(envelope_id)
     }
 
-    /// Record `envelope_id` as seen, evicting oldest-first past the bound.
+    /// Record `envelope_id` as seen in the set `kind` selects, evicting
+    /// oldest-first past that set's bound (RFC-0982 Rule D9b).
     ///
     /// **The residual this bound introduces.** An evicted id is no longer
     /// refused, so an envelope whose id was evicted can be replayed. That is
@@ -286,7 +375,19 @@ impl ValidationCache {
     /// the envelope's own fields, so an attacker cannot pre-claim an id a
     /// legitimate sender has not yet produced — which is what makes bounding
     /// the set safe to do at all.
-    pub fn record_envelope_id(&mut self, envelope_id: [u8; 32]) {
+    pub fn record_envelope_id(&mut self, envelope_id: [u8; 32], kind: &PayloadKindId) {
+        if self.is_discovery_kind(kind) {
+            if !self.seen_discovery_envelope_ids.insert(envelope_id) {
+                return;
+            }
+            self.seen_discovery_envelope_id_order.push_back(envelope_id);
+            while self.seen_discovery_envelope_id_order.len() > MAX_SEEN_DISCOVERY_ENVELOPE_IDS {
+                if let Some(oldest) = self.seen_discovery_envelope_id_order.pop_front() {
+                    self.seen_discovery_envelope_ids.remove(&oldest);
+                }
+            }
+            return;
+        }
         if !self.seen_envelope_ids.insert(envelope_id) {
             return;
         }
@@ -305,21 +406,35 @@ impl ValidationCache {
             .contains_key(&(from_did.to_owned(), *nonce))
     }
 
-    /// Record `(from_did, nonce, expires_at)`.
+    /// Record `(from_did, nonce, expires_at)`, bounded oldest-first at
+    /// [`MAX_SEEN_NONCES`] (RFC-0981 FW-0981-7).
     pub fn record_nonce(&mut self, from_did: &str, nonce: [u8; 32], expires_at_unix_ms: u64) {
-        self.seen_nonces
-            .insert((from_did.to_owned(), nonce), expires_at_unix_ms);
+        let key = (from_did.to_owned(), nonce);
+        if self
+            .seen_nonces
+            .insert(key.clone(), expires_at_unix_ms)
+            .is_none()
+        {
+            self.seen_nonce_order.push_back(key);
+        }
+        while self.seen_nonces.len() > MAX_SEEN_NONCES {
+            let Some(oldest) = self.seen_nonce_order.pop_front() else {
+                break;
+            };
+            self.seen_nonces.remove(&oldest);
+        }
     }
 
-    /// Release a reserved envelope id (RFC-0875 Rule G5.15).
+    /// Release a reserved envelope id (RFC-0875 Rule G5.15), removing it from
+    /// **both** sets (RFC-0982 Rule D9b).
     ///
-    /// The reservation is taken under the same lock as the replay check, and
-    /// released again when the authorization check fails — so a forged
-    /// envelope never consumes a legitimate envelope's id. The method is
+    /// It runs on authorization failure and cannot know which set a later
+    /// replay would consult, so it removes from both. The method is
     /// crate-private: the reservation is an internal state of the check set,
     /// and the cache's public surface is unchanged.
-    fn release_envelope_id(&mut self, envelope_id: &[u8; 32]) {
+    fn release_envelope_id(&mut self, envelope_id: &[u8; 32], _kind: &PayloadKindId) {
         self.seen_envelope_ids.remove(envelope_id);
+        self.seen_discovery_envelope_ids.remove(envelope_id);
     }
 
     /// Release a reserved `(from_did, nonce)` pair (RFC-0875 Rule G5.15).
@@ -809,7 +924,7 @@ impl ReferenceDispatcher {
         {
             let mut cache = self.cache.lock();
             cache.evict_expired(now_unix_ms);
-            if cache.has_envelope_id(&envelope.envelope_id) {
+            if cache.has_envelope_id(&envelope.envelope_id, &envelope.payload_kind) {
                 return Err(ProtocolError::ReplayDetected(envelope.envelope_id));
             }
             if cache.has_nonce(envelope.from_did.as_str(), &envelope.nonce) {
@@ -821,7 +936,7 @@ impl ReferenceDispatcher {
             // Reserve the envelope id and the nonce before the authorization
             // check: a concurrent duplicate sees the reservation and is
             // refused with `ReplayDetected`.
-            cache.record_envelope_id(envelope.envelope_id);
+            cache.record_envelope_id(envelope.envelope_id, &envelope.payload_kind);
             cache.record_nonce(
                 envelope.from_did.as_str(),
                 envelope.nonce,
@@ -836,14 +951,14 @@ impl ReferenceDispatcher {
             Ok(signer) => signer,
             Err(err) => {
                 let mut cache = self.cache.lock();
-                cache.release_envelope_id(&envelope.envelope_id);
+                cache.release_envelope_id(&envelope.envelope_id, &envelope.payload_kind);
                 cache.release_nonce(envelope.from_did.as_str(), &envelope.nonce);
                 return Err(err);
             }
         };
         if require_signer && verified_signer.is_none() {
             let mut cache = self.cache.lock();
-            cache.release_envelope_id(&envelope.envelope_id);
+            cache.release_envelope_id(&envelope.envelope_id, &envelope.payload_kind);
             cache.release_nonce(envelope.from_did.as_str(), &envelope.nonce);
             return Err(ProtocolError::AuthorizationFailed(
                 "admitted envelope carries no verified signature signer".to_owned(),
@@ -878,11 +993,23 @@ impl ReferenceDispatcher {
                 "envelope carries no authorization".to_owned(),
             ));
         }
-        if self
-            .config
-            .authorization_signature_only_kinds
-            .contains(&envelope.payload_kind)
-        {
+        // RFC-0982 Rule D3: for an envelope admitted under D1, the
+        // authorization arm reads `broadcast_admitted_kinds` and MUST NOT read
+        // `served_kinds`. A non-broadcast envelope keeps RFC-0981 D3's
+        // construction-supplied signature-only set.
+        let signature_only = if matches!(
+            envelope.to_node_id,
+            crate::recipient::RecipientRef::Broadcast
+        ) {
+            self.config
+                .broadcast_admitted_kinds
+                .contains(&envelope.payload_kind)
+        } else {
+            self.config
+                .authorization_signature_only_kinds
+                .contains(&envelope.payload_kind)
+        };
+        if signature_only {
             let exactly_one_signature = envelope.authorization.len() == 1
                 && matches!(envelope.authorization[0], Authorization::Signature { .. });
             if !exactly_one_signature {
@@ -931,10 +1058,49 @@ impl ReferenceDispatcher {
                     truncate_did(did.as_str())
                 )))
             }
-            crate::recipient::RecipientRef::Broadcast => Err(ProtocolError::InvalidRecipient(
-                "envelope addressed to the whole mesh, not to this node".to_owned(),
-            )),
+            crate::recipient::RecipientRef::Broadcast => self.check_broadcast_recipient(envelope),
         }
+    }
+
+    /// The broadcast branch of the recipient check (RFC-0982 Rules D1,
+    /// D1a, D1b, D1c and D2).
+    ///
+    /// A `Broadcast` envelope is admitted only when **all** of these hold:
+    ///
+    /// - the receiver has a node id (D1b) — handled by the caller, which
+    ///   refuses every inbound envelope when `node_id` is unset;
+    /// - the receiver's `served_kinds` is **non-empty** (D1a) — an empty list
+    ///   is treated as permissive by check 5, which would make D1 vacuous;
+    /// - `broadcast_admission_enabled` is set (D1c) — the operator gate,
+    ///   unset by default; and
+    /// - the envelope's `payload_kind` is in `broadcast_admitted_kinds` and in
+    ///   `served_kinds` (D1, D2).
+    ///
+    /// Every other Broadcast envelope is refused `InvalidRecipient`.
+    fn check_broadcast_recipient(&self, envelope: &NodeEnvelope) -> Result<(), ProtocolError> {
+        if self.config.served_kinds.is_empty() {
+            return Err(ProtocolError::InvalidRecipient(
+                "broadcast admission requires a non-empty served_kinds set (RFC-0982 D1a)"
+                    .to_owned(),
+            ));
+        }
+        if !self.config.broadcast_admission_enabled {
+            return Err(ProtocolError::InvalidRecipient(
+                "broadcast admission is not enabled on this receiver (RFC-0982 D1c)".to_owned(),
+            ));
+        }
+        if self
+            .config
+            .broadcast_admitted_kinds
+            .contains(&envelope.payload_kind)
+            && self.config.served_kinds.contains(&envelope.payload_kind)
+        {
+            return Ok(());
+        }
+        Err(ProtocolError::InvalidRecipient(
+            "envelope addressed to the whole mesh, and its kind is not broadcast-admitted"
+                .to_owned(),
+        ))
     }
 
     /// The named branch of the recipient check (RFC-0876 Rule G5.18).
@@ -1629,6 +1795,8 @@ mod tests {
                 max_ttl_secs: 3600,
                 served_kinds: vec![],
                 authorization_signature_only_kinds: vec![],
+                broadcast_admitted_kinds: Vec::new(),
+                broadcast_admission_enabled: false,
             },
         );
         let err = dispatcher.dispatch(&env).unwrap_err();
@@ -1646,6 +1814,8 @@ mod tests {
                 max_ttl_secs: 3600,
                 served_kinds: vec![IDENTITY_RESOLVE],
                 authorization_signature_only_kinds: vec![],
+                broadcast_admitted_kinds: Vec::new(),
+                broadcast_admission_enabled: false,
             },
         );
         let err = dispatcher.dispatch(&env).unwrap_err();
@@ -1834,5 +2004,266 @@ mod tests {
         dispatcher
             .dispatch(&env)
             .expect("request without the response rule");
+    }
+    // ── RFC-0982: broadcast admission, bounds and the discovery fence ──────
+
+    fn broadcast_config(kind: PayloadKindId) -> DispatcherConfig {
+        DispatcherConfig::permissive()
+            .with_node_id([0x77; 32])
+            .with_served_kinds(vec![kind])
+            .with_broadcast_admitted_kinds(vec![kind])
+            .with_broadcast_admission_enabled(true)
+    }
+
+    /// TV-0982-1: a receiver with an empty `served_kinds` does not admit a D1
+    /// envelope (RFC-0982 Rule D1a).
+    #[test]
+    fn tv_0982_1_empty_served_kinds_refuses_broadcast() {
+        let kind = crate::payload_kind::QUOTA_FORWARD_REQUEST;
+        let dispatcher = ReferenceDispatcher::new(
+            ValidationCache::new(),
+            Box::new(ManualClock::new(1_735_689_600_000)),
+            DispatcherConfig::permissive()
+                .with_node_id([0x77; 32])
+                .with_broadcast_admitted_kinds(vec![kind])
+                .with_broadcast_admission_enabled(true),
+        );
+        let env = signed_envelope_for(RecipientRef::Broadcast, kind, vec![1, 2, 3], 5);
+        let err = dispatcher.dispatch(&env).expect_err("D1a refusal");
+        assert!(
+            matches!(err, ProtocolError::InvalidRecipient(_)),
+            "got {err:?}"
+        );
+    }
+
+    /// TV-0982-2: a receiver with an unset `node_id` refuses a D1 envelope
+    /// `InvalidRecipient` (RFC-0982 Rule D1b).
+    #[test]
+    fn tv_0982_2_unset_node_id_refuses_broadcast() {
+        let kind = crate::payload_kind::QUOTA_FORWARD_REQUEST;
+        let dispatcher = ReferenceDispatcher::new(
+            ValidationCache::new(),
+            Box::new(ManualClock::new(1_735_689_600_000)),
+            DispatcherConfig::permissive()
+                .with_served_kinds(vec![kind])
+                .with_broadcast_admitted_kinds(vec![kind])
+                .with_broadcast_admission_enabled(true),
+        );
+        let env = signed_envelope_for(RecipientRef::Broadcast, kind, vec![1, 2, 3], 5);
+        let err = dispatcher.dispatch(&env).expect_err("D1b refusal");
+        assert!(
+            matches!(err, ProtocolError::InvalidRecipient(_)),
+            "got {err:?}"
+        );
+    }
+
+    /// TV-0982-3: a receiver with `broadcast_admission_enabled` unset refuses
+    /// a D1 envelope (RFC-0982 Rule D1c).
+    #[test]
+    fn tv_0982_3_disabled_flag_refuses_broadcast() {
+        let kind = crate::payload_kind::QUOTA_FORWARD_REQUEST;
+        let dispatcher = ReferenceDispatcher::new(
+            ValidationCache::new(),
+            Box::new(ManualClock::new(1_735_689_600_000)),
+            DispatcherConfig::permissive()
+                .with_node_id([0x77; 32])
+                .with_served_kinds(vec![kind])
+                .with_broadcast_admitted_kinds(vec![kind]),
+        );
+        let env = signed_envelope_for(RecipientRef::Broadcast, kind, vec![1, 2, 3], 5);
+        let err = dispatcher.dispatch(&env).expect_err("D1c refusal");
+        assert!(
+            matches!(err, ProtocolError::InvalidRecipient(_)),
+            "got {err:?}"
+        );
+    }
+
+    /// TV-0982-4: a Broadcast frame of a kind the receiver serves and D2
+    /// contains is admitted (RFC-0982 Rule D1).
+    #[test]
+    fn tv_0982_4_served_d2_kind_is_admitted_under_broadcast() {
+        let kind = crate::payload_kind::QUOTA_FORWARD_REQUEST;
+        let dispatcher = ReferenceDispatcher::new(
+            ValidationCache::new(),
+            Box::new(ManualClock::new(1_735_689_600_000)),
+            broadcast_config(kind),
+        );
+        let env = signed_envelope_for(RecipientRef::Broadcast, kind, vec![1, 2, 3], 5);
+        dispatcher.dispatch(&env).expect("D1 admission");
+    }
+
+    /// TV-0982-5: a Broadcast frame of a kind the receiver does not serve is
+    /// refused `UnknownPayloadKind` at check 5 (RFC-0982 Rule D1).
+    #[test]
+    fn tv_0982_5_unserved_broadcast_kind_is_refused_at_check_five() {
+        let dispatcher = ReferenceDispatcher::new(
+            ValidationCache::new(),
+            Box::new(ManualClock::new(1_735_689_600_000)),
+            DispatcherConfig::permissive()
+                .with_node_id([0x77; 32])
+                .with_served_kinds(vec![IDENTITY_RESOLVE])
+                .with_broadcast_admitted_kinds(vec![crate::payload_kind::QUOTA_FORWARD_REQUEST])
+                .with_broadcast_admission_enabled(true),
+        );
+        let env = signed_envelope_for(
+            RecipientRef::Broadcast,
+            crate::payload_kind::QUOTA_FORWARD_REQUEST,
+            vec![1, 2, 3],
+            5,
+        );
+        let err = dispatcher.dispatch(&env).expect_err("check 5 refusal");
+        assert!(
+            matches!(err, ProtocolError::UnknownPayloadKind(_)),
+            "got {err:?}"
+        );
+    }
+
+    /// TV-0982-6: a Broadcast D2 kind at the wallet node is refused
+    /// `UnknownPayloadKind` at check 5, because the wallet does not serve it.
+    #[test]
+    fn tv_0982_6_wallet_refuses_broadcast_d2_kind_at_check_five() {
+        let dispatcher = ReferenceDispatcher::new(
+            ValidationCache::new(),
+            Box::new(ManualClock::new(1_735_689_600_000)),
+            DispatcherConfig::permissive()
+                .with_node_id([0x77; 32])
+                .with_served_kinds(vec![WALLET_MINT_CAPABILITY])
+                .with_broadcast_admitted_kinds(vec![WALLET_MINT_CAPABILITY])
+                .with_broadcast_admission_enabled(true),
+        );
+        let env = signed_envelope_for(
+            RecipientRef::Broadcast,
+            crate::payload_kind::QUOTA_FORWARD_REQUEST,
+            vec![1, 2, 3],
+            5,
+        );
+        let err = dispatcher
+            .dispatch(&env)
+            .expect_err("wallet check 5 refusal");
+        assert!(
+            matches!(err, ProtocolError::UnknownPayloadKind(_)),
+            "got {err:?}"
+        );
+    }
+
+    /// RFC-0982 Rule D3: for an envelope admitted under D1, the authorization
+    /// arm reads `broadcast_admitted_kinds` and not
+    /// `authorization_signature_only_kinds`. A broadcast kind in the broadcast
+    /// set with two signatures is refused even when the signature-only set
+    /// does not list it.
+    #[test]
+    fn d3_broadcast_authorization_arm_reads_the_broadcast_set() {
+        let kind = crate::payload_kind::QUOTA_FORWARD_REQUEST;
+        let dispatcher = ReferenceDispatcher::new(
+            ValidationCache::new(),
+            Box::new(ManualClock::new(1_735_689_600_000)),
+            broadcast_config(kind),
+        );
+        let mut env = signed_envelope_for(RecipientRef::Broadcast, kind, vec![1, 2, 3], 5);
+        let second = env.authorization[0].clone();
+        env.authorization.push(second);
+        let err = dispatcher.dispatch(&env).expect_err("D3 refusal");
+        assert!(
+            matches!(err, ProtocolError::AuthorizationFailed(_)),
+            "got {err:?}"
+        );
+    }
+
+    /// TV-0982-13: a discovery flood does not evict a general reservation,
+    /// while a forward-request flood does evict general reservations — the
+    /// fence covers the seven discovery kinds only (RFC-0982 Rule D9b).
+    #[test]
+    fn tv_0982_13_discovery_flood_does_not_evict_a_general_reservation() {
+        let disc_kind = crate::payload_kind::QUOTA_ROUTER_ANNOUNCE;
+        let gen_kind = crate::payload_kind::QUOTA_FORWARD_REQUEST;
+        let mut cache = ValidationCache::new().with_discovery_kinds(vec![disc_kind]);
+
+        let general = [0xAAu8; 32];
+        cache.record_envelope_id(general, &gen_kind);
+
+        for i in 0..=(MAX_SEEN_DISCOVERY_ENVELOPE_IDS as u64) {
+            let mut id = [0u8; 32];
+            id[..8].copy_from_slice(&i.to_le_bytes());
+            id[31] = 0xBB;
+            cache.record_envelope_id(id, &disc_kind);
+        }
+        assert!(
+            cache.has_envelope_id(&general, &gen_kind),
+            "a discovery flood must not evict a general reservation"
+        );
+
+        for i in 0..=(MAX_SEEN_ENVELOPE_IDS as u64) {
+            let mut id = [0u8; 32];
+            id[..8].copy_from_slice(&i.to_le_bytes());
+            id[31] = 0xCC;
+            cache.record_envelope_id(id, &gen_kind);
+        }
+        assert!(
+            !cache.has_envelope_id(&general, &gen_kind),
+            "a forward-request flood must evict the oldest general reservation"
+        );
+    }
+
+    /// TV-0982-14: `has_envelope_id` returns true for an id present in either
+    /// set, and `release_envelope_id` removes the id from both.
+    #[test]
+    fn tv_0982_14_lookup_consults_both_sets_and_release_removes_from_both() {
+        let disc_kind = crate::payload_kind::QUOTA_ROUTER_ANNOUNCE;
+        let gen_kind = crate::payload_kind::QUOTA_FORWARD_REQUEST;
+        let mut cache = ValidationCache::new().with_discovery_kinds(vec![disc_kind]);
+
+        let disc_id = [0x11u8; 32];
+        let gen_id = [0x22u8; 32];
+        cache.record_envelope_id(disc_id, &disc_kind);
+        cache.record_envelope_id(gen_id, &gen_kind);
+
+        // Lookup consults both sets regardless of the kind passed.
+        assert!(cache.has_envelope_id(&disc_id, &gen_kind));
+        assert!(cache.has_envelope_id(&gen_id, &disc_kind));
+
+        // Release removes the id from both sets.
+        cache.release_envelope_id(&disc_id, &gen_kind);
+        assert!(!cache.has_envelope_id(&disc_id, &disc_kind));
+        cache.release_envelope_id(&gen_id, &disc_kind);
+        assert!(!cache.has_envelope_id(&gen_id, &gen_kind));
+    }
+
+    /// TV-0982-15: the reservation triple takes a kind, and the fence is
+    /// populated and released — an in-crate `#[cfg(test)]` unit test because
+    /// `release_envelope_id` is crate-private.
+    #[test]
+    fn tv_0982_15_fence_is_populated_by_kind_and_released() {
+        let disc_kind = crate::payload_kind::QUOTA_ROUTER_ANNOUNCE;
+        let gen_kind = crate::payload_kind::QUOTA_FORWARD_REQUEST;
+        let mut cache = ValidationCache::new().with_discovery_kinds(vec![disc_kind]);
+
+        let disc_id = [0x33u8; 32];
+        let gen_id = [0x44u8; 32];
+        cache.record_envelope_id(disc_id, &disc_kind);
+        cache.record_envelope_id(gen_id, &gen_kind);
+
+        assert!(cache.seen_discovery_envelope_ids.contains(&disc_id));
+        assert!(!cache.seen_envelope_ids.contains(&disc_id));
+        assert!(cache.seen_envelope_ids.contains(&gen_id));
+        assert!(!cache.seen_discovery_envelope_ids.contains(&gen_id));
+
+        cache.release_envelope_id(&disc_id, &disc_kind);
+        cache.release_envelope_id(&gen_id, &gen_kind);
+        assert!(cache.seen_discovery_envelope_ids.is_empty());
+        assert!(cache.seen_envelope_ids.is_empty());
+    }
+
+    /// FW-0981-7: the per-sender nonce map is bounded and evicts oldest-first.
+    #[test]
+    fn fw_0981_7_seen_nonces_are_bounded() {
+        let mut cache = ValidationCache::new();
+        for i in 0..=(MAX_SEEN_NONCES as u64) {
+            let mut nonce = [0u8; 32];
+            nonce[..8].copy_from_slice(&i.to_le_bytes());
+            cache.record_nonce("did:octo:zsender", nonce, u64::MAX);
+        }
+        assert_eq!(cache.seen_nonces.len(), MAX_SEEN_NONCES);
+        let first = [0u8; 32];
+        assert!(!cache.has_nonce("did:octo:zsender", &first));
     }
 }

@@ -28,6 +28,8 @@ fn strict_dispatcher() -> ReferenceDispatcher {
             max_ttl_secs: 3600,
             served_kinds: vec![IDENTITY_RESOLVE],
             authorization_signature_only_kinds: vec![IDENTITY_RESOLVE],
+            broadcast_admitted_kinds: Vec::new(),
+            broadcast_admission_enabled: false,
             node_id: Some(LOCAL_NODE_ID),
         },
     )

@@ -23,6 +23,14 @@ const MAX_FRAME_SIZE: usize = 16 * 1024 * 1024;
 pub struct TcpAdapter {
     listen_addr: SocketAddr,
     peers: Arc<RwLock<BTreeMap<[u8; 32], SocketAddr>>>,
+    /// Named peers bound to an endpoint by the deployment operator
+    /// (RFC-0876 Rule G5.19, RFC-0982 Rule D7c).
+    ///
+    /// Keyed by the peer's 32-byte **node id**, not by `blake3(address)` like
+    /// the fan-out table. A named peer is a node whose endpoint the operator
+    /// configured out of band; nothing is published on the wire. An addressed
+    /// send looks the node id up here and writes to that one endpoint.
+    node_peers: Arc<RwLock<BTreeMap<[u8; 32], SocketAddr>>>,
     inbound_tx: mpsc::Sender<RawPlatformMessage>,
     inbound_rx: Arc<RwLock<mpsc::Receiver<RawPlatformMessage>>>,
     healthy: AtomicBool,
@@ -39,6 +47,7 @@ impl TcpAdapter {
         let adapter = Self {
             listen_addr: actual_addr,
             peers: Arc::new(RwLock::new(BTreeMap::new())),
+            node_peers: Arc::new(RwLock::new(BTreeMap::new())),
             inbound_tx,
             inbound_rx: Arc::new(RwLock::new(inbound_rx)),
             healthy: AtomicBool::new(true),
@@ -64,6 +73,33 @@ impl TcpAdapter {
         });
         self.peers.write().await.insert(peer_id, addr);
         Ok(())
+    }
+
+    /// Connect to a peer and bind its **node id** to its endpoint for
+    /// addressed sends (RFC-0876 Rule G5.19, RFC-0982 Rule D7c).
+    ///
+    /// The binding is supplied by the deployment operator (for example the
+    /// peer's `node_id:addr` configuration); no address is published on the
+    /// wire. `send_message_to_peer` resolves a named peer through this table
+    /// and writes to that one endpoint only.
+    pub async fn connect_peer(
+        &self,
+        node_id: [u8; 32],
+        addr: SocketAddr,
+    ) -> Result<(), std::io::Error> {
+        self.node_peers.write().await.insert(node_id, addr);
+        self.connect(addr).await
+    }
+
+    /// Encode one frame: `[4-byte total_len][envelope wire bytes][payload]`.
+    fn frame_bytes(envelope: &DeterministicEnvelope, payload: &[u8]) -> Vec<u8> {
+        let envelope_bytes = envelope.to_wire_bytes();
+        let total_len = (envelope_bytes.len() + payload.len()) as u32;
+        let mut frame = Vec::with_capacity(4 + envelope_bytes.len() + payload.len());
+        frame.extend_from_slice(&total_len.to_be_bytes());
+        frame.extend_from_slice(&envelope_bytes);
+        frame.extend_from_slice(payload);
+        frame
     }
 
     pub fn local_addr(&self) -> SocketAddr {
@@ -151,17 +187,12 @@ impl PlatformAdapter for TcpAdapter {
         envelope: &DeterministicEnvelope,
         payload: &[u8],
     ) -> Result<DeliveryReceipt, PlatformAdapterError> {
-        let envelope_bytes = envelope.to_wire_bytes();
         // Wire format (RFC-0850 §8.8, Raw mode, single-frame):
         //   [4-byte total_len][envelope wire bytes][payload bytes]
         //
         // One logical message = one contiguous frame. Receiver reads
         // total_len, then total_len bytes; splits internally.
-        let total_len = (envelope_bytes.len() + payload.len()) as u32;
-        let mut frame = Vec::with_capacity(4 + envelope_bytes.len() + payload.len());
-        frame.extend_from_slice(&total_len.to_be_bytes());
-        frame.extend_from_slice(&envelope_bytes);
-        frame.extend_from_slice(payload);
+        let frame = Self::frame_bytes(envelope, payload);
 
         let peers = self.peers.read().await;
         if peers.is_empty() {
@@ -193,6 +224,54 @@ impl PlatformAdapter for TcpAdapter {
             });
         }
 
+        Ok(DeliveryReceipt {
+            platform_message_id: format!("{:?}", envelope.envelope_id),
+            delivered_at: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0),
+        })
+    }
+
+    /// Deliver one frame to exactly the named peer (RFC-0876 Rule G5.19,
+    /// RFC-0982 Rule D7c).
+    ///
+    /// The peer is resolved through the operator-configured node-id table and
+    /// exactly one connection is opened to that endpoint. A peer id with no
+    /// binding is refused `Unimplemented` — the adapter never falls back to
+    /// the fan-out.
+    async fn send_message_to_peer(
+        &self,
+        peer: [u8; 32],
+        _domain: &BroadcastDomainId,
+        envelope: &DeterministicEnvelope,
+        payload: &[u8],
+    ) -> Result<DeliveryReceipt, PlatformAdapterError> {
+        let addr = self
+            .node_peers
+            .read()
+            .await
+            .get(&peer)
+            .copied()
+            .ok_or_else(|| PlatformAdapterError::Unimplemented {
+                platform: "tcp".to_string(),
+                action: format!("no endpoint is bound to peer {peer:?}"),
+            })?;
+        let frame = Self::frame_bytes(envelope, payload);
+        let mut stream =
+            TcpStream::connect(addr)
+                .await
+                .map_err(|e| PlatformAdapterError::Unreachable {
+                    platform: "tcp".to_string(),
+                    reason: format!("connect to peer {peer:?} failed: {e}"),
+                })?;
+        stream
+            .write_all(&frame)
+            .await
+            .map_err(|e| PlatformAdapterError::Unreachable {
+                platform: "tcp".to_string(),
+                reason: format!("write to peer {peer:?} failed: {e}"),
+            })?;
         Ok(DeliveryReceipt {
             platform_message_id: format!("{:?}", envelope.envelope_id),
             delivered_at: std::time::SystemTime::now()
@@ -291,6 +370,7 @@ impl PlatformAdapter for TcpAdapter {
     async fn shutdown(&self) -> Result<(), PlatformAdapterError> {
         self.healthy.store(false, Ordering::Relaxed);
         self.peers.write().await.clear();
+        self.node_peers.write().await.clear();
         Ok(())
     }
 }

@@ -253,7 +253,7 @@ pub async fn serve(
 
     // Connect to configured peers
     for pc in &peer_configs {
-        if let Err(e) = tcp_adapter.connect(pc.endpoint).await {
+        if let Err(e) = tcp_adapter.connect_peer(pc.node_id.0, pc.endpoint).await {
             tracing::warn!("Failed to connect to peer {}: {}", pc.endpoint, e);
         }
     }

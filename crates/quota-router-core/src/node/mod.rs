@@ -79,6 +79,23 @@ pub(crate) const ROUTER_DISPATCHED_PAYLOAD_KINDS: [PayloadKindId; 11] = [
     QUOTA_ROUTER_WITHDRAW,
 ];
 
+/// The seven discovery payload kinds (RFC-0982 Rule D9b).
+///
+/// These are the five announce kinds, capacity gossip and router withdraw.
+/// Their envelope ids are reserved in a fenced set of their own, injected
+/// into the `ValidationCache` at construction; the four non-discovery kinds
+/// (`QUOTA_FORWARD_REQUEST`, `QUOTA_FORWARD_RESPONSE`, `QUOTA_FORWARD_REJECT`
+/// and `QUOTA_CAPACITY_REQUEST`) stay in the general seen-id set.
+pub(crate) const ROUTER_DISCOVERY_PAYLOAD_KINDS: [PayloadKindId; 7] = [
+    QUOTA_ROUTER_ANNOUNCE,
+    WALLET_ANNOUNCE,
+    IDENTITY_ANNOUNCE,
+    REPUTATION_ANNOUNCE,
+    CAPABILITY_ANNOUNCE,
+    QUOTA_CAPACITY_GOSSIP,
+    QUOTA_ROUTER_WITHDRAW,
+];
+
 /// TTL ceiling the router's dispatcher enforces on inbound frames.
 const ROUTER_DISPATCHER_MAX_TTL_SECS: u64 = 3600;
 
@@ -947,11 +964,20 @@ impl QuotaRouterNode {
                 }
                 self.active_forwards
                     .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                // RFC-0982 Rule D7: the originating node derives
+                // `request_id` from a CSPRNG as 32 bytes. The previous
+                // derivation hashed the caller-supplied `consumer_id` with a
+                // one-second clock, so any mesh member could guess or replay
+                // it and complete or deny an in-flight forward. D7b binds
+                // this derivation to the originating node only: a relay
+                // preserves the id unchanged.
                 let request_id = {
-                    let mut hasher = blake3::Hasher::new();
-                    hasher.update(&context.consumer_id);
-                    hasher.update(&monotonic_now().to_le_bytes());
-                    *hasher.finalize().as_bytes()
+                    use rand::TryRngCore as _;
+                    let mut id = [0u8; 32];
+                    rand::rngs::OsRng
+                        .try_fill_bytes(&mut id)
+                        .expect("OS CSPRNG must be available");
+                    id
                 };
                 let mut fwd = ForwardRequestPayload {
                     request_id,
@@ -1357,14 +1383,23 @@ impl QuotaRouterNodeBuilder {
         // RFC-0981 D11: the router's admission dispatcher. Its construction
         // supplies the router's own node id, the eleven dispatched kinds as
         // served kinds, and those same eleven kinds as D3's signature-only set.
+        //
+        // RFC-0982: the same eleven kinds are the broadcast-admitted set (D2),
+        // broadcast admission is enabled on the router (D1c — all gated rules,
+        // D7, D8 and D9b, and FW-0981-4's addressed carrier, are enabled and
+        // FW-0981-7's two bounds are closed), and the seven discovery kinds
+        // are injected into the validation cache's fenced set through its
+        // builder (D9b).
         let dispatcher = ReferenceDispatcher::new(
-            ValidationCache::new(),
+            ValidationCache::new().with_discovery_kinds(ROUTER_DISCOVERY_PAYLOAD_KINDS.to_vec()),
             Box::new(octo_time::wall::SystemClock),
             DispatcherConfig {
                 max_ttl_secs: ROUTER_DISPATCHER_MAX_TTL_SECS,
                 served_kinds: ROUTER_DISPATCHED_PAYLOAD_KINDS.to_vec(),
                 authorization_signature_only_kinds: ROUTER_DISPATCHED_PAYLOAD_KINDS.to_vec(),
                 node_id: Some(derived_node_id.0),
+                broadcast_admitted_kinds: ROUTER_DISPATCHED_PAYLOAD_KINDS.to_vec(),
+                broadcast_admission_enabled: true,
             },
         );
 

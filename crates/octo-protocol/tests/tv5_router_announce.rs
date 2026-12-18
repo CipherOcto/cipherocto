@@ -82,6 +82,8 @@ fn tv5_wallet_node_advertises_served_kinds() {
             // RFC-0981 D3: supplied at construction; this test is not the
             // router's strict set, so it keeps G5.10's delegation.
             authorization_signature_only_kinds: Vec::new(),
+            broadcast_admitted_kinds: Vec::new(),
+            broadcast_admission_enabled: false,
         },
     );
     // Identity-resolve is NOT in the wallet dispatcher's served_kinds; it

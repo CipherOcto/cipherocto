@@ -112,6 +112,33 @@ impl NetworkSender for PlatformAdapterBridge {
         Ok(())
     }
 
+    async fn send_to_peer(
+        &self,
+        peer: [u8; 32],
+        payload: &[u8],
+        ctx: &SendContext,
+    ) -> Result<(), TransportError> {
+        self.adapter
+            .health_check()
+            .await
+            .map_err(|_e| TransportError::Unhealthy)?;
+        let envelope = self.build_envelope(payload, ctx)?;
+        match self
+            .adapter
+            .send_message_to_peer(peer, &self.domain, &envelope, payload)
+            .await
+        {
+            Ok(_receipt) => Ok(()),
+            // The adapter cannot address one peer: surface `Unsupported` so
+            // `NodeTransport` tries the next sender and fails closed with
+            // `PeerUnbound` rather than falling back to the fan-out.
+            Err(PlatformAdapterError::Unimplemented { platform, action }) => {
+                Err(TransportError::Unsupported(format!("{platform}: {action}")))
+            }
+            Err(e) => Err(adapter_error_to_transport(e)),
+        }
+    }
+
     fn name(&self) -> &str {
         self.adapter.platform_type().name()
     }

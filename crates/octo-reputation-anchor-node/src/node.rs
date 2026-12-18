@@ -172,6 +172,8 @@ fn dispatcher_for(node_id: [u8; 32]) -> ReferenceDispatcher {
         // RFC-0981 D3: a specialized node supplies an empty set, leaving
         // RFC-0875 G5.10's delegation unchanged for its kinds.
         authorization_signature_only_kinds: Vec::new(),
+        broadcast_admitted_kinds: Vec::new(),
+        broadcast_admission_enabled: false,
     };
     ReferenceDispatcher::new(
         octo_protocol::dispatch::ValidationCache::new(),

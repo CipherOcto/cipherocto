@@ -200,6 +200,8 @@ fn tv_0875_5_admit_refuses_an_unserved_payload_kind() {
             node_id: Some(LOCAL_NODE_ID),
             // RFC-0981 D3: supplied at construction; empty keeps G5.10.
             authorization_signature_only_kinds: Vec::new(),
+            broadcast_admitted_kinds: Vec::new(),
+            broadcast_admission_enabled: false,
         },
     );
     let err = wallet_only.admit(&env).expect_err("unserved kind");
@@ -511,15 +513,18 @@ fn the_seen_id_set_is_bounded_and_evicts_oldest_first() {
     for i in 0..(MAX_SEEN_ENVELOPE_IDS + overflow) {
         let mut id = [0u8; 32];
         id[0..8].copy_from_slice(&(i as u64).to_be_bytes());
-        cache.record_envelope_id(id);
+        cache.record_envelope_id(id, &IDENTITY_RESOLVE);
     }
     // The oldest `overflow` ids are gone and the newest is held.
     for i in 0..overflow {
         let mut id = [0u8; 32];
         id[0..8].copy_from_slice(&(i as u64).to_be_bytes());
-        assert!(!cache.has_envelope_id(&id), "id {i} should be evicted");
+        assert!(
+            !cache.has_envelope_id(&id, &IDENTITY_RESOLVE),
+            "id {i} should be evicted"
+        );
     }
     let mut newest = [0u8; 32];
     newest[0..8].copy_from_slice(&((MAX_SEEN_ENVELOPE_IDS + overflow - 1) as u64).to_be_bytes());
-    assert!(cache.has_envelope_id(&newest));
+    assert!(cache.has_envelope_id(&newest, &IDENTITY_RESOLVE));
 }

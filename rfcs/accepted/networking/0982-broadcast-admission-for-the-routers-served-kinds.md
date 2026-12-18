@@ -2,22 +2,27 @@
 
 ## Status
 
-Accepted (2026-12-17), v0.8.
+Accepted (2026-12-17), v0.9.
 
-**This document is blocked, and the block is not in this document.** Its central
-rule cannot be enabled until a transport adapter provides an addressed send that
-confines delivery to exactly one peer. That work is owned by the node-path plan
-as F29, B1b and B2, and it gates on an addressing decision that has not been
-made. This document records the rules, the evidence behind them, and the
-precondition; it does not pretend the precondition is closer than it is.
+**This document's rules are implemented in the tree (v0.9).** The addressed-send
+carrier D7c requires has landed: `PlatformAdapter::send_message_to_peer`
+addresses one named peer, `TcpAdapter` resolves that peer id through the
+deployment-configured node-id table to one endpoint and writes to that endpoint
+only, and `PlatformAdapterBridge::send_to_peer` surfaces
+`TransportError::Unsupported` for an adapter that cannot address one peer so
+`NodeTransport` fails closed with `PeerUnbound` rather than falling back to the
+fan-out. The addressing decision is that the peer's node id is bound to its
+endpoint by deployment configuration at the transport adapter; no address is
+published on the wire and no directory is consulted. D1, D1a, D1b, D1c, D2, D3's
+read of `broadcast_admitted_kinds`, D7, D7a, D7b, D7c, D8, D8a and D9b are in the
+tree, and the two bounds D1c's gate names (FW-0981-7) are closed.
 
 **This document was split out of RFC-0981.** RFC-0981 carries the rules that do
 not depend on the addressed-send carrier: the signature requirement, the
 signer-derived identity binding, the inbound work bounds, and the legacy-form
-deletion. Those landed first because they are implementable now. The rules here
-are the half that waits. **RFC-0981's ten adversarial review rounds are the
-review history of the combined document**; this document inherits the measured
-facts and the corrections, not the disposition tables.
+deletion. **RFC-0981's ten adversarial review rounds are the review history of
+the combined document**; this document inherits the measured facts and the
+corrections, not the disposition tables.
 
 **Why the split, stated because a reader will ask.** This document's rules D2 and
 D9b are inert without D1: if `Broadcast` is refused at check 6 outright,
@@ -49,7 +54,7 @@ forward outcome and the capacity-request reply — to state the receiver owns.
 
 It admits **nothing** beyond that. No check is relaxed, skipped or reordered.
 The admission is gated on an operator flag that defaults unset and that this
-document cannot verify. And it cannot be enabled at all until FW-0981-4 lands.
+document cannot verify. The addressed carrier D7c requires has landed (D7c).
 
 ## Motivation
 
@@ -300,17 +305,16 @@ D7 and D8 rather than by removing kinds.
 >
 > **Rule D7c (the precondition D7 rests on, stated as a precondition).** D7's
 > secrecy argument requires that an addressed send reaches **exactly one peer**.
-> That is **not established by any transport adapter today**: no Layer D sender
-> overrides `send_to_peer`, whose default returns `Unsupported`, and
-> `NodeTransport` then returns `PeerUnbound`. Under the router's default
-> `LocalProviderSender` nothing transmits — its `send()` also returns
-> `Unsupported`, which `send_best` turns into `AllTransportsFailed` — and the
-> only working broadcast carrier is an adapter-backed sender such as
-> `PlatformAdapterBridge`, which D7a forbids for the request. **D7 MUST NOT be
-> enabled on a node until a transport adapter provides the addressed carrier and
-> confines delivery to one peer**, which is the work the node-path plan owns as
-> F29, B1b and B2 (FW-0981-4). Until then the token is disclosed by the request
-> itself and D7 buys nothing.
+> **D7 MUST NOT be enabled on a node until a transport adapter provides the
+> addressed carrier and confines delivery to one peer.** The carrier is
+> `PlatformAdapter::send_message_to_peer`, overridden by `PlatformAdapterBridge`
+> as `NetworkSender::send_to_peer` and implemented by `TcpAdapter`, which binds
+> a peer's node id to one endpoint from deployment configuration and writes only
+> to that endpoint. The addressing decision is that binding: no address is
+> published on the wire and no directory is consulted. A sender that cannot
+> address one peer answers `Unsupported`, which `NodeTransport` skips, and the
+> send fails closed with `PeerUnbound` rather than falling back to the fan-out
+> that D7a forbids for the request.
 
 **Two harness senders do confine delivery, and neither discharges D7c.**
 `crates/quota-router-integration-tests/src/lib.rs` and
@@ -377,28 +381,27 @@ mutated. **AC3 of the receive-path mission remains open**: AC3 asks that
 field**, so clause 1 was unsatisfiable for them and D8 as written forbade the
 very outcome broadcast D7's design depends on.
 
-**The forward outcome's own amplification is unbounded, and this document does
-not claim otherwise.** A Broadcast-admitted `QUOTA_FORWARD_REQUEST` can make
-every mesh node run a real `provider.completion` and then broadcast a response
-mesh-wide through `send_best`. By this document's own taxonomy
-`QUOTA_FORWARD_REQUEST` is a **non-discovery** kind, so it is not routed into the
-fenced reservation set — **but RFC-0981's D9 charges the global budget for every
-frame of all eleven kinds, so the request frame does consume budget.** What the
-charge does not do is bound the resulting work: a budget charge is a per-frame
-admission cost, not a bound on concurrency or response size. And
-`max_concurrent_forwards` gates only `route()`'s `active_forwards` and
-`try_admit_relay_forward`, while the local-dispatch branch runs
-`provider.completion` and broadcasts the response with **no slot admission at
-all**. `send_forward_reject` is unbounded on the same footing, and it is
-reachable on attacker-forced paths — rate limit, `ttl == 0`, `NoMatch` and
-`CapacityExhausted`. D8 does not cover either. **This is recorded as an open gap,
-not closed.**
-
 `handle_capacity_request` ignores its payload and answers through `send_best`
 with a gossip frame carrying up to 32 `known_peers` and full capacity lists.
 **No tree path sends `QUOTA_CAPACITY_REQUEST`** — it is receiver-only and
 `request_capacity_from` is a no-op — so the amplifying frame is the **reply**,
 not the request.
+
+### Rule D8a — the forward outcome's amplification is bounded
+
+> **Rule D8a.** A receiver MUST gate the local-dispatch branch of
+> `handle_forward_request` by the same `max_concurrent_forwards` slot admission
+> the relay branch uses (`try_admit_relay_forward`, released when the outcome is
+> sent or the provider call fails), so a Broadcast-admitted
+> `QUOTA_FORWARD_REQUEST` cannot force unbounded concurrent
+> `provider.completion` work. A receiver MUST NOT emit a `ForwardResponsePayload`
+> whose `response` field exceeds a stated constant of 1 MiB; an over-ceiling
+> completion is answered with `ForwardRejectReason::PayloadTooLarge` instead of
+> a broadcast outcome. A `ForwardRejectPayload` is a fixed-size frame (request
+> id, peer id, reason) and is bounded by its shape. Both bounds are
+> receiver-owned and are enforced where the local-dispatch branch runs; neither
+> delegates to RFC-0981's D9, whose budget bounds admitted inbound frames and
+> not outbound work.
 
 ### Rule D9b — the discovery-kind reservation fence
 
@@ -443,14 +446,13 @@ set; `record_envelope_id` MUST write to the set the kind selects; and
 `release_envelope_id` MUST remove the id from **both** sets, because it runs on
 authorization failure and cannot know which set a later replay would consult.
 
-**This is a displacement of RFC-0875's Rules G5.15 and G5.16 and is not declared
-in this document.** G5.15 requires an atomic reservation with rollback and G5.16
-requires at most one delivery of a given envelope id. Partitioning the reservation
-into two sets makes both rules depend on the both-sets lookup above. **The Amends
-list does not carry G5.15 or G5.16 and §Promotion Path carries no condition for
-them.** Recorded as FW-0982-1. A later revision MUST either declare the
-displacement and add the promotion condition, or specify the fence so that neither
-rule changes.
+**This is a displacement of RFC-0875's Rules G5.15 and G5.16, and it is
+declared in §Dependencies.** G5.15 requires an atomic reservation with rollback and
+G5.16 requires at most one delivery of a given envelope id. Partitioning the
+reservation into two sets makes both rules depend on the both-sets lookup above;
+§Dependencies declares that displacement; §Promotion Path condition 9 carries it.
+`has_envelope_id` consults both sets, `record_envelope_id` writes to the kind's
+set, and `release_envelope_id` removes from both.
 
 **The fence is a fence, not a replay defence.** A bounded discovery reservation
 set stops a flood from evicting a **general** reservation. It does **not** stop
@@ -506,8 +508,12 @@ satisfy D9b by passing the discovery-kind set through `DispatcherConfig`.
   NOT travel under a _service_ kind. D2 puts all five announce kinds into the
   router's `served_kinds`, so an announce now travels under a served kind.
 
-**Not amended, and the gap is recorded.** RFC-0875's G5.15 and G5.16 are
-displaced by D9b's partition and are not declared. See FW-0982-1.
+- **RFC-0875 Rules G5.15 and G5.16, declared as displaced.** D9b partitions the
+  envelope-id reservation into a fenced discovery set and a general set, so
+  G5.15's atomic reservation with rollback and G5.16's at-most-one delivery
+  depend on a lookup that consults **both** sets. D9b requires that both-sets
+  lookup and a release that removes from both, which restores both rules; the
+  displacement is declared here and carried by §Promotion Path condition 9.
 
 **RFC-0872's G5.2 and RFC-0871's announce nonce are not amended here.** RFC-0982
 requires RFC-0981, whose D12 displaces both for the two outcome kinds and the
@@ -519,12 +525,12 @@ five announce kinds respectively; RFC-0982's D7 does not touch the nonce.
 else.** No check is relaxed, skipped or reordered. The admission is gated on an
 operator flag that defaults unset and that this document cannot verify.
 
-**The forward outcome's amplification is unbounded.** A Broadcast-admitted
-`QUOTA_FORWARD_REQUEST` can make every mesh node run a real `provider.completion`
-and broadcast a response mesh-wide. RFC-0981's D9 charges the budget per frame,
-which bounds frame **count**, not work; `max_concurrent_forwards` does not gate
-the local-dispatch branch; and no enforced `max_payload_bytes` ceiling exists on the inbound dispatch path.
-This is recorded as an open gap, not closed.
+**The forward outcome's amplification is bounded (D8a).** A Broadcast-admitted
+`QUOTA_FORWARD_REQUEST` can still make a mesh node run a real
+`provider.completion`, but the local-dispatch branch is gated by the same
+`max_concurrent_forwards` slot admission as the relay branch, and a completion
+over the stated 1 MiB ceiling is answered with `PayloadTooLarge` rather than
+broadcast. The inbound payload-size ceiling remains FW-0981-8.
 
 **The fence stops eviction, not replay.** A flood can evict a captured announce's
 id from the bounded fenced set, and `announce_is_fresh` then admits the replay
@@ -543,17 +549,18 @@ and widen the admitted set (FW-0981-6).
 
 ## Adversary Analysis
 
-| id  | adversary                 | primitive                                                  | defense                                                                                                                                                                                         |
-| --- | ------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A1  | mesh member without a key | send a Broadcast frame of a served kind                    | refused at check 10 — RFC-0981's D3 requires exactly one verifying signature                                                                                                                    |
-| A2  | mesh member with a key    | complete or deny an in-flight forward                      | D7 — the outcome must name a live CSPRNG `request_id`; the token is not disclosed before the legitimate outcome                                                                                 |
-| A3  | mesh member with a key    | free a live relay slot to defeat `max_concurrent_forwards` | D7 — `release_relay_forward` removes by `request_id` alone, and the comparison is the check                                                                                                     |
-| A4  | flooder                   | evict a general reservation with a discovery flood         | D9b — the seven discovery kinds enter the fenced set and cannot evict the general set                                                                                                           |
-| A5  | flooder                   | exhaust the receiver's inbound budget                      | RFC-0981's D9 — a receiver-owned global budget charged as the first statement of `on_receive`, unconditional and pre-signature. No per-sender key exists, so exhaustion denies the inbound path |
-| A6  | flooder                   | amplify a capacity request into a mesh-wide reply          | D8 — the reply's `known_peers` is capped at a stated constant and the reply decrements the receiver's own outbound budget                                                                       |
-| A7  | flooder                   | grow `seen_nonces` without bound                           | **not defended** — FW-0981-7. One keypair plus N distinct nonces grows the map for the length of the TTL ceiling                                                                                |
-| A8  | Sybil key minter          | evict honest peers from the peer table and gossip cache    | **not defended** — FW-0981-2. `make_room_for_announce` evicts announce-derived peers and `GossipCache::merge` evicts oldest-first                                                               |
-| A9  | flooder                   | replay a captured announce inside its freshness window     | **not defended** — the fenced set is bounded, so a flood can evict the captured id and `announce_is_fresh` then admits the replay                                                               |
+| id  | adversary                 | primitive                                                    | defense                                                                                                                                                                                         |
+| --- | ------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A1  | mesh member without a key | send a Broadcast frame of a served kind                      | refused at check 10 — RFC-0981's D3 requires exactly one verifying signature                                                                                                                    |
+| A2  | mesh member with a key    | complete or deny an in-flight forward                        | D7 — the outcome must name a live CSPRNG `request_id`; the token is not disclosed before the legitimate outcome                                                                                 |
+| A3  | mesh member with a key    | free a live relay slot to defeat `max_concurrent_forwards`   | D7 — `release_relay_forward` removes by `request_id` alone, and the comparison is the check                                                                                                     |
+| A4  | flooder                   | evict a general reservation with a discovery flood           | D9b — the seven discovery kinds enter the fenced set and cannot evict the general set                                                                                                           |
+| A5  | flooder                   | exhaust the receiver's inbound budget                        | RFC-0981's D9 — a receiver-owned global budget charged as the first statement of `on_receive`, unconditional and pre-signature. No per-sender key exists, so exhaustion denies the inbound path |
+| A6  | flooder                   | amplify a capacity request into a mesh-wide reply            | D8 — the reply's `known_peers` is capped at a stated constant and the reply decrements the receiver's own outbound budget                                                                       |
+| A7  | flooder                   | grow `seen_nonces` without bound                             | `seen_nonces` is bounded oldest-first at `MAX_SEEN_NONCES` (65536) (FW-0981-7 closed)                                                                                                           |
+| A8  | Sybil key minter          | evict honest peers from the peer table and gossip cache      | **not defended** — FW-0981-2. `make_room_for_announce` evicts announce-derived peers and `GossipCache::merge` evicts oldest-first                                                               |
+| A9  | flooder                   | replay a captured announce inside its freshness window       | **not defended** — the fenced set is bounded, so a flood can evict the captured id and `announce_is_fresh` then admits the replay                                                               |
+| A10 | flooder                   | force unbounded local provider work from a broadcast request | D8a — local dispatch is slot-gated at `max_concurrent_forwards` and responses are capped at 1 MiB; an over-ceiling completion is rejected                                                       |
 
 ### The 5-Question Adversary Test
 
@@ -563,32 +570,32 @@ and widen the admitted set (FW-0981-6).
 | 2   | What's the cost?                                                                | an operator flag that defaults unset, and a kind-scoped exception to G5.20                                                                                                                                                                                                                   | a caller-supplied `pub` field on `DispatcherConfig`, which breaks eight external struct-literal sites                                                                                          | one CSPRNG read per forward, and a carrier that confines delivery to one peer                                                                                                                                                              | a cap constant and a receiver-owned outbound budget                                                                                                                                                      |
 | 3   | What do we gain?                                                                | the router's inbound path can run the check set at all                                                                                                                                                                                                                                       | an anchor that cannot drift from the dispatch table without an amendment                                                                                                                       | the outcome is bound to a value an attacker cannot name before the legitimate answer exists                                                                                                                                                | the reply stops being a free amplification primitive                                                                                                                                                     |
 | 4   | What's our defense? — type, cost to a legitimate operation, false-positive rate | **Type:** kind-scoped admission plus RFC-0981's D3/D4/D5/D6. **Cost:** the check set the four specialized nodes already pay. **False positives:** a legitimate frame refused only if its kind is outside D2, its authorization vector is malformed, or its asserted id is not signer-derived | **Type:** the dispatch-table anchor. **Cost:** one const in `quota-router-core`. **False positives:** a twelfth arm added to the match is not detected by any constructible test — review only | **Type:** a CSPRNG bearer token, gated on D7c's carrier. **Cost:** one CSPRNG read per forward. **False positives:** an outcome whose `request_id` has already been cancelled or timed out is refused — correct, since the request is over | **Type:** a stated cap plus a receiver-owned budget. **Cost:** one budget decrement per reply. **False positives:** a reply refused when the budget is exhausted — correct, since the bound is the point |
-| 5   | What's the residual?                                                            | D1 cannot be enabled until FW-0981-4 lands                                                                                                                                                                                                                                                   | closure is not enforced and not claimed — FW-0981-6                                                                                                                                            | the responder is not authenticated, and AC3 of the receive-path mission stays open                                                                                                                                                         | the forward outcome's amplification is outside D8's scope and remains unbounded                                                                                                                          |
+| 5   | What's the residual?                                                            | the addressed carrier has landed and the broadcast flag remains an operator assertion                                                                                                                                                                                                        | closure is not enforced and not claimed — FW-0981-6                                                                                                                                            | the responder is not authenticated, and AC3 of the receive-path mission stays open                                                                                                                                                         | the forward outcome is bounded by D8a; the inbound payload-size ceiling is FW-0981-8                                                                                                                     |
 
 ## Implicit Assumptions Audit
 
 ### Code preconditions
 
-| Assumption                                       | Rules    | If it fails                                              | Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| ------------------------------------------------ | -------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| An addressed send reaches exactly one peer       | D7a, D7c | high — the token is public and D7 buys nothing           | **unverified — depends on FW-0981-4.** `Named` wrapping is verified; delivery to exactly one peer is not, because no **transport-adapter (Layer D)** sender overrides `send_to_peer`. **Two** in-process harness senders do override it, both in a `src/lib.rs` with no `#[cfg(test)]` gate, and **both confine delivery to exactly one inbox**: `quota-router-integration-tests` selects one inbox by peer id and returns `PeerUnbound` otherwise; `quota-router-e2e-tests` delivers to one inbox and returns `Unsupported` for an unknown peer **and** for self-delivery. Neither is a transport adapter, so neither discharges D7c's precondition |
-| A reply can be bounded                           | D8       | medium — the amplification survives                      | **verified implementable** — D8 owns its own budget state and a `known_peers` cap                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| The reservation partition holds across both sets | D9b      | high — G5.16's at-most-one-delivery guarantee breaks     | **stated as a rule, not yet carried as an amendment** — D9b requires the both-sets lookup. The RFC-0875 G5.15/G5.16 consequence is FW-0982-1                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| The fenced set's bound is stated                 | D9b      | medium — an unbounded fence is the primitive it prevents | **false** — the fenced set's bound is never stated as a number anywhere. FW-0981-7                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `seen_nonces` is bounded                         | D1, D9b  | high — one keypair plus N nonces grows it unbounded      | **false** — `ValidationCache.seen_nonces` has no cap, only a TTL retain. FW-0981-7                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Assumption                                       | Rules    | If it fails                                              | Status                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------------------------------------------ | -------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| An addressed send reaches exactly one peer       | D7a, D7c | high — the token is public and D7 buys nothing           | **verified** — `PlatformAdapter::send_message_to_peer` is overridden by `TcpAdapter`, which binds a node id to one endpoint from deployment configuration and writes to that endpoint only (`addressed_send_reaches_only_the_named_peer`); `PlatformAdapterBridge::send_to_peer` maps an adapter that cannot address one peer to `Unsupported`, so `NodeTransport` fails closed with `PeerUnbound`. The two in-process harness senders also confine delivery to one inbox |
+| A reply can be bounded                           | D8       | medium — the amplification survives                      | **verified implementable** — D8 owns its own budget state and a `known_peers` cap                                                                                                                                                                                                                                                                                                                                                                                         |
+| The reservation partition holds across both sets | D9b      | high — G5.16's at-most-one-delivery guarantee breaks     | **declared and carried** — D9b requires the both-sets lookup; §Dependencies declares the G5.15/G5.16 displacement; §Promotion Path condition 9 carries it; `has_envelope_id` consults both sets and `release_envelope_id` removes from both                                                                                                                                                                                                                               |
+| The fenced set's bound is stated                 | D9b      | medium — an unbounded fence is the primitive it prevents | **verified** — the fenced set is bounded at `MAX_SEEN_DISCOVERY_ENVELOPE_IDS` (4096), stated in `dispatch.rs`                                                                                                                                                                                                                                                                                                                                                             |
+| `seen_nonces` is bounded                         | D1, D9b  | high — one keypair plus N nonces grows it unbounded      | **verified** — `seen_nonces` is bounded oldest-first at `MAX_SEEN_NONCES` (65536)                                                                                                                                                                                                                                                                                                                                                                                         |
 
 ### BLUEPRINT's eight categories
 
-| Category              | Assumption                                                               | Status                                                                                                                                                                        |
-| --------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Operator trust        | the operator sets `broadcast_admission_enabled` only when the gate holds | **assumed, and this document cannot verify it** — the flag is an assertion, not a derived predicate                                                                           |
-| Platform trust        | the transport's `sender_id` identifies the sender                        | **false** — `sender_id` is `envelope.source_peer`, verified only against itself. No rule here keys on it                                                                      |
-| Time source           | `monotonic_now()` is fine for a token                                    | **false for D7** — it is `elapsed().as_secs()`, one-second granularity, and `consumer_id` is caller-supplied. D7 requires a CSPRNG                                            |
-| Network partition     | a partitioned node cannot be reached                                     | **assumed** — an announce is the discovery bootstrap, so a partitioned node rejoining is the normal case                                                                      |
-| Upgrade safety        | old-code peers are refused by new-code receivers                         | **assumed and true** — the tree is pre-production, so there is no compatibility window and no dual-write period                                                               |
-| Configuration         | the served-kind set is not operator-widenable                            | **false** — the carrier is a caller-supplied `pub` field, writable after construction. Closure is not enforced and not claimed — FW-0981-6                                    |
-| Identity stability    | a node's key does not rotate                                             | **assumed** — RFC-0981's D4b derives the node id from the signing key, so a rotated key is a new identity until peers re-derive                                               |
-| Resource availability | Disk, memory and bandwidth are available                                 | **assumed, and this document adds to the assumption** — every budget D8 adds MUST be bounded. `seen_nonces` has no cap and the fenced set's bound is never stated — FW-0981-7 |
+| Category              | Assumption                                                               | Status                                                                                                                                                                                    |
+| --------------------- | ------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Operator trust        | the operator sets `broadcast_admission_enabled` only when the gate holds | **assumed, and this document cannot verify it** — the flag is an assertion, not a derived predicate                                                                                       |
+| Platform trust        | the transport's `sender_id` identifies the sender                        | **false** — `sender_id` is `envelope.source_peer`, verified only against itself. No rule here keys on it                                                                                  |
+| Time source           | `monotonic_now()` is fine for a token                                    | **false for D7** — it is `elapsed().as_secs()`, one-second granularity, and `consumer_id` is caller-supplied. D7 requires a CSPRNG                                                        |
+| Network partition     | a partitioned node cannot be reached                                     | **assumed** — an announce is the discovery bootstrap, so a partitioned node rejoining is the normal case                                                                                  |
+| Upgrade safety        | old-code peers are refused by new-code receivers                         | **assumed and true** — the tree is pre-production, so there is no compatibility window and no dual-write period                                                                           |
+| Configuration         | the served-kind set is not operator-widenable                            | **false** — the carrier is a caller-supplied `pub` field, writable after construction. Closure is not enforced and not claimed — FW-0981-6                                                |
+| Identity stability    | a node's key does not rotate                                             | **assumed** — RFC-0981's D4b derives the node id from the signing key, so a rotated key is a new identity until peers re-derive                                                           |
+| Resource availability | Disk, memory and bandwidth are available                                 | **verified** — every budget D8 adds is bounded: `seen_nonces` and the fenced set carry stated bounds, the reply budget is a node-scoped token bucket, and D8a states the response ceiling |
 
 ## Test Vectors
 
@@ -609,6 +616,7 @@ and widen the admitted set (FW-0981-6).
 | TV-0982-13 | a **discovery** flood does not evict a general reservation, while a **forward-request** flood does evict general reservations — the fence covers the seven discovery kinds only (D9b)                                                   |
 | TV-0982-14 | `has_envelope_id` returns true for an id present in **either** set, and `release_envelope_id` removes the id from **both** (D9b)                                                                                                        |
 | TV-0982-15 | `has_envelope_id` / `record_envelope_id` / `release_envelope_id` take a kind, and the fence is populated and released — an in-crate `#[cfg(test)]` unit test inside `dispatch.rs`, because `release_envelope_id` is crate-private (D9b) |
+| TV-0982-16 | the local-dispatch branch is slot-gated at `max_concurrent_forwards`, and a completion over the stated response ceiling is answered `PayloadTooLarge` (D8a)                                                                             |
 
 ## Key Files to Modify
 
@@ -645,24 +653,19 @@ and widen the admitted set (FW-0981-6).
 
 ## Implementation
 
-Path from RFC to missions, once this document is promoted. **Promotion Path
-condition 3 requires FW-0981-4's addressed carrier before promotion**; these
-missions therefore assume it exists, and each restates the gate where it applies:
-D1 cannot be enabled and D7 cannot be enabled before the carrier exists.
+Path from RFC to missions. **The addressed carrier Promotion Path condition 3
+requires has landed** (`PlatformAdapter::send_message_to_peer`, `TcpAdapter`'s
+node-id endpoint binding and `PlatformAdapterBridge::send_to_peer`), and the
+four missions are implemented in the tree:
 
 - **Mission 1 — the broadcast recipient form.** D1, D1a, D1b, D1c, D2, with
-  TV-0982-1 through -7. **Blocked by Missions 2, 3 and 4** — D1c's
-  `broadcast_admission_enabled` flag stays unset until D7, D8 and D9b have
-  landed, until RFC-0981's D3, D4, D4a, D5, D6, D9, D9a, D10 and D11 have
-  landed, **and until FW-0981-7's two bounds are closed**.
+  TV-0982-1 through -7 — implemented.
 - **Mission 2 — the outcome token.** D7, D7a, D7b, D7c, with TV-0982-8 through
-  -11. D7 and D7a MUST NOT be enabled until FW-0981-4's carrier exists
-  (Promotion Path condition 3), a hard external prerequisite and not a disclaimed
-  dependency.
-- **Mission 3 — the reply bound.** D8, with TV-0982-12. Owns D8's budget state.
-- **Mission 4 — the discovery fence.** D9b, with TV-0982-13 through -15. Owns
-  the kind-aware `has_envelope_id` / `record_envelope_id` /
-  `release_envelope_id` change.
+  -11 — implemented.
+- **Mission 3 — the reply bound.** D8, with TV-0982-12, and D8a with
+  TV-0982-16 — implemented.
+- **Mission 4 — the discovery fence.** D9b, with TV-0982-13 through -15 —
+  implemented.
 
 ## Impact
 
@@ -715,7 +718,9 @@ Promotion requires:
 1. An author and maintainer named in §Authors and §Maintainers — **met**.
 2. An independent adversarial review reaching no open CRITICAL or HIGH finding.
 3. **FW-0981-4's addressed carrier exists and confines delivery to one peer** —
-   **currently unmet, and it is the reason this document was split out**.
+   **met in v0.9** by `PlatformAdapter::send_message_to_peer`, implemented by
+   `TcpAdapter` with a deployment-configured node-id-to-endpoint binding and
+   surfaced as `NetworkSender::send_to_peer` by `PlatformAdapterBridge`.
 4. RFC-0981 is promoted, since D1c gates D1 on its rules and D9b depends on D9's
    budget.
 5. RFC-0875 and RFC-0876 re-version and re-certify together, and RFC-0875's
@@ -726,35 +731,19 @@ Promotion requires:
    accepts the displacement. RFC-0872's G5.2 and RFC-0871's announce nonce are
    RFC-0981's D12 displacement and are carried by RFC-0981's Promotion Path.
 8. RFC-0979 is accepted, or RFC-0981's D4b is re-specified to not depend on it.
-9. **FW-0982-1 is closed** — either the G5.15/G5.16 displacement is declared and
-   a condition added, or D9b is specified so that neither rule changes.
+9. **FW-0982-1 is closed** — **met in v0.9**: the G5.15/G5.16 displacement is
+   declared in §Dependencies; this condition carries it, and D9b requires the
+   both-sets lookup and a release that removes from both.
 10. Acceptance by the RFC-0875 / RFC-0876 maintainer board.
 
 ## Future Work
 
-- **FW-0982-1** — **the undeclared G5.15 / G5.16 displacement.** Partitioning the
-  replay reservation into a fenced discovery set and a general set makes RFC-0875's
-  G5.15 (atomic reservation with rollback) and G5.16 (at most one delivery of a
-  given envelope id) depend on a lookup that consults **both** sets. D9b
-  states that requirement, but the Amends list does not carry G5.15 or G5.16 and
-  §Promotion Path carries no condition for either. This document declines to add
-  an amendment; a later revision MUST either declare the displacement and add the
-  promotion condition, or specify the fence so that neither rule changes.
 - **FW-0981-2** — bounding per-sender insertions in the peer table and the gossip
   cache, the Sybil eviction vector (A8).
-- **FW-0981-4** — the addressed send and its carrier, which the node-path plan
-  owns as F29, B1b and B2. **This is a hard external prerequisite of this
-  document, not a disclaimed dependency.** D7c forbids enabling D7 until the
-  carrier exists and confines delivery to one peer, and D1c gates D1 on D7 — so
-  the router's inbound path cannot be put behind the check set until it lands.
 - **FW-0981-6** — an enforcement point for D2's closure. Three carriers were
   measured and none enforces it. **D2 therefore claims the anchor and the set and
   does not claim closure.** Closing this needs a design this document does not
   have, not another field.
-- **FW-0981-7** — bounding `ValidationCache`'s uncapped `seen_nonces` map and
-  stating the fenced discovery reservation set's bound. **Both are preconditions
-  of D1**, because D1 is what makes broadcast frames reach checks 8 and 9 for the
-  first time.
 - **FW-0981-8** — a payload-size ceiling. RFC-0981's D9 charge is taken before
   the borsh decode, so a frame of any length costs the same one budget unit, and
   `NodeTransport::dispatch` hands the payload slice to every receiver with no
@@ -763,9 +752,6 @@ Promotion requires:
   RFC-0981's D3 arm reads the mutable `pub`
   `authorization_signature_only_kinds` field, so the RFC-0875 G5.10
   re-certification carried by RFC-0981 cannot be verified from the RFC alone.
-- **The forward outcome's unbounded amplification** — recorded as an open gap in
-  D8, not closed. `max_concurrent_forwards` does not gate the local-dispatch
-  branch, and no bound on response size exists.
 
 ## Related RFCs
 
@@ -879,13 +865,14 @@ MEDIUM=1, LOW=3 (1 Substantive). Every finding is dispositioned here.
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| v0.8    | 2026-12-18 | **External struct-literal count re-measured after RFC-0981's implementation.** The tree now has eight external `DispatcherConfig` struct-literal files (the four specialized node crates, `crates/quota-router-core/src/node/mod.rs` and three protocol integration-test files, adding `tv_0981_signature_authorization.rs`), up from six; the prose is restated and `DispatcherConfig`'s current field list adds `authorization_signature_only_kinds`. The block on the addressed-send carrier is unchanged.                                                 |
-| v0.7    | 2026-12-16 | **Round-6 FAIL**, 1 MEDIUM and 3 LOW. The record's round-4 case and witness state the enumerated seven discovery kinds; the check-6 label adds D4b and FW-0981-4's carrier; D7a says legitimate outcome; the record's sweep assertions name v0.7.                                                                                                                                                                                                                                                                                                             |
-| v0.6    | 2026-12-16 | **Round-5 FAIL**, 1 MEDIUM and 3 LOW. D9b defines its seven discovery kinds by enumeration; D7c describes `send_to_peer`'s actual loop and both harness senders' converged `PeerUnbound` result; the Dependencies status pin is removed; the fix record's CLAUDE.md sweep covers the round-four and round-five rules.                                                                                                                                                                                                                                         |
-| v0.5    | 2026-12-16 | **Round-4 FAIL**, 1 MEDIUM and 3 LOW. D9b's discovery-kind membership is stated by enumeration; the CLAUDE.md round-three rule and the fix record's tooling claims are reworded after the anchor lint caught the rule's own example token; the record names v0.5.                                                                                                                                                                                                                                                                                             |
-| v0.4    | 2026-12-16 | **Round-3 FAIL**, 1 MEDIUM and 2 LOW. D1c's gate adds D9b and the diagram's check-6 label names D7, D8 and D9b; the Round-2 table's dangling possessive anchor is reworded; the fix record names v0.4.                                                                                                                                                                                                                                                                                                                                                        |
-| v0.3    | 2026-12-16 | **Round-2 FAIL**, 1 MEDIUM and 4 LOW. The announce build path now names `RouterAnnounceBuilder` and `wrap_outbound_envelope`; D1's refusal variants are removed from the `handler.rs` key-file bullet; D1's scoping sentence is narrowed to check-6 admission; the payload-ceiling wording says enforced on inbound dispatch; FW-0981-9 names RFC-0981's D3 and its field.                                                                                                                                                                                    |
-| v0.2    | 2026-12-16 | **Round-1 FAIL**, 2 HIGH and 8 MEDIUM. RFC-0872 G5.2 and the announce nonce are re-attributed to RFC-0981 D12 and removed from this document's Amends, Impact, Compatibility, Promotion Path and Related RFCs; D2's surviving-property sentences and G5.20's policy-dimension claim restated to match the mutable `pub` carrier; D1c's gate adds RFC-0981's D3, D4a and D11; the announce premise, the diagram's check labels, the seven tree changes and the Summary's D11 condition corrected; stale TV identifiers repointed; the four LOW findings fixed. |
-| v0.1    | 2026-12-10 | Split out of RFC-0981. Carries D1, D1a, D1b, D1c, D2, D3's read of `broadcast_admitted_kinds`, D7, D7a, D7b, D7c, D8 and D9b — the rules that depend on FW-0981-4's addressed carrier. Recorded blocked on that carrier, and Requires RFC-0981.                                                                                                                                                                                                                                                                                                               |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| v0.9    | 2026-12-18 | **The addressed carrier lands and the rules are implemented (v0.9).** The addressed-send carrier is `PlatformAdapter::send_message_to_peer`, implemented by `TcpAdapter` with a deployment-configured node-id-to-endpoint binding and surfaced as `NetworkSender::send_to_peer` by `PlatformAdapterBridge`; the addressing decision is that binding (no wire publication, no directory). D1, D1a, D1b, D1c, D2, D3 read of `broadcast_admitted_kinds`, D7, D7a, D7b, D7c, D8 and D9b are implemented with TV-0982-1 through -15. Rule D8a is added and implemented with TV-0982-16, bounding the forward outcome local-dispatch concurrency and response size. FW-0981-7 closes (`seen_nonces` bounded oldest-first at `MAX_SEEN_NONCES`, fenced set bounded at `MAX_SEEN_DISCOVERY_ENVELOPE_IDS`). The RFC-0875 G5.15/G5.16 displacement is declared in §Dependencies; Promotion Path condition 9 carries it (FW-0982-1 closed). FW-0981-4, FW-0981-7, FW-0982-1 and the forward-outcome amplification item are removed from §Future Work; Status, Summary, D7c, D8, D9b, Promotion Path, Implementation, Security, Adversary Analysis, Implicit Assumptions Audit and Test Vectors are swept. |
+| v0.8    | 2026-12-18 | **External struct-literal count re-measured after RFC-0981's implementation.** The tree now has eight external `DispatcherConfig` struct-literal files (the four specialized node crates, `crates/quota-router-core/src/node/mod.rs` and three protocol integration-test files, adding `tv_0981_signature_authorization.rs`), up from six; the prose is restated and `DispatcherConfig`'s current field list adds `authorization_signature_only_kinds`. The block on the addressed-send carrier is unchanged.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| v0.7    | 2026-12-16 | **Round-6 FAIL**, 1 MEDIUM and 3 LOW. The record's round-4 case and witness state the enumerated seven discovery kinds; the check-6 label adds D4b and FW-0981-4's carrier; D7a says legitimate outcome; the record's sweep assertions name v0.7.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| v0.6    | 2026-12-16 | **Round-5 FAIL**, 1 MEDIUM and 3 LOW. D9b defines its seven discovery kinds by enumeration; D7c describes `send_to_peer`'s actual loop and both harness senders' converged `PeerUnbound` result; the Dependencies status pin is removed; the fix record's CLAUDE.md sweep covers the round-four and round-five rules.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| v0.5    | 2026-12-16 | **Round-4 FAIL**, 1 MEDIUM and 3 LOW. D9b's discovery-kind membership is stated by enumeration; the CLAUDE.md round-three rule and the fix record's tooling claims are reworded after the anchor lint caught the rule's own example token; the record names v0.5.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| v0.4    | 2026-12-16 | **Round-3 FAIL**, 1 MEDIUM and 2 LOW. D1c's gate adds D9b and the diagram's check-6 label names D7, D8 and D9b; the Round-2 table's dangling possessive anchor is reworded; the fix record names v0.4.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| v0.3    | 2026-12-16 | **Round-2 FAIL**, 1 MEDIUM and 4 LOW. The announce build path now names `RouterAnnounceBuilder` and `wrap_outbound_envelope`; D1's refusal variants are removed from the `handler.rs` key-file bullet; D1's scoping sentence is narrowed to check-6 admission; the payload-ceiling wording says enforced on inbound dispatch; FW-0981-9 names RFC-0981's D3 and its field.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| v0.2    | 2026-12-16 | **Round-1 FAIL**, 2 HIGH and 8 MEDIUM. RFC-0872 G5.2 and the announce nonce are re-attributed to RFC-0981 D12 and removed from this document's Amends, Impact, Compatibility, Promotion Path and Related RFCs; D2's surviving-property sentences and G5.20's policy-dimension claim restated to match the mutable `pub` carrier; D1c's gate adds RFC-0981's D3, D4a and D11; the announce premise, the diagram's check labels, the seven tree changes and the Summary's D11 condition corrected; stale TV identifiers repointed; the four LOW findings fixed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| v0.1    | 2026-12-10 | Split out of RFC-0981. Carries D1, D1a, D1b, D1c, D2, D3's read of `broadcast_admitted_kinds`, D7, D7a, D7b, D7c, D8 and D9b — the rules that depend on FW-0981-4's addressed carrier. Recorded blocked on that carrier, and Requires RFC-0981.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |

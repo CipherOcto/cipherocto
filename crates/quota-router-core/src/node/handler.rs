@@ -58,6 +58,26 @@ const INBOUND_BUDGET_MAX_BURST: f64 = 1_000.0;
 /// Tokens per second the global inbound budget refills at.
 const INBOUND_BUDGET_REFILL_PER_SEC: f64 = 100.0;
 
+/// Receiver-owned global outbound reply budget burst (RFC-0982 Rule D8).
+///
+/// A capacity-request reply charges one unit of this budget; when the budget
+/// is exhausted the request is refused and no reply is emitted. D8 owns this
+/// state and does not delegate its bound to RFC-0981's D9, which bounds
+/// admitted inbound frames and has no outbound dimension.
+const CAPACITY_REPLY_BUDGET_MAX_BURST: f64 = 32.0;
+/// Tokens per second the outbound reply budget refills at.
+const CAPACITY_REPLY_BUDGET_REFILL_PER_SEC: f64 = 1.0;
+
+/// Ceiling on the `known_peers` list a capacity-request reply carries
+/// (RFC-0982 Rule D8). Stated here, where the handler owns the reply; the
+/// handler does not read it from the payload.
+pub(crate) const MAX_CAPACITY_REPLY_PEERS: usize = 32;
+
+/// Ceiling on the `response` bytes a `ForwardResponsePayload` may carry
+/// (RFC-0982 Rule D8a). A provider completion over this ceiling is answered
+/// with `ForwardRejectReason::PayloadTooLarge` instead of a broadcast outcome.
+pub(crate) const MAX_FORWARD_RESPONSE_BYTES: usize = 1_048_576;
+
 pub struct QuotaRouterHandler {
     /// Back-reference to the owning node. Wrapped in `Mutex<Weak<...>>`
     /// rather than a bare `Weak` so that `QuotaRouterNode::node_mut()`
@@ -71,6 +91,9 @@ pub struct QuotaRouterHandler {
     /// `on_receive`, before `classify_envelope`; not keyed on any sender
     /// identity and not scoped to any payload kind.
     pub(crate) inbound_budget: std::sync::Mutex<super::ratelimit::TokenBucket>,
+    /// Receiver-owned global outbound reply budget (RFC-0982 D8). Charged by
+    /// `handle_capacity_request` before it emits a reply.
+    pub(crate) reply_budget: std::sync::Mutex<super::ratelimit::TokenBucket>,
 }
 
 impl QuotaRouterHandler {
@@ -97,6 +120,10 @@ impl QuotaRouterHandler {
                 INBOUND_BUDGET_MAX_BURST,
                 INBOUND_BUDGET_REFILL_PER_SEC,
             )),
+            reply_budget: std::sync::Mutex::new(super::ratelimit::TokenBucket::new(
+                CAPACITY_REPLY_BUDGET_MAX_BURST,
+                CAPACITY_REPLY_BUDGET_REFILL_PER_SEC,
+            )),
         }
     }
 
@@ -104,6 +131,13 @@ impl QuotaRouterHandler {
     #[cfg(test)]
     pub(crate) fn set_inbound_budget(&self, max_tokens: f64, refill_rate: f64) {
         *self.inbound_budget.lock().unwrap() =
+            super::ratelimit::TokenBucket::new(max_tokens, refill_rate);
+    }
+
+    /// Replace the receiver-owned reply budget (test hook for D8 vectors).
+    #[cfg(test)]
+    pub(crate) fn set_reply_budget(&self, max_tokens: f64, refill_rate: f64) {
+        *self.reply_budget.lock().unwrap() =
             super::ratelimit::TokenBucket::new(max_tokens, refill_rate);
     }
 
@@ -364,12 +398,42 @@ impl QuotaRouterHandler {
                 self.send_forward_reject(req.request_id, reason).await?;
             }
             DropAction::LocalDispatch(provider) => {
-                let response = self
+                // RFC-0982 Rule D8a: the local-dispatch branch is gated by the
+                // same `max_concurrent_forwards` slot admission as the relay
+                // branch, so a Broadcast-admitted request cannot force
+                // unbounded concurrent provider work. A refusal answers with a
+                // reject the origin can resolve.
+                if !node.try_admit_relay_forward(req.request_id, monotonic_now()) {
+                    if let Some(m) = &node.metrics {
+                        m.record_outcome("rate_limited");
+                    }
+                    self.send_forward_reject(req.request_id, ForwardRejectReason::RateLimited)
+                        .await?;
+                    return Ok(());
+                }
+                let result = self
                     .provider
                     .completion(&req.context.model, &req.payload, &provider)
-                    .await
-                    .map_err(|e| TransportError::AdapterFailure(e.to_string()))?;
-                self.send_forward_response(req.request_id, response).await?;
+                    .await;
+                let completion = match result {
+                    Ok(bytes) => bytes,
+                    Err(e) => {
+                        node.release_relay_forward(req.request_id);
+                        return Err(TransportError::AdapterFailure(e.to_string()));
+                    }
+                };
+                // RFC-0982 Rule D8a: the response size is bounded at a stated
+                // constant; an over-ceiling response is refused as
+                // `PayloadTooLarge` rather than broadcast.
+                let outcome = if completion.len() > MAX_FORWARD_RESPONSE_BYTES {
+                    self.send_forward_reject(req.request_id, ForwardRejectReason::PayloadTooLarge)
+                        .await
+                } else {
+                    self.send_forward_response(req.request_id, completion)
+                        .await
+                };
+                node.release_relay_forward(req.request_id);
+                outcome?;
             }
             DropAction::Forward(peer_id) => {
                 // The relay branch sends and returns: it holds no oneshot, so
@@ -449,10 +513,23 @@ impl QuotaRouterHandler {
     ) -> Result<(), TransportError> {
         let resp: ForwardResponsePayload = deserialize(&envelope.payload)?;
         let node = self.upgrade_node()?;
+        // RFC-0982 Rule D7: an outcome completes or releases a relay slot on
+        // `request_id` alone, and an outcome whose id matches no live entry
+        // is refused — it completes and releases nothing.
+        let live = node.pending_origin(resp.request_id).is_some()
+            || node
+                .relay_forwards
+                .lock()
+                .unwrap()
+                .contains_key(&resp.request_id);
+        if !live {
+            return Err(TransportError::AdapterFailure(
+                "forward response names no live request".into(),
+            ));
+        }
         // An outcome for a request this node relayed frees that relay's
-        // slot. Outcomes are broadcast, so this also sees outcomes for
-        // requests this node never relayed — `release_relay_forward` is a
-        // no-op for those.
+        // slot; `release_relay_forward` is a no-op when the live entry was
+        // this node's own pending request.
         node.release_relay_forward(resp.request_id);
         node.pending.complete(resp.request_id, resp.response);
         Ok(())
@@ -465,6 +542,19 @@ impl QuotaRouterHandler {
     ) -> Result<(), TransportError> {
         let reject: ForwardRejectPayload = deserialize(&envelope.payload)?;
         let node = self.upgrade_node()?;
+        // RFC-0982 Rule D7: a reject completes or frees a relay slot on
+        // `request_id` alone, and an id naming no live entry is refused.
+        let live = node.pending_origin(reject.request_id).is_some()
+            || node
+                .relay_forwards
+                .lock()
+                .unwrap()
+                .contains_key(&reject.request_id);
+        if !live {
+            return Err(TransportError::AdapterFailure(
+                "forward reject names no live request".into(),
+            ));
+        }
         // A relayed request the next hop refused is resolved too, so its
         // slot is freed here as well.
         node.release_relay_forward(reject.request_id);
@@ -575,7 +665,17 @@ impl QuotaRouterHandler {
         _ctx: &ReceiveContext,
     ) -> Result<(), TransportError> {
         let node = self.upgrade_node()?;
-        let gossip = node.build_capacity_gossip();
+        // RFC-0982 Rule D8: a capacity-request reply is a mesh-wide broadcast,
+        // so it emits only when both hold — the reply's `known_peers` list is
+        // capped at `MAX_CAPACITY_REPLY_PEERS`, and the receiver's own global
+        // reply budget has a remaining allowance, which the reply decrements.
+        // When the budget is exhausted the request is refused and no reply is
+        // emitted.
+        if !self.reply_budget.lock().unwrap().try_consume(1.0) {
+            return Ok(());
+        }
+        let mut gossip = node.build_capacity_gossip();
+        gossip.known_peers.truncate(MAX_CAPACITY_REPLY_PEERS);
         let body = bincode::serialize(&gossip)
             .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
         let payload_bytes = wrap_outbound_envelope(
@@ -1600,8 +1700,10 @@ mod tests {
         assert!(r.is_err());
     }
 
+    /// TV-0982-8: an outcome naming a `request_id` that matches no live entry
+    /// is refused and completes or rejects nothing (RFC-0982 D7).
     #[tokio::test]
-    async fn handle_forward_response_unknown_id_is_ok() {
+    async fn handle_forward_response_unknown_id_is_refused() {
         let node = make_node();
         let ctx = make_ctx();
         let key = sender_key(0x6c);
@@ -1620,7 +1722,7 @@ mod tests {
             60,
         );
         let r = node.receive(&payload, &ctx).await;
-        assert!(r.is_ok());
+        assert!(r.is_err(), "an outcome for no live entry must be refused");
     }
 
     /// Regression: the router announce extension must borsh round-trip
@@ -1876,4 +1978,338 @@ mod tests {
             "an expired slot must not hold the cap for ever"
         );
     }
+    // ── RFC-0982 test vectors ───────────────────────────────────────────────
+
+    /// TV-0982-7: a behavioural probe from D2's const into the `New`-branch
+    /// match detects a kind in the const the match does not dispatch. Every
+    /// kind in `ROUTER_DISPATCHED_PAYLOAD_KINDS` reaches a handler arm; none
+    /// falls through to the unknown-kind refusal.
+    #[tokio::test]
+    async fn tv_0982_7_every_dispatched_kind_reaches_a_handler_arm() {
+        let (node, _sender) = make_node_with_sender();
+        let ctx = make_ctx();
+        let key = sender_key(0x7a);
+        for kind in crate::node::ROUTER_DISPATCHED_PAYLOAD_KINDS {
+            let payload = signed_envelope_to(&node, &key, kind, vec![1, 2, 3], 60);
+            if let Err(err) = node.receive(&payload, &ctx).await {
+                let text = err.to_string();
+                assert!(
+                    !text.contains("unknown payload_kind UUID"),
+                    "kind {kind:?} fell through the New-branch match: {text}"
+                );
+            }
+        }
+    }
+
+    /// A node whose routing selects a cached remote peer and whose forward
+    /// times out quickly, so `route()` can be exercised without a responder.
+    fn make_route_node(
+        forward_timeout: std::time::Duration,
+    ) -> (Arc<QuotaRouterNode>, Arc<CapturingSender>) {
+        use super::super::provider::{ModelPricing, ProviderCapacity, ProviderHealth, ProviderId};
+
+        let sender = capturing_sender();
+        let transport = Arc::new(octo_transport::node_transport::NodeTransport::new(vec![
+            sender.clone() as Arc<dyn octo_transport::sender::NetworkSender>,
+        ]));
+        let node = QuotaRouterNode::builder()
+            .node_id(RouterNodeId([1u8; 32]))
+            .network_id(crate::node::provider::NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
+            .provider(ProviderConfig {
+                name: "openai".into(),
+                endpoint: "https://api.openai.com".into(),
+                auth: ProviderAuth::ApiKey("test".into()),
+                models: vec!["gpt-4o".into()],
+            })
+            .policy(RoutingPolicy::Balanced)
+            .forwarding(ForwardingConfig {
+                forward_timeout,
+                ..ForwardingConfig::default()
+            })
+            .transport(transport)
+            .build()
+            .unwrap();
+
+        let peer = RouterNodeId([7u8; 32]);
+        let capacity = ProviderCapacity {
+            provider_id: ProviderId([8u8; 32]),
+            provider_name: "remote".into(),
+            router_node_id: peer,
+            models: vec!["claude-3".into()],
+            requests_remaining: 100,
+            pricing: vec![ModelPricing {
+                model: "claude-3".into(),
+                price_per_1k_tokens: 3,
+            }],
+            status: ProviderHealth::Healthy,
+            latency_ms: 100,
+            success_rate_bps: 9500,
+            last_updated: 0,
+        };
+        node.peer_cache
+            .lock()
+            .unwrap()
+            .add_direct(peer, vec![capacity.clone()]);
+        node.gossip_cache
+            .lock()
+            .unwrap()
+            .merge(peer, vec![capacity]);
+        (node, sender)
+    }
+
+    fn captured_forward_envelope(
+        sender: &CapturingSender,
+        index: usize,
+    ) -> octo_protocol::NodeEnvelope {
+        use borsh::BorshDeserialize as _;
+        let payloads = sender.peer_sent.lock().unwrap();
+        octo_protocol::NodeEnvelope::try_from_slice(&payloads[index].1)
+            .expect("the addressed send carries a NodeEnvelope")
+    }
+
+    /// TV-0982-9: two forwards issued in the same second carry distinct,
+    /// CSPRNG-derived `request_id`s (RFC-0982 Rule D7).
+    ///
+    /// TV-0982-11 (route path): neither forward is emitted under `Broadcast`
+    /// (RFC-0982 Rule D7a) — `route()` wraps with `RecipientRef::Named`.
+    #[tokio::test]
+    async fn tv_0982_9_two_forwards_in_one_second_carry_distinct_request_ids() {
+        let (node, sender) = make_route_node(std::time::Duration::from_millis(20));
+        let ctx = make_request_ctx("claude-3");
+        let _ = node.route(&ctx, b"one").await;
+        let _ = node.route(&ctx, b"two").await;
+
+        assert_eq!(sender.peer_sent.lock().unwrap().len(), 2);
+        let first = captured_forward_envelope(&sender, 0);
+        let second = captured_forward_envelope(&sender, 1);
+        let r1: ForwardRequestPayload = bincode::deserialize(&first.payload).unwrap();
+        let r2: ForwardRequestPayload = bincode::deserialize(&second.payload).unwrap();
+        assert_ne!(
+            r1.request_id, r2.request_id,
+            "two forwards in one second must carry distinct CSPRNG request ids"
+        );
+        // The old derivation hashed consumer_id with a one-second clock.
+        let mut old = blake3::Hasher::new();
+        old.update(&ctx.consumer_id);
+        old.update(&super::super::gossip::monotonic_now().to_le_bytes());
+        let old_id = *old.finalize().as_bytes();
+        assert_ne!(
+            r1.request_id, old_id,
+            "request id must not be clock-derived"
+        );
+
+        for env in [&first, &second] {
+            assert!(
+                matches!(
+                    env.to_node_id,
+                    octo_protocol::recipient::RecipientRef::Named(_)
+                ),
+                "a forward request MUST NOT be emitted under Broadcast (D7a), got {:?}",
+                env.to_node_id
+            );
+        }
+    }
+
+    /// TV-0982-10: a relayed forward request preserving the origin's
+    /// `request_id` is admitted, and the relayed envelope keeps the origin's
+    /// id unchanged (RFC-0982 Rule D7b).
+    ///
+    /// TV-0982-11 (relay path): the relay emits the request under `Named`,
+    /// never under `Broadcast` (Rule D7a).
+    #[tokio::test]
+    async fn tv_0982_10_relayed_forward_preserves_the_origin_request_id() {
+        let (node, sender) = make_relay_node(4);
+        let ctx = make_ctx();
+        let request_id = [0xD1u8; 32];
+        node.receive(&relay_request(&node, request_id), &ctx)
+            .await
+            .expect("relayed forward admitted");
+
+        let env = captured_forward_envelope(&sender, 0);
+        let fwd: ForwardRequestPayload = bincode::deserialize(&env.payload).unwrap();
+        assert_eq!(
+            fwd.request_id, request_id,
+            "the relay must preserve the origin's request_id (D7b)"
+        );
+        assert!(
+            matches!(
+                env.to_node_id,
+                octo_protocol::recipient::RecipientRef::Named(_)
+            ),
+            "a relayed forward MUST NOT be emitted under Broadcast (D7a)"
+        );
+    }
+
+    /// TV-0982-12: a capacity-request reply is capped and charged to the
+    /// global reply budget, and refused when that budget is exhausted
+    /// (RFC-0982 Rule D8).
+    #[tokio::test]
+    async fn tv_0982_12_capacity_reply_is_capped_and_budget_charged() {
+        use super::MAX_CAPACITY_REPLY_PEERS;
+
+        let (node, sender) = make_node_with_sender();
+        let handler = node.handler.clone();
+        handler.set_reply_budget(1.0, 0.0);
+        let ctx = make_ctx();
+        let key = sender_key(0x7b);
+
+        // Populate more direct peers than the reply cap.
+        for i in 0..(MAX_CAPACITY_REPLY_PEERS + 8) {
+            let mut id = [0u8; 32];
+            id[0] = i as u8;
+            id[1] = 0xE1;
+            node.peer_cache
+                .lock()
+                .unwrap()
+                .add_direct(RouterNodeId(id), vec![]);
+        }
+
+        let payload = signed_envelope_to(
+            &node,
+            &key,
+            octo_protocol::payload_kind::QUOTA_CAPACITY_REQUEST,
+            vec![1, 2, 3],
+            60,
+        );
+        node.receive(&payload, &ctx)
+            .await
+            .expect("the first capacity request answers");
+        assert_eq!(sender.sent.lock().unwrap().len(), 1);
+        let reply_env = {
+            use borsh::BorshDeserialize as _;
+            let sent = sender.sent.lock().unwrap();
+            octo_protocol::NodeEnvelope::try_from_slice(&sent[0]).expect("reply envelope")
+        };
+        let gossip: super::super::gossip::CapacityGossipPayload =
+            bincode::deserialize(&reply_env.payload).unwrap();
+        assert!(
+            gossip.known_peers.len() <= MAX_CAPACITY_REPLY_PEERS,
+            "the reply known_peers list must be capped at {MAX_CAPACITY_REPLY_PEERS}, got {}",
+            gossip.known_peers.len()
+        );
+
+        // The budget is now exhausted; the second request emits no reply.
+        let payload2 = signed_envelope_to(
+            &node,
+            &key,
+            octo_protocol::payload_kind::QUOTA_CAPACITY_REQUEST,
+            vec![1, 2, 3],
+            60,
+        );
+        node.receive(&payload2, &ctx)
+            .await
+            .expect("an exhausted budget refuses the request without error");
+        assert_eq!(
+            sender.sent.lock().unwrap().len(),
+            1,
+            "an exhausted reply budget must not emit a second reply"
+        );
+    }
+    /// RFC-0982 Rule D8a: the local-dispatch branch is gated by the same
+    /// `max_concurrent_forwards` slot admission as the relay branch.
+    #[tokio::test]
+    async fn d8a_local_dispatch_is_slot_gated() {
+        use super::super::gossip::monotonic_now;
+
+        let (node, sender) = make_node_with_sender();
+        let ctx = make_ctx();
+        let key = sender_key(0x33);
+        let request_id = [3u8; 32];
+        // Saturate the node's slot cap so this request's local dispatch is
+        // refused at the same admission the relay branch uses.
+        let cap = node.config.forwarding.max_concurrent_forwards;
+        for i in 0..cap {
+            let mut id = [0u8; 32];
+            id[..4].copy_from_slice(&i.to_le_bytes());
+            assert!(
+                node.try_admit_relay_forward(id, monotonic_now()),
+                "occupy slot {i} of the cap"
+            );
+        }
+        let body = forward_request_body(&node, request_id, "gpt-4o", 3, true);
+        let payload = signed_envelope_to(
+            &node,
+            &key,
+            octo_protocol::payload_kind::QUOTA_FORWARD_REQUEST,
+            body,
+            60,
+        );
+        node.receive(&payload, &ctx)
+            .await
+            .expect("a slot refusal answers with a reject");
+        let sent = sender.sent.lock().unwrap();
+        assert_eq!(sent.len(), 1, "the refusal answers with a forward reject");
+        use borsh::BorshDeserialize as _;
+        let env = octo_protocol::NodeEnvelope::try_from_slice(&sent[0]).unwrap();
+        let reject: ForwardRejectPayload = bincode::deserialize(&env.payload).unwrap();
+        assert_eq!(reject.reason, ForwardRejectReason::RateLimited);
+    }
+
+    struct OversizeProvider;
+
+    #[async_trait]
+    impl super::super::provider::LocalProvider for OversizeProvider {
+        async fn completion(
+            &self,
+            _model: &str,
+            _messages: &[u8],
+            _params: &super::super::provider::ProviderCapacity,
+        ) -> Result<Vec<u8>, super::super::provider::ProviderError> {
+            Ok(vec![0u8; super::MAX_FORWARD_RESPONSE_BYTES + 1])
+        }
+        async fn health_check(&self) -> super::super::provider::ProviderHealth {
+            super::super::provider::ProviderHealth::Healthy
+        }
+        fn supported_models(&self) -> Vec<String> {
+            vec!["gpt-4o".into()]
+        }
+    }
+
+    /// RFC-0982 Rule D8a: a completion over the stated response ceiling is
+    /// answered with `PayloadTooLarge`, not broadcast as an oversized outcome.
+    #[tokio::test]
+    async fn d8a_oversize_response_is_refused_as_payload_too_large() {
+        let sender = capturing_sender();
+        let transport = Arc::new(octo_transport::node_transport::NodeTransport::new(vec![
+            sender.clone() as Arc<dyn octo_transport::sender::NetworkSender>,
+        ]));
+        let node = QuotaRouterNode::builder()
+            .node_id(RouterNodeId([1u8; 32]))
+            .network_id(crate::node::provider::NetworkId([2u8; 32]))
+            .network_secret([9u8; 32])
+            .provider(ProviderConfig {
+                name: "openai".into(),
+                endpoint: "https://api.openai.com".into(),
+                auth: ProviderAuth::ApiKey("test".into()),
+                models: vec!["gpt-4o".into()],
+            })
+            .policy(RoutingPolicy::Balanced)
+            .forwarding(ForwardingConfig::default())
+            .transport(transport)
+            .primary_provider_override(Arc::new(OversizeProvider))
+            .build()
+            .unwrap();
+
+        let ctx = make_ctx();
+        let key = sender_key(0x34);
+        let body = forward_request_body(&node, [4u8; 32], "gpt-4o", 3, true);
+        let payload = signed_envelope_to(
+            &node,
+            &key,
+            octo_protocol::payload_kind::QUOTA_FORWARD_REQUEST,
+            body,
+            60,
+        );
+        node.receive(&payload, &ctx)
+            .await
+            .expect("an over-ceiling response answers with a reject");
+        let sent = sender.sent.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        use borsh::BorshDeserialize as _;
+        let env = octo_protocol::NodeEnvelope::try_from_slice(&sent[0]).unwrap();
+        let reject: ForwardRejectPayload = bincode::deserialize(&env.payload).unwrap();
+        assert_eq!(reject.reason, ForwardRejectReason::PayloadTooLarge);
+    }
+
 }

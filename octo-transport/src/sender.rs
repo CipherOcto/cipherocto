@@ -69,6 +69,32 @@ pub enum TransportError {
     /// because the fan-out delivers to peers the rule does not name.
     #[error("no healthy sender is bound to the peer the envelope names")]
     PeerUnbound,
+
+    /// The receiver-owned global inbound budget is exhausted (RFC-0981 D9).
+    ///
+    /// A distinct variant so a caller can tell a D9 refusal from an adapter
+    /// or construction failure; the frame is refused before classification.
+    #[error("inbound budget exhausted")]
+    BudgetExhausted,
+
+    /// The legacy discriminator envelope form is removed (RFC-0981 D10).
+    #[error("legacy discriminator envelope form is removed")]
+    LegacyFormRemoved,
+
+    /// A protocol-layer refusal, naming the `ProtocolError` class that
+    /// refused the frame (RFC-0981 FW-0981-10).
+    ///
+    /// `TransportError` carries no `ProtocolError` variant because
+    /// `octo-transport` is a leaf crate that does not depend on
+    /// `octo-protocol`; `class` names the refusing variant and `detail`
+    /// preserves its display text.
+    #[error("protocol refusal ({class}): {detail}")]
+    ProtocolRefusal {
+        /// The refusing `ProtocolError` variant name.
+        class: String,
+        /// The protocol error's display text.
+        detail: String,
+    },
 }
 
 /// General-purpose outbound transport trait.

@@ -219,6 +219,20 @@ pub const IDENTITY_ANNOUNCE: PayloadKindId = PayloadKindId([
 /// Companion `def_line` for `IDENTITY_ANNOUNCE` (compiler-resolved via `line!()`).
 pub(crate) const __DEF_LINE_IDENTITY_ANNOUNCE: u32 = line!();
 
+/// Identity publish-method payload kind (RFC-0983 §W1, RFC-0979 Q5/Q7/Q10).
+///
+/// Carries a [`PublishMethodRequest`] — a canonical DID, the root public key,
+/// one verification method and the root key's proof over the document carrying
+/// it. The identity-resolver node verifies the proof at the resolver boundary
+/// and writes through the coordinator and the storage boundary.
+///
+/// UUID: `0x0009:0001:0000:0000:0000:0000:0000:000C`
+pub const IDENTITY_PUBLISH_METHOD: PayloadKindId = PayloadKindId([
+    0x00, 0x09, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0C,
+]);
+/// Companion `def_line` for `IDENTITY_PUBLISH_METHOD` (compiler-resolved via `line!()`).
+pub(crate) const __DEF_LINE_IDENTITY_PUBLISH_METHOD: u32 = line!();
+
 #[cfg(test)]
 mod reserved_slot_tests {
     use super::*;
@@ -635,6 +649,13 @@ pub const IDENTITY_RESOLVE_WITH_CHAIN_RESPONSE: PayloadKindId = PayloadKindId([
     0x00, 0x09, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0B,
 ]);
 
+/// Identity publish-method response (RFC-0983 §W1, RFC-0872 §Algorithms A6).
+///
+/// UUID: `0x0009:0001:0000:0000:0000:0000:0000:000D`
+pub const IDENTITY_PUBLISH_METHOD_RESPONSE: PayloadKindId = PayloadKindId([
+    0x00, 0x09, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0D,
+]);
+
 /// Wallet sign response (RFC-0872 §Algorithms A6).
 ///
 /// UUID: `0x0009:0002:0000:0000:0000:0000:0000:0006`
@@ -718,6 +739,7 @@ pub const RESPONSE_PAYLOAD_KINDS: &[PayloadKindId] = &[
     IDENTITY_REVOKE_RESPONSE,
     IDENTITY_RESOLVE_CHAIN_RESPONSE,
     IDENTITY_RESOLVE_WITH_CHAIN_RESPONSE,
+    IDENTITY_PUBLISH_METHOD_RESPONSE,
     WALLET_SIGN_RESPONSE,
     WALLET_MINT_RESPONSE,
     WALLET_ATTENUATE_RESPONSE,
@@ -750,6 +772,7 @@ pub fn response_kind_for(request_kind: &PayloadKindId) -> Option<PayloadKindId> 
         k if k == &IDENTITY_REVOKE => IDENTITY_REVOKE_RESPONSE,
         k if k == &IDENTITY_RESOLVE_CHAIN => IDENTITY_RESOLVE_CHAIN_RESPONSE,
         k if k == &IDENTITY_RESOLVE_WITH_CHAIN => IDENTITY_RESOLVE_WITH_CHAIN_RESPONSE,
+        k if k == &IDENTITY_PUBLISH_METHOD => IDENTITY_PUBLISH_METHOD_RESPONSE,
         k if k == &WALLET_SIGN_ED25519 => WALLET_SIGN_RESPONSE,
         k if k == &WALLET_MINT_CAPABILITY => WALLET_MINT_RESPONSE,
         k if k == &WALLET_ATTENUATE_CAPABILITY => WALLET_ATTENUATE_RESPONSE,

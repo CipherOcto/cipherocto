@@ -8,6 +8,15 @@ use crate::receiver::{NetworkReceiver, ReceiveContext};
 use crate::request_response::PendingRequests;
 use crate::sender::{NetworkSender, SendContext, TransportError};
 
+/// Maximum inbound payload size accepted by [`NodeTransport::dispatch`]
+/// (RFC-0981 FW-0981-8).
+///
+/// The transport layer refuses a payload larger than this before any
+/// receiver sees it. `QuotaRouterHandler::on_receive` applies the same
+/// ceiling after charging its D9 budget, so a router reached through another
+/// dispatch path still refuses an over-ceiling frame.
+pub const MAX_INBOUND_PAYLOAD_BYTES: usize = 1_048_576;
+
 /// Declarative transport stack that fans out or fails over to multiple senders,
 /// and dispatches inbound payloads to registered receivers.
 ///
@@ -284,6 +293,12 @@ impl NodeTransport {
         payload: &[u8],
         ctx: &ReceiveContext,
     ) -> Result<(), TransportError> {
+        if payload.len() > MAX_INBOUND_PAYLOAD_BYTES {
+            return Err(TransportError::PayloadTooLarge {
+                measured: payload.len(),
+                ceiling: MAX_INBOUND_PAYLOAD_BYTES,
+            });
+        }
         let receivers: Vec<_> = self.receivers.lock().unwrap().clone();
         for receiver in &receivers {
             receiver.on_receive(payload, ctx).await?;
@@ -482,6 +497,15 @@ mod tests {
 
     use crate::node_transport::NodeTransport;
     use crate::sender::{NetworkSender, SendContext, TransportError};
+
+    /// Maximum inbound payload size accepted by [`NodeTransport::dispatch`]
+    /// (RFC-0981 FW-0981-8).
+    ///
+    /// The transport layer refuses a payload larger than this before any
+    /// receiver sees it. `QuotaRouterHandler::on_receive` applies the same
+    /// ceiling after charging its D9 budget, so a router reached through another
+    /// dispatch path still refuses an over-ceiling frame.
+    pub const MAX_INBOUND_PAYLOAD_BYTES: usize = 1_048_576;
 
     struct MockSender {
         name: String,
@@ -952,6 +976,33 @@ mod tests {
         assert!(matches!(result, Err(TransportError::AdapterFailure(_))));
         // rx2 should NOT have been called (fail-fast)
         assert_eq!(rx2_clone.captured(), Vec::<Vec<u8>>::new());
+    }
+
+    /// FW-0981-8: a payload over the transport ceiling is refused before any
+    /// receiver sees it.
+    #[tokio::test]
+    async fn dispatch_refuses_an_over_ceiling_payload() {
+        let receiver = Arc::new(MockReceiver::new("rx1"));
+        let rx_clone = Arc::clone(&receiver);
+        let t = NodeTransport::new(vec![]);
+        t.register_receiver(receiver);
+        let payload = vec![0u8; MAX_INBOUND_PAYLOAD_BYTES + 1];
+        let err = t.dispatch(&payload, &recv_ctx()).await.unwrap_err();
+        assert!(
+            matches!(
+                err,
+                TransportError::PayloadTooLarge {
+                    measured,
+                    ceiling
+                } if measured == MAX_INBOUND_PAYLOAD_BYTES + 1
+                    && ceiling == MAX_INBOUND_PAYLOAD_BYTES
+            ),
+            "got {err:?}"
+        );
+        assert!(
+            rx_clone.captured().is_empty(),
+            "an over-ceiling payload must not reach a receiver"
+        );
     }
 
     #[tokio::test]

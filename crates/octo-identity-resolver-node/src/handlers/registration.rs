@@ -108,10 +108,9 @@ impl RegisterRequest {
 /// included. The method is expected to carry its derivation provenance
 /// (`VerificationMethod::derived` / `ed25519_derived`, §W6).
 ///
-/// The tree has no allocated payload kind for publication yet; this is the
-/// handler-level request shape the resolver boundary accepts (via
-/// [`RegisterHandler::handle_publication`]). Allocating a payload kind id is
-/// the RFC that introduces a publication message on the wire.
+/// The request is carried on the wire by `IDENTITY_PUBLISH_METHOD`
+/// (RFC-0979 Q5/Q7/Q10, RFC-0983 §W1); `IdentityResolverNode::handle_envelope`
+/// decodes it and dispatches to [`RegisterHandler::handle_publication`].
 #[derive(Clone, Debug, BorshSerialize, BorshDeserialize, PartialEq, Eq)]
 pub struct PublishMethodRequest {
     /// Canonical DID wire form (`did:octo:z<base58btc>`).
@@ -349,6 +348,7 @@ impl RegisterHandler {
         doc: &DidDocument,
         proof: &octo_ident::IdentityProof,
         note: &str,
+        response_kind: octo_protocol::payload_kind::PayloadKindId,
     ) -> Result<HandlerOutput, IdentityResolveError> {
         // 1. Validate canonical DID shape.
         let wire = octo_ident::CanonicalCodec::parse(canonical_did, false)
@@ -397,11 +397,8 @@ impl RegisterHandler {
         };
         let payload = borsh::to_vec(&response)
             .map_err(|e| IdentityResolveError::Serialization(e.to_string()))?;
-        Ok(HandlerOutput::response(
-            payload,
-            octo_protocol::payload_kind::IDENTITY_REGISTER_RESPONSE,
-        )
-        .with_note(format!("{note} {}", wire.as_str())))
+        Ok(HandlerOutput::response(payload, response_kind)
+            .with_note(format!("{note} {}", wire.as_str())))
     }
 
     /// Mediate `register` for the supplied request.
@@ -422,8 +419,14 @@ impl RegisterHandler {
         req: &RegisterRequest,
     ) -> Result<HandlerOutput, IdentityResolveError> {
         let doc = req.document();
-        self.write_document(&req.canonical_did, &doc, &req.document_proof, "register")
-            .await
+        self.write_document(
+            &req.canonical_did,
+            &doc,
+            &req.document_proof,
+            "register",
+            octo_protocol::payload_kind::IDENTITY_REGISTER_RESPONSE,
+        )
+        .await
     }
 
     /// Publish one verification method as a document-content write
@@ -439,8 +442,14 @@ impl RegisterHandler {
         req: &PublishMethodRequest,
     ) -> Result<HandlerOutput, IdentityResolveError> {
         let doc = req.document();
-        self.write_document(&req.canonical_did, &doc, &req.document_proof, "publish")
-            .await
+        self.write_document(
+            &req.canonical_did,
+            &doc,
+            &req.document_proof,
+            "publish",
+            octo_protocol::payload_kind::IDENTITY_PUBLISH_METHOD_RESPONSE,
+        )
+        .await
     }
 }
 

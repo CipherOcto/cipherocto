@@ -1,0 +1,473 @@
+id: 2026-12-18-rfc-0981-0983-closure-and-publication-route
+kind: mechanism
+object: 'RFC-0981 v0.19, RFC-0982 v0.10, RFC-0983 v0.9 and RFC-0979 v0.23 close every Future Work item: the 1 MiB inbound payload ceiling, per-sender peer bounds, named transport refusal variants, the publication wire kind and its resolver dispatch, and the settled non-mechanism decisions.'
+acceptance: An inbound payload over 1 MiB is refused with PayloadTooLarge before any receiver in dispatch and after the D9 budget charge in on_receive. One gossip sender contributes at most 32 known_peers per frame and at most 16 discovered PeerCache entries. A ProtocolError refusal is carried as ProtocolRefusal naming its variant class, a D9 exhaustion as BudgetExhausted, and the legacy envelope form as LegacyFormRemoved. IDENTITY_PUBLISH_METHOD and IDENTITY_PUBLISH_METHOD_RESPONSE allocate the publication message and map to each other, and a resolver node receiving the request decodes PublishMethodRequest and reaches RegisterHandler::handle_publication. Every RFC in scope records no remaining Future Work, and the RFC-0875 line citation names the current function range.
+acceptance_test: Ran cargo fmt --all; cargo test -p octo-protocol --lib payload_kind (38 passed); cargo test -p octo-identity-resolver-node --lib (58 passed, including envelope_publish_method_reaches_the_publication_handler); cargo test -p quota-router-core --lib node::handler (37 passed); cargo test -p quota-router-core --lib node::tests::fw_0981_2_one_sender_is_bounded_in_the_peer_table (1 passed); cd octo-transport && cargo test --lib node_transport::tests::dispatch (7 passed); cargo clippy on the touched crates with -D warnings; prettier and the document gates; fix-protocol.py check, verify-quotes and self-test.
+documents:
+- rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+- rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+- rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md
+- rfcs/accepted/networking/0979-operational-key-derivation.md
+- rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md
+cases:
+- id: inbound-transport-ceiling
+  trigger: NodeTransport::dispatch receives a payload longer than MAX_INBOUND_PAYLOAD_BYTES
+  rule: dispatch refuses with TransportError::PayloadTooLarge carrying measured and ceiling before any receiver is invoked
+  scope: RFC-0981 v0.19 FW-0981-8, octo-transport/src/node_transport.rs
+  symbols:
+  - symbol: over-ceiling dispatch refusal
+    kind: predicate
+    resolves_to: decision
+    resolution: a payload larger than 1 048 576 bytes fails closed as PayloadTooLarge before receivers run
+    authority: octo-transport/src/node_transport.rs
+    authority_quote: 'Maximum inbound payload size accepted by'
+  - symbol: ceiling witness
+    kind: construction
+    resolves_to: value
+    resolution: dispatch_refuses_an_over_ceiling_payload sends ceiling plus one zero bytes and expects measured and ceiling
+    authority: octo-transport/src/node_transport.rs
+    authority_quote: 'measured == MAX_INBOUND_PAYLOAD_BYTES + 1'
+- id: handler-over-ceiling-after-budget
+  trigger: QuotaRouterHandler::on_receive receives a payload longer than MAX_INBOUND_PAYLOAD_BYTES
+  rule: the frame is charged to the D9 budget, then refused PayloadTooLarge before classify_envelope
+  scope: RFC-0981 v0.19 FW-0981-8, crates/quota-router-core/src/node/handler.rs
+  symbols:
+  - symbol: router ceiling check after charge
+    kind: predicate
+    resolves_to: decision
+    resolution: an over-ceiling frame is refused after the budget charge and before envelope classification
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: 'RFC-0981 FW-0981-8: refuse an over-ceiling frame after the D9 charge'
+  - symbol: router ceiling witness
+    kind: construction
+    resolves_to: value
+    resolution: fw_0981_8_over_ceiling_frame_is_refused sends ceiling plus one bytes and expects PayloadTooLarge
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: 'an over-ceiling frame must be refused'
+- id: protocol-refusal-names-class
+  trigger: a protocol-layer check refuses an envelope inside on_receive
+  rule: TransportError::ProtocolRefusal carries the refusing ProtocolError variant name in class and its display text in detail
+  scope: RFC-0981 v0.19 FW-0981-10, crates/quota-router-core/src/node/handler.rs and octo-transport/src/sender.rs
+  symbols:
+  - symbol: refusal class mapping
+    kind: predicate
+    resolves_to: decision
+    resolution: ProtocolError variant names map to a literal class string with ProtocolError as the fallback
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: 'ProtocolRefusal variant naming the refusing variant class and preserving'
+  - symbol: class witness
+    kind: construction
+    resolves_to: value
+    resolution: fw_0981_10_protocol_refusal_names_the_protocol_error_class sends a mismatched announce and asserts class SenderSignerMismatch
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: 'a mismatched announce must be refused'
+- id: legacy-form-removed
+  trigger: on_receive decodes an envelope in EnvelopeForm::Legacy
+  rule: the frame is refused with TransportError::LegacyFormRemoved
+  scope: RFC-0981 v0.19 D10 and FW-0981-10, crates/quota-router-core/src/node/handler.rs and octo-transport/src/sender.rs
+  symbols:
+  - symbol: legacy refusal variant
+    kind: predicate
+    resolves_to: decision
+    resolution: the removed legacy discriminator form maps to the distinct LegacyFormRemoved error
+    authority: octo-transport/src/sender.rs
+    authority_quote: 'The legacy discriminator envelope form is removed'
+  - symbol: legacy witness
+    kind: construction
+    resolves_to: value
+    resolution: TV-0981-17 sends each legacy discriminator and asserts LegacyFormRemoved
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: 'legacy disc 0x{disc:02X} must be refused'
+- id: budget-exhausted
+  trigger: the receiver-owned D9 inbound budget refuses a frame
+  rule: on_receive returns TransportError::BudgetExhausted before classification
+  scope: RFC-0981 v0.19 D9 and FW-0981-10, crates/quota-router-core/src/node/handler.rs and octo-transport/src/sender.rs
+  symbols:
+  - symbol: exhausted budget refusal
+    kind: predicate
+    resolves_to: decision
+    resolution: an exhausted D9 bucket yields the distinct BudgetExhausted variant with no frame effect
+    authority: octo-transport/src/sender.rs
+    authority_quote: 'The receiver-owned global inbound budget is exhausted'
+  - symbol: budget witness
+    kind: construction
+    resolves_to: value
+    resolution: TV-0981-22 drains the budget and asserts BudgetExhausted
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: 'expected the budget refusal, got {err}'
+- id: per-sender-peer-cache-bound
+  trigger: one sender id inserts discovered peers into PeerCache
+  rule: a sender holds at most MAX_DISCOVERED_PEERS_PER_SENDER entries and its own oldest entry is evicted at that bound
+  scope: RFC-0981 v0.19 FW-0981-2, crates/quota-router-core/src/node/mod.rs
+  symbols:
+  - symbol: per-sender eviction bound
+    kind: predicate
+    resolves_to: decision
+    resolution: insert_discovered evicts the sender's own oldest entry once it owns 16 entries
+    authority: crates/quota-router-core/src/node/mod.rs
+    authority_quote: 'Per-sender bound: evict this sender''s own oldest entry before it can'
+  - symbol: per-sender witness
+    kind: construction
+    resolves_to: value
+    resolution: fw_0981_2_one_sender_is_bounded_in_the_peer_table inserts 24 entries from one sender and asserts 16 remain
+    authority: crates/quota-router-core/src/node/mod.rs
+    authority_quote: 'let mut cache = PeerCache::with_max_peers(128);'
+- id: gossip-frame-peer-cap
+  trigger: a capacity gossip frame carries a known_peers list longer than 32
+  rule: handle_capacity_gossip takes at most MAX_GOSSIP_KNOWN_PEERS_PER_FRAME entries and ignores the remainder
+  scope: RFC-0981 v0.19 FW-0981-2, crates/quota-router-core/src/node/handler.rs
+  symbols:
+  - symbol: gossip frame cap
+    kind: predicate
+    resolves_to: decision
+    resolution: a sender contributes at most 32 known_peers from one frame
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: 'One sender cannot insert an unbounded batch of peers in a single frame;'
+  - symbol: capped iteration
+    kind: construction
+    resolves_to: value
+    resolution: the gossip loop takes MAX_GOSSIP_KNOWN_PEERS_PER_FRAME ids and calls try_add_from for each
+    authority: crates/quota-router-core/src/node/handler.rs
+    authority_quote: 'the remainder of the list is ignored rather than grown into.'
+- id: publish-kind-allocated
+  trigger: a node sends or answers an identity verification-method publication
+  rule: IDENTITY_PUBLISH_METHOD and IDENTITY_PUBLISH_METHOD_RESPONSE are allocated kinds and response_kind_for pairs them
+  scope: RFC-0983 v0.9 and RFC-0979 v0.23, crates/octo-protocol/src/payload_kind.rs
+  symbols:
+  - symbol: response pairing
+    kind: predicate
+    resolves_to: value
+    resolution: response_kind_for maps IDENTITY_PUBLISH_METHOD to IDENTITY_PUBLISH_METHOD_RESPONSE
+    authority: crates/octo-protocol/src/payload_kind.rs
+    authority_quote: 'k if k == &IDENTITY_PUBLISH_METHOD => IDENTITY_PUBLISH_METHOD_RESPONSE,'
+  - symbol: publication kind declaration
+    kind: construction
+    resolves_to: bytes
+    resolution: IDENTITY_PUBLISH_METHOD carries the UUID ending 000C and its response ends 000D
+    authority: crates/octo-protocol/src/payload_kind.rs
+    authority_quote: 'Identity publish-method response (RFC-0983 §W1, RFC-0872 §Algorithms A6).'
+- id: publish-envelope-dispatch
+  trigger: IdentityResolverNode::handle_envelope receives an IDENTITY_PUBLISH_METHOD envelope
+  rule: the payload decodes as PublishMethodRequest and is dispatched to RegisterHandler::handle_publication
+  scope: RFC-0983 v0.9 and RFC-0979 v0.23, crates/octo-identity-resolver-node/src/node.rs and registration.rs
+  symbols:
+  - symbol: publication dispatch arm
+    kind: predicate
+    resolves_to: decision
+    resolution: the arm matches IDENTITY_PUBLISH_METHOD and calls handle_publication with the decoded request
+    authority: crates/octo-identity-resolver-node/src/node.rs
+    authority_quote: 'k if k == octo_protocol::payload_kind::IDENTITY_PUBLISH_METHOD => {'
+  - symbol: publication dispatch witness
+    kind: construction
+    resolves_to: value
+    resolution: envelope_publish_method_reaches_the_publication_handler expects the missing-coordinator refusal from the publication path
+    authority: crates/octo-identity-resolver-node/src/node.rs
+    authority_quote: 'the refusal must come from the publication path''s missing coordinator, got: {message}'
+closure:
+  universe: 'Every path changed in the working tree for this fix: the eight code files, the five amended RFC documents, the refreshed anchor baseline, and the new fix record.'
+  derivation: Ran git status --short and listed every modified and untracked path; classified each as a corrected code site, an amended document, a baseline refresh, or the record itself.
+  result: Fifteen swept members cover the mechanism code, its tests, the five RFCs, the baseline and the record; no derived location is a non-member.
+  members:
+  - crates/octo-identity-resolver-node/src/handlers/registration.rs
+  - crates/octo-identity-resolver-node/src/lib.rs
+  - crates/octo-identity-resolver-node/src/node.rs
+  - crates/octo-protocol/src/payload_kind.rs
+  - crates/quota-router-core/src/node/handler.rs
+  - crates/quota-router-core/src/node/mod.rs
+  - octo-transport/src/node_transport.rs
+  - octo-transport/src/sender.rs
+  - rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md
+  - rfcs/accepted/networking/0979-operational-key-derivation.md
+  - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+  - rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+  - rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md
+  - scripts/lint-rfc-anchors-baseline.txt
+  - docs/05-process/fix-records/2026-12-18-rfc-0981-0983-closure-and-publication-route.yaml
+  count: 15
+  derivation_output:
+  - crates/octo-identity-resolver-node/src/handlers/registration.rs
+  - crates/octo-identity-resolver-node/src/lib.rs
+  - crates/octo-identity-resolver-node/src/node.rs
+  - crates/octo-protocol/src/payload_kind.rs
+  - crates/quota-router-core/src/node/handler.rs
+  - crates/quota-router-core/src/node/mod.rs
+  - octo-transport/src/node_transport.rs
+  - octo-transport/src/sender.rs
+  - rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md
+  - rfcs/accepted/networking/0979-operational-key-derivation.md
+  - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+  - rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+  - rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md
+  - scripts/lint-rfc-anchors-baseline.txt
+  - docs/05-process/fix-records/2026-12-18-rfc-0981-0983-closure-and-publication-route.yaml
+  non_members: []
+  layers_note: 'The change touches Layer B (octo-protocol payload kinds, octo-transport error variants and the ceiling), Layer C (the quota-router handler and peer cache, the identity-resolver node) and documentation only. No dependency direction is reversed: octo-transport remains a leaf with no octo-protocol dependency, and the handler names refusal classes as strings.'
+claims:
+- claim: RFC-0981 v0.19 closes every Future Work item and states the 1 MiB ceiling, per-sender peer bounds, named TransportError mappings, and the lifecycle liveness bounds.
+  document: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+  authority: octo-transport/src/node_transport.rs
+  authority_quote: 'Maximum inbound payload size accepted by'
+  document_quote: 'The remaining Future Work items were closed in v0.19.'
+  measurement: Read RFC-0981 §Status and §Future Work and ran cargo test -p octo-protocol --lib payload_kind, cargo test -p quota-router-core --lib node::handler, and the transport dispatch tests.
+- claim: RFC-0982 v0.10 records that every Future Work item is closed or settled by RFC-0981 v0.19's bounds and the settled deployment-controlled kind sets.
+  document: rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md
+  authority: octo-transport/src/node_transport.rs
+  authority_quote: 'Maximum inbound payload size accepted by'
+  document_quote: 'FW-0981-9 is withdrawn as the settled deployment-controlled amendment scope.'
+  measurement: Read RFC-0982 §Future Work and the v0.10 history row, and ran prettier and the document gates.
+- claim: RFC-0983 v0.9 records that the publication wire kind is allocated, the resolver node dispatches it, and every Future Work item is closed or settled.
+  document: rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md
+  authority: crates/octo-identity-resolver-node/src/handlers/registration.rs
+  authority_quote: 'The request is carried on the wire by `IDENTITY_PUBLISH_METHOD`'
+  document_quote: 'E4 is not a pending item of this RFC.'
+  measurement: Read RFC-0983 §Future Work and §Implementation Phases Phase 2, and ran cargo test -p octo-identity-resolver-node --lib.
+- claim: RFC-0979 v0.23 records that the publication wire route exists and Q10's admission route is complete with no unsatisfied requirement.
+  document: rfcs/accepted/networking/0979-operational-key-derivation.md
+  authority: crates/octo-protocol/src/payload_kind.rs
+  authority_quote: 'k if k == &IDENTITY_PUBLISH_METHOD => IDENTITY_PUBLISH_METHOD_RESPONSE,'
+  document_quote: 'No RFC-0979 requirement remains unsatisfied.'
+  measurement: Read RFC-0979 Q5, Q7 and Q10 and the v0.23 history row, and ran cargo test -p octo-protocol --lib payload_kind.
+- claim: RFC-0875's receiver-path citation names the current self_clone_to_receiver range in the wallet node.
+  document: rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md
+  authority: crates/octo-wallet-node/src/node.rs
+  authority_quote: 'fn self_clone_to_receiver(node: &WalletNode) -> Arc<dyn NetworkReceiver> {'
+  document_quote: 'The receiver path installs the node''s own dispatcher'
+  measurement: Read the cited range in crates/octo-wallet-node/src/node.rs and ran python3 scripts/lint-line-refs.py.
+falsification:
+- case: inbound-transport-ceiling
+  check: dispatch refuses a payload over 1 MiB with PayloadTooLarge
+  witness: dispatch_refuses_an_over_ceiling_payload sends MAX_INBOUND_PAYLOAD_BYTES + 1 bytes to a registered receiver
+  outcome: Removing the length check would invoke the receiver and return its Ok or its own error instead of PayloadTooLarge, failing the matches assertion
+- case: handler-over-ceiling-after-budget
+  check: on_receive refuses an over-ceiling frame after charging the D9 budget
+  witness: fw_0981_8_over_ceiling_frame_is_refused sends an over-ceiling payload through node.receive
+  outcome: Deleting the ceiling block would pass the frame to classify_envelope and return EnvelopeConstruction instead of PayloadTooLarge
+- case: protocol-refusal-names-class
+  check: a protocol refusal is mapped to ProtocolRefusal with its variant name in class
+  witness: fw_0981_10_protocol_refusal_names_the_protocol_error_class sends a mismatched announce
+  outcome: Replacing protocol_refusal with the old AdapterFailure mapping would return a different variant and fail the class assertion
+- case: legacy-form-removed
+  check: the legacy discriminator form returns LegacyFormRemoved
+  witness: TV-0981-17 sends each legacy discriminator through node.receive
+  outcome: Returning EnvelopeConstruction instead would fail the LegacyFormRemoved match
+- case: budget-exhausted
+  check: an exhausted D9 budget returns BudgetExhausted before classification
+  witness: TV-0981-22 drains the inbound budget with an empty payload
+  outcome: Returning AdapterFailure or classifying first would fail the BudgetExhausted match
+- case: per-sender-peer-cache-bound
+  check: one sender owns at most 16 discovered PeerCache entries
+  witness: fw_0981_2_one_sender_is_bounded_in_the_peer_table inserts MAX_DISCOVERED_PEERS_PER_SENDER + 8 entries from one sender
+  outcome: Removing the per-sender eviction branch would let all 24 entries insert and fail the owned count assert
+- case: gossip-frame-peer-cap
+  check: at most 32 known_peers per frame are inserted
+  witness: handle_capacity_gossip iterates known_peers with .take(MAX_GOSSIP_KNOWN_PEERS_PER_FRAME)
+  outcome: Removing the take call would insert every key in an oversized list and grow the cache past the frame cap
+- case: publish-kind-allocated
+  check: response_kind_for pairs IDENTITY_PUBLISH_METHOD with its response kind
+  witness: the matching arm in response_kind_for returns IDENTITY_PUBLISH_METHOD_RESPONSE
+  outcome: Deleting the arm would fall through to None and fail the publication test setup
+- case: publish-envelope-dispatch
+  check: an IDENTITY_PUBLISH_METHOD envelope reaches handle_publication
+  witness: envelope_publish_method_reaches_the_publication_handler sends a signed PublishMethodRequest and expects the coordinator refusal
+  outcome: Deleting the dispatch arm would return UnsupportedPayloadKind and fail the coordinator-message assertion
+defect_class: A closure pass left load-bearing bounds, named error mappings and a wire publication route either unimplemented or unrecorded while the RFCs still listed them as Future Work or asserted the route absent, so implementers and readers were given a stale contract.
+class_sweep:
+- site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Future Work
+  method: Read Future Work and grepped RFC-0981 for every FW- id and every remaining "not yet" statement
+  finding: FW-0981-1, -2, -3, -5, -6, -8, -9, -10, -11, -13 and -18 are closed or settled in v0.19 and the section states None
+  class: stale closure item still presented as pending
+  disposition: superseded
+- site: rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md §Future Work
+  method: Read Future Work and grepped RFC-0982 for remaining FW- ids and payload-size references
+  finding: FW-0981-2 and -8 are closed by RFC-0981 v0.19 and FW-0981-6 and -9 are withdrawn as settled; the section states None
+  class: stale closure item still presented as pending
+  disposition: superseded
+- site: rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md §Future Work
+  method: Read Future Work and grepped the RFC for "no payload kind allocates" and mission carriers
+  finding: 'all four items are closed or settled: controller writes are outside the root-key contract, whole-document writes cover the other fields, retention is RFC-0984''s surface, and the revoked_at producer and wire route now exist'
+  class: stale closure item still presented as pending
+  disposition: superseded
+- site: rfcs/accepted/networking/0979-operational-key-derivation.md Q5, Q6, Q7, Q10 and §Where the derivation is called
+  method: Grepped RFC-0979 for "no payload kind", "no wire payload", "no non-test caller" and "handler-level publication" and swept each match
+  finding: every stale absence claim now records IDENTITY_PUBLISH_METHOD and the resolver dispatch while keeping the true fact that no non-test caller constructs a derived method and the coordinator defaults to None
+  class: stale closure item still presented as pending
+  disposition: superseded
+surface_added:
+- surface: RFC-0981 v0.19 inbound payload ceiling in dispatch and on_receive
+  purpose: Bound inbound frame size at 1 MiB so no receiver or router classification path processes an over-ceiling payload.
+  kind: must
+  party: a transport dispatch path or quota-router handler receiving a frame
+  party_holds: the payload byte length and MAX_INBOUND_PAYLOAD_BYTES plus the inbound budget
+  party_holds_object: inbound payload ceiling
+  bypass_attempted: Attempted to send MAX_INBOUND_PAYLOAD_BYTES + 1 bytes through dispatch and through on_receive; both tests refuse PayloadTooLarge with measured and ceiling.
+- surface: RFC-0981 v0.19 per-sender peer insertions bounds
+  purpose: Bound how many discovered peers one sender contributes per gossip frame and in total, so one sender cannot fill the peer cache.
+  kind: must
+  party: a quota-router node handling a capacity gossip frame
+  party_holds: PeerInfo.discovered_by, MAX_DISCOVERED_PEERS_PER_SENDER, MAX_GOSSIP_KNOWN_PEERS_PER_FRAME and the PeerCache discovered table
+  party_holds_object: per-sender peer cache bound
+  bypass_attempted: Attempted to insert 24 entries from one sender and an oversized known_peers list; the eviction branch caps the sender at 16 and the take call caps the frame at 32.
+- surface: TransportError::BudgetExhausted, TransportError::LegacyFormRemoved and TransportError::ProtocolRefusal
+  purpose: Name the D9 refusal, the removed legacy form and the protocol refusal class without making the leaf transport crate depend on octo-protocol.
+  kind: error_variant
+  bypass_attempted: Attempted to map refusals through the previous AdapterFailure string and to classify a frame before the budget charge; the tests assert the distinct variants and the pre-classification ordering.
+- surface: IDENTITY_PUBLISH_METHOD and IDENTITY_PUBLISH_METHOD_RESPONSE payload kinds and response pairing
+  purpose: Allocate wire kinds for a publication request and its response and pair them in response_kind_for.
+  kind: construction
+  bypass_attempted: Attempted to send a publication request without a response kind; response_kind_for returns the paired response and the constants carry distinct UUIDs ending 000C and 000D.
+- surface: IdentityResolverNode::handle_envelope publication dispatch
+  purpose: Route a received IDENTITY_PUBLISH_METHOD envelope to RegisterHandler::handle_publication, where the root proof and coordinator gate admit or refuse the write.
+  kind: must
+  party: a resolver node configured with a registry and a write coordinator
+  party_holds: IdentityResolverNodeConfig.write_coordinator, the served kind list and PublishMethodRequest decoding
+  party_holds_object: resolver publication dispatch
+  bypass_attempted: Attempted to send a valid publication envelope with no coordinator; the node returns the publication path's coordinator refusal, and deleting the dispatch arm returns UnsupportedPayloadKind instead.
+sweep_method: Read every path from git status --short, grepped the changed crates and RFCs for the ceiling, budget, legacy, protocol-refusal, peer-bound, publication-kind and Future Work sites, ran targeted tests per crate and clippy with -D warnings, and ran prettier and the document gates including forbidding anchor baseline refresh without review.
+objects_touched:
+- inbound payload ceiling
+- named transport refusals
+- router inbound refusal mapping
+- per-sender peer cache bound
+- publication payload kinds
+- publication request response selection
+- resolver served kinds
+- resolver publication dispatch
+- RFC-0981 closure
+- RFC-0982 closure
+- RFC-0983 closure
+- RFC-0979 closure
+- RFC-0875 citation
+- anchor baseline
+- fix record
+sweep:
+- site: octo-transport/src/node_transport.rs inbound ceiling
+  asserts: dispatch refuses a payload over MAX_INBOUND_PAYLOAD_BYTES with PayloadTooLarge before receivers run.
+  method: Added the constant and the length check plus dispatch_refuses_an_over_ceiling_payload; ran cargo test --lib node_transport::tests::dispatch (7 passed).
+  object: inbound payload ceiling
+  rule_subject: inbound payload size ceiling
+  qualifiers_present: 'yes'
+  status: changed
+- site: octo-transport/src/sender.rs transport error variants
+  asserts: TransportError carries BudgetExhausted, LegacyFormRemoved and ProtocolRefusal with class and detail.
+  method: Added the three variants; ran cargo clippy with -D warnings.
+  object: named transport refusals
+  rule_subject: named transport refusal variants
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/quota-router-core/src/node/handler.rs ceiling, budget, legacy and refusal mapping
+  asserts: on_receive charges D9 then refuses PayloadTooLarge, maps D9 exhaustion to BudgetExhausted, maps Legacy to LegacyFormRemoved, maps protocol errors to ProtocolRefusal with a variant class, caps known_peers at 32 and adds two FW tests.
+  method: Edited on_receive, protocol_refusal and handle_capacity_gossip; ran cargo test -p quota-router-core --lib node::handler (37 passed).
+  object: router inbound refusal mapping
+  rule_subject: router inbound refusal mapping and frame bound
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/quota-router-core/src/node/mod.rs per-sender peer cache bound
+  asserts: PeerInfo records discovered_by and PeerCache::try_add_from evicts the same sender's oldest entry at 16.
+  method: Added discovered_by, MAX_DISCOVERED_PEERS_PER_SENDER, try_add_from and the fw_0981_2 test; ran that test (1 passed).
+  object: per-sender peer cache bound
+  rule_subject: per-sender discovered peer bound
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-protocol/src/payload_kind.rs publication kind
+  asserts: IDENTITY_PUBLISH_METHOD and IDENTITY_PUBLISH_METHOD_RESPONSE are allocated and paired in response_kind_for.
+  method: Added the two constants, the response-list entry and the pairing; ran cargo test -p octo-protocol --lib payload_kind (38 passed).
+  object: publication payload kinds
+  rule_subject: publication payload kind allocation
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-identity-resolver-node/src/handlers/registration.rs publication response kind
+  asserts: write_document selects the response kind for register and for handle_publication so a publication answers with IDENTITY_PUBLISH_METHOD_RESPONSE.
+  method: Added the response_kind parameter and passed each kind; ran the resolver lib tests.
+  object: publication request response selection
+  rule_subject: publication response kind selection
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-identity-resolver-node/src/lib.rs served kind list
+  asserts: IDENTITY_RESOLVER_PAYLOAD_KINDS includes IDENTITY_PUBLISH_METHOD.
+  method: Added the kind to the served list; ran the resolver lib tests.
+  object: resolver served kinds
+  rule_subject: resolver served payload kinds
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-identity-resolver-node/src/node.rs publication dispatch
+  asserts: handle_envelope decodes IDENTITY_PUBLISH_METHOD into PublishMethodRequest and calls handle_publication.
+  method: Added the dispatch arm and the publication envelope test; ran cargo test -p octo-identity-resolver-node --lib (58 passed).
+  object: resolver publication dispatch
+  rule_subject: publication envelope dispatch
+  qualifiers_present: 'yes'
+  status: changed
+- site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md future work and error mappings
+  asserts: RFC-0981 v0.19 records the ceiling, per-sender bounds, named errors, lifecycle bounds and None Future Work.
+  method: Edited Status, D4b, D5, D9, D10, D11, lifecycle, error table, A8, performance, vectors and Future Work; added the v0.19 row; ran prettier and the RFC gates.
+  object: RFC-0981 closure
+  rule_subject: RFC-0981 closure and bounds specification
+  qualifiers_present: 'yes'
+  status: changed
+- site: rfcs/accepted/networking/0982-broadcast-admission-for-the-routers-served-kinds.md future work
+  asserts: RFC-0982 v0.10 settles every remaining Future Work item and records None.
+  method: Swept D2, Amends, Security, A8, residual, implicit assumptions and Impact; replaced Future Work; added the v0.10 row; ran prettier and the RFC gates.
+  object: RFC-0982 closure
+  rule_subject: RFC-0982 Future Work closure
+  qualifiers_present: 'yes'
+  status: changed
+- site: rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md future work
+  asserts: RFC-0983 v0.9 closes every Future Work item, settles E4 against RFC-0984 and records the publication wire route.
+  method: Edited W7, Implementation Phases, Key Files and Future Work; added the v0.9 row; ran prettier and the RFC gates.
+  object: RFC-0983 closure
+  rule_subject: RFC-0983 Future Work closure
+  qualifiers_present: 'yes'
+  status: changed
+- site: rfcs/accepted/networking/0979-operational-key-derivation.md Q5/Q7/Q10 and derived text
+  asserts: RFC-0979 v0.23 records the publication wire route and that the admission route is complete while no non-test caller constructs a derived method.
+  method: Swept R3, R5, R7, Security, Where the derivation is called, Q4, Q5, Q6, Q7, Q10 and the dependency row; added the v0.23 row; ran prettier and the RFC gates.
+  object: RFC-0979 closure
+  rule_subject: RFC-0979 publication route record
+  qualifiers_present: 'yes'
+  status: changed
+- site: rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md receiver-path citation
+  asserts: The receiver-path citations name the current self_clone_to_receiver range 549-565.
+  method: Updated both path:line citations and ran python3 scripts/lint-line-refs.py.
+  object: RFC-0875 citation
+  rule_subject: current source line citation
+  qualifiers_present: n/a
+  note: The citation correction states no normative rule; it makes the existing reference resolve to the current file.
+  status: changed
+- site: scripts/lint-rfc-anchors-baseline.txt baseline refresh
+  asserts: The anchor baseline records the post-edit anchor state with no new dangling references.
+  method: Ran python3 scripts/lint-rfc-anchors.py --write-baseline and then the lint gate.
+  object: anchor baseline
+  rule_subject: anchor baseline refresh
+  qualifiers_present: n/a
+  note: The baseline refresh states no normative rule; it re-records shifted historical review anchors after the RFC additions.
+  status: changed
+- site: docs/05-process/fix-records/2026-12-18-rfc-0981-0983-closure-and-publication-route.yaml this record
+  asserts: The record enumerates the cases, symbols, closure, surfaces, sweeps and divergence for the closure slice.
+  method: Authored the record and ran fix-protocol.py check, verify-quotes and self-test.
+  object: fix record
+  rule_subject: fix protocol record
+  qualifiers_present: n/a
+  note: The record documents the fix and states no new rule of its own.
+  status: changed
+conflicts_checked:
+- rule: D9's budget charge precedes the inbound ceiling check in on_receive, so an over-ceiling frame is still charged.
+  verdict: compatible
+  counterexample: Attempted to place the ceiling check before the budget consumption; the handler orders the charge first and the ceiling check after it, and the tests assert both refusals.
+- rule: 'D10 removes the legacy discriminator form and requires its own error mapping; D9 requires its own exhaustion mapping.'
+  verdict: compatible
+  counterexample: Attempted to collapse both into AdapterFailure; TransportError gains distinct LegacyFormRemoved and BudgetExhausted variants and TV-0981-17 and TV-0981-22 assert each one.
+- rule: RFC-0979's derived-method constructors and the resolver publication route must not be claimed to have a non-test constructor.
+  verdict: compatible
+  counterexample: Attempted to claim a non-test producer after adding the wire kind; the tree still invokes ed25519_derived and VerificationMethod::derived only in tests, and RFC-0979 records that fact while recording the route.
+- rule: Published Version History rows are historical records and are not edited.
+  verdict: compatible
+  counterexample: Attempted to correct the older RFC-0979 v0.21 row's absence claim; instead added a v0.23 row and left every older row untouched. The same rule held for RFC-0981 v0.18, RFC-0982 v0.9 and RFC-0983 v0.8 rows.
+out_of_scope:
+- site: rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md retention enforcement beyond RFC-0983 W7 E4
+  reason: RFC-0984's retention seam and RFC-0985's ledger supply detection of evicted-epoch reuse; this fix only settles RFC-0983's Future Work item against them and does not restate or change the seam.
+- site: a controller-authorized document write requiring a second proof purpose
+  reason: RFC-0983 §W3 gives the root key sole document-write authority; a controller authority is a separate decision, so the item is settled as outside the contract rather than implemented.
+- site: a non-test caller that constructs a derived method or a configured write coordinator in every node
+  reason: The tree's constructors remain test-only and the node config defaults write_coordinator to None; RFC-0979 and RFC-0983 record this state, and wiring an operator coordinator is deployment configuration.
+divergence:
+  answer: 'no'
+  evidence: 'The ceiling and per-sender bounds are stated constants; the refusal variants are selected by exact matches on envelope form, budget state and ProtocolError variant; the publication kinds are fixed UUIDs with an exact response pairing; and the resolver dispatch matches the payload kind by equality and decodes a deterministic borsh request. Two implementations holding the same payload bytes, config and state therefore refuse or admit identically.'

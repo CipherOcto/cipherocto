@@ -1,9 +1,9 @@
 ---
 title: "RFC-0983: Authorized Writes to a DID Document"
 status: Accepted
-version: 0.8.0
+version: 0.9.0
 created: 2026-12-10
-updated: 2026-12-15
+updated: 2026-12-18
 authors:
   - CipherOcto Core Team
 related:
@@ -19,7 +19,7 @@ related:
 
 ## Status
 
-Accepted (2026-12-15), v0.8.0.
+Accepted (2026-12-15), v0.9.0.
 
 ## Authors
 
@@ -662,9 +662,11 @@ claim otherwise.** If the stored document no longer holds a method for `(P, e)`
 at all — because a previous write omitted it, and the bound evicted it — then a
 later write presenting `(P, e)` cannot be distinguished from a first
 publication. Detection requires retention, and retention is bounded at
-`MAX_VERIFICATION_METHODS = 2`. Closing E4 is a retention decision, which is
-mission `0010-verification-relationships-and-key-rotation`'s third scope item
-and not this RFC's.
+`MAX_VERIFICATION_METHODS = 2`. E1–E3 are checks against the retained document;
+a deployment that needs to detect reuse of an evicted epoch selects one of
+RFC-0984's retention policies, whose document-carried high-water and ledger
+mechanisms record it across eviction. This RFC does not restate that seam, and
+E4 is not a pending item of this RFC.
 
 Stating E4 as unenforceable is the point. A rule the boundary cannot check
 MUST NOT be written as a MUST on the boundary.
@@ -1097,7 +1099,8 @@ implementations agree on `document_body`.
 ### Phase 2: Wiring
 
 7. A proof on `RegisterRequest`, and a publication request that builds a
-   document carrying methods.
+   document carrying methods, carried on the wire by `IDENTITY_PUBLISH_METHOD`
+   and dispatched by `IdentityResolverNode::handle_envelope`.
 8. The announce builder's separate `signer_did`.
 9. A node crate attaching a registry, and registering
    `identity-document-write/v1` at startup.
@@ -1114,24 +1117,31 @@ implementations agree on `document_body`.
 | `crates/octo-protocol/src/dispatch.rs`                            | `check_key_binding`'s purpose check, returning `SignerBinding::WrongPurpose`      |
 | `crates/octo-protocol/src/error.rs`                               | the new `SignerBinding::WrongPurpose` variant                                     |
 | `crates/octo-identity-resolver-node/src/handlers/registration.rs` | a proof on the register request; a publication request                            |
+| `crates/octo-protocol/src/payload_kind.rs`                        | `IDENTITY_PUBLISH_METHOD` and its response kind allocate the publication message  |
+| `crates/octo-identity-resolver-node/src/node.rs`                  | `handle_envelope` dispatches `IDENTITY_PUBLISH_METHOD` to the publication handler |
 | the announce builder                                              | `signer_did` separate from `from_did`                                             |
 
 ## Future Work
 
-- **A controller-authorized write.** `DidDocument` carries `controllers`, and a
-  controller writing a method on a controlled identity is a second authority.
-  It would need a second proof purpose, and §W3's single-purpose argument would
-  have to be re-derived.
+None. Every item is closed or settled in this revision:
+
+- **A controller-authorized write.** Settled as outside this RFC's contract: the
+  root key is the sole document-write authority (§W1, §W3). A controller
+  authority would need a second proof purpose and a re-derivation of §W3's
+  single-purpose argument, which is a separate decision and not a pending item
+  of this RFC.
 - **Service endpoints, controllers and capability delegations.** They are
-  covered by W1's write authorization today — the whole document is signed —
-  but no request kind publishes them. The shape is the same.
-- **Retention beyond the bound.** Closing §W7's rule E4 requires keeping evicted
-  epochs somewhere, which is mission
-  `0010-verification-relationships-and-key-rotation`'s third scope item.
-- **The unit of `revoked_at`.** Settled: it is an epoch index, defined by
-  RFC-0985 §C8 and carried by the landed type. What remains is the producer that
-  populates it (RFC-0979's Q5) and the authorization artifact that admits it
-  (RFC-0979's Q7).
+  covered by W1's whole-document authorization, and `DidRegistry::register` and
+  `register_in_chain` already accept a full `DidDocument` through the storage
+  boundary; no additional request kind is required by this RFC.
+- **Retention beyond the bound.** Settled by RFC-0984's retention seam and
+  RFC-0985's configuration carrier, not by this RFC (§W7). §W7 no longer names
+  a mission as the carrier.
+- **The unit of `revoked_at` and its producer.** Closed: `revoked_at` is an
+  epoch index defined by RFC-0985 §C8, `IDENTITY_PUBLISH_METHOD` carries
+  `PublishMethodRequest` on the wire, and `IdentityResolverNode::handle_envelope`
+  routes it to `RegisterHandler::handle_publication`, which authorizes and
+  admits the method with its `revoked_at` and `derivation` fields.
 
 ## Rationale
 
@@ -1228,6 +1238,7 @@ follow-on RFC must give `revoke` the same boundary enforcement.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.9.0   | 2026-12-18 | **Future Work is closed and the publication wire route is recorded.** `IDENTITY_PUBLISH_METHOD` and `IDENTITY_PUBLISH_METHOD_RESPONSE` allocate the publication message and `IdentityResolverNode::handle_envelope` dispatches it to `RegisterHandler::handle_publication`; §Implementation Phases Phase 2 and §Key Files name both sites. W7's E4 is settled against RFC-0984's retention seam instead of naming a mission as the carrier. §Future Work records every item as closed or settled: root-key-only authority admits no controller-authorized write, the whole-document write covers service endpoints/controllers/delegations, retention is RFC-0984's surface, and the `revoked_at` producer and authorization now exist.                                                                                                                                                                                                             |
 | 0.8.0   | 2026-12-15 | Round-6 review response. §Rationale no longer says a verification method has nowhere to put an epoch and now names the landed `derivation` field; W5 and §Compatibility qualify the test-writer claim to code inside the workspace and name the workspace-external experiment; §RFC-0008 Execution Class Mapping and §Related RFCs state RFC-0957-A2 D8's key-history reclassification as a conditional.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | 0.7.0   | 2026-12-15 | Round-5 review response. The Summary, Dependencies, Algorithms, Security Considerations and Related RFCs attribute `IdentityProof`, `ProofPurpose` and `identity_proof_body` to RFC-0976 and `request_context` to the landed helper in `crates/octo-ident/src/derived_identity.rs`; the Error Handling section no longer claims RFC-0975's error handling distinguishes `NoProofSupplied`; W5 and Compatibility name what is outside test targets rather than using prohibited production terminology; and §Rationale replaces the unsupported "ten review rounds" with the review rounds recorded in §Version History.                                                                                                                                                                                                                                                                                                                             |
 | 0.6.0   | 2026-12-15 | Round-4 review response. W5 adds the reserved-epoch check the landed validator already performs and makes `validate_methods` return `Result<(), MethodSetViolation>` with the new `ReservedEpoch` variant; §RFC-0008 Execution Class Mapping classifies `document_body` and `document_write_context` as proof-required pending Q1 and the second write method's delegation as stateful, and attributes the key-history reclassification to RFC-0957-A2 D8; §Related RFCs corrects the RFC-0977 description and adds RFC-0957-A2; F2 is qualified as a registration producer, and the test table is described as three tests.                                                                                                                                                                                                                                                                                                                        |

@@ -1,7 +1,7 @@
 ---
 title: "RFC-0979: Operational Key Derivation From a Root Identity Key"
 status: Accepted
-version: 0.22.0
+version: 0.23.0
 created: 2026-12-05
 updated: 2026-12-18
 authors:
@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Accepted (2026-12-16), v0.22.0.
+Accepted (2026-12-16), v0.23.0.
 
 ## Authors
 
@@ -259,8 +259,10 @@ the field RFC-0983 §W6 specifies has landed. `VerificationMethodId` is a 16-byt
 UUIDv5 of a caller-supplied name and the derivation is not reversible, so an
 epoch encoded in the id cannot be read back; the provenance field is the only
 carrier. **The derived constructors populate it** — `VerificationMethod::derived`
-and `ed25519_derived` set `derivation` — but no non-test caller invokes them and
-no non-test path publishes a derived method, which is this RFC's Q5. So a
+and `ed25519_derived` set `derivation` — but no non-test caller invokes them.
+`IDENTITY_PUBLISH_METHOD` carries `PublishMethodRequest` to
+`RegisterHandler::handle_publication`, so the publication route exists (Q5).
+So a
 verifier holding `{current, retired}` still cannot order the two, and cannot
 tell whether the current key is epoch 3 or epoch 9. **The rule is unverifiable
 for retained epochs too**, not only for evicted ones, until a non-test producer
@@ -297,23 +299,25 @@ retired epoch" becomes unverifiable immediately rather than eventually.
 non-test path drives them.** The document is the home, `register` persists
 methods into it through the root-authorized storage boundary, and
 `validate_document_write` enforces the method set and epoch rules.
-`VerificationMethod::derived` and `ed25519_derived` populate the provenance, and
-`PublishMethodRequest` with `RegisterHandler::handle_publication` is a
-handler-level publication request. What no non-test code does is construct such
-a method or invoke that request, and no payload kind allocates a publication
-message, so no node path publishes an operational method. §Summary's promise that
-a DID outlives the keys that sign on its behalf is therefore not delivered by any
-running node path today, and raising the bound — mission
+`VerificationMethod::derived` and `ed25519_derived` populate the provenance,
+`IDENTITY_PUBLISH_METHOD` carries `PublishMethodRequest` on the wire, and
+`IdentityResolverNode::handle_envelope` routes it to
+`RegisterHandler::handle_publication`. The tree still constructs no derived
+method outside tests, and `IdentityResolverNodeConfig::write_coordinator`
+defaults to `None` at every construction site, so a received publication is
+refused at the coordinator step until an operator injects one. §Summary's
+promise that a DID outlives the keys that sign on its behalf is therefore a
+deployment configuration plus a caller-supplied request away, not a missing
+surface; raising the bound — mission
 `0010-verification-relationships-and-key-rotation`'s third scope item — is
-neither necessary for rotation nor sufficient for the promise. A non-test
-producer and a wire publication route are what is missing.
+neither necessary for rotation nor sufficient for the promise.
 
 **R3 is now satisfiable through the RFC-0983 write path, and no non-test path
 realizes it.** Both halves turn on a published method record: the write boundary
 admits a root-authorized method carrying `revoked_at` and `derivation`, and the
-derived constructors populate provenance, but no non-test caller constructs a
-derived method or drives the handler-level publication request, and no wire
-payload kind carries one. So no identity in a running node holds a published
+derived constructors populate provenance, and `IDENTITY_PUBLISH_METHOD`
+carries a publication request to the handler, but no non-test caller constructs
+a derived method. So no identity in a running node holds a published
 current method or retired record through the tree's own paths; where a caller
 does not construct the record, "MUST NOT reuse a retired epoch" has nothing to
 check against — a re-derivation under a retired epoch is silent, which §Security
@@ -428,11 +432,13 @@ write contract has landed: `DocumentWriteAuthorization` carries the root-key
 proof, `validate_document_write` verifies it under `document_write_purpose()`,
 and both `register` and `register_in_chain` enforce it together with the
 method-set and epoch rules. The handler-level `PublishMethodRequest` and
-`RegisterHandler::handle_publication` build and submit the proof-carrying write.
-What remains absent is a wire payload kind for publication and a non-test caller
-that drives it, and no non-test caller constructs a derived method — so no
-operational key is published through any node path today; Q5 and Q7 record the
-gap.
+`RegisterHandler::handle_publication` build and submit the proof-carrying write,
+and `IDENTITY_PUBLISH_METHOD` is the wire kind that routes it through
+`IdentityResolverNode::handle_envelope`. The tree still constructs no derived
+method outside tests, and the resolver node's `write_coordinator` defaults to
+`None` at every construction site, so an operator must inject a coordinator for
+a received publication to reach the storage boundary; Q5 and Q7 record that
+state.
 
 ## Security Considerations
 
@@ -455,11 +461,13 @@ has no way to connect them, and the connection cannot be made by the
 derivation — it would have to be made by the identity's document. R7 is
 restored and states that requirement; RFC-0983, now Accepted, specifies the
 authorization artifact and the publication surface, and its write boundary is
-implemented: a document write requires the root key's proof. A handler-level
-publication request exists, but no wire payload kind carries it and no non-test
-caller drives it. Until that route lands, an operational key is a key no peer
-can attribute to an identity, and an implementation of this RFC MUST NOT claim
-otherwise.
+implemented: a document write requires the root key's proof. The publication
+request is carried on the wire by `IDENTITY_PUBLISH_METHOD` and dispatched to
+`RegisterHandler::handle_publication`, but no non-test caller constructs a
+derived method and the resolver node's `write_coordinator` defaults to `None`,
+so a deployment must inject a coordinator and a caller must supply the request
+for a peer to attribute an operational key to an identity. An implementation of
+this RFC MUST NOT claim attribution for a key that has not been published.
 
 **Entropy is the whole margin.** R1 requires a uniformly random root because
 nothing downstream adds any. The salt is a fixed public constant, so the
@@ -529,9 +537,11 @@ into the envelope id. So the operational key's public bytes are what a peer
 sees, while the root key's public bytes are what the DID derives from. **Nothing
 in this RFC binds the two by itself.** R7 is restored and binds them through the
 identity's document; RFC-0983, now Accepted, specifies the publication surface
-and its write boundary is implemented, with a handler-level publication request
-(`PublishMethodRequest`) that no wire payload kind routes and no non-test caller
-drives. Q5 and Q7 record the gap. An implementation MUST NOT claim that an
+and its write boundary is implemented, with a publication request
+(`PublishMethodRequest`) routed on the wire by `IDENTITY_PUBLISH_METHOD` to
+`RegisterHandler::handle_publication`; no non-test caller constructs a derived
+method, and the resolver node has no write coordinator by default. Q5 and Q7
+record that state. An implementation MUST NOT claim that an
 operational key's public bytes are attributable to an identity on the strength
 of this RFC alone.
 
@@ -572,22 +582,22 @@ are the consumers that would need an allocated revocation purpose.
 
 ## Dependencies and Related RFCs
 
-| RFC                | Relationship                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| RFC-0853           | The primitive, and the §10 clause whose scope Q1 settles. As amended in v1.7.0, it scopes the RFC-0858 §4.1 table to RFC-0858's own labelled derivations and not the tree's every labelled derivation. See Q1.                                                                                                                                                                                                                                                                  |
-| RFC-0858           | §4.1 owns the family table, the salt rule and the byte-level recipe this RFC's vectors depend on. As amended in v1.113.0, both of its scope sentences state one scope: RFC-0858's own labelled derivations. See Q1.                                                                                                                                                                                                                                                             |
-| RFC-0871           | Node lifecycle; specifies the network-key derivation.                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| RFC-0872           | Envelope construction and the `signer_did` rules. Its field-to-form table and Rule G1.2 conflict with this RFC's `from_did` — see Q8.                                                                                                                                                                                                                                                                                                                                           |
-| RFC-0875, RFC-0876 | The dispatcher admission check set that contains the key-binding check.                                                                                                                                                                                                                                                                                                                                                                                                         |
-| RFC-0010           | The DID codec and the `VerificationMethod` shape RFC-0983 publishes through.                                                                                                                                                                                                                                                                                                                                                                                                    |
-| RFC-0009           | Root-key rotation, which moves the DID. The other half of the rotation story.                                                                                                                                                                                                                                                                                                                                                                                                   |
-| RFC-0976           | Derived identity and the gate; an operational key signing with a `signer_did` different from `from_did` trips its rules.                                                                                                                                                                                                                                                                                                                                                        |
-| RFC-0977           | The Propagation Model; its §RFC-0008 Execution Class Mapping is the class-mapping reference.                                                                                                                                                                                                                                                                                                                                                                                    |
-| RFC-0957-a2        | Reasons from this RFC's R3; A2.43 retracts the premise, and the D8 decision row is still flagged for correction. See §Open Questions.                                                                                                                                                                                                                                                                                                                                           |
-| RFC-0981           | Accepted. Depends on this RFC: its dependency row is marked required because D4b gates D4, and its promotion condition is satisfied by this RFC's acceptance. See Q10.                                                                                                                                                                                                                                                                                                          |
-| RFC-0982           | Accepted. Carries the same dependency and promotion condition on this RFC, satisfied by its acceptance. See Q10.                                                                                                                                                                                                                                                                                                                                                                |
-| RFC-0983           | Accepted. Implements the write path this RFC's output needs (mission `0983-authorized-writes-to-a-did-document`): a proof-carrying document write authorized by the root key at the storage boundary, the publication request and the resolver registry wiring. Its §W10 requires this RFC's R2 to admit the third use and R7 to be restored; closes Q5's producer and Q7's authorization at the handler boundary, leaving only the wire publication route. See Q5, Q7 and Q10. |
-| RFC-0985           | Defines the unit of `revoked_at` as an epoch index and the rule that makes a verifier's decision decidable, closing Q2. See Q2 and Q4.                                                                                                                                                                                                                                                                                                                                          |
+| RFC                | Relationship                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RFC-0853           | The primitive, and the §10 clause whose scope Q1 settles. As amended in v1.7.0, it scopes the RFC-0858 §4.1 table to RFC-0858's own labelled derivations and not the tree's every labelled derivation. See Q1.                                                                                                                                                                                                                                                                                            |
+| RFC-0858           | §4.1 owns the family table, the salt rule and the byte-level recipe this RFC's vectors depend on. As amended in v1.113.0, both of its scope sentences state one scope: RFC-0858's own labelled derivations. See Q1.                                                                                                                                                                                                                                                                                       |
+| RFC-0871           | Node lifecycle; specifies the network-key derivation.                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| RFC-0872           | Envelope construction and the `signer_did` rules. Its field-to-form table and Rule G1.2 conflict with this RFC's `from_did` — see Q8.                                                                                                                                                                                                                                                                                                                                                                     |
+| RFC-0875, RFC-0876 | The dispatcher admission check set that contains the key-binding check.                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| RFC-0010           | The DID codec and the `VerificationMethod` shape RFC-0983 publishes through.                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| RFC-0009           | Root-key rotation, which moves the DID. The other half of the rotation story.                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| RFC-0976           | Derived identity and the gate; an operational key signing with a `signer_did` different from `from_did` trips its rules.                                                                                                                                                                                                                                                                                                                                                                                  |
+| RFC-0977           | The Propagation Model; its §RFC-0008 Execution Class Mapping is the class-mapping reference.                                                                                                                                                                                                                                                                                                                                                                                                              |
+| RFC-0957-a2        | Reasons from this RFC's R3; A2.43 retracts the premise, and the D8 decision row is still flagged for correction. See §Open Questions.                                                                                                                                                                                                                                                                                                                                                                     |
+| RFC-0981           | Accepted. Depends on this RFC: its dependency row is marked required because D4b gates D4, and its promotion condition is satisfied by this RFC's acceptance. See Q10.                                                                                                                                                                                                                                                                                                                                    |
+| RFC-0982           | Accepted. Carries the same dependency and promotion condition on this RFC, satisfied by its acceptance. See Q10.                                                                                                                                                                                                                                                                                                                                                                                          |
+| RFC-0983           | Accepted. Implements the write path this RFC's output needs (mission `0983-authorized-writes-to-a-did-document`): a proof-carrying document write authorized by the root key at the storage boundary, the publication request and the resolver registry wiring. Its §W10 requires this RFC's R2 to admit the third use and R7 to be restored; closes Q5's producer and Q7's authorization at the handler boundary, and `IDENTITY_PUBLISH_METHOD` supplies the publication wire route. See Q5, Q7 and Q10. |
+| RFC-0985           | Defines the unit of `revoked_at` as an epoch index and the rule that makes a verifier's decision decidable, closing Q2. See Q2 and Q4.                                                                                                                                                                                                                                                                                                                                                                    |
 
 ## Open Questions
 
@@ -758,11 +768,13 @@ non-test publication path lands.
 have landed.** RFC-0983, RFC-0984 and RFC-0985 are Accepted, and their
 implementations landed: the root-authorized write boundary, method-set and epoch
 checks, the retention policy seam and policy vectors, the chain configuration
-carrier and the retention ledger. What is still absent from the tree is a
-non-test producer or node path that constructs a derived method and publishes it,
-and a wire payload kind for publication, so no running node retains a retired
-epoch; the Accepted RFC's premise is therefore still untrue of the tree's running
-paths — that is current status, not a specification defect.
+carrier and the retention ledger. The publication wire kind
+`IDENTITY_PUBLISH_METHOD` and the resolver node's dispatch exist; what the tree
+does not contain is a non-test caller that constructs a derived method, and the
+resolver node's write coordinator is `None` by default, so no running node
+retains a retired epoch without an operator-supplied coordinator and a
+caller-supplied request; the Accepted RFC's premise is therefore a deployment
+configuration rather than a missing specification surface.
 
 **This RFC amended it.** v0.8.0 added A2.43 to RFC-0957-a2, retracting A2.42's
 retention premise and recording that D8's exposure is worse than A2.42 described
@@ -774,8 +786,8 @@ An earlier revision of this question said amending RFC-0957-a2 "is a maintainer
 decision, and this RFC does not make it". That sentence is no longer true and is
 withdrawn.
 
-**Q5 — a handler-level publication surface exists, and no wire path or non-test
-caller drives it.** There are now two non-test **write-side** `DidDocument`
+**Q5 — the publication surface and its wire kind exist; no non-test constructor
+builds a derived method.** There are now two non-test **write-side** `DidDocument`
 producers in the workspace: `RegisterRequest::document()` builds its document
 with `..Default::default()`, so `verification_methods` is always empty, and
 `PublishMethodRequest::document()` builds a document carrying the one
@@ -785,9 +797,13 @@ none. Two producers exist outside the workspace —
 `experiments/octo-auth-spike/src/bin/ext_wallet.rs` builds a document that does
 set `verification_methods`, and `experiments/octo-auth-spike/src/lib.rs`
 constructs one without methods — but both register into an in-memory registry and
-are outside `members = ["crates/*"]`. `PublishMethodRequest` has no non-test
-caller and no payload kind allocates a publication message, so no network path
-can publish a verification method today.
+are outside `members = ["crates/*"]`. `IDENTITY_PUBLISH_METHOD` allocates the
+publication message and `IdentityResolverNode::handle_envelope` decodes
+`PublishMethodRequest` and calls `RegisterHandler::handle_publication`, so the
+network path exists. No non-test caller constructs a derived method, and the
+resolver node's `write_coordinator` defaults to `None` at every construction
+site, so a received publication refuses at the coordinator step until an
+operator injects one.
 
 **An earlier revision ended this question with "Mission
 `0010-verification-relationships-and-key-rotation` is the natural carrier."
@@ -820,8 +836,9 @@ dual-format design is "exactly one identity carrying two keys, under Ed25519 and
 the STARK curve". That is a design rationale, not a tree state, and it
 contradicts Q5 — no non-test caller drives either write-side producer, so an
 identity registered through the node path uses none of the bound and has two
-free slots. The handler-level publication request can carry one caller-supplied
-method, but no non-test caller invokes it. R3's bounding therefore rests on an
+free slots. The publication request can carry one caller-supplied method over
+`IDENTITY_PUBLISH_METHOD`, but no non-test caller constructs one. R3's bounding
+therefore rests on an
 intent no running path realizes, and the retention R3 requires is bounded at 2
 and has no non-test producer that publishes a record.
 
@@ -858,10 +875,11 @@ prescription of one is withdrawn: a stored proof is replayable forever, and
 because the proof would have to exclude `revoked_at` to survive a revocation,
 replaying it would un-revoke a retired key — the silent failure R3 exists to
 prevent. RFC-0983 §W2 records the argument. The remaining gap in this question
-is therefore narrower than an earlier revision stated: it is reach — a
-handler-level publication request exists, but no payload kind allocates a
-publication message and no non-test caller invokes it, and the node construction
-sites pass `write_coordinator` through from config whose default is `None`.
+is therefore narrower than an earlier revision stated: it is reach — the
+publication message kind `IDENTITY_PUBLISH_METHOD` allocates the request and the
+resolver node dispatches it, but no non-test caller constructs a derived method,
+and the node construction sites pass `write_coordinator` through from config
+whose default is `None`.
 
 **The exposure is narrower than an earlier revision stated, and the correction
 is about the tree's reach rather than about R7.** That revision said a caller who
@@ -879,9 +897,9 @@ derivation is no longer true. `RaftLikeDidWriteCoordinator` checks `chain_id` an
 the elected writer for the shard, then WAL-appends the document, and adds no
 authorization; the root-key proof is the authorization, enforced at the storage
 boundary. R7 is restored on RFC-0983's acceptance and the write contract is
-implemented; it remains unsatisfied for an operational key because no wire
-publication message or non-test caller drives the handler-level publication
-request.
+implemented; a publication can now arrive over `IDENTITY_PUBLISH_METHOD`, but no
+non-test caller constructs a derived method and the resolver node's coordinator
+is `None` by default.
 
 **Q8 — the `from_did` form conflicts with RFC-0872.** RFC-0872's field-to-form
 table assigns `NodeEnvelope.from_did` to the signature form and Rule G1.2
@@ -926,27 +944,29 @@ table; it simply does not carry the one this question named. Q9's inference was
 right and its evidence was wrong, which is the failure mode this RFC's own review
 history names.
 
-**Q10 — a key this RFC derives still cannot be admitted through any node's own
-published document.** `check_key_binding` admits a signing key only when it is
-an unrevoked verification method of `from_did`'s document with an absent or
-`envelope-sign` derivation provenance; Q5 records that a handler-level
-publication request exists but no wire payload kind or non-test caller drives
-it, and that no non-test caller constructs a derived method; Q6 records that the
-retention R3 needs has no non-test publisher. The identity-resolver node now
-attaches its registry to its dispatcher, so a derived key presented to that node
-without a matching document method is refused as `SignerNotBound` (`Unbound`
-when the identity has a document but the key is not listed, `UnknownIdentity`
-when it has none), while the three registry-less node crates return
-`SenderSignerMismatch`. The derivation is correct and specified; a node-generated
-operational key still has no publication and admission route.
+**Q10 — a key this RFC derives is admitted through a root-authorized published
+method, and the tree supplies the whole route.** `check_key_binding` admits a
+signing key only when it is an unrevoked verification method of `from_did`'s
+document with an absent or `envelope-sign` derivation provenance. The
+identity-resolver node attaches its registry to its dispatcher, so a derived key
+presented to that node without a matching document method is refused as
+`SignerNotBound` (`Unbound` when the identity has a document but the key is not
+listed, `UnknownIdentity` when it has none), while the three registry-less node
+crates return `SenderSignerMismatch`. The derivation is correct and specified.
 
-**RFC-0983, now Accepted, is that publication path, and its write contract has
-landed.** It supplies the storage-boundary authorization, the purpose-aware key
-binding, the publication request, the provenance constructors and the resolver
-node's registry wiring; what it does not supply is a wire payload kind for
-publication or a non-test caller that constructs and publishes a derived method.
-So the refusal still holds for every node, with a named cause and a named next
-step — allocating the publication message — rather than an open question.
+**RFC-0983, now Accepted, is that publication path, and both its write contract
+and its wire kind have landed.** It supplies the storage-boundary authorization,
+the purpose-aware key binding, the publication request, the provenance
+constructors and the resolver node's registry wiring; `IDENTITY_PUBLISH_METHOD`
+allocates the publication message and `IdentityResolverNode::handle_envelope`
+decodes `PublishMethodRequest` and dispatches it to
+`RegisterHandler::handle_publication`. A root-authorized, unrevoked
+`envelope-sign` method published through that route is therefore admitted by the
+dispatcher. What no non-test code in the tree does is construct a derived method
+and send the request, and the resolver node's `write_coordinator` defaults to
+`None` at every construction site, so admission is a deployment configuration
+and a caller action rather than a missing specification surface. No RFC-0979
+requirement remains unsatisfied.
 
 **The refusal is scoped to this RFC's shape, which is the point.** Without a
 registry the dispatcher admits a key whose own canonical DID equals `from_did`,
@@ -967,6 +987,7 @@ on these two RFCs' promotion.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.23.0  | 2026-12-18 | **The publication wire route is recorded, and Q5/Q7/Q10 are restated to it.** `IDENTITY_PUBLISH_METHOD` allocates the publication message and `IdentityResolverNode::handle_envelope` decodes `PublishMethodRequest` and dispatches it to `RegisterHandler::handle_publication`; RFC-0983 v0.9.0 records the same route and closes its Future Work. Q5, Q6, Q7, Q10, R3, R5, R7, §Security Considerations, §Where the derivation is called and the dependency table now state that the route exists, that no non-test caller constructs a derived method, and that the resolver node's `write_coordinator` defaults to `None` until an operator injects one. Q10 records that the admission route is complete and no RFC-0979 requirement remains unsatisfied.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 0.22.0  | 2026-12-18 | **Q1 is resolved: RFC-0858 §4.1's family table governs RFC-0858's own labelled derivations.** RFC-0858 v1.113.0 and RFC-0853 v1.7.0 now state one scope: every derivation in RFC-0858 that carries a label uses a label from that table and no other, and no ORR derivation may run through the extract-and-expand primitive unless its label is in that table; the table is not a tree-wide registry. Under the settled narrow reading the thirteen labels outside the table in Q1's re-run census require no row and this RFC's label is admissible. The `ocrypt:nonce:v1` tension is resolved the same way: the prohibition binds ORR only, so `octo-network::ocrypt`'s non-test use is outside it. The `Why this is a new RFC` section scope row, the paragraph after the table, the dependency rows, Q1 and Q10's closing sentence are updated. No derivation, label or vector changed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 0.21.0  | 2026-12-18 | **The post-implementation tree state is applied, and the Q1 call site is re-anchored.** RFC-0983's implementation has landed: `validate_document_write` verifies the root-key proof at the storage boundary, `register` and `register_in_chain` enforce the proof together with `validate_methods` and the epoch rules, `VerificationMethod::derived` and `ed25519_derived` populate provenance while no non-test caller invokes them, `PublishMethodRequest` and `RegisterHandler::handle_publication` form a handler-level publication path with no allocated payload kind or non-test caller, `build_announce_envelope` takes `signer_did` separately, and the identity-resolver node attaches its registry at both receiver-path sites. RFC-0984 and RFC-0985 are Accepted and their implementations landed. R2, R3, R7, §Security Considerations, §Where the derivation is called, Q4, Q5, Q6, Q7, Q10, the dependency table and the Q1 promotion sentence are restated to that state; Q1's `ocrypt:identity:v1:operational` call-site row is moved from the output-buffer declaration to the `hkdf_blake3` call.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | 0.20.0  | 2026-12-15 | **RFC-0983's acceptance applied to R2 and R7, and the Q1 census scope corrected.** RFC-0983 is Accepted, so R2 now admits the third root-key use — authorizing a document-content write — and R7 is restored: an operational key MUST be published and root-authorized before it signs, through RFC-0983's storage-boundary write contract, which the tree has not yet implemented. Q1's table is captioned as the labels absent from RFC-0858 §4.1's table, states the total of 20 resolved labels (13 absent, 7 present), and cites call sites rather than constant declarations. Q5 qualifies the registration producer as the only write-side producer in the workspace and names the storage read-path constructors. Q4, Q5, Q7, Q10, §Security Considerations, §Where the derivation is called and the dependency table are swept for the accepted status and the restored R7. The RFC-0977 determinism row is attributed to RFC-0957-A2 D8. The Status line is brought to v0.20.0.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |

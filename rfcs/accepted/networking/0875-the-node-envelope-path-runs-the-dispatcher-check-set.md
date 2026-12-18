@@ -541,7 +541,7 @@ posture than the RFC claims.
 **Before Phase 2 the registered receiver path did not use the node's configured dispatcher.**
 Each node's `self_clone_to_receiver` built a **fresh** node whose dispatcher was
 `default_dispatcher()`
-(`crates/octo-wallet-node/src/node.rs:547-566`, `crates/octo-capability-issuer-node/src/node.rs:497`,
+(`crates/octo-wallet-node/src/node.rs:549-565`, `crates/octo-capability-issuer-node/src/node.rs:497`,
 `crates/octo-reputation-anchor-node/src/node.rs:480`,
 `crates/octo-identity-resolver-node/src/node.rs:742`), and each `default_dispatcher` is built
 from `DispatcherConfig::permissive()`
@@ -1192,7 +1192,7 @@ TV-0875-14 — an authorization-stripped copy of a captured envelope is refused,
 - The nodes' constructors require an identity for the receiver role, and report the
   misconfiguration at construction when one is absent (Rule G5.12).
 - **The receiver path installs the node's own dispatcher** (Rule G5.12, second paragraph). Each
-  node's `self_clone_to_receiver` (`crates/octo-wallet-node/src/node.rs:547-566`,
+  node's `self_clone_to_receiver` (`crates/octo-wallet-node/src/node.rs:549-565`,
   `crates/octo-capability-issuer-node/src/node.rs:497`,
   `crates/octo-reputation-anchor-node/src/node.rs:480`,
   `crates/octo-identity-resolver-node/src/node.rs:742`) built a **fresh** node whose dispatcher

@@ -82,6 +82,7 @@ pub const IDENTITY_RESOLVER_PAYLOAD_KINDS: &[PayloadKindId] = &[
     octo_protocol::payload_kind::IDENTITY_RESOLVE,
     octo_protocol::payload_kind::IDENTITY_REGISTER,
     octo_protocol::payload_kind::IDENTITY_REVOKE,
+    octo_protocol::payload_kind::IDENTITY_PUBLISH_METHOD,
     octo_protocol::payload_kind::IDENTITY_RESOLVE_CHAIN,
     octo_protocol::payload_kind::IDENTITY_RESOLVE_WITH_CHAIN,
 ];

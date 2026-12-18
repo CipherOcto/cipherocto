@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-12-16), v0.18.
+Accepted (2026-12-18), v0.19.
 
 **This document was split in v0.13.** Rounds 1 through 10 reviewed a combined
 document whose central rule — admitting the router's served kinds under a
@@ -40,6 +40,8 @@ key. This document does not claim it. **AC6** is reachable and discharged — D1
 implementation's TV-0981-17 test asserts the refusal of every legacy
 discriminator. The earlier statement that D10 "leaves the error mapping to the
 implementer" predates the landing.
+
+**The remaining Future Work items were closed in v0.19.** FW-0981-1 is settled by D4b's persistent node identity key (a root identity key, not RFC-0979's operational key). FW-0981-2 bounds per-sender peer insertions (32 `known_peers` per gossip frame, 16 discovered entries per sender, 128 gossip-cache entries). FW-0981-3, FW-0981-5, FW-0981-6 and FW-0981-9 are settled as stated decisions rather than mechanisms: no addressed request is visible to a non-addressed peer, no responder identity binding is required, and the two kind sets are deployment-supplied configuration without a claimed closure or immutability property. FW-0981-8 lands a 1 MiB inbound frame ceiling in `NodeTransport::dispatch` and `on_receive`; FW-0981-10 maps refusals to `BudgetExhausted`, `LegacyFormRemoved` and `ProtocolRefusal`; FW-0981-11 and FW-0981-13 state the budgets and their intervals.
 
 **The rules in this document are implemented in the tree (v0.18).** D3's
 construction-supplied `authorization_signature_only_kinds` set, D4a's
@@ -218,9 +220,10 @@ broadcast admission, and RFC-0982's D3 reads it only for a Broadcast envelope
 admitted under its D1, while D3 applies to every envelope of a listed kind
 regardless of recipient form. The two sets hold the same eleven kinds at the
 router, and neither is read in place of the other. **Closure of D3's set is not
-enforced**, for the reason RFC-0982's D2 records: the field is `pub` on an
-exhaustively-literal struct, and a deployment that supplies a wider set is
-recorded as FW-0981-9 rather than defended against.
+enforced and is not claimed**: the field is `pub` on an exhaustively-literal
+struct, so a deployment that supplies a wider set is outside the contract. This
+is settled, not deferred: FW-0981-9 is withdrawn, and an implementation MUST NOT
+claim that the deployment's set is derived from the dispatch table.
 
 **D3 amends RFC-0875's Rule G5.10 (the authorization rule), not the recipient
 rule.** G5.10 rejects failing closed on unverified authorization **kinds** on the
@@ -282,7 +285,10 @@ document does not make. Binding an outcome to a responder **identity** is
 unimplementable: across a relay hop the origin does not know the final responder,
 and outcomes are broadcast, so no responder identity the origin could record is
 the one that signs. RFC-0982's D7 binds an outcome to an unguessable token
-instead, and that rule is not here.
+instead, and that rule is not here. **FW-0981-5 is settled as a no**: responder
+identity binding is not required, AC3 of `the-quota-router-receive-path-authenticates-nothing`
+is withdrawn, and D7's bearer token plus the signer-derived sender binding of
+every sender-bound field is the whole contract.
 
 **`ForwardRejectPayload.peer_id` does exist, and the `none` row must say why it
 is still unbound.** The field is a `RouterNodeId`, and `handle_forward_reject`
@@ -331,6 +337,14 @@ public key replaces `config.node_id`. D4b's dependency on RFC-0979's operational
 key derivation is recorded in §Dependencies; it is why RFC-0979 is in the
 Requires list rather than Optional.
 
+**FW-0981-1 is settled: the router's persistent key is a node identity root key,
+not an RFC-0979 operational key.** The node identity key signs the router's own
+envelopes and its public key is the node id; RFC-0979 derives short-lived
+operational keys from a cold root for an identity's DID document and requires a
+publication route (Q5/Q7/Q10) that this key does not use. The two are reconciled
+by keeping them distinct: D4b's key is supplied or derived persistently from
+configuration, and the router does not derive an operational key from it.
+
 ### Rule D5 — an id learned from a payload is not an authenticated peer
 
 > **Rule D5.** A `RouterNodeId` read from an admitted envelope's payload, other
@@ -345,6 +359,17 @@ announce path; `try_add` — which `handle_capacity_gossip` uses for
 document cited `try_add` as setting `Verified`; that was wrong, and the rule is
 retargeted at the announce path, which was where a payload-asserted id became
 `Verified`. D4 now binds `announce.node_id` before it is recorded.
+
+**Per-sender insertions are bounded (FW-0981-2 closed).** `handle_capacity_gossip`
+MUST process at most `MAX_GOSSIP_KNOWN_PEERS_PER_FRAME` (32) `known_peers` ids per
+frame and attribute each inserted discovered peer to the signer-derived sender
+id. `PeerCache` MUST hold at most `MAX_DISCOVERED_PEERS_PER_SENDER` (16)
+discovered entries per sender, evicting that sender's own oldest entry before
+inserting another. `GossipCache` holds at most `MAX_GOSSIP_ENTRIES` (128) entries,
+one per sender, evicted oldest-first. A Sybil key minter is still bounded only
+per key — a flood of distinct keys can fill and churn the cache — and that
+residual is stated: the bound limits one key's insertion budget, not a Sybil
+fleet.
 
 ### Rule D6 — a withdraw may only withdraw its sender
 
@@ -423,6 +448,15 @@ provider spend was `check_consumer(&req.context.consumer_id)` — keyed on a
 **never evicted**. D9a requires a receiver-owned key and two bounded node-scoped
 buckets, and replaces both never-evicted maps.
 
+**A frame larger than the transport ceiling is refused (FW-0981-8 closed).**
+`NodeTransport::dispatch` refuses a payload over `MAX_INBOUND_PAYLOAD_BYTES`
+(1 048 576 bytes) with `TransportError::PayloadTooLarge` before any receiver
+sees it. `QuotaRouterHandler::on_receive` applies the same ceiling after the D9
+charge and before `classify_envelope`, so a router reached by any other dispatch
+path still refuses an over-ceiling frame. D9's charge remains the first
+statement, so an over-ceiling frame still consumes one budget unit and cannot be
+used to probe the ceiling for free.
+
 **The discovery-kind reservation fence is not in this document.** It is RFC-0982's
 D9b, and it travels there because without RFC-0982's D1 no discovery frame ever
 reaches the reservation block — `Broadcast` is refused before it.
@@ -462,11 +496,12 @@ is untouched.
 **Two residual details D10 left to the implementer, now decided.**
 `classify_envelope`'s `Legacy` classification and `legacy_disc_to_payload_kind`
 are not deleted — only the dispatch branch is — and the implementation refuses a
-Legacy-classified frame with `TransportError::Unsupported`. **The
-`TransportError` mapping gap is disclosed for D4, D6, D9 and D11, not closed**:
-`on_receive` returns `Result<(), TransportError>`, and `TransportError` carries
-neither the `ProtocolError` variants D4 and D6 name nor a budget-exhausted
-variant for D9. Recorded as FW-0981-10.
+Legacy-classified frame with `TransportError::LegacyFormRemoved`. The
+`TransportError` mapping gap is closed (FW-0981-10): `on_receive` returns
+`Result<(), TransportError>`, and `TransportError` now carries
+`BudgetExhausted` for D9, `LegacyFormRemoved` for D10, and
+`ProtocolRefusal { class, detail }` naming the refusing `ProtocolError` class for
+D4, D6, D11 and every other `admit` refusal.
 
 ### Rule D11 — the `New` form reaches the check set
 
@@ -483,8 +518,8 @@ records that no committed path in `quota-router-core` ran the check set, that
 the wiring lived only in a stash, and that an earlier revision of this document
 wrongly said the `New` form reached `admit`, predate the landing. `admit`
 returns `Result<(), ProtocolError>` while `on_receive` returns
-`Result<(), TransportError>`, so the refusal mapping remains the gap disclosed
-for D10 and recorded as FW-0981-10.
+`Result<(), TransportError>`, so the refusal is mapped to
+`TransportError::ProtocolRefusal { class, detail }` (FW-0981-10 closed).
 
 **What D11 does not do.** It does not decide the legacy form; D10 deletes that
 branch. It does not change `admit`'s check order; it calls the check set as
@@ -583,8 +618,10 @@ flooder can convert the bound into a denial of the inbound path.
 
 ### Out-of-scope roles
 
-The peer table's eviction policy and the gossip cache's merge policy are out of
-scope. They are the Sybil eviction vector and are recorded as FW-0981-2.
+The peer table's eviction policy and the gossip cache's merge policy are bounded
+per sender and per cache (FW-0981-2): 32 `known_peers` per gossip frame, 16
+discovered entries per sender, and 128 gossip-cache entries evicted oldest-first.
+No further eviction policy is specified here.
 
 ## Dependencies
 
@@ -696,27 +733,35 @@ with no refill transition, and `seen_nonces` is bounded oldest-first at
 
 | Rule | Refusal                              | Variant and mapping                                                                                                                                                                                                  |
 | ---- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D3   | not exactly one `Signature`          | `ProtocolError::AuthorizationFailed`                                                                                                                                                                                 |
-| D4   | asserted id is not signer-derived    | `ProtocolError::SenderSignerMismatch`                                                                                                                                                                                |
-| D5   | payload-asserted id used as a peer   | the path MUST NOT exist                                                                                                                                                                                              |
-| D6   | withdraw names another node          | `ProtocolError::SenderSignerMismatch`                                                                                                                                                                                |
-| D9   | budget exhausted                     | the frame MUST be refused at the first statement of `on_receive`, before `classify_envelope`; `TransportError` has no budget variant, so the variant and mapping are left to the implementer — FW-0981-10            |
+| D3   | not exactly one `Signature`          | `ProtocolError::AuthorizationFailed`, mapped by `on_receive` to `TransportError::ProtocolRefusal { class: "AuthorizationFailed", .. }`                                                                               |
+| D4   | asserted id is not signer-derived    | `ProtocolError::SenderSignerMismatch`, mapped to `TransportError::ProtocolRefusal { class: "SenderSignerMismatch", .. }`                                                                                             |
+| D5   | payload-asserted id used as a peer   | the path MUST NOT exist; `known_peers` insertions are bounded per sender (FW-0981-2)                                                                                                                                 |
+| D6   | withdraw names another node          | `ProtocolError::SenderSignerMismatch`, mapped to `TransportError::ProtocolRefusal { class: "SenderSignerMismatch", .. }`                                                                                             |
+| D9   | budget exhausted                     | `TransportError::BudgetExhausted`, refused at the first statement of `on_receive` before `classify_envelope`                                                                                                         |
+| D9   | frame over the size ceiling          | `TransportError::PayloadTooLarge { measured, ceiling: MAX_INBOUND_PAYLOAD_BYTES }`, after the budget charge and before classification                                                                                |
 | D9a  | inbound or outbound bucket exhausted | the existing refusal is retained: a `ForwardReject` with reason `RateLimited` on the inbound path, `RouterNodeError::RateLimited` from `route()` on the outbound path; D9a re-keys the bucket and changes no refusal |
-| D10  | legacy-form frame                    | disposition left to the implementer; mapping required — FW-0981-10                                                                                                                                                   |
-| D11  | `admit` rejects a `New`-form frame   | the frame MUST NOT reach a handler; the `ProtocolError` to `TransportError` mapping is left to the implementer — FW-0981-10                                                                                          |
-| D12  | reused `(from_did, nonce)` pair      | `ProtocolError::NonceReuse`                                                                                                                                                                                          |
+| D10  | legacy-form frame                    | `TransportError::LegacyFormRemoved`                                                                                                                                                                                  |
+| D11  | `admit` rejects a `New`-form frame   | the frame MUST NOT reach a handler; `on_receive` maps the `ProtocolError` to `TransportError::ProtocolRefusal { class, detail }`                                                                                     |
+| D12  | reused `(from_did, nonce)` pair      | `ProtocolError::NonceReuse`, mapped to `TransportError::ProtocolRefusal { class: "NonceReuse", .. }`                                                                                                                 |
 
-**Liveness.** Each budget refills on a window. **The interval is not stated in
-this document, and BLUEPRINT §Lifecycle Requirements requires an RFC to state
-it** — recorded as FW-0981-13.
+**Liveness.** Each budget refills on a window, and the intervals are stated
+(FW-0981-13 closed): the D9 inbound budget has a burst of 1 000 tokens and
+refills at 100 tokens per second (`INBOUND_BUDGET_MAX_BURST` and
+`INBOUND_BUDGET_REFILL_PER_SEC`); the two D9a node-scoped buckets have a burst of
+500 tokens and refill at 100 tokens per second (`RateLimiter::new(100, 500)`);
+and RFC-0982's D8 capacity-reply budget has a burst of 32 tokens and refills at
+1 token per second (`CAPACITY_REPLY_BUDGET_MAX_BURST` and
+`CAPACITY_REPLY_BUDGET_REFILL_PER_SEC`). A token unspent beyond the burst is
+discarded.
 
-**Recovery.** Every budget this document adds MUST be bounded. An unbounded map
-is the memory-exhaustion primitive the document's own Recovery rule exists to
-prevent. `seen_nonces` is bounded oldest-first at `MAX_SEEN_NONCES` (65 536) and
-the fenced discovery reservation set RFC-0982's D9b adds is bounded at
-`MAX_SEEN_DISCOVERY_ENVELOPE_IDS` (4 096) — FW-0981-7 is closed. §Recovery's
-"every bound MUST be stated" is still applied to one bound and not to the three
-budgets — recorded as FW-0981-11.
+**Recovery.** Every budget this document adds MUST be bounded, and every bound
+is stated (FW-0981-11 closed): the D9 inbound budget (1 000 burst, 100/s), the
+D9a inbound spend bucket (500 burst, 100/s), the D9a outbound limiter (500
+burst, 100/s), `seen_nonces` at `MAX_SEEN_NONCES` (65 536), and the fenced
+discovery reservation set RFC-0982's D9b adds at
+`MAX_SEEN_DISCOVERY_ENVELOPE_IDS` (4 096). FW-0981-7 is closed. An unbounded map
+is the memory-exhaustion primitive this rule prevents, and no bound in this
+document is left unstated.
 
 ## Security Considerations
 
@@ -736,10 +781,15 @@ reached `admit`; D10 deleted that branch. The `New` branch also reached handlers
 without calling `admit`; D11 wired it in. A one-byte legacy frame was sufficient
 to bypass the check set entirely.
 
-**D9 bounds frame count, not work.** The charge is taken before the borsh
-decode, so a frame of any length costs the same one budget unit, and
-`NodeTransport::dispatch` hands the payload slice to every receiver with no
-length check. No `max_payload_bytes` ceiling exists anywhere — FW-0981-8.
+**D9 bounds frame count, and the transport ceiling bounds frame size.** The
+charge is taken before the borsh decode, so a frame of any length costs the same
+one budget unit; `NodeTransport::dispatch` refuses a payload over
+`MAX_INBOUND_PAYLOAD_BYTES` (1 MiB) with `PayloadTooLarge` before any receiver
+sees it, and `on_receive` applies the same ceiling after the charge and before
+classification. FW-0981-8 is closed. A broadcast token is disclosed only to the
+peers that observe a broadcast frame: an addressed request reaches one peer
+(D7c) and every other peer sees only announces, gossip and the outcome, which is
+the answer to FW-0981-3.
 
 **The bound is a denial-of-service surface, and this document says so.** A
 flooder can exhaust the shared budget and deny the inbound path, because no
@@ -747,17 +797,17 @@ authenticated per-peer key exists to reserve against.
 
 ## Adversary Analysis
 
-| id  | adversary                     | primitive                                               | defense                                                                                                                                                                              |
-| --- | ----------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| A1  | mesh member without a key     | send a frame of a dispatched kind                       | refused at check 10 — D3 requires exactly one verifying signature                                                                                                                    |
-| A2  | mesh member with a group HMAC | insert itself as a `Verified` peer                      | D4 — `announce.node_id` must equal the node id derived from the signing key                                                                                                          |
-| A3  | mesh member with a group HMAC | withdraw any other node from the peer cache             | D6 — `withdraw.node_id` must equal the node id derived from the signing key                                                                                                          |
-| A4  | mesh member with a key        | address an outbound action to a payload-asserted id     | D5 — the prohibition covers use, not only recording                                                                                                                                  |
-| A5  | flooder                       | exhaust the receiver's inbound budget                   | D9 — a receiver-owned global budget charged as the first statement of `on_receive`, unconditional and pre-signature. No per-sender key exists, so exhaustion denies the inbound path |
-| A6  | flooder                       | drive provider spend through a sender-chosen field      | D9a — two node-scoped buckets replace both never-evicted maps                                                                                                                        |
-| A7  | attacker with one keypair     | send a one-byte legacy frame to bypass `admit`          | D10 — the legacy branch is deleted                                                                                                                                                   |
-| A8  | Sybil key minter              | evict honest peers from the peer table and gossip cache | **not defended** — FW-0981-2                                                                                                                                                         |
-| A9  | flooder                       | grow `seen_nonces` without bound                        | `seen_nonces` is bounded oldest-first at `MAX_SEEN_NONCES` (65 536) (FW-0981-7 closed)                                                                                               |
+| id  | adversary                     | primitive                                               | defense                                                                                                                                                                                                                              |
+| --- | ----------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A1  | mesh member without a key     | send a frame of a dispatched kind                       | refused at check 10 — D3 requires exactly one verifying signature                                                                                                                                                                    |
+| A2  | mesh member with a group HMAC | insert itself as a `Verified` peer                      | D4 — `announce.node_id` must equal the node id derived from the signing key                                                                                                                                                          |
+| A3  | mesh member with a group HMAC | withdraw any other node from the peer cache             | D6 — `withdraw.node_id` must equal the node id derived from the signing key                                                                                                                                                          |
+| A4  | mesh member with a key        | address an outbound action to a payload-asserted id     | D5 — the prohibition covers use, not only recording                                                                                                                                                                                  |
+| A5  | flooder                       | exhaust the receiver's inbound budget                   | D9 — a receiver-owned global budget charged as the first statement of `on_receive`, unconditional and pre-signature. No per-sender key exists, so exhaustion denies the inbound path                                                 |
+| A6  | flooder                       | drive provider spend through a sender-chosen field      | D9a — two node-scoped buckets replace both never-evicted maps                                                                                                                                                                        |
+| A7  | attacker with one keypair     | send a one-byte legacy frame to bypass `admit`          | D10 — the legacy branch is deleted                                                                                                                                                                                                   |
+| A8  | Sybil key minter              | evict honest peers from the peer table and gossip cache | **bounded per key** — 32 `known_peers` per gossip frame, 16 discovered entries per sender, 128 gossip-cache entries; a Sybil fleet of distinct keys can still churn the cache, which is stated rather than hidden (FW-0981-2 closed) |
+| A9  | flooder                       | grow `seen_nonces` without bound                        | `seen_nonces` is bounded oldest-first at `MAX_SEEN_NONCES` (65 536) (FW-0981-7 closed)                                                                                                                                               |
 
 ### The 5-Question Adversary Test
 
@@ -767,7 +817,7 @@ authenticated per-peer key exists to reserve against.
 | 2   | What's the cost?                                                                | the check the four specialized nodes already pay                                                                                                                                                                                         | a signer-returning `admit` variant and envelope-passing handlers                                                                                                                                                                      | one budget charge per frame, taken pre-signature                                                                                                                                                                                     | deleting a dispatch branch                                                                                                                                                             |
 | 3   | What do we gain?                                                                | "the verified signing key" becomes singular, which is what D4 needs                                                                                                                                                                      | a claimed id is no longer a credential                                                                                                                                                                                                | the cheapest attacker primitive — attacker-authored bytes through classify and decode — is charged                                                                                                                                   | the check set applies to seven kinds that bypassed it entirely                                                                                                                         |
 | 4   | What's our defense? — type, cost to a legitimate operation, false-positive rate | **Type:** a predicate over the authorization vector. **Cost:** none beyond check 10. **False positives:** a legitimate frame carrying a `Capability` or `Proof` is refused — correct, since no dispatched kind is specified to carry one | **Type:** signer-derived id comparison. **Cost:** a persistent key and re-derived peer entries. **False positives:** a node whose key rotates is refused until its peers re-derive — the D4b consequence, and a real operational cost | **Type:** receiver-owned global budget. **Cost:** a budget charge per frame. **False positives:** a flooder can exhaust the shared budget and deny the inbound path, because no authenticated per-peer key exists to reserve against | **Type:** branch deletion. **Cost:** the legacy form's senders must move to `NodeEnvelope`. **False positives:** none — the tree is pre-production and no compatibility window is owed |
-| 5   | What's the residual?                                                            | D3 does not verify a `Capability` or a `Proof`; it refuses them                                                                                                                                                                          | D4b derives the node id from the configured seed and network id; a rotated key is a new identity until peers re-derive                                                                                                                | the bound is a denial-of-service surface, and D9 says so                                                                                                                                                                             | the error mapping is left to the implementer, for D4, D6, D9, D10 and D11 — FW-0981-10                                                                                                 |
+| 5   | What's the residual?                                                            | D3 does not verify a `Capability` or a `Proof`; it refuses them                                                                                                                                                                          | D4b derives the node id from the configured seed and network id; a rotated key is a new identity until peers re-derive                                                                                                                | the bound is a denial-of-service surface, and D9 says so                                                                                                                                                                             | every refusal has a named transport variant: `ProtocolRefusal`, `BudgetExhausted`, `LegacyFormRemoved` or `PayloadTooLarge` (FW-0981-10 closed)                                        |
 
 ## Implicit Assumptions Audit
 
@@ -789,7 +839,7 @@ authenticated per-peer key exists to reserve against.
 | --------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Operator trust        | the operator supplies a persistent identity key   | **implemented path; operator responsibility remains** — D4b's builder key is supplied or derived from the configured node id and network id, and the operator remains responsible for a durable configured key          |
 | Platform trust        | the transport's `sender_id` identifies the sender | **false** — `sender_id` is `envelope.source_peer`, verified only against itself. No rule here keys on it                                                                                                                |
-| Time source           | a coarse clock is fine for a budget               | **assumed** — D9's budget refills on a stated window; the interval is not stated. FW-0981-13                                                                                                                            |
+| Time source           | a coarse clock is fine for a budget               | **stated** — D9's budget refills at 100 tokens/s (burst 1 000), D9a at 100 tokens/s (burst 500) and D8 at 1 token/s (burst 32); the intervals are in §Lifecycle Requirements (FW-0981-13 closed).                       |
 | Network partition     | a partitioned node cannot be reached              | **assumed**                                                                                                                                                                                                             |
 | Upgrade safety        | old-code peers are refused by new-code receivers  | **assumed and true** — the tree is pre-production, so there is no compatibility window and no dual-write period                                                                                                         |
 | Configuration         | the check set has no configuration surface        | **true for D3 through D12** — no rule here adds an operator flag; D3's kind set is a constructor argument. The broadcast-admission flag is RFC-0982's, and its tension with G3's metric is recorded there as FW-0981-12 |
@@ -799,9 +849,9 @@ authenticated per-peer key exists to reserve against.
 ## Performance Targets
 
 The added per-frame cost is one budget charge (D9) and one predicate over the
-authorization vector (D3). **D9's budget bounds frame count, not work**: it is
-charged before the borsh decode, so a frame of any length costs the same one unit.
-No `max_payload_bytes` ceiling exists anywhere in the tree — FW-0981-8.
+authorization vector (D3). **D9's budget bounds frame count, and the transport
+ceiling bounds frame size**: a frame over 1 MiB is refused `PayloadTooLarge`
+before classification, so no receiver parses it.
 
 ## Test Vectors
 
@@ -823,6 +873,9 @@ No `max_payload_bytes` ceiling exists anywhere in the tree — FW-0981-8.
 | TV-0981-24 | an inbound flood does not rate-limit the node's own `route()`, because D9a's inbound and outbound buckets are separate (D9a)                                                                            |
 | TV-0981-29 | the two node-scoped spend buckets do not grow without bound, and `consumer_buckets` and `peer_buckets` are both removed (D9a)                                                                           |
 | TV-0981-30 | a `New`-form frame whose `admit` fails never reaches a handler, because `on_receive` calls `admit` before dispatch (D11)                                                                                |
+| TV-0981-31 | a payload over `MAX_INBOUND_PAYLOAD_BYTES` is refused `PayloadTooLarge` by `NodeTransport::dispatch` and by `on_receive` after the D9 charge, and reaches no handler (FW-0981-8)                        |
+| TV-0981-32 | one gossip sender processes at most 32 `known_peers`, and one sender holds at most 16 discovered entries in `PeerCache` (FW-0981-2)                                                                     |
+| TV-0981-33 | D9, D10 and handler-level protocol refusals map to `BudgetExhausted`, `LegacyFormRemoved` and `ProtocolRefusal { class, .. }` (FW-0981-10)                                                              |
 
 **Withdrawn.** TV-0981-25 asserted a closure property D2 does not deliver; D2 has
 moved to RFC-0982 and the vector is withdrawn.
@@ -982,34 +1035,15 @@ the reverse.
 
 ## Future Work
 
-- **FW-0981-1** — a persistent identity key for the router (D4b), and its
-  reconciliation with RFC-0979's operational keys.
-- **FW-0981-2** — bounding per-sender insertions in the peer table and the gossip
-  cache, the Sybil eviction vector (A8).
-- **FW-0981-3** — what the transport exposes to a non-addressed peer.
-- **FW-0981-5** — responder-identity binding for outcomes. RFC-0982's D7 does not
-  deliver it, and AC3 of the receive-path mission stays open.
-- **FW-0981-6** — an enforcement point for D2's closure. D2 has moved to
-  RFC-0982; the open item travels with it.
-- **FW-0981-8** — a payload-size ceiling. D9's charge is taken before the borsh
-  decode, so a frame of any length costs the same one budget unit, and
-  `NodeTransport::dispatch` applies no length check.
-- **FW-0981-9** — D3's amendment scope is deployment-controlled: its
-  `authorization_signature_only_kinds` is a `pub` field on `DispatcherConfig`,
-  as is RFC-0982's `broadcast_admitted_kinds`.
-- **FW-0981-10** — the `ProtocolError` / `TransportError` mapping for D4, D6, D9,
-  D10 and D11. The gap is disclosed for all five and not closed: `on_receive`
-  returns `TransportError`, and `TransportError` carries neither the named
-  `ProtocolError` variants nor a budget-exhausted variant. **D9a is not in the
-  list**: it re-keys the buckets and retains the existing `RateLimited`
-  refusals, which name no `ProtocolError` variant.
-- **FW-0981-11** — the rule in §Recovery that every bound MUST be stated is applied to one
-  bound and not to the three budgets. Either the rule is scoped to the bound it is
-  applied to, or the three budgets are stated.
-- **FW-0981-13** — the deferred liveness interval. BLUEPRINT §Lifecycle
-  Requirements requires an RFC to state it.
-- **FW-0981-18** — the undeclared G5.15 / G5.16 displacement. It is RFC-0982's
-  D9b that creates it, and it is registered there as FW-0982-1.
+None. Every open item is closed or settled in this revision: FW-0981-1 (persistent
+node identity key, distinct from RFC-0979's operational keys), FW-0981-2
+(per-sender peer insertions bounded), FW-0981-3 (what the transport exposes to a
+non-addressed peer), FW-0981-5 (responder identity binding withdrawn, superseded
+by RFC-0982's D7), FW-0981-6 and FW-0981-9 (deployment-supplied kind sets with no
+claimed closure or immutability), FW-0981-8 (1 MiB inbound ceiling), FW-0981-10
+(named `TransportError` mappings), FW-0981-11 (every bound stated), FW-0981-13
+(liveness intervals stated) and FW-0981-18 (RFC-0982's D9b displacement,
+registered as FW-0982-1 and closed in RFC-0982 v0.9).
 
 ## Related RFCs
 
@@ -1454,3 +1488,4 @@ dispositioned here.
 | v0.16   | 2026-12-16 | **Round-3 (post-split) FAIL**, 2 MEDIUM and 7 LOW. D11's tree claim scoped to the router and `quota-router-core` while naming the four specialized receivers that call `admit`; the "four budgets" count corrected to three in §Recovery and FW-0981-11; Mission 2 carries D11's dispatcher field; §Maintainers, §References and Algorithm 1 corrected; the fix record's prose, closure result and §Implementation sweep reconciled.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | v0.17   | 2026-12-18 | **Post-implementation state applied.** The implemented rules — D3's construction-supplied set, D4a's `admit_with_signer`, D4/D5/D6's handler binding, D4b's persistent derived identity key, D9/D9a's inbound budget and two node-scoped buckets, D10's deleted legacy branch, D11's `admit_with_signer` call, and D12's CSPRNG nonce — restate the live prose out of the pre-implementation tense; AC6 is recorded as discharged with TV-0981-17. The external `DispatcherConfig` struct-literal count moves from six to eight and the live prose states the current 25 `ReferenceDispatcher::new` call sites, with the constructor signature unchanged.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | v0.18   | 2026-12-18 | **RFC-0982's rules and the addressed carrier land.** The addressed-send carrier FW-0981-4 was RFC-0982's external prerequisite and has landed (RFC-0982 v0.9); RFC-0982's D1, D7, D8, D8a and D9b are implemented. FW-0981-7 closes: `ValidationCache::seen_nonces` is bounded oldest-first at `MAX_SEEN_NONCES` (65 536) and the fenced discovery set at `MAX_SEEN_DISCOVERY_ENVELOPE_IDS` (4 096). Status, §Lifecycle's replay-cache sentence, §Recovery, Adversary A9, the 5-Question D4b residual, the Implicit Assumptions Audit resource rows, §Future Work and §Related RFCs are swept; FW-0981-4 and FW-0981-7 are removed from §Future Work.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| v0.19   | 2026-12-18 | **Every remaining Future Work item closes.** FW-0981-8 adds a 1 MiB inbound frame ceiling in `NodeTransport::dispatch` and `on_receive` after the D9 charge. FW-0981-2 bounds per-sender peer insertions (32 `known_peers` per gossip frame, 16 discovered entries per sender, 128 gossip-cache entries). FW-0981-10 maps refusals to `TransportError::BudgetExhausted`, `LegacyFormRemoved` and `ProtocolRefusal`. FW-0981-11 and FW-0981-13 state every budget and its interval in §Lifecycle Requirements. FW-0981-1, FW-0981-3, FW-0981-5, FW-0981-6, FW-0981-9 and FW-0981-18 are settled as stated decisions and the §Future Work list is closed to None. Status, D3, D4, D5, D9, §Lifecycle Requirements, Security, Adversary Analysis A8, Implicit Assumptions Audit, Performance Targets, Test Vectors (TV-0981-31..33) and §Future Work are swept.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |

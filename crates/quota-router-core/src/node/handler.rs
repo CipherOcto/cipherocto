@@ -25,11 +25,36 @@ fn deserialize<'a, T: serde::Deserialize<'a>>(bytes: &'a [u8]) -> Result<T, Tran
 /// Map a protocol-layer refusal onto the transport error `on_receive` returns
 /// (RFC-0981 FW-0981-10).
 ///
-/// `TransportError` carries no `ProtocolError` variant, so the refusal is
-/// carried in `AdapterFailure` with the protocol error's display text intact.
+/// `octo-transport` is a leaf crate that does not depend on `octo-protocol`,
+/// so `TransportError` cannot carry a `ProtocolError` value. It carries a
+/// `ProtocolRefusal` variant naming the refusing variant class and preserving
+/// the display text, and `on_receive` maps D9's budget exhaustion to
+/// `BudgetExhausted` and D10's legacy refusal to `LegacyFormRemoved`.
 fn protocol_refusal(error: ProtocolError) -> TransportError {
-    TransportError::AdapterFailure(format!("protocol refusal: {error}"))
+    let class = match &error {
+        ProtocolError::AuthorizationFailed(_) => "AuthorizationFailed",
+        ProtocolError::SenderSignerMismatch { .. } => "SenderSignerMismatch",
+        ProtocolError::InvalidRecipient(_) => "InvalidRecipient",
+        ProtocolError::UnknownPayloadKind(_) => "UnknownPayloadKind",
+        ProtocolError::NonceReuse { .. } => "NonceReuse",
+        ProtocolError::ReplayDetected(_) => "ReplayDetected",
+        ProtocolError::SignerNotBound { .. } => "SignerNotBound",
+        ProtocolError::TtlCeilingExceeded { .. } => "TtlCeilingExceeded",
+        ProtocolError::UnknownAuthDiscriminator(_) => "UnknownAuthDiscriminator",
+        _ => "ProtocolError",
+    };
+    TransportError::ProtocolRefusal {
+        class: class.to_owned(),
+        detail: error.to_string(),
+    }
 }
+
+/// Maximum number of `known_peers` ids processed from one capacity gossip
+/// frame (RFC-0981 FW-0981-2).
+///
+/// One sender cannot insert an unbounded batch of peers in a single frame;
+/// the remainder of the list is ignored rather than grown into.
+pub(crate) const MAX_GOSSIP_KNOWN_PEERS_PER_FRAME: usize = 32;
 
 /// Bind a payload-asserted sender node id to the node id derived from the
 /// verified signing key (RFC-0981 D4 / D6).
@@ -196,9 +221,17 @@ impl NetworkReceiver for QuotaRouterHandler {
         // `TransportError` has no budget variant (FW-0981-10), so the refusal
         // is carried in `AdapterFailure`.
         if !self.inbound_budget.lock().unwrap().try_consume(1.0) {
-            return Err(TransportError::AdapterFailure(
-                "inbound budget exhausted".into(),
-            ));
+            return Err(TransportError::BudgetExhausted);
+        }
+
+        // RFC-0981 FW-0981-8: refuse an over-ceiling frame after the D9 charge
+        // and before `classify_envelope`, so a router reached by a dispatch
+        // path that does not apply the transport ceiling still refuses it.
+        if payload.len() > octo_transport::node_transport::MAX_INBOUND_PAYLOAD_BYTES {
+            return Err(TransportError::PayloadTooLarge {
+                measured: payload.len(),
+                ceiling: octo_transport::node_transport::MAX_INBOUND_PAYLOAD_BYTES,
+            });
         }
 
         // Empty payload is a contract violation per the existing
@@ -218,9 +251,9 @@ impl NetworkReceiver for QuotaRouterHandler {
             .map_err(|e| TransportError::EnvelopeConstruction(e.to_string()))?;
 
         match envelope_form {
-            super::envelope_v2::EnvelopeForm::Legacy { .. } => Err(TransportError::Unsupported(
-                "legacy discriminator envelope form is removed (RFC-0981 D10)".into(),
-            )),
+            super::envelope_v2::EnvelopeForm::Legacy { .. } => {
+                Err(TransportError::LegacyFormRemoved)
+            }
             super::envelope_v2::EnvelopeForm::New(bytes) => {
                 // Borsh-decode the RFC-0871 NodeEnvelope. The inner
                 // `envelope.payload` carries the bincode-serialized
@@ -429,8 +462,7 @@ impl QuotaRouterHandler {
                     self.send_forward_reject(req.request_id, ForwardRejectReason::PayloadTooLarge)
                         .await
                 } else {
-                    self.send_forward_response(req.request_id, completion)
-                        .await
+                    self.send_forward_response(req.request_id, completion).await
                 };
                 node.release_relay_forward(req.request_id);
                 outcome?;
@@ -590,8 +622,19 @@ impl QuotaRouterHandler {
             .merge(gossip.sender_id, gossip.capacities);
         // RFC-0981 D5: `known_peers` ids are payload-asserted and D4 does not
         // bind them; `try_add` inserts `PeerTrust::Untrusted`, never `Verified`.
-        for peer_id in gossip.known_peers {
-            node.peer_cache.lock().unwrap().try_add(peer_id);
+        // FW-0981-2: one sender may insert at most
+        // `MAX_GOSSIP_KNOWN_PEERS_PER_FRAME` ids per frame, attributed to the
+        // sender so one sender cannot grow the cache past its own bound.
+        let gossip_sender = gossip.sender_id;
+        for peer_id in gossip
+            .known_peers
+            .into_iter()
+            .take(MAX_GOSSIP_KNOWN_PEERS_PER_FRAME)
+        {
+            node.peer_cache
+                .lock()
+                .unwrap()
+                .try_add_from(gossip_sender, peer_id);
         }
         Ok(())
     }
@@ -1434,7 +1477,7 @@ mod tests {
             let payload = [disc, 0x01, 0x02, 0x03];
             let r = node.receive(&payload, &ctx).await;
             assert!(
-                matches!(r, Err(TransportError::Unsupported(_))),
+                matches!(r, Err(TransportError::LegacyFormRemoved)),
                 "legacy disc 0x{disc:02X} must be refused, got {r:?}"
             );
         }
@@ -1473,8 +1516,49 @@ mod tests {
         let r = node.receive(&[], &ctx).await;
         let err = r.expect_err("budget must be exhausted");
         assert!(
-            err.to_string().contains("inbound budget exhausted"),
+            matches!(err, TransportError::BudgetExhausted),
             "expected the budget refusal, got {err}"
+        );
+    }
+
+    /// FW-0981-8: a frame over the transport ceiling is refused before
+    /// classification and after the D9 budget charge.
+    #[tokio::test]
+    async fn fw_0981_8_over_ceiling_frame_is_refused() {
+        let node = make_node();
+        let ctx = make_ctx();
+        let payload = vec![0u8; octo_transport::node_transport::MAX_INBOUND_PAYLOAD_BYTES + 1];
+        let err = node
+            .receive(&payload, &ctx)
+            .await
+            .expect_err("an over-ceiling frame must be refused");
+        assert!(
+            matches!(err, TransportError::PayloadTooLarge { measured, ceiling }
+                if measured == octo_transport::node_transport::MAX_INBOUND_PAYLOAD_BYTES + 1
+                    && ceiling == octo_transport::node_transport::MAX_INBOUND_PAYLOAD_BYTES),
+            "got {err:?}"
+        );
+    }
+
+    /// FW-0981-10: a handler-level protocol refusal names the refusing
+    /// ProtocolError class, and the budget and legacy refusals have their own
+    /// variants.
+    #[tokio::test]
+    async fn fw_0981_10_protocol_refusal_names_the_protocol_error_class() {
+        let (node, _sender) = make_node_with_sender();
+        let ctx = make_ctx();
+        let key = sender_key(0x71);
+        // An announce whose asserted node_id is not the signer-derived id.
+        let announce = fresh_announce(&node, RouterNodeId([0x7fu8; 32]));
+        let payload = announce_envelope(&node, &key, &announce);
+        let err = node
+            .receive(&payload, &ctx)
+            .await
+            .expect_err("a mismatched announce must be refused");
+        assert!(
+            matches!(&err, TransportError::ProtocolRefusal { class, .. }
+                if class == "SenderSignerMismatch"),
+            "got {err:?}"
         );
     }
 
@@ -2311,5 +2395,4 @@ mod tests {
         let reject: ForwardRejectPayload = bincode::deserialize(&env.payload).unwrap();
         assert_eq!(reject.reason, ForwardRejectReason::PayloadTooLarge);
     }
-
 }

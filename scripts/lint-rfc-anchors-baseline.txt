@@ -146,7 +146,7 @@ algorithms holderregistry	rfcs/accepted/economics/0969-dual-pipeline-authorizati
 algorithms is a pure	rfcs/accepted/networking/0976-derived-identity-and-the-gate.md:730
 algorithms is amended to name the caveat-based	missions/open/0969-c-gateway-verifier-diverges-from-rfc-and-has-no-production-implementation.md:354
 algorithms is the specification	missions/open/0977c-the-staleness-gate.md:499
-algorithms is unscoped and re-opens the round-5 critical in a derived	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1223
+algorithms is unscoped and re-opens the round-5 critical in a derived	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1257
 algorithms on rebind	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:649
 algorithms on the	rfcs/accepted/economics/0973-pluggable-proof-attestation-for-capabilities.md:854
 algorithms tv7-ish	missions/claimed/0870k-transport-request-response.md:22
@@ -917,8 +917,8 @@ roles updates (rfc-0971	missions/archived/completed/0971-a-role-binding.md:1
 roles virtual-key operator	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:805
 roles/§adversary (5-question a1-a5	rfcs/accepted/economics/0959-ask-settlement-chain.md:998
 router cli	docs/06-operations/operator-guide.md:3961
-rule d9 and the resource	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1234
-rule d9 and the resource	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1267
+rule d9 and the resource	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1268
+rule d9 and the resource	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1301
 rust feature gates"	missions/archived/0917-a-latency-tracker-alignment.md:75
 s2 acl	rfcs/accepted/process/0012-v2-audit-substrate-amendment.md:598
 s2 receipt 6-field	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:145
@@ -1112,7 +1112,7 @@ substrate-additions g3b	rfcs/accepted/process/0011-h-oct-cli-network-subcommands
 substrate-additions g3b	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:793
 substrate-additions g8	docs/06-operations/operator-guide.md:3470
 summary and the	rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md:990
-summary and the peer-table	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1144
+summary and the peer-table	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1178
 table c	rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md:620
 tally canonicalisation	rfcs/draft/networking/0862p-a-writer-election-bootstrap.md:19
 template engine	missions/archived/completed/0948-a-prompt-registry.md:69

@@ -309,6 +309,10 @@ pub struct PeerInfo {
     ///
     /// RFC-0871 §Test Vectors TV5: an announce is cached for 24 hours.
     pub announce_expires_at_ms: u64,
+    /// The authenticated sender that inserted this discovered entry
+    /// (RFC-0981 FW-0981-2). `None` for configured or announce-derived
+    /// entries.
+    pub discovered_by: Option<RouterNodeId>,
 }
 
 impl PeerInfo {
@@ -321,9 +325,18 @@ impl PeerInfo {
             served_payload_kinds: Vec::new(),
             announced_at_ms: 0,
             announce_expires_at_ms: 0,
+            discovered_by: None,
         }
     }
 }
+
+/// The most discovered peers one authenticated sender may insert into
+/// [`PeerCache`] (RFC-0981 FW-0981-2).
+///
+/// A sender that already holds this many discovered entries has its own
+/// oldest entry evicted before a new one is inserted, so one sender cannot
+/// take over the discovered space even when it fills `max_peers`.
+pub const MAX_DISCOVERED_PEERS_PER_SENDER: usize = 16;
 
 impl Default for PeerCache {
     fn default() -> Self {
@@ -521,20 +534,52 @@ impl PeerCache {
     }
 
     pub fn try_add(&mut self, node_id: RouterNodeId) {
-        if !self.direct.contains_key(&node_id) && !self.discovered.contains_key(&node_id) {
-            if self.total() >= self.max_peers {
-                if let Some(oldest) = self
+        self.insert_discovered(None, node_id);
+    }
+
+    /// Insert `peer_id` as an unauthenticated discovered peer attributed to
+    /// `sender_id` (RFC-0981 FW-0981-2).
+    pub fn try_add_from(&mut self, sender_id: RouterNodeId, peer_id: RouterNodeId) {
+        self.insert_discovered(Some(sender_id), peer_id);
+    }
+
+    fn insert_discovered(&mut self, sender_id: Option<RouterNodeId>, node_id: RouterNodeId) {
+        if self.direct.contains_key(&node_id) || self.discovered.contains_key(&node_id) {
+            return;
+        }
+        // Per-sender bound: evict this sender's own oldest entry before it can
+        // hold more than `MAX_DISCOVERED_PEERS_PER_SENDER` entries.
+        if let Some(sender) = sender_id {
+            let owned = self
+                .discovered
+                .iter()
+                .filter(|(_, info)| info.discovered_by == Some(sender))
+                .count();
+            if owned >= MAX_DISCOVERED_PEERS_PER_SENDER {
+                if let Some(victim) = self
                     .discovered
                     .iter()
+                    .filter(|(_, info)| info.discovered_by == Some(sender))
                     .min_by_key(|(_, info)| info.last_seen)
                     .map(|(k, _)| *k)
                 {
-                    self.discovered.remove(&oldest);
+                    self.discovered.remove(&victim);
                 }
             }
-            self.discovered
-                .insert(node_id, PeerInfo::new(node_id, PeerTrust::Untrusted, true));
         }
+        if self.total() >= self.max_peers {
+            if let Some(oldest) = self
+                .discovered
+                .iter()
+                .min_by_key(|(_, info)| info.last_seen)
+                .map(|(k, _)| *k)
+            {
+                self.discovered.remove(&oldest);
+            }
+        }
+        let mut entry = PeerInfo::new(node_id, PeerTrust::Untrusted, true);
+        entry.discovered_by = sender_id;
+        self.discovered.insert(node_id, entry);
     }
 
     pub fn remove(&mut self, node_id: RouterNodeId) {
@@ -2295,5 +2340,24 @@ mod tests {
         assert_eq!(*node.state.lock().unwrap(), RouterNodeLifecycle::Active);
         node.set_lifecycle(RouterNodeLifecycle::Draining);
         assert_eq!(*node.state.lock().unwrap(), RouterNodeLifecycle::Draining);
+    }
+    /// FW-0981-2: one authenticated sender cannot occupy more than
+    /// `MAX_DISCOVERED_PEERS_PER_SENDER` discovered slots.
+    #[test]
+    fn fw_0981_2_one_sender_is_bounded_in_the_peer_table() {
+        let mut cache = PeerCache::with_max_peers(128);
+        let sender = RouterNodeId([0xAAu8; 32]);
+        for i in 0u8..(MAX_DISCOVERED_PEERS_PER_SENDER as u8 + 8) {
+            let mut id = [0u8; 32];
+            id[0] = i;
+            id[31] = 0xBB;
+            cache.try_add_from(sender, RouterNodeId(id));
+        }
+        let owned = cache
+            .discovered
+            .values()
+            .filter(|info| info.discovered_by == Some(sender))
+            .count();
+        assert_eq!(owned, MAX_DISCOVERED_PEERS_PER_SENDER);
     }
 }

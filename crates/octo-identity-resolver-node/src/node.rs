@@ -51,9 +51,9 @@ use octo_transport::sender::TransportError;
 use octo_transport::NodeTransport;
 
 use crate::handlers::{
-    resolver_error_to_protocol, ChainResolveRequest, LocalResolverBackend, RegisterHandler,
-    RegisterRequest, ResolveChainHandler, ResolveHandler, ResolveRequest, ResolveWithChainHandler,
-    ResolveWithChainRequest, RevokeHandler, RevokeRequest,
+    resolver_error_to_protocol, ChainResolveRequest, LocalResolverBackend, PublishMethodRequest,
+    RegisterHandler, RegisterRequest, ResolveChainHandler, ResolveHandler, ResolveRequest,
+    ResolveWithChainHandler, ResolveWithChainRequest, RevokeHandler, RevokeRequest,
 };
 use crate::is_identity_resolver_payload_kind;
 
@@ -566,6 +566,18 @@ impl IdentityResolverNode {
                     self.chain_id.clone(),
                 )
                 .handle(&req)
+                .await
+                .map_err(resolver_error_to_protocol)
+            }
+            k if k == octo_protocol::payload_kind::IDENTITY_PUBLISH_METHOD => {
+                let req = PublishMethodRequest::from_borsh(&envelope.payload)
+                    .map_err(resolver_error_to_protocol)?;
+                RegisterHandler::new(
+                    self.registry.clone(),
+                    self.write_coordinator.clone(),
+                    self.chain_id.clone(),
+                )
+                .handle_publication(&req)
                 .await
                 .map_err(resolver_error_to_protocol)
             }
@@ -1188,6 +1200,56 @@ mod tests {
         assert!(
             message.contains("coordinator"),
             "the refusal must name the missing coordinator, got: {message}"
+        );
+    }
+
+    /// An `IDENTITY_PUBLISH_METHOD` envelope decodes its request and reaches
+    /// the publication handler: the fail-closed coordinator refusal is the
+    /// proof that the dispatch arm, not the unsupported-kind refusal, ran.
+    #[tokio::test]
+    async fn envelope_publish_method_reaches_the_publication_handler() {
+        let node = resolver_node();
+        let seed = 0x78;
+        let pk = octo_algo_ed25519::test_helpers::sample_public_key(seed);
+        let method = octo_ident::VerificationMethod::ed25519_derived(
+            octo_ident::VerificationMethodId::derive("operational:envelope-sign:1"),
+            octo_algo_ed25519::test_helpers::sample_public_key(0x79),
+            octo_ident::operational_key::OperationalPurpose::EnvelopeSign,
+            1,
+            octo_ident::CustodyPosture::Software,
+        );
+        let doc = DidDocument {
+            public_key: pk,
+            revoked: false,
+            verification_methods: vec![method.clone()],
+            ..Default::default()
+        };
+        octo_ident::register_proof_purpose(octo_ident::document_write_purpose());
+        let _ = octo_algo_ed25519::install();
+        let proof = octo_algo_ed25519::test_helpers::sample_proof_over(
+            seed,
+            &octo_ident::document_write_purpose(),
+            &octo_ident::document_write_context(&doc),
+        );
+        let req = PublishMethodRequest {
+            canonical_did: did_for(&pk),
+            public_key: pk,
+            verification_method: method,
+            document_proof: proof,
+        };
+        let err = node
+            .handle_envelope(&envelope_for(
+                octo_protocol::payload_kind::IDENTITY_PUBLISH_METHOD,
+                req.to_borsh().expect("borsh"),
+            ))
+            .await
+            .expect_err("no coordinator, so no publication");
+        let ProtocolError::AuthorizationFailed(message) = &err else {
+            panic!("expected an authorization failure, got {err:?}");
+        };
+        assert!(
+            message.contains("publish") && message.contains("coordinator"),
+            "the refusal must come from the publication path's missing coordinator, got: {message}"
         );
     }
 

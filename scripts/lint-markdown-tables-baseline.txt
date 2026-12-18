@@ -211,7 +211,7 @@ rfcs/accepted/numeric/0127-dcs-blob-amendment.md	373: row has 4 cell(s), the tab
 rfcs/accepted/numeric/0127-dcs-blob-amendment.md	374: row has 4 cell(s), the table has 6
 rfcs/accepted/process/0009-identity-evolution-v12.md	1276: row has 9 cell(s), the table has 5
 rfcs/accepted/process/0009-identity-management.md	721: row has 3 cell(s), the table has 6
-rfcs/accepted/process/0010-canonical-did-codec.md	1017: row has 7 cell(s), the table has 5
+rfcs/accepted/process/0010-canonical-did-codec.md	1059: row has 7 cell(s), the table has 5
 rfcs/accepted/process/0011-d-role-provisioning.md	265: row has 6 cell(s), the table has 3
 rfcs/accepted/process/0011-d-role-provisioning.md	1061: row has 9 cell(s), the table has 5
 rfcs/accepted/process/0011-d-role-provisioning.md	1671: row has 8 cell(s), the table has 5

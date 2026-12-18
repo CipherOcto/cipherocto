@@ -1,0 +1,633 @@
+id: 2026-12-18-second-chain-namespace-allocation
+kind: mechanism
+object:
+  RFC-0010 v1.8 allocates cipherocto-testnet as the second RFC-allocated chain
+  namespace with a pinned tag and the Rfc classification, and RFC-0985 v0.5.0 §C1.4.1
+  states that a chain's genesis, active params, pending amendments and retention_scope_policy
+  are keyed by ChainId and independent of every other chain.
+acceptance:
+  "A second RFC-allocated chain-namespace literal resolves to the Rfc variant
+  with its pinned 15-byte tag and canonical 17-byte encoding, while user literals
+  still resolve to User. Two configured chains hold independent genesis, active params,
+  pending amendments and retention_scope_policy: a configuration read for one chain
+  never returns the other's, a document write resolves only its own chain's params
+  so a scope mapped only on the sibling chain is refused ScopeNotMapped, an amendment
+  naming one chain cannot amend another, and a chain with no genesis refuses UnconfiguredChain
+  even when a sibling chain is configured. The live claims that RFC_CHAIN_NAMESPACES
+  holds one namespace and that only cipherocto-mainnet returns Rfc are corrected,
+  and the deferred mission is archived closed."
+acceptance_test:
+  Ran cargo fmt --all; cargo test -p octo-ident --lib chain; cargo
+  test -p octo-ident --test chain_namespace_tv (12 passed); cargo clippy -p octo-ident
+  --all-targets --all-features -- -D warnings; then prettier on the changed Markdown
+  and the document gates lint-version-history-order, lint-version-row-copies, lint-version-pins,
+  lint-version-record-consistency, lint-mission-paths, lint_frontmatter, lint-markdown-links,
+  lint-line-refs, lint-rfc-anchors, lint-doc-paths, lint-claim-sweeps, lint-markdown-tables,
+  lint_status_vh_sync, lint_no_vh_accepted, plus fix-protocol.py check, verify-quotes
+  and self-test.
+documents:
+  - rfcs/accepted/process/0010-canonical-did-codec.md
+  - rfcs/accepted/networking/0985-the-configuration-carrier.md
+  - rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md
+  - rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md
+  - missions/archived/completed/0985-a-second-chain-namespace.md
+cases:
+  - id: second-tag-allocation
+    trigger: a caller resolves the cipherocto-testnet literal through ChainId::namespace()
+    rule:
+      the literal resolves to Rfc with CIPHEROCTO_TESTNET_TAG, derived as BLAKE3-256(domain
+      || literal) truncated to 15 bytes, and canonical 17-byte encoding variant 0x01,
+      tag, length 18
+    scope: RFC-0010 §Second RFC-allocated namespace v1.8 and crates/octo-ident/src/chain.rs
+    symbols:
+      - symbol: CIPHEROCTO_TESTNET_TAG
+        kind: construction
+        resolves_to: bytes
+        resolution:
+          0x8a, 0x53, 0xa1, 0xe2, 0xa8, 0xba, 0xfe, 0xfd, 0x09, 0xd6, 0x5f,
+          0x08, 0xb6, 0x34, 0x2d
+        authority: crates/octo-ident/src/chain.rs
+        authority_quote: "pub const CIPHEROCTO_TESTNET_TAG: [u8; 15] = ["
+      - symbol: RFC_CHAIN_NAMESPACES
+        kind: construction
+        resolves_to: value
+        resolution: the table lists both CIPHEROCTO_MAINNET_TAG and CIPHEROCTO_TESTNET_TAG
+        authority: crates/octo-ident/src/chain.rs
+        authority_quote:
+          "pub const RFC_CHAIN_NAMESPACES: &[[u8; 15]] = &[CIPHEROCTO_MAINNET_TAG,
+          CIPHEROCTO_TESTNET_TAG];"
+      - symbol: allocation sentence
+        kind: predicate
+        resolves_to: decision
+        resolution:
+          RFC-0010 v1.8 allocates cipherocto-testnet as the second RFC-allocated
+          namespace
+        authority: rfcs/accepted/process/0010-canonical-did-codec.md
+        authority_quote:
+          v1.8 allocates `cipherocto-testnet` as the second RFC-allocated
+          namespace
+  - id: two-chains-independent
+    trigger: two chains are configured and one is amended or resolved at a boundary
+    rule:
+      genesis, active params, pending amendments and retention_scope_policy are
+      keyed by ChainId; a read or boundary for one chain leaves the other unchanged
+    scope: RFC-0985 §C1.4.1 and crates/octo-ident/src/chain_config.rs
+    symbols:
+      - symbol: per-chain isolation rule
+        kind: predicate
+        resolves_to: decision
+        resolution:
+          a chain's configuration belongs to exactly one ChainId and two configured
+          chains hold independent state
+        authority: rfcs/accepted/networking/0985-the-configuration-carrier.md
+        authority_quote: a chain's configuration is its own
+      - symbol: ChainConfigStore state map
+        kind: construction
+        resolves_to: value
+        resolution:
+          the store holds a map keyed by ChainId and each operation looks up
+          only that chain's state
+        authority: crates/octo-ident/src/chain_config.rs
+        authority_quote: The bound genesis for `chain`, if any.
+  - id: cross-chain-document-refusal
+    trigger:
+      a ScopeMapped document names a scope mapped only on a sibling configured
+      chain
+    rule:
+      the write resolves only its own chain's active params and refuses ScopeNotMapped
+      rather than consulting the sibling chain's mapping
+    scope: RFC-0985 §C1.4.1 and crates/octo-ident/src/registry.rs enforce_write
+    symbols:
+      - symbol: ScopeNotMapped refusal
+        kind: predicate
+        resolves_to: decision
+        resolution:
+          a scope present in another chain's map and absent from this chain's
+          is refused ScopeNotMapped
+        authority: rfcs/accepted/networking/0985-the-configuration-carrier.md
+        authority_quote:
+          mapping and absent from this chain's is refused `ScopeNotMapped`;
+          the other
+  - id: cross-chain-amendment-refusal
+    trigger: a params amendment names one chain with a proposal or proof bound to another
+    rule:
+      amend_params looks up only the named chain; a proposal naming another chain
+      is ChainMismatch and a proof over another chain's context is ProofRejected
+    scope: RFC-0985 §C1.4.1, §C2.2, §C2.5 and crates/octo-ident/src/chain_config.rs
+    symbols:
+      - symbol: cross-chain amendment sentence
+        kind: predicate
+        resolves_to: decision
+        resolution:
+          an amendment naming one chain cannot amend another; ChainMismatch
+          and ProofRejected refuse the foreign proposal or proof
+        authority: rfcs/accepted/networking/0985-the-configuration-carrier.md
+        authority_quote: An amendment names one chain and reaches only it.
+  - id: absent-genesis-refusal
+    trigger: a chain with no genesis is read or amended while a sibling chain is configured
+    rule:
+      the unconfigured chain refuses UnconfiguredChain and never falls back to the
+      sibling's configuration
+    scope: RFC-0985 §C1.4.1, §C11.1 and ChainConfigStore
+    symbols:
+      - symbol: UnconfiguredChain refusal
+        kind: predicate
+        resolves_to: decision
+        resolution:
+          a chain with no genesis record refuses UnconfiguredChain even when
+          another chain is configured
+        authority: rfcs/accepted/networking/0985-the-configuration-carrier.md
+        authority_quote: refuses with `UnconfiguredChain` even when another chain is configured
+  - id: user-literal-stays-user
+    trigger: a non-allocated literal such as partner-mainnet is classified
+    rule:
+      only tags in RFC_CHAIN_NAMESPACES classify Rfc; any other valid literal still
+      classifies User
+    scope: RFC-0010 §Test Vectors TV-12 and chain_namespace_tv.rs
+    symbols:
+      - symbol: TV-12 classification test
+        kind: predicate
+        resolves_to: decision
+        resolution:
+          both RFC literals classify Rfc with distinct tags while partner-mainnet
+          classifies User
+        authority: crates/octo-ident/tests/chain_namespace_tv.rs
+        authority_quote:
+          TV-12 both RFC literals classify Rfc with distinct tags while
+          a
+closure:
+  universe:
+    Every file whose content this fix changes in the working tree, the renamed
+    mission's old and new paths, the new fix record, and the four baseline files the
+    line shifts caused the gates to refresh.
+  derivation:
+    Listed every path in git status --short after git add -A, then confirmed
+    each is either a file the allocation or isolation rule edits, a baseline refreshed
+    after the RFC edits shifted the counted lines, the mission rename, or the record
+    itself.
+  result:
+    Fourteen swept members (four crates files, two tests, one source tree change
+    across three files, four RFCs, one archived mission, four baselines); the fix
+    record and the deleted old mission path are non-members.
+  members:
+    - crates/octo-ident/src/chain.rs
+    - crates/octo-ident/src/chain_config.rs
+    - crates/octo-ident/src/in_memory_did_registry.rs
+    - crates/octo-ident/src/lib.rs
+    - crates/octo-ident/tests/chain_namespace_tv.rs
+    - missions/archived/completed/0985-a-second-chain-namespace.md
+    - rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md
+    - rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md
+    - rfcs/accepted/networking/0985-the-configuration-carrier.md
+    - rfcs/accepted/process/0010-canonical-did-codec.md
+    - scripts/lint-line-refs-baseline.txt
+    - scripts/lint-markdown-links-baseline.txt
+    - scripts/lint-markdown-tables-baseline.txt
+    - scripts/lint-rfc-anchors-baseline.txt
+  count: 14
+  derivation_output:
+    - crates/octo-ident/src/chain.rs
+    - crates/octo-ident/src/chain_config.rs
+    - crates/octo-ident/src/in_memory_did_registry.rs
+    - crates/octo-ident/src/lib.rs
+    - crates/octo-ident/tests/chain_namespace_tv.rs
+    - docs/05-process/fix-records/2026-12-18-second-chain-namespace-allocation.yaml
+    - missions/archived/completed/0985-a-second-chain-namespace.md
+    - missions/deferred/0985-a-second-chain-namespace.md
+    - rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md
+    - rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md
+    - rfcs/accepted/networking/0985-the-configuration-carrier.md
+    - rfcs/accepted/process/0010-canonical-did-codec.md
+    - scripts/lint-line-refs-baseline.txt
+    - scripts/lint-markdown-links-baseline.txt
+    - scripts/lint-markdown-tables-baseline.txt
+    - scripts/lint-rfc-anchors-baseline.txt
+  non_members:
+    - location: docs/05-process/fix-records/2026-12-18-second-chain-namespace-allocation.yaml
+      reason: The fix record itself, created by this change and not a site the fix corrects.
+    - location: missions/deferred/0985-a-second-chain-namespace.md
+      reason:
+        The old path of the renamed mission; the content is the archived completed
+        member.
+  layers_note:
+    The change adds a constant and tests in Layer B (octo-ident) and amends
+    Layer A/B RFC documents (RFC-0010, RFC-0985, RFC-0984, RFC-0960). No dependency
+    edge or crate layer changes.
+claims:
+  - claim:
+      RFC-0010 v1.8 allocates cipherocto-testnet as the second RFC-allocated namespace
+      with its pinned tag and Rfc classification.
+    document: rfcs/accepted/process/0010-canonical-did-codec.md
+    authority: crates/octo-ident/src/chain.rs
+    document_quote:
+      v1.8 allocates `cipherocto-testnet` as the second RFC-allocated
+      namespace
+    authority_quote: 'pub const CIPHEROCTO_TESTNET: &str = "cipherocto-testnet";'
+    measurement:
+      Read the v1.8 subsection and constants block; ran the test that derives
+      BLAKE3-256(domain || literal)[..15] and asserts the pinned bytes.
+  - claim:
+      RFC-0985 §C1.4.1 states that a chain's configuration is keyed by ChainId
+      and independent of every other chain.
+    document: rfcs/accepted/networking/0985-the-configuration-carrier.md
+    authority: crates/octo-ident/src/chain_config.rs
+    document_quote: a chain's configuration is its own
+    authority_quote: The bound genesis for `chain`, if any.
+    measurement:
+      Read §C1.4.1 and the store's state map; ran the two-chain isolation
+      test and the intervening chain_config tests.
+  - claim:
+      The code carries both RFC tags and classifies both Rfc while partner-mainnet
+      remains User.
+    document: rfcs/accepted/process/0010-canonical-did-codec.md
+    authority: crates/octo-ident/tests/chain_namespace_tv.rs
+    document_quote: both literals classify `Rfc`
+    authority_quote: TV-12 both RFC literals classify Rfc with distinct tags while a
+    measurement:
+      "Ran cargo test -p octo-ident --test chain_namespace_tv: 12 passed,
+      including TV-11 and TV-12."
+  - claim:
+      A scope mapped only on the sibling chain is refused ScopeNotMapped on the
+      chain that names it.
+    document: rfcs/accepted/networking/0985-the-configuration-carrier.md
+    authority: crates/octo-ident/src/in_memory_did_registry.rs
+    document_quote:
+      mapping and absent from this chain's is refused `ScopeNotMapped`;
+      the other
+    authority_quote:
+      A scope mapped on testnet only is refused on mainnet even though
+      the
+    measurement:
+      Ran the per-chain scope-mapping test under cargo test -p octo-ident
+      --lib chain; read enforce_write's single active params read.
+  - claim:
+      The live one-namespace and mainnet-only claims in RFC-0984 and RFC-0960 are
+      corrected.
+    document: rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md
+    authority: rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md
+    document_quote:
+      no longer says `cipherocto-mainnet` is the only literal that returns
+      the `Rfc` variant
+    authority_quote:
+      chain-namespace tags and carries no configuration. What binds a
+      regime to a chain is
+    measurement:
+      Grepped the corpus for the one-entry and mainnet-only claim patterns;
+      read both edited sentences and confirmed the remaining occurrences are historical
+      Version History rows or the dated research report.
+falsification:
+  - case: second-tag-allocation
+    check: the pinned testnet tag matches the live BLAKE3 derivation
+    witness:
+      precomputed_testnet_tag_matches_live_compute computes BLAKE3 over the domain
+      and literal and compares with CIPHEROCTO_TESTNET_TAG; TV-11 asserts the canonical
+      17-byte layout
+    outcome:
+      Deleting the tag from RFC_CHAIN_NAMESPACES makes TV-11 and TV-12 fail because
+      the literal classifies User
+  - case: two-chains-independent
+    check:
+      amending mainnet leaves testnet's active params, pending list and high-water
+      epoch unchanged
+    witness:
+      two_rfc_chains_hold_independent_configuration binds both RFC namespaces
+      with different params and scope maps, then amends and resolves only mainnet
+    outcome:
+      Keying the store on a shared default chain or returning the first chain's
+      state would make the testnet active params or pending list change and fail the
+      equality assertions
+  - case: cross-chain-document-refusal
+    check: a scope mapped only on testnet is refused on mainnet
+    witness:
+      scope_mapped_mapping_is_per_chain_and_other_chain_mapping_is_not_read binds
+      both chains under ScopeMapped with disjoint scope maps and writes across them
+    outcome:
+      Reading a sibling chain's mapping would admit the write and the ScopeNotMapped
+      assertion would fail
+  - case: cross-chain-amendment-refusal
+    check: a proof made over mainnet's amendment context is refused against testnet
+    witness:
+      two_rfc_chains_hold_independent_configuration reuses the mainnet authorization
+      against testnet and asserts ProofRejected
+    outcome:
+      Removing chain_id from amendment_context would let the proof verify against
+      testnet and the refusal assertion would fail
+  - case: absent-genesis-refusal
+    check: an unconfigured chain refuses rather than reading a sibling chain
+    witness:
+      c11_unconfigured_chain_refuses_config_and_amendment and the per-chain scope
+      test configure only one or two named chains and read an unconfigured chain
+    outcome:
+      Falling back to another chain's state would admit the read and remove the
+      UnconfiguredChain refusal
+  - case: user-literal-stays-user
+    check: partner-mainnet still classifies User
+    witness: TV-12 asserts User for partner-mainnet while both RFC literals are Rfc
+    outcome:
+      Classifying every literal Rfc or matching on prefix would make partner-mainnet
+      Rfc and fail the assertion
+defect_class:
+  A chain-namespace allocation that only held one namespace, and a configuration
+  substrate whose chain-keyed independence was an implementation property with no
+  RFC rule or cross-chain test stating it.
+class_sweep:
+  - site: crates/octo-ident/src/chain.rs RFC-allocated namespace table
+    method: Read the constants and the full classification test set after the edit
+    finding:
+      RFC_CHAIN_NAMESPACES holds the two RFC tags and CIPHEROCTO_TESTNET is exported
+      with its pinned tag; both classification paths call from_literal
+    class: single-namespace allocation
+    disposition: not_an_instance
+    disposition_note:
+      The remaining one-namespace wording in the module top comment
+      is the historical v1.3-to-v1.4 note, not a live table claim.
+  - site:
+      rfcs/accepted/process/0010-canonical-did-codec.md RFC-allocated namespace
+      constants
+    method:
+      Read the constants snippet, the v1.8 subsection and the Test Vectors after
+      prettier
+    finding:
+      The snippet, prose and test vector list all carry both tags; the v1.4 Test
+      Vectors heading retains its historical label
+    class: single-namespace allocation
+    disposition: not_an_instance
+    disposition_note:
+      The v1.4 label is a retained historical section marker; the live
+      sentence states two entries and the list names 12 vectors.
+  - site:
+      rfcs/accepted/networking/0985-the-configuration-carrier.md Motivation and
+      Future Work
+    method:
+      Read the edited sentences and searched for one namespace, one chain and
+      second chain
+    finding:
+      The Motivation current-status sentence says the tags table carries no configuration;
+      Future Work records the allocation and §C1.4.1 records the isolation rule
+    class: single-namespace allocation
+    disposition: not_an_instance
+    disposition_note:
+      No live claim in RFC-0985 still says the table holds one namespace;
+      the remaining future-work item is the separate cross-chain migration slice.
+  - site:
+      docs/research/2026-12-11-genesis-configuration-and-governance-amendment-precedents.md
+      Surface A
+    method: Read the paragraph recording the measurement
+    finding:
+      The dated research report records that RFC_CHAIN_NAMESPACES was a one-entry
+      table when measured
+    class: single-namespace allocation
+    disposition: not_an_instance
+    disposition_note:
+      A dated research report is a snapshot of a measurement at its
+      date, not a live claim about the current substrate.
+surface_added:
+  - surface:
+      RFC_CHAIN_NAMESPACES second entry and CIPHEROCTO_TESTNET/CIPHEROCTO_TESTNET_TAG
+      constants
+    purpose:
+      Allocate the second RFC chain namespace with a pinned tag so a second chain
+      is a named namespace rather than an arbitrary User literal.
+    kind: must
+    party: an implementation classifying a ChainId literal
+    held_object:
+      RFC_CHAIN_NAMESPACES second entry and CIPHEROCTO_TESTNET/CIPHEROCTO_TESTNET_TAG
+      constants
+    bypass_attempted:
+      Tried to classify cipherocto-testnet as User by omitting the tag
+      from the table; TV-11 and the classification test fail, and the 15-byte tag is
+      pinned in the RFC's constants block.
+    party_holds:
+      the namespace table and the CIPHEROCTO_TESTNET_TAG constant the classifier
+      reads
+    party_holds_object: second namespace tag constants in octo-ident chain.rs
+  - surface: RFC-0985 §C1.4.1 per-chain isolation requirements
+    purpose:
+      State that each chain's configuration is keyed by ChainId so a second chain
+      cannot read, amend or admit under another chain's state.
+    kind: must
+    party: an implementation of ChainConfigStore and the document admission boundary
+    held_object: RFC-0985 §C1.4.1 per-chain isolation requirements
+    bypass_attempted:
+      Tried to read a sibling chain's scope mapping or reuse its high-water
+      epoch; the scope-mapped test refuses ScopeNotMapped and the two-chain test observes
+      the sibling unchanged.
+    party_holds:
+      the ChainId-keyed configuration state and the refusal variants the
+      boundary raises
+    party_holds_object: RFC-0985 per-chain isolation rule and Future Work
+sweep_method:
+  Read every changed path from git status, grepped the corpus for the
+  one-entry and mainnet-only claim patterns across rfcs, docs, missions and crates,
+  corrected the live claims in RFC-0984 and RFC-0960 while preserving historical Version
+  History rows and the dated research report, refreshed the four baselines whose line
+  numbers shifted, ran prettier, the document gates, cargo fmt, targeted cargo test,
+  and octo-ident clippy.
+objects_touched:
+  - second namespace tag constants in octo-ident chain.rs
+  - two-chain configuration isolation test
+  - per-chain scope-mapping refusal test
+  - octo-ident constant exports
+  - chain namespace test vectors
+  - archived second-namespace mission
+  - RFC-0010 second namespace allocation
+  - RFC-0985 per-chain isolation rule and Future Work
+  - RFC-0984 namespace-count sentence correction
+  - RFC-0960 namespace-claim correction
+  - shifted line-ref baseline
+  - shifted markdown-link baseline
+  - shifted markdown-table baseline
+  - shifted RFC anchor baseline
+sweep:
+  - site: crates/octo-ident/src/chain.rs
+    asserts:
+      CIPHEROCTO_TESTNET and CIPHEROCTO_TESTNET_TAG are pinned, RFC_CHAIN_NAMESPACES
+      has both entries, and live/testnet classification tests pass.
+    method:
+      Read the constants and added testnet Rfc and precomputed-tag tests; ran
+      cargo test -p octo-ident --lib chain.
+    object: second namespace tag constants in octo-ident chain.rs
+    rule_subject: second RFC-allocated namespace tag
+    qualifiers_present: "yes"
+    status: changed
+  - site: crates/octo-ident/src/chain_config.rs
+    asserts:
+      Two RFC chains hold independent genesis, active params, pending amendments
+      and scope maps, and a foreign proof is refused ProofRejected.
+    method:
+      Added two_rfc_chains_hold_independent_configuration and ran it under cargo
+      test -p octo-ident --lib chain.
+    object: two-chain configuration isolation test
+    rule_subject: per-chain configuration independence
+    qualifiers_present: "yes"
+    status: changed
+  - site: crates/octo-ident/src/in_memory_did_registry.rs
+    asserts:
+      A scope mapped only on the sibling chain is refused ScopeNotMapped on this
+      chain, and a shared scope is admitted on both.
+    method:
+      Added scope_mapped_mapping_is_per_chain_and_other_chain_mapping_is_not_read
+      and ran it under cargo test -p octo-ident --lib chain.
+    object: per-chain scope-mapping refusal test
+    rule_subject: per-chain scope mapping admission
+    qualifiers_present: "yes"
+    status: changed
+  - site: crates/octo-ident/src/lib.rs
+    asserts:
+      CIPHEROCTO_TESTNET and CIPHEROCTO_TESTNET_TAG are re-exported alongside
+      the mainnet constants.
+    method:
+      Added the two names to the chain re-export list and built the crate and
+      tests.
+    object: octo-ident constant exports
+    rule_subject: namespace constant exports
+    qualifiers_present: "yes"
+    status: changed
+  - site: crates/octo-ident/tests/chain_namespace_tv.rs
+    asserts:
+      TV-11 asserts the testnet Rfc classification, tag and canonical bytes;
+      TV-12 asserts both RFC literals are Rfc and partner-mainnet is User.
+    method:
+      Added TV-11 and TV-12 and ran cargo test -p octo-ident --test chain_namespace_tv
+      (12 passed).
+    object: chain namespace test vectors
+    rule_subject: namespace test vector coverage
+    qualifiers_present: "yes"
+    status: changed
+  - site: missions/archived/completed/0985-a-second-chain-namespace.md
+    asserts:
+      The mission is archived Closed with checked acceptance boxes and records
+      the RFC-0010 v1.8 allocation and RFC-0985 §C1.4.1 rule.
+    method:
+      git mv from missions/deferred, rewrote Status, blocker history, what was
+      implemented and boxes; ran lint-mission-paths and lint_frontmatter.
+    object: archived second-namespace mission
+    rule_subject: mission closure bookkeeping
+    qualifiers_present: "yes"
+    status: changed
+  - site: rfcs/accepted/process/0010-canonical-did-codec.md
+    asserts:
+      Version 1.8 allocates cipherocto-testnet with pinned tag bytes, states
+      the allocation fixes no genesis value, and extends Test Vectors to 12.
+    method:
+      Edited the constants block, added the v1.8 subsection, extended Test Vectors
+      and the Version History; ran prettier and the RFC gates.
+    object: RFC-0010 second namespace allocation
+    rule_subject: second namespace allocation
+    qualifiers_present: "yes"
+    status: changed
+  - site: rfcs/accepted/networking/0985-the-configuration-carrier.md
+    asserts:
+      Version 0.5.0 adds §C1.4.1 per-chain isolation, corrects the Motivation
+      count sentence and resolves the second-namespace Future Work item.
+    method:
+      Edited §C1.4.1, Motivation, Future Work and the Version History; ran prettier
+      and the RFC gates.
+    object: RFC-0985 per-chain isolation rule and Future Work
+    rule_subject: per-chain configuration isolation
+    qualifiers_present: "yes"
+    status: changed
+  - site: rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md
+    asserts:
+      Version 0.3.15 corrects the sentence claiming RFC_CHAIN_NAMESPACES holds
+      one namespace and adds a Version History row.
+    method:
+      Replaced the count claim and bumped version/status; ran prettier and the
+      RFC gates.
+    object: RFC-0984 namespace-count sentence correction
+    rule_subject: namespace table count claim
+    qualifiers_present: "yes"
+    status: changed
+  - site: rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md
+    asserts:
+      Version 3.6 corrects the two §2.1 claims that Rfc is returned only for
+      cipherocto-mainnet and names both RFC tags.
+    method:
+      Replaced both live sentences and added a Version History row; ran prettier
+      and the RFC gates.
+    object: RFC-0960 namespace-claim correction
+    rule_subject: Rfc classification claim
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/lint-line-refs-baseline.txt
+    asserts:
+      The line-ref baseline records the shifted unresolved citation sites with
+      no stale entries.
+    method:
+      Ran python3 scripts/lint-line-refs.py --write-baseline after the RFC edits
+      and inspected the diff for line shifts only.
+    object: shifted line-ref baseline
+    rule_subject: line-ref baseline refresh
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/lint-markdown-links-baseline.txt
+    asserts:
+      The markdown-link baseline records the shifted broken-link sites in RFC-0010
+      with no stale entries.
+    method:
+      Ran python3 scripts/lint-markdown-links.py --write-baseline and inspected
+      the diff for line shifts only.
+    object: shifted markdown-link baseline
+    rule_subject: markdown-link baseline refresh
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/lint-markdown-tables-baseline.txt
+    asserts:
+      The markdown-table baseline records the shifted pre-existing 1.6 row finding
+      with no new defect from the 1.8 row.
+    method:
+      Removed the double-pipe from the new VH row, reran prettier, and ran python3
+      scripts/lint-markdown-tables.py --write-baseline.
+    object: shifted markdown-table baseline
+    rule_subject: markdown-table baseline refresh
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/lint-rfc-anchors-baseline.txt
+    asserts:
+      The anchor baseline records the line-shifted pre-existing dangling references
+      with no stale entries.
+    method:
+      Ran python3 scripts/lint-rfc-anchors.py --write-baseline and reran the gate
+      to confirm no new dangling anchor.
+    object: shifted RFC anchor baseline
+    rule_subject: anchor baseline refresh
+    qualifiers_present: "yes"
+    status: changed
+conflicts_checked:
+  - rule: Published Version History rows are historical records and are not rewritten.
+    verdict: compatible
+    counterexample:
+      Attempted to rewrite the old v1.4 phrase 'only initial entry' inside
+      the historical rows; instead left those rows untouched and added v1.8 and the
+      newer rows stating the two entries.
+  - rule:
+      A relative Markdown link must resolve; a broken link already in the baseline
+      stays until fixed.
+    verdict: compatible
+    counterexample:
+      Attempted to leave the shifted RFC-0010 broken links unbaselined;
+      the markdown-links gate reported them as new because the baseline is line-keyed,
+      so the baseline was refreshed with the same two targets at their new lines.
+  - rule:
+      A Markdown table row's pipe count must match its header; a pipe inside an
+      inline code span still splits the row.
+    verdict: compatible
+    counterexample:
+      Attempted to write the BLAKE3 preimage with a double pipe inside
+      the 1.8 Version History cell; prettier re-split the row and the markdown-tables
+      gate reported 7 cells, so the preimage was described in words.
+out_of_scope:
+  - site: cross-chain params migration
+    reason:
+      RFC-0985 Future Work's separate item about migrating a chain's params to
+      another chain is a different mechanism handled as its own slice; this fix allocates
+      a second namespace and states per-chain isolation only.
+divergence:
+  answer: "no"
+  evidence:
+    The tag derivation is a pure BLAKE3 over the pinned domain and literal
+    truncated to 15 bytes, both classifications consult the same table, and the per-chain
+    operations read one ChainId-keyed state. Two implementations holding the same
+    genesis records, params, proposals and epochs therefore derive the same tag, classify
+    both RFC literals Rfc, and refuse the same cross-chain scope, proposal and proof
+    inputs.

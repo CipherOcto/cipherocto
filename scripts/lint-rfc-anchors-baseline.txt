@@ -14,7 +14,7 @@
 20.3.2	rfcs/accepted/economics/0960-grand-design-vaults-capabilities-reservations.md:1744
 20.3.2	rfcs/accepted/economics/0960-grand-design-vaults-capabilities-reservations.md:918
 20.3.2	rfcs/accepted/economics/0960-grand-design-vaults-capabilities-reservations.md:965
-20.3.2	rfcs/accepted/process/0010-canonical-did-codec.md:1017
+20.3.2	rfcs/accepted/process/0010-canonical-did-codec.md:1059
 20.6.1	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1627
 20.6.1	missions/archived/completed/0957-c1-verify-time-amendment.md:218
 20.6.1	missions/archived/completed/0957-g-verify-time-invariant.md:14
@@ -117,7 +117,7 @@ adversary a6	missions/claimed/0871a-wallet-node.md:43
 adversary a6	missions/claimed/0871d-capability-issuer-node.md:40
 adversary a6	missions/claimed/0871e-paid-query-caveat.md:66
 adversary a7	missions/archived/completed/0871e-phase5c-1-cross-instance-drain.md:65
-adversary analysis's decision 2	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:1419
+adversary analysis's decision 2	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:1420
 agent subcommands	missions/archived/completed/0011-c-agent-attach-subcommand.md:101
 agent subcommands	missions/archived/completed/0011-c-agent-create-subcommand.md:76
 agent subcommands	missions/archived/completed/0011-c-agent-destroy-subcommand.md:97
@@ -218,7 +218,7 @@ b7 verification requirements	missions/archived/0105-dqa-integration-tests.md:13
 background requests	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1196
 base url alias	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1179
 bigint to i128	missions/archived/0110-bigint-conversions-serialization.md:220
-binding domain	rfcs/accepted/process/0010-canonical-did-codec.md:854
+binding domain	rfcs/accepted/process/0010-canonical-did-codec.md:896
 bootstrap client lifecycle	missions/claimed/0850p-a-whatsapp-auth-onboarding.md:284
 bootstrap envelope types	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:224
 bootstrap envelope types	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2290
@@ -459,8 +459,8 @@ error envelope	missions/open/the-anchor-linter-checks-that-a-section-exists-some
 error envelope (canonical	rfcs/accepted/process/0016-audit-receipt-api.md:176
 error handling's	missions/open/0858b-layered-onion-cryptographic-remediation.md:1156
 error handling's	missions/open/0858b-layered-onion-cryptographic-remediation.md:2207
-error handling's	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:1419
-error handling's	rfcs/accepted/networking/0985-the-configuration-carrier.md:2316
+error handling's	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:1420
+error handling's	rfcs/accepted/networking/0985-the-configuration-carrier.md:2348
 event identity	missions/deferred/rfc-citations-in-rust-source-name-sections-that-do-not-exist.md:188
 event identity	rfcs/accepted/economics/0910-pricing-table-registry.md:145
 event sourcing	missions/deferred/rfc-citations-in-rust-source-name-sections-that-do-not-exist.md:264
@@ -481,7 +481,7 @@ execution class mapping	docs/research/2026-08-21-vault-monetary-representation-r
 execution class mapping	rfcs/accepted/economics/0105-v34-private-asset-namespace.md:86
 execution class mapping	rfcs/accepted/economics/0959-v27-burn-event-wire-form.md:173
 execution class mapping	rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md:66
-execution class mapping	rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md:91
+execution class mapping	rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md:92
 execution class mapping	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:106
 execution class mapping	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:165
 execution class mapping	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:331
@@ -591,7 +591,7 @@ implementation reference	rfcs/accepted/process/0009-identity-management.md:719
 implementation reference"	docs/07-developers/zk-capability-circuit-guide.md:284
 implementation reference'	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:232
 implicit assumptions audit's	missions/claimed/0975f-rfc-amendments.md:111
-implicit assumptions audit's	rfcs/accepted/networking/0985-the-configuration-carrier.md:2316
+implicit assumptions audit's	rfcs/accepted/networking/0985-the-configuration-carrier.md:2348
 implicit assumptions for extension-surface	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:34
 implicit assumptions ia-6	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:75
 implicit assumptions ia-7 (distinct	docs/research/pricing-axes-research.md:118
@@ -788,7 +788,7 @@ part 1 binary serialization	docs/research/2026-08-21-vault-monetary-representati
 part 2 json serialization	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1617
 part 3	missions/claimed/0009-e-signable-domain-separation.md:497
 part 3	missions/claimed/0009-e-signable-domain-separation.md:668
-part 3	rfcs/accepted/networking/0985-the-configuration-carrier.md:834
+part 3	rfcs/accepted/networking/0985-the-configuration-carrier.md:860
 part 3	rfcs/accepted/process/0009-identity-evolution-v12.md:1089
 part 3	rfcs/accepted/process/0009-identity-evolution-v12.md:1826
 part 3	rfcs/accepted/process/0009-identity-evolution-v12.md:1839
@@ -831,7 +831,7 @@ post-v1 follow-up	missions/archived/completed/0958-c-real-cairo-crypto-followup.
 post-v1 follow-up	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:140
 post-v1 follow-up	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:26
 primary key	rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md:55
-primary key	rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md:90
+primary key	rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md:91
 principle 12	missions/open/0958-a-verifier-revocation.md:277
 principle 12	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1107
 principle 12	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:280
@@ -988,10 +988,10 @@ seed health check	missions/archived/0011-h-drift-0851p-a-seed-health-check.md:9
 seed health check	missions/archived/0011-h-network-status.md:9
 seed health check (next	missions/archived/0011-h-drift-0851p-a-seed-health-check.md:49
 seed health check (next 2ba4273b	missions/archived/0011-h-drift-0851p-a-seed-health-check.md:50
-selection as the enum rfc-0985	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:1425
+selection as the enum rfc-0985	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:1426
 selection is a rule with no	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:1145
 selection is a rule with no	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:56
-selection is corrected	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:1429
+selection is corrected	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:1430
 sender state snapshot ordinals	docs/research/2026-09-02-0855p-e-vh-fix-log.md:36
 service tier	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1195
 session resumption	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md:828

@@ -1557,6 +1557,100 @@ mod tests {
         // An empty vector under the same policy is admitted.
         write_doc(&r, 1, sample_doc(1)).expect("empty high-water admitted");
     }
+
+    #[test]
+    fn scope_mapped_mapping_is_per_chain_and_other_chain_mapping_is_not_read() {
+        let mainnet = crate::ChainId::new(crate::CIPHEROCTO_MAINNET).unwrap();
+        let testnet = crate::ChainId::new(crate::CIPHEROCTO_TESTNET).unwrap();
+        let shared_scope = scope(1);
+        let mainnet_only = scope(2);
+        let testnet_only = scope(3);
+
+        let mut mainnet_map = BTreeMap::new();
+        mainnet_map.insert(shared_scope, EpochRetentionPolicyId::DOCUMENT_HIGH_WATER);
+        mainnet_map.insert(mainnet_only, EpochRetentionPolicyId::DOCUMENT_HIGH_WATER);
+        let mut testnet_map = BTreeMap::new();
+        testnet_map.insert(shared_scope, EpochRetentionPolicyId::DOCUMENT_HIGH_WATER);
+        testnet_map.insert(testnet_only, EpochRetentionPolicyId::DOCUMENT_HIGH_WATER);
+
+        let config = Arc::new(ChainConfigStore::new());
+        let snapshot = EpochRetentionPolicySnapshot::of(&EpochRetentionPolicyRegistry::new());
+        config
+            .bind_genesis(
+                crate::test_helpers::test_chain_genesis(
+                    mainnet.clone(),
+                    params_with(
+                        BindingRegime::ScopeMapped,
+                        EpochRetentionPolicyId::METHOD_SET_ONLY,
+                        mainnet_map,
+                    ),
+                ),
+                &snapshot,
+            )
+            .expect("mainnet genesis binds");
+        config
+            .bind_genesis(
+                crate::test_helpers::test_chain_genesis(
+                    testnet.clone(),
+                    params_with(
+                        BindingRegime::ScopeMapped,
+                        EpochRetentionPolicyId::METHOD_SET_ONLY,
+                        testnet_map,
+                    ),
+                ),
+                &snapshot,
+            )
+            .expect("testnet genesis binds");
+
+        let r = InMemoryDidRegistry::default().with_chain_config(config);
+
+        // A scope mapped on testnet only is refused on mainnet even though the
+        // sibling chain is configured and maps it.
+        let err = write_doc_in_chain(
+            &r,
+            &mainnet,
+            11,
+            selection_doc(11, Some(RetentionSelection::Scope(testnet_only))),
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            DidRegistryError::RetentionSelection(RetentionSelectionError::ScopeNotMapped {
+                scope: testnet_only
+            })
+        );
+
+        // And symmetrically for a scope mapped on mainnet only.
+        let err = write_doc_in_chain(
+            &r,
+            &testnet,
+            12,
+            selection_doc(12, Some(RetentionSelection::Scope(mainnet_only))),
+        )
+        .unwrap_err();
+        assert_eq!(
+            err,
+            DidRegistryError::RetentionSelection(RetentionSelectionError::ScopeNotMapped {
+                scope: mainnet_only
+            })
+        );
+
+        // A scope mapped on both chains is admitted on both independently.
+        write_doc_in_chain(
+            &r,
+            &mainnet,
+            13,
+            selection_doc(13, Some(RetentionSelection::Scope(shared_scope))),
+        )
+        .expect("shared scope on mainnet");
+        write_doc_in_chain(
+            &r,
+            &testnet,
+            14,
+            selection_doc(14, Some(RetentionSelection::Scope(shared_scope))),
+        )
+        .expect("shared scope on testnet");
+    }
 }
 
 #[cfg(test)]

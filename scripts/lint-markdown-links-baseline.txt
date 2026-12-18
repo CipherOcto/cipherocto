@@ -49,7 +49,6 @@ docs/07-developers/zk-capability-circuit-guide.md	17: #ac-traceability	fragment 
 docs/ARCHITECTURE.md	430: ../use-cases/hybrid-ai-blockchain-runtime.md	target does not exist
 docs/ARCHITECTURE.md	431: ../use-cases/verifiable-ai-agents-defi.md	target does not exist
 docs/ARCHITECTURE.md	432: ../use-cases/node-operations.md	target does not exist
-docs/BLUEPRINT.md	284: ../rfcs/planned/0008-deterministic-ai-execution-boundary.md	target does not exist
 docs/ROLES.md	126: 01-foundation/litepaper.md#for-organizations	fragment names no heading in the linked document
 docs/audits/2026-08-22-phase-5-r4-vh-heading-variant-actionable-cite.md	69: ../...	target does not exist
 docs/audits/stoolap-fork-stability-2026-08-16.md	401: ../../memory/cipherocto-design-principles.md	target does not exist
@@ -219,8 +218,8 @@ rfcs/accepted/numeric/0114-deterministic-activation-functions.md	635: ../accepte
 rfcs/accepted/process/0002-agent-manifest.md	26: ../docs/use-cases/agent-marketplace.md	target does not exist
 rfcs/accepted/process/0002-agent-manifest.md	285: ../missions/open/	target does not exist
 rfcs/accepted/process/0009-identity-management.md	728: ../../docs/use-cases/canonical-octoid-identifier.md	target does not exist
-rfcs/accepted/process/0010-canonical-did-codec.md	1028: ../../docs/use-cases/canonical-octoid-identifier.md	target does not exist
-rfcs/accepted/process/0010-canonical-did-codec.md	1029: ../../docs/use-cases/reputation-persistence.md	target does not exist
+rfcs/accepted/process/0010-canonical-did-codec.md	1071: ../../docs/use-cases/canonical-octoid-identifier.md	target does not exist
+rfcs/accepted/process/0010-canonical-did-codec.md	1072: ../../docs/use-cases/reputation-persistence.md	target does not exist
 rfcs/accepted/process/0011-e-vault-operations.md	1458: ../../docs/use-cases/hybrid-ai-blockchain-runtime.md	target does not exist
 rfcs/accepted/proof-systems/0630-proof-of-inference-consensus.md	732: ../../docs/use-cases/hybrid-ai-blockchain-runtime.md	target does not exist
 rfcs/accepted/proof-systems/0630-proof-of-inference-consensus.md	733: ../../docs/use-cases/verifiable-ai-agents-defi.md	target does not exist

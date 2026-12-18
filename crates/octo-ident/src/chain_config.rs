@@ -1091,4 +1091,76 @@ mod tests {
             Err(ChainConfigError::ProofRejected)
         );
     }
+
+    #[test]
+    fn two_rfc_chains_hold_independent_configuration() {
+        install();
+        let store = ChainConfigStore::new();
+        let snap = snapshot();
+        let mainnet = chain(crate::CIPHEROCTO_MAINNET);
+        let testnet = chain(crate::CIPHEROCTO_TESTNET);
+
+        let scope_m = octo_scope::ScopeId::new(octo_scope::ScopeKind::IDENTITY, [0x11; 32]);
+        let scope_t = octo_scope::ScopeId::new(octo_scope::ScopeKind::IDENTITY, [0x22; 32]);
+
+        let mut mainnet_params = params();
+        mainnet_params.blocks_per_epoch = 10;
+        mainnet_params.amendment_delay_epochs = 3;
+        mainnet_params
+            .retention_scope_policy
+            .insert(scope_m, EpochRetentionPolicyId::DOCUMENT_HIGH_WATER);
+
+        let mut testnet_params = params();
+        testnet_params.blocks_per_epoch = 20;
+        testnet_params.amendment_delay_epochs = 5;
+        testnet_params
+            .retention_scope_policy
+            .insert(scope_t, EpochRetentionPolicyId::DOCUMENT_HIGH_WATER);
+
+        let mut g_mainnet = genesis(crate::CIPHEROCTO_MAINNET);
+        g_mainnet.params = mainnet_params.clone();
+        let mut g_testnet = genesis(crate::CIPHEROCTO_TESTNET);
+        g_testnet.params = testnet_params.clone();
+        store.bind_genesis(g_mainnet, &snap).unwrap();
+        store.bind_genesis(g_testnet, &snap).unwrap();
+
+        assert_eq!(store.config(&mainnet).unwrap().active, mainnet_params);
+        assert_eq!(store.config(&testnet).unwrap().active, testnet_params);
+        assert_eq!(store.genesis(&mainnet).unwrap().params, mainnet_params);
+        assert_eq!(store.genesis(&testnet).unwrap().params, testnet_params);
+        assert!(mainnet_params.retention_scope_policy.contains_key(&scope_m));
+        assert!(!testnet_params.retention_scope_policy.contains_key(&scope_m));
+
+        // Amend mainnet; testnet keeps its own active params and empty pending.
+        let pid = [0x51; 32];
+        let p = payload(1);
+        let mut replacement = mainnet_params.clone();
+        replacement.blocks_per_epoch = 11;
+        let auth = authorization_for(AUTHORITY_SEED, &mainnet, &pid, &replacement);
+        let source = RecordSource {
+            record: Some(approved_record(&mainnet, pid, &p)),
+        };
+        let req = amendment(&mainnet, &pid, &p, replacement.clone(), 13, &auth, &snap);
+        store.amend_params(&source, &req).unwrap();
+
+        assert_eq!(store.config(&mainnet).unwrap().active, mainnet_params);
+        assert_eq!(store.config(&mainnet).unwrap().pending.len(), 1);
+        assert_eq!(store.config(&testnet).unwrap().active, testnet_params);
+        assert!(store.config(&testnet).unwrap().pending.is_empty());
+
+        // A proof bound to mainnet's context cannot amend testnet.
+        let req = amendment(&testnet, &pid, &p, params(), 13, &auth, &snap);
+        assert_eq!(
+            store.amend_params(&source, &req),
+            Err(ChainConfigError::ProofRejected)
+        );
+
+        // Resolving the mainnet boundary applies only mainnet's pending entry;
+        // testnet's high-water epoch does not move.
+        let resolved = store.resolve_active(&mainnet, 13).unwrap();
+        assert_eq!(resolved.active, replacement);
+        assert_eq!(store.config(&testnet).unwrap().active, testnet_params);
+        assert_eq!(store.highest_resolved_epoch(&testnet), Some(1));
+        assert_eq!(store.highest_resolved_epoch(&mainnet), Some(13));
+    }
 }

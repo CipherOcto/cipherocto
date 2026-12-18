@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (2026-07-27, v1.7 amendment 2026-12-15)
+Accepted (2026-07-27, v1.8 amendment 2026-12-18)
 
 > **Promotion note:** Promoted from Draft to Accepted on 2026-07-27 after single-round review. Round-1 fixes: (H1) `wire_to_raw` was self-referential — clarified the version_discriminator is RE-DERIVED from the wire hash via the binding-domain, not stored; (H2) `RawDid` made a structured type with explicit `hash` + `version_discriminator` fields rather than `#[repr(C)] [u8; 52]`; (M1) `parse` step 3 tightened to reject bare `:name` literals during the deprecation window; (L1) added `mint(pubkey)` algorithm so the canonical path from a fresh pubkey to a raw DID is documented.
 
@@ -581,12 +581,13 @@ impl ChainNamespace {
 #### RFC-allocated namespace constants
 
 The tag table is RFC-allocated per `docs/architecture/design-principles.md`
-§Extension over enumeration. The reserved `cipherocto-mainnet`
-namespace ships as the only initial entry; subsequent deployments
-allocate new entries via RFC amendment.
+§Extension over enumeration. v1.4 shipped `cipherocto-mainnet` as the only
+initial entry. v1.8 allocates a second entry, `cipherocto-testnet`, on the same
+binding domain and the same 15-byte truncation; subsequent deployments allocate
+new entries via RFC amendment.
 
 ```rust
-/// RFC-0010 v1.6 §RFC-allocated namespaces.
+/// RFC-0010 v1.8 §RFC-allocated namespaces.
 ///
 /// Production CipherOcto deployments MUST use a tag from this
 /// table; user-extension chains fall in the `User` variant and
@@ -594,21 +595,58 @@ allocate new entries via RFC amendment.
 pub const RFC_CHAIN_NAMESPACES: &[[u8; 15]] = &[
     /// Canonical CipherOcto mainnet deployment.
     CIPHEROCTO_MAINNET_TAG,
+    /// RFC-allocated test-network namespace (v1.8).
+    CIPHEROCTO_TESTNET_TAG,
 ];
 
 /// Literal handle for the canonical mainnet namespace.
 pub const CIPHEROCTO_MAINNET: &str = "cipherocto-mainnet";
 
+/// Literal handle for the RFC-allocated test-network namespace (v1.8).
+pub const CIPHEROCTO_TESTNET: &str = "cipherocto-testnet";
+
 /// BLAKE3-256 (15-byte truncation) of
 /// `b"cipherocto/chain-namespace/v1" || b"cipherocto-mainnet"`.
 pub const CIPHEROCTO_MAINNET_TAG: [u8; 15] = [
-    /* precomputed at RFC acceptance; see §Test Vectors */
+    0xeb, 0x30, 0x71, 0xb5, 0xe1, 0x13, 0x33, 0x0c, 0x87, 0x63, 0x09, 0x54, 0xe3, 0xcc, 0x08,
+];
+
+/// BLAKE3-256 (15-byte truncation) of
+/// `b"cipherocto/chain-namespace/v1" || b"cipherocto-testnet"`.
+pub const CIPHEROCTO_TESTNET_TAG: [u8; 15] = [
+    0x8a, 0x53, 0xa1, 0xe2, 0xa8, 0xba, 0xfe, 0xfd, 0x09, 0xd6, 0x5f, 0x08, 0xb6, 0x34, 0x2d,
 ];
 ```
 
-#### Test Vectors (v1.4)
+#### Second RFC-allocated namespace (v1.8, additive on v1.4)
 
-10 canonical namespaces are encoded in
+v1.8 allocates `cipherocto-testnet` as the second RFC-allocated namespace. Its
+tag is `BLAKE3-256(b"cipherocto/chain-namespace/v1" || b"cipherocto-testnet")`
+truncated to the first 15 bytes, the pinned value
+`CIPHEROCTO_TESTNET_TAG` above, and its canonical 17-byte encoding is variant
+`0x01` (Rfc), that tag, length `18`. Both RFC literals classify as `Rfc`; any
+other valid literal still classifies as `User`, and the length byte remains the
+disambiguator of TV-8.
+
+**The allocation fixes the namespace, not a configuration.** It allocates a
+literal and its tag only. It fixes no genesis epoch, no `ChainParams` value and
+no `AmendmentAuthority::authority_did`: no identity has been generated for a
+deployment, and a genesis record is bound by its chain's genesis author through
+RFC-0985's `ChainGenesis`. What the allocation does fix is **how the second
+chain is configured**: each RFC-allocated namespace binds its own `ChainGenesis`
+through RFC-0985's `ChainConfigStore`, keyed by its `ChainId`. Per RFC-0985
+§C1.4 genesis is one-shot per chain, and per RFC-0985 §C1.4.1 a chain's genesis,
+active params, pending amendments and `retention_scope_policy` mapping are
+independent of every other chain's: a configuration read for one chain never
+returns another's, a document write resolves only the chain's own active params
+(so a scope mapped only on the other chain is refused
+`RetentionSelectionError::ScopeNotMapped`), an amendment naming one chain cannot
+amend the other, and a proof made for one chain's amendment context is refused
+as `ChainConfigError::ProofRejected`.
+
+#### Test Vectors (v1.4, extended in v1.8)
+
+12 canonical namespaces are encoded in
 `crates/octo-ident/tests/chain_namespace_tv.rs`:
 
 1. `cipherocto-mainnet` → Rfc variant, canonical bytes match precomputed tag.
@@ -623,6 +661,10 @@ pub const CIPHEROCTO_MAINNET_TAG: [u8; 15] = [
    variant (tag + length combined disambiguate).
 9. Reserved-variant byte `0x00` rejected at `from_canonical_bytes`.
 10. `CIPHEROCTO_MAINNET` namespace → `rfc_variant_canonical_bytes_match`.
+11. `cipherocto-testnet` → Rfc variant, canonical bytes match the pinned
+    `CIPHEROCTO_TESTNET_TAG` and length `18`.
+12. Both RFC-allocated literals classify `Rfc` with distinct tags, while
+    `partner-mainnet` still classifies `User`.
 
 #### Out of scope for v1.4 (deferred)
 
@@ -1016,6 +1058,7 @@ Why the dual storage/wire split? Reputation storage already shipped migrations v
 | 1.5     | 2026-08-11 | Accepted (amendment) | Added §Rich DidDocument Extension: `DidDocument` extends from v1.3 `(public_key, revoked)` to 7-field struct (`chain_depth`, `chain_parent`, `verification_method`, `authentication`, `assertion_method`). New `VerificationMethod` enum (`Ed25519{public_key: [u8; 32]}` / `Bls12381{public_key: [u8; 48]}`) uses 128-bit UUID-discriminator + variant-payload shape per `cipherocto-design-principles` §Extension over enumeration (future PQC variants land via amendment). New `DidDocument::v1_minimal(public_key, revoked)` backward-compatible constructor preserves v1.3 call sites. New `DidDocument::authenticates(key_id)` method enables W3C DID Core 1.0 authentication-reference gating (capability issuer downstream). Cross-RFC consistency guard: v1.5 `DidDocument` byte-exact with the spec shape referenced from RFC-0862 §Specification §Substrate types §DidDocument; no live-writer on the rich fields yet — concrete wire consumers land with F8 migration. Did NOT update the RFC-0862 inline comment "v1.4 amendment" → out-of-band, follow-on if the comment drift surfaces in review. Unblocks mission `0010-f8-rich-did-documents` (BLOCKED on this RFC); F8 migration itself is a follow-on (Stoolap schema adding 5 columns). Cross-instance coordination (F7) + `ResolverBackend` typed view (F6) + multi-chain routing (F2 routing) remain OUT of scope here. |
 | 1.6     | 2026-08-19 | Accepted (amendment) | Added §32-byte Addendum: `ChainId::as_bytes()` returns `[u8; 32]` via `BLAKE3("cipherocto/chain/v1/"                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |     | chain_string)`. Domain-separator convention matches `AssetId::as_bytes` (`"cipherocto/asset/v1/"`) and `vault_id` (`"cipherocto/vault/v1/"`) per Layer A frozen substrate pattern (§20.3.2). Storage column type `BLOB(32)`(per RFC-0960 v3.0 + RFC-0900 v2.0 + 0900-d1) carries this 32-byte form. Coexists with v1.4`ChainNamespace::canonical_bytes()`17-byte form (legacy WAL/audit log wire form) — both serve distinct purposes (storage PK vs WAL/audit log). Implementation mission`0010-c-32-byte-addendum`; 3 byte-exact TV in `crates/octo-ident/tests/tv_0010_chain_id_32byte.rs`(TV-1 determinism, TV-2 BLAKE3 known-vector`eb200e7d...411eeab`, TV-3 17-byte + 32-byte coexistence). Storage substrate unchanged (already uses `[u8; 32]`); only the canonical derivation method is newly specified. Cross-instance coordination (F7) + `ResolverBackend` typed view (F6) + multi-chain routing (F2 routing) remain OUT of scope here. |
 | 1.7     | 2026-12-15 | Accepted (amendment) | **RFC-0137's amendment set is applied.** The sibling note in §Status no longer states the canonical payload nor defers the wire-form definition to RFC-0009; the Requires row in §Dependencies names RFC-0009 as the identity-management sibling. The §Appendix A binding-domain paragraph cites §Algorithms `mint` for the 32-byte value rather than writing the derivation again. In-place amendment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| 1.8     | 2026-12-18 | Accepted (amendment) | **The second RFC-allocated chain namespace is allocated.** `cipherocto-testnet` joins `RFC_CHAIN_NAMESPACES` with pinned tag bytes (BLAKE3-256 over the binding domain and the literal, truncated to 15 bytes), alongside the v1.4 `cipherocto-mainnet` entry; both literals classify `Rfc` and the length byte stays the disambiguator. The allocation fixes a literal and its tag only — no genesis epoch, `ChainParams` value or authority DID — and fixes how the second chain is configured: its own `ChainGenesis` bound through RFC-0985's `ChainConfigStore` and keyed by its `ChainId`, with genesis, active params, pending amendments and `retention_scope_policy` independent of every other chain (RFC-0985 §C1.4.1). §Test Vectors extends from 10 to 12 vectors.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 ## Related RFCs
 

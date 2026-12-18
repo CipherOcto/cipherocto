@@ -49,7 +49,8 @@ pub use chain::{
     ChainParams, MissionBounds, MissionConfigError, MissionDescriptorFields, MissionParams,
     NamespaceVariant, ParamsDecodeError, ParamsValidationContext, ParamsViolation, PayloadKind,
     PendingAmendment, ProposalPayload, CHAIN_PARAMS_AMENDMENT_DOMAIN, CIPHEROCTO_MAINNET,
-    CIPHEROCTO_MAINNET_TAG, MAX_NAMESPACE_LEN, RFC_CHAIN_NAMESPACES,
+    CIPHEROCTO_MAINNET_TAG, CIPHEROCTO_TESTNET, CIPHEROCTO_TESTNET_TAG, MAX_NAMESPACE_LEN,
+    RFC_CHAIN_NAMESPACES,
 };
 pub use chain_config::{
     AmendmentAuthorization, ChainConfigStore, GenesisBindError, ParamsAmendment, ProposalRecord,

@@ -71,15 +71,28 @@ pub const CIPHEROCTO_MAINNET_TAG: [u8; 15] = [
     0xeb, 0x30, 0x71, 0xb5, 0xe1, 0x13, 0x33, 0x0c, 0x87, 0x63, 0x09, 0x54, 0xe3, 0xcc, 0x08,
 ];
 
+/// Precomputed BLAKE3-256(CHAIN_NAMESPACE_BINDING_DOMAIN ||
+/// "cipherocto-testnet"), truncated to 15 bytes.
+///
+/// Used by the RFC-allocated `CIPHEROCTO_TESTNET` namespace tag
+/// (RFC-0010 §Second RFC-allocated namespace).
+pub const CIPHEROCTO_TESTNET_TAG: [u8; 15] = [
+    0x8a, 0x53, 0xa1, 0xe2, 0xa8, 0xba, 0xfe, 0xfd, 0x09, 0xd6, 0x5f, 0x08, 0xb6, 0x34, 0x2d,
+];
+
 /// All RFC-allocated chain-namespace tags (RFC-0010).
 ///
 /// Production CipherOcto deployments MUST use a tag from this table;
 /// user-extension chains fall in the `User` variant and require
 /// operator attestation per RFC-0862 §Governance.
-pub const RFC_CHAIN_NAMESPACES: &[[u8; 15]] = &[CIPHEROCTO_MAINNET_TAG];
+pub const RFC_CHAIN_NAMESPACES: &[[u8; 15]] = &[CIPHEROCTO_MAINNET_TAG, CIPHEROCTO_TESTNET_TAG];
 
 /// Literal handle for the canonical mainnet namespace.
 pub const CIPHEROCTO_MAINNET: &str = "cipherocto-mainnet";
+
+/// Literal handle for the RFC-allocated test-network namespace
+/// (RFC-0010 §Second RFC-allocated namespace).
+pub const CIPHEROCTO_TESTNET: &str = "cipherocto-testnet";
 
 /// Typed chain-namespace discriminator (RFC-0010).
 ///
@@ -1280,6 +1293,16 @@ mod tests {
     }
 
     #[test]
+    fn testnet_namespace_resolves_to_rfc_variant() {
+        let c = ChainId::new(CIPHEROCTO_TESTNET).unwrap();
+        let ns = c.namespace().unwrap();
+        assert_eq!(ns.variant(), NamespaceVariant::Rfc);
+        assert_eq!(ns.tag(), &CIPHEROCTO_TESTNET_TAG);
+        assert_eq!(ns.length(), CIPHEROCTO_TESTNET.len() as u8);
+        assert_ne!(ns.tag(), &CIPHEROCTO_MAINNET_TAG);
+    }
+
+    #[test]
     fn partner_namespace_resolves_to_user_variant() {
         let c = ChainId::new("partner-mainnet").unwrap();
         let ns = c.namespace().unwrap();
@@ -1333,6 +1356,15 @@ mod tests {
         assert_eq!(
             live, CIPHEROCTO_MAINNET_TAG,
             "CIPHEROCTO_MAINNET_TAG out of sync with live BLAKE3 derivation"
+        );
+    }
+
+    #[test]
+    fn precomputed_testnet_tag_matches_live_compute() {
+        let live = compute_namespace_tag(CIPHEROCTO_TESTNET);
+        assert_eq!(
+            live, CIPHEROCTO_TESTNET_TAG,
+            "CIPHEROCTO_TESTNET_TAG out of sync with live BLAKE3 derivation"
         );
     }
 

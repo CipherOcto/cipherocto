@@ -1,4 +1,4 @@
-//! 10 canonical chain-namespace test vectors (RFC-0010
+//! 12 canonical chain-namespace test vectors (RFC-0010
 //! §ChainId Namespace Extension §Test Vectors).
 //!
 //! Per RFC-0010 §Compatibility: BLAKE3 derivation is RFC-0008
@@ -7,12 +7,12 @@
 //! distinctness.
 //!
 //! Cross-impl conformance measured against reference impl in
-//! `crates/octo-ident/src/chain.rs`. See `CIPHEROCTO_MAINNET_TAG` for
-//! the precomputed mainnet tag.
+//! `crates/octo-ident/src/chain.rs`. See `CIPHEROCTO_MAINNET_TAG` and
+//! `CIPHEROCTO_TESTNET_TAG` for the precomputed tags.
 
 use octo_ident::{
     ChainId, ChainNamespace, ChainNamespaceError, NamespaceVariant, CIPHEROCTO_MAINNET,
-    CIPHEROCTO_MAINNET_TAG, MAX_NAMESPACE_LEN,
+    CIPHEROCTO_MAINNET_TAG, CIPHEROCTO_TESTNET, CIPHEROCTO_TESTNET_TAG, MAX_NAMESPACE_LEN,
 };
 
 /// TV-1 cipherocto_mainnet_resolves_to_rfc_variant — canonical
@@ -155,4 +155,50 @@ fn tv10_mainnet_canonical_bytes_match_precomputed() {
         bytes, expected,
         "CIPHEROCTO_MAINNET canonical bytes must match the precomputed layout"
     );
+}
+
+/// TV-11 testnet_resolves_to_rfc_variant — the v1.8 RFC-allocated
+/// literal resolves to the `Rfc` variant with the pinned tag and
+/// canonical 17-byte layout.
+#[test]
+fn tv11_testnet_resolves_to_rfc_variant() {
+    let ns = ChainId::new(CIPHEROCTO_TESTNET)
+        .expect("testnet literal is valid")
+        .namespace()
+        .expect("namespace resolves");
+    assert_eq!(ns.variant(), NamespaceVariant::Rfc);
+    assert_eq!(ns.tag(), &CIPHEROCTO_TESTNET_TAG);
+    assert_eq!(ns.length(), CIPHEROCTO_TESTNET.len() as u8);
+
+    let expected: [u8; 17] = {
+        let mut e = [0u8; 17];
+        e[0] = NamespaceVariant::Rfc as u8;
+        e[1..16].copy_from_slice(&CIPHEROCTO_TESTNET_TAG);
+        e[16] = CIPHEROCTO_TESTNET.len() as u8;
+        e
+    };
+    assert_eq!(ns.canonical_bytes(), expected);
+}
+
+/// TV-12 both RFC literals classify Rfc with distinct tags while a
+/// user literal still classifies User.
+#[test]
+fn tv12_both_rfc_literals_classify_rfc_and_user_stays_user() {
+    let mainnet = ChainId::new(CIPHEROCTO_MAINNET)
+        .unwrap()
+        .namespace()
+        .unwrap();
+    let testnet = ChainId::new(CIPHEROCTO_TESTNET)
+        .unwrap()
+        .namespace()
+        .unwrap();
+    let user = ChainId::new("partner-mainnet")
+        .unwrap()
+        .namespace()
+        .unwrap();
+
+    assert_eq!(mainnet.variant(), NamespaceVariant::Rfc);
+    assert_eq!(testnet.variant(), NamespaceVariant::Rfc);
+    assert_eq!(user.variant(), NamespaceVariant::User);
+    assert_ne!(mainnet.tag(), testnet.tag());
 }

@@ -446,8 +446,6 @@ missions/claimed/0970-forwarding-hop-auth-envelope.md:144	crates/octo-wallet/src
 missions/claimed/M6-b-error-path-newtypes.md:115	crates/octo-types
 missions/claimed/octo-storage-split.md:181	rfcs/draft/octo-storage-split.md
 missions/claimed/stoolap-fork-stability-audit.md:116	rfcs/draft/stoolap-fork-stability.md
-missions/deferred/0870g-l3-cross-process-tcp-e2e.md:31	crates/quota-router-node/
-missions/deferred/0870g-l3-cross-process-tcp-e2e.md:52	crates/quota-router-node/
 missions/deferred/0969-a1-revocation-authorization.md:50	missions/claimed/0871d
 missions/deferred/0969-a1-revocation-authorization.md:51	missions/claimed/0871e
 missions/deferred/rfc-0909-downgraded-its-own-cross-router-requirement-and-left-the-must-in-the-invariant.md:151	rfcs/draft/economics/0903-B1-schema-amendments.md

@@ -6,7 +6,14 @@ This mission was originally scoped as the TCP transport adapter supporting the L
 
 ## Status
 
-Deferred (2026-06-30) — depends on Mission 0870g being unblocked; see that mission for the open design questions.
+**Closed 2026-12-18.** `crates/octo-adapter-tcp` implements `TcpAdapter` with a
+deployment-configured node-id-to-endpoint binding, `PlatformAdapterBridge`
+surfaces the addressed send through the transport, and `quota-router-cli serve`
+builds the adapter and supplies it to the node. RFC-0982 v0.9 records the
+addressed-carrier contract, and the cross-process tests in
+`crates/quota-router-integration-tests/tests/layer3_cross_process_tcp.rs`
+exercise the adapter through `quota-router serve`. TLS remains a deployment
+concern outside the adapter contract.
 
 ## RFCs
 

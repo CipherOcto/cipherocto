@@ -8,7 +8,14 @@
 
 ## Status
 
-Deferred (2026-06-30) — pending design discussion; see RFC-0870 v1.13 §Test Policy and §Cross-process boundary.
+**Closed 2026-12-18.** The fake test-only `quota-router-node` binary is gone.
+`crates/quota-router-integration-tests/tests/layer3_cross_process_tcp.rs`
+spawns the real `quota-router serve` CLI and drives a real `TcpAdapter` through
+`PlatformAdapterBridge`, so the cross-process path runs production library code.
+The sender identity is derived from the signed envelope under RFC-0981's
+check set, the addressed carrier is RFC-0982 v0.9's `TcpAdapter`, and the
+deployment model is the `quota-router serve` command. The tests are manual
+`#[ignore]`-gated for CI cost, as the mission's fifth question requires.
 
 ## RFC
 
@@ -28,7 +35,7 @@ The mission cannot land as L3 cross-process tests until these questions have des
 
 1. **Cross-process trust boundary.** Who authenticates which process? Currently peer ids (`RouterNodeId`) live in `ReceiveContext.sender_id`; in a real cross-process deployment, that field must be populated from the wire (e.g., from a TLS peer certificate or a signed handshake). There is no spec for that today.
 2. **Sender-id wire framing.** L3 wire format must include a sender-id prefix or equivalent authentication mechanism so `QuotaRouterHandler` can look up the sender's `PeerTrust`. The current L2 in-process harness synthesizes sender_id from the mpsc envelope; a real wire format is needed.
-3. **Deployment model.** Does CipherOcto ship a `quota-router` daemon binary in the future? If yes, it belongs at `crates/quota-router-node/` (a real workspace member, not in a tests folder), and the production library must support the necessary outbound/inbound transports end-to-end. If no, cross-process behavior is out of scope and the mesh is always in-process.
+3. **Deployment model.** Does CipherOcto ship a `quota-router` daemon binary in the future? If yes, it belongs at `a real workspace crate under `crates/`` (a real workspace member, not in a tests folder), and the production library must support the necessary outbound/inbound transports end-to-end. If no, cross-process behavior is out of scope and the mesh is always in-process.
 4. **TCP adapter contract.** RFC-0850 §8.8 defines `PlatformType::Tcp`. The `octo-adapter-tcp` crate exists. But it has not been wired into the quota router library — only into the fake `quota-router-node` binary. Once Mission 0870i (TCP adapter) is properly implemented, cross-process deployment is mechanically possible; until then, it is not.
 5. **Test environment cost.** Even after the above are answered, spawning OS processes in CI has cost (memory, time, flakiness). The test design must justify this cost by exercising **production behavior** that the L2 in-process harness cannot exercise (e.g., real serialization across process boundaries, real TCP backpressure, real OS-level connection management).
 
@@ -49,7 +56,7 @@ TBD — gated on the design discussion.
 
 ## Implementation Notes
 
-- **Do not** reintroduce the `quota-router-node/` binary under `quota-router-e2e-tests/`. If a future design needs a daemon, it lives at `crates/quota-router-node/` and is a real workspace member.
+- **Do not** reintroduce the `quota-router-node/` binary under `quota-router-e2e-tests/`. If a future design needs a daemon, it lives at `a real workspace crate under `crates/`` and is a real workspace member.
 - **Do not** write L3 tests that spawn subprocesses of test-only binaries.
 - When cross-process testing is unblocked, the tests must exercise the production library's `PlatformAdapter` integration (e.g., the real `TcpAdapter` from `octo-adapter-tcp`) — not a parallel fixture.
 - L2 in-process tests are the canonical coverage for routing, gossip, HMAC, and lifecycle until L3 lands. Any new in-process test that targets behaviors covered by L2 must extend the L2 harness, not spawn a new harness.

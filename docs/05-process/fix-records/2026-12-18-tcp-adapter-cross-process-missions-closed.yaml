@@ -1,0 +1,25 @@
+id: 2026-12-18-tcp-adapter-cross-process-missions-closed
+kind: editorial
+object: Close the deferred 0870i TCP adapter mission and 0870g L3 cross-process mission as fulfilled by the landed TcpAdapter, the quota-router serve CLI path and the layer3 cross-process tests.
+acceptance: Both missions are archived with a Status naming the code and test paths that fulfil them, and the document gates accept the moved paths.
+documents:
+- missions/archived/completed/0870i-tcp-adapter-for-quota-router.md
+- missions/archived/completed/0870g-l3-cross-process-tcp-e2e.md
+sweep_method: Read both deferred missions, grepped the workspace for TcpAdapter and layer3 cross-process test usage, confirmed the CLI serve path builds the adapter, edited both Status sections and git mv them to archived/completed.
+objects_touched:
+- 0870i mission
+- 0870g mission
+sweep:
+- site: missions/archived/completed/0870i-tcp-adapter-for-quota-router.md
+  asserts: TcpAdapter exists, PlatformAdapterBridge exposes the addressed send, quota-router-cli serve builds it, and the layer3 tests exercise it.
+  method: Rewrote Status and git mv from missions/deferred; ran lint-mission-paths and lint_frontmatter.
+  object: 0870i mission
+  status: changed
+- site: missions/archived/completed/0870g-l3-cross-process-tcp-e2e.md
+  asserts: The layer3 cross-process tests spawn the real quota-router serve CLI and drive TcpAdapter through PlatformAdapterBridge, with no test-only binary.
+  method: Rewrote Status and git mv from missions/deferred; ran lint-mission-paths and lint_frontmatter.
+  object: 0870g mission
+  status: changed
+divergence:
+  answer: 'no'
+  evidence: The change archives two missions and records the existing code and test paths; no mechanism, encoding or refusal condition changed, so two readers reach the same conclusion from the cited paths and the tests.

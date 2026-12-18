@@ -34,9 +34,9 @@ RFC-0985 (Networking): The Configuration Carrier
 
 ## Precedence and dependencies
 
-- **Requires RFC-0985** (Accepted 2026-12-16, v0.3.5) §C7.1.1 and §C7.5.
-- **Requires RFC-0984** (Accepted 2026-12-16, v0.3.12) for the retention ledger
-  this anchor commits to and for `RetentionGap`.
+- **Requires RFC-0985** §C7.1.1 and §C7.5.
+- **Requires RFC-0984** for the retention ledger this anchor commits to and for
+  `RetentionGap`.
 - Depends on `missions/claimed/0985-the-configuration-carrier.md` for the
   retention record chain and the anchor surface, and on
   `missions/open/0985-retention-ledger-storage.md` for a persistent ledger to

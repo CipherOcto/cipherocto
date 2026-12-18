@@ -28,8 +28,7 @@ RFC-0985 (Networking): The Configuration Carrier — §C4.1, §C4.1.3 and
 
 ## Precedence and dependencies
 
-- **Requires RFC-0985** (Accepted 2026-12-16, v0.3.5) §C4.1 and its §Test
-  Vectors.
+- **Requires RFC-0985** §C4.1 and its §Test Vectors.
 - **Requires RFC-0126** for the DCS field and integer encodings the vector
   names.
 - Depends on `missions/claimed/0985-the-configuration-carrier.md` for

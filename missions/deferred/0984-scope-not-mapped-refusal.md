@@ -37,9 +37,9 @@ for the refusal requirement.
 
 ## Precedence and dependencies
 
-- **Requires RFC-0984** (Accepted 2026-12-16, v0.3.12) to be amended.
-- **Requires RFC-0985** (Accepted 2026-12-16, v0.3.5) §C10.4, which requires a
-  write naming an absent scope to be refused rather than defaulted.
+- **Requires RFC-0984** to be amended.
+- **Requires RFC-0985** §C10.4, which requires a write naming an absent scope to
+  be refused rather than defaulted.
 - Depends on `missions/claimed/0984-the-epoch-retention-policy-seam.md` for
   `RetentionSelectionError` and the write boundary that raises the refusal.
 

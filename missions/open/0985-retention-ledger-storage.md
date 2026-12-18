@@ -31,10 +31,10 @@ RFC-0984 (Networking): The Epoch Retention Policy Seam — §R2 and §Determinis
 
 ## Precedence and dependencies
 
-- **Requires RFC-0985** (Accepted 2026-12-16, v0.3.5) §C7 for the record, the
-  link, the inclusion proof and the root-key authorized write (§C7.4).
-- **Requires RFC-0984** (Accepted 2026-12-16, v0.3.12) §R2 and §Determinism for
-  `retained_epochs` as agreed state.
+- **Requires RFC-0985** §C7 for the record, the link, the inclusion proof and
+  the root-key authorized write (§C7.4).
+- **Requires RFC-0984** §R2 and §Determinism for `retained_epochs` as agreed
+  state.
 - **Requires RFC-0983** for the authorized write path a ledger record is written
   through.
 - Depends on `missions/claimed/0985-the-configuration-carrier.md` for the record

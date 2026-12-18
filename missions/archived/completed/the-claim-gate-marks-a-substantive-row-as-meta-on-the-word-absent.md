@@ -1,6 +1,6 @@
 ---
 name: the-claim-gate-marks-a-substantive-row-as-meta-on-the-word-absent
-description: "scripts/lint-rfc-0979-claims.py's META_SIGNATURES carries a bare \\babsent\\b pattern, so any findings row whose prose contains the word 'absent' is graded meta and excluded from the severity counts — including a genuine HIGH Substantive row. The same over-broad shape appears in \\bblueprint\\b, \\btemplate\\b and \\bchecklist\\b. Found while grading round 1 of the RFC-0983/0984/0985/0979 review, where C-8's wording 'are absent from RFC-0858 §4.1's table' silently demoted a HIGH row out of the counted set."
+description: "CLOSED — fixed in scripts/lint-rfc-0979-claims.py. Every META_SIGNATURES and SWEEP_SIGNATURES entry now matches a phrase that states the claim (for example 'missing required section', 'sections are absent', 'BLUEPRINT requires', 'author field'), not a bare word such as absent, blueprint, template, checklist, conformance, promotion, prose, wording, author or formatting. A Substantive row using those words ordinarily is counted. A named-file reach test in scripts/test-lint-rfc-0979-claims-reach.py plants both a Substantive HIGH row containing 'absent' and a genuine meta HIGH row claiming a missing required section, proving the classification is counted in one direction and still reachable in the other. Original finding: scripts/lint-rfc-0979-claims.py's META_SIGNATURES carried a bare \\babsent\\b pattern, so any findings row whose prose contained the word 'absent' was graded meta and excluded from the severity counts — including a genuine HIGH Substantive row. The same over-broad shape appeared in \\bblueprint\\b, \\btemplate\\b and \\bchecklist\\b. Found while grading round 1 of the RFC-0983/0984/0985/0979 review, where C-8's wording 'are absent from RFC-0858 §4.1's table' silently demoted a HIGH row out of the counted set."
 metadata:
   node_type: mission
   type: implementation
@@ -11,6 +11,14 @@ metadata:
 ---
 
 # Mission `the-claim-gate-marks-a-substantive-row-as-meta-on-the-word-absent` v1.0
+
+## Status
+
+**Closed 2026-12-18.** Fixed by re-deriving the META and SWEEP signatures as
+phrases that state the claim rather than bare vocabulary, and by reading the
+severity only from a findings table's `Severity` column. The reach test
+`scripts/test-lint-rfc-0979-claims-reach.py` proves a Substantive HIGH row
+containing `absent` is counted and a genuine meta HIGH row is still excluded.
 
 ## The defect
 
@@ -74,12 +82,12 @@ the decision this mission owns.
 
 ## Acceptance criteria
 
-- [ ] A HIGH Substantive row containing the word `absent` is counted, not excluded.
-- [ ] A HIGH row that genuinely claims a missing required section is still excluded
+- [x] A HIGH Substantive row containing the word `absent` is counted, not excluded.
+- [x] A HIGH row that genuinely claims a missing required section is still excluded
       and still fails.
-- [ ] A named-file reach test proves the meta classifier still fires on a real meta
+- [x] A named-file reach test proves the meta classifier still fires on a real meta
       row, so a `0` cannot mean the classifier stopped matching.
-- [ ] The four signatures are re-derived from the claims they are meant to catch
+- [x] The four signatures are re-derived from the claims they are meant to catch
       rather than from vocabulary.
 
 ## Notes

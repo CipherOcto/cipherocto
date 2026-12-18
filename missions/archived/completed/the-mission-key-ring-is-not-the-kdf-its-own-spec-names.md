@@ -1,6 +1,6 @@
 ---
 name: the-mission-key-ring-is-not-the-kdf-its-own-spec-names
-description: "octo-sync's MissionKeyRing derives its two keys with a hand-rolled two-stage BLAKE3 chain rather than the RFC-0853 §1.1 HKDF-BLAKE3 primitive its doc comment, RFC-0862 and its own archived mission 0862d all name. Measured: for mission_root_key = 0x42×32 and mission_id = 0x11×32 the ring's transport_key is 76b5a1ff…937d, while the normative derivation gives e44831c5…2fd0. The extract step is an unkeyed BLAKE3 hash over salt ‖ mission_id — no keyed mode, and the salt and ikm roles are swapped — and the expand step feeds the mission root key where the info string belongs. transport_key authenticates sync summaries and is installed as the adapter's entry-integrity key, so a peer implementing the RFC derives a different key and cannot verify anything this node serves. The fix is structural: octo-sync is a leaf workspace that cannot depend on octo-network, and no crate exists that octo-ident, octo-sync and octo-network can all depend on to host the primitive."
+description: "CLOSED — the fix landed and nothing remains open. The RFC-0853 §1.1 primitive now lives in crates/cipherocto-hkdf-blake3, a Layer A crate below octo-ident, octo-sync and octo-network; octo_network::ocrypt::hkdf_blake3 delegates to it, MissionKeyRing::derive calls it, and pinned vectors reproduce with an independent implementation. RFC-0979's R5 was amended to name the primitive's Layer A home and the derivation's home separately. The §Correction section records the verification. Original finding: octo-sync's MissionKeyRing derived its two keys with a hand-rolled two-stage BLAKE3 chain rather than the RFC-0853 §1.1 HKDF-BLAKE3 primitive its doc comment, RFC-0862 and its own archived mission 0862d all named; for mission_root_key = 0x42×32 and mission_id = 0x11×32 the ring's transport_key was 76b5a1ff…937d while the normative derivation gave e44831c5…2fd0. The fix was structural: octo-sync is a leaf workspace that cannot depend on octo-network, and no crate existed that octo-ident, octo-sync and octo-network could all depend on to host the primitive."
 metadata:
   node_type: mission
   type: implementation
@@ -15,6 +15,11 @@ metadata:
 # Mission `the-mission-key-ring-is-not-the-kdf-its-own-spec-names` v1.0
 
 ## Status
+
+**Closed 2026-12-18.** The fix landed and RFC-0979's R5 amendment landed with
+it; §Correction is the current account and records that nothing in this mission
+remains open. The historical paragraphs below are retained as the record of
+what was open when the mission was filed.
 
 > **Read §Correction before this section.** The paragraph below was true when
 > it was written and its one open item has since landed; §Correction records

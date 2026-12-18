@@ -1,0 +1,357 @@
+# Fix record. Fill every field; `scripts/fix-protocol.py check` refuses
+# completion while any is empty or any divergence answer is yes/unknown.
+# This checks the model of the fix, never the wording of a document.
+id: 2026-12-18-claim-gate-severity-floor-precision
+kind: mechanism
+object: >
+  The RFC-0979 claim gate's severity floor and its sweep/meta classifier, where
+  matching a bare severity word in any table row and matching bare vocabulary
+  words in a findings row over-matched: counts and summary tables were graded as
+  findings and genuine Substantive rows were demoted out of the counted set.
+acceptance: >
+  The severity floor grades only body rows of a markdown table whose header
+  names a Severity column, reading the severity from that column's cell.
+  Header rows, counts tables, lens-verdict tables and deduplication tables are
+  not findings; an unanchored HIGH row in a genuine findings table still fails
+  and is named by file. Every META and SWEEP signature matches a phrase that
+  states the claim rather than a bare word, so a Substantive HIGH row using
+  absent, author, wording, prose, formatted, whitespace, spellings, template or
+  promotion is counted, while a HIGH row claiming a missing required section or
+  an author field still fails. The reach test measures 0 CRITICAL and 10 HIGH
+  over the round-1 and round-2 review artifacts, not 18, and reports the
+  measurement as null when the gitignored artifacts are absent. The three
+  claim-gate missions and the stale mission-key-ring record are archived with
+  their outcomes recorded.
+acceptance_test: >
+  Ran python3 scripts/test-lint-rfc-0979-claims-reach.py (ok), python3
+  scripts/lint-rfc-0979-claims.py (clean, 19 checks, 42 graded rows, 0 CRITICAL
+  and 10 HIGH counted), python3 scripts/lint-claim-sweeps.py, python3
+  scripts/lint-mission-paths.py, python3 scripts/lint_frontmatter.py, python3
+  scripts/lint-line-refs.py, python3 scripts/lint-markdown-links.py, python3
+  scripts/lint-version-history-order.py, python3
+  scripts/lint-version-row-copies.py, python3 scripts/lint-version-pins.py,
+  python3 scripts/lint-version-record-consistency.py, python3
+  scripts/lint-markdown-tables.py, python3 scripts/lint-doc-paths.py, bash
+  scripts/lint_status_vh_sync.sh, bash scripts/lint_no_vh_accepted.sh, bash
+  scripts/mutation-verify-doc-guards.sh, prettier --check on the changed
+  markdown missions, then fix-protocol.py check, verify-quotes and self-test.
+documents:
+  - scripts/lint-rfc-0979-claims.py
+  - scripts/test-lint-rfc-0979-claims-reach.py
+  - scripts/run-local-checks.sh
+  - scripts/lint-rfc-anchors-baseline.txt
+  - missions/archived/completed/a-counts-table-headed-with-a-bare-severity-word-fails-the-severity-floor.md
+  - missions/archived/completed/the-claim-gate-marks-a-substantive-row-as-meta-on-the-word-absent.md
+  - missions/archived/completed/the-severity-floor-reads-a-summary-table-body-row-as-a-graded-finding.md
+  - missions/archived/completed/the-mission-key-ring-is-not-the-kdf-its-own-spec-names.md
+cases:
+  - id: findings-table-only
+    trigger: the severity floor runs over review artifacts or scratch markdown fixtures
+    rule: only body rows of a markdown table whose header names a Severity column are graded, and the severity is the bare word in that column's cell; header rows and counts, lens-verdict and deduplication tables are not findings
+    scope: scripts/lint-rfc-0979-claims.py findings_rows and severity_floor, and scripts/test-lint-rfc-0979-claims-reach.py cases 1 to 3
+    symbols:
+      - symbol: findings table recognizer
+        kind: construction
+        resolves_to: source
+        resolution: findings_rows identifies a table by a header cell whose lowercase equals severity and yields only its body rows
+        authority: scripts/lint-rfc-0979-claims.py
+        authority_quote: |
+          Only body rows of a table whose header carries a cell named exactly `Severity` are findings
+      - symbol: severity cell
+        kind: construction
+        resolves_to: value
+        resolution: a row's severity is SEVERITY_WORD matched against the cell in the Severity column
+        authority: scripts/lint-rfc-0979-claims.py
+        authority_quote: |
+          A findings row is a BODY row of a table whose header names a `Severity`
+      - symbol: table-scope predicate
+        kind: predicate
+        resolves_to: decision
+        resolution: a counts table header and a deduplication body row are not graded while an unanchored HIGH row in a findings table is reported by file
+        authority: scripts/test-lint-rfc-0979-claims-reach.py
+        authority_quote: |
+          Named-file reach test for the RFC-0979 claim gate's severity floor.
+  - id: signatures-state-claims
+    trigger: classify runs over a graded findings row
+    rule: META and SWEEP signatures match phrases that state the conformance or housekeeping claim, not bare vocabulary; ordinary words in a Substantive row do not demote it, and a genuine meta or sweep HIGH row still fails
+    scope: scripts/lint-rfc-0979-claims.py META_SIGNATURES, SWEEP_SIGNATURES and classify, and scripts/test-lint-rfc-0979-claims-reach.py cases 4 to 6
+    symbols:
+      - symbol: meta signature phrase
+        kind: construction
+        resolves_to: source
+        resolution: each META_SIGNATURES pattern carries the conformance claim (missing required section, sections are absent, BLUEPRINT requires)
+        authority: scripts/lint-rfc-0979-claims.py
+        authority_quote: |
+          The patterns name the conformance claim itself ("missing required section",
+      - symbol: sweep signature phrase
+        kind: construction
+        resolves_to: source
+        resolution: each SWEEP_SIGNATURES pattern carries the housekeeping claim (author field, wording change, table padding)
+        authority: scripts/lint-rfc-0979-claims.py
+        authority_quote: |
+          Each entry matches a phrase that STATES the sweep claim, not a vocabulary
+      - symbol: classification predicate
+        kind: predicate
+        resolves_to: decision
+        resolution: a HIGH Substantive row using absent, author, wording, prose, formatted, whitespace, spellings, template or promotion is counted, while a meta row claiming a missing required section and a sweep row naming an author field still fail
+        authority: scripts/test-lint-rfc-0979-claims-reach.py
+        authority_quote: |
+          Every row is anchored so only the classifier decides.
+  - id: round-artifact-measurement
+    trigger: the reach test runs with the gitignored round-1 and round-2 review artifacts present locally
+    rule: the severity floor over the two named artifacts counts 0 CRITICAL and 10 HIGH, not 18, and reports the count as null when the artifacts are absent
+    scope: scripts/test-lint-rfc-0979-claims-reach.py case 7
+    symbols:
+      - symbol: artifact measurement
+        kind: predicate
+        resolves_to: decision
+        resolution: the reach test asserts the counts over R1 and R2 are 0 CRITICAL and 10 HIGH
+        authority: scripts/test-lint-rfc-0979-claims-reach.py
+        authority_quote: |
+          10 HIGH over the two artifacts, not 18. Absent locally (gitignored),
+      - symbol: absent-artifact report
+        kind: predicate
+        resolves_to: decision
+        resolution: when either artifact is missing, the test prints the null note rather than asserting a count
+        authority: scripts/test-lint-rfc-0979-claims-reach.py
+        authority_quote: |
+          the round-2 HIGH count is null, not asserted
+      - symbol: review artifact paths
+        kind: construction
+        resolves_to: source
+        resolution: R1 and R2 name the two docs/reviews review artifacts by absolute path under ROOT
+        authority: scripts/test-lint-rfc-0979-claims-reach.py
+        authority_quote: |
+          R1 = ROOT / "docs/reviews/2026-12-11-new-drafts-adversarial-review-r1.md"
+  - id: mission-closures
+    trigger: the four closed mission records are read after the fix
+    rule: the three claim-gate missions are archived with acceptance boxes marked and a Status recording the fix, and the mission-key-ring mission is archived with a CLOSED description because its correction records nothing remaining open
+    scope: the four missions moved from missions/open to missions/archived/completed
+    symbols:
+      - symbol: claim-gate mission closure
+        kind: predicate
+        resolves_to: decision
+        resolution: each of the three claim-gate mission records has a Closed Status and every acceptance checkbox marked
+        authority: missions/archived/completed/the-severity-floor-reads-a-summary-table-body-row-as-a-graded-finding.md
+        authority_quote: |
+          Fixed by parsing markdown tables in `scripts/lint-rfc-0979-claims.py`: only body rows of a table whose header names a `Severity` column are graded
+      - symbol: key-ring mission closure
+        kind: predicate
+        resolves_to: decision
+        resolution: the mission-key-ring record's description begins CLOSED and its Status records that nothing in the mission remains open
+        authority: missions/archived/completed/the-mission-key-ring-is-not-the-kdf-its-own-spec-names.md
+        authority_quote: |
+          The fix landed and RFC-0979's R5 amendment landed with it
+closure:
+  universe: >
+    Every code and mission location the working tree changes for this fix,
+    plus the one new fix record the change creates.
+  derivation: >
+    Listed the working tree's changed, renamed and untracked paths with git
+    status --short and git diff --name-status, then read each path to confirm
+    it belonged to the fix or was the record itself.
+  result: >
+    The gate, its new reach test, the local-check wiring, the anchor baseline
+    refresh and the four mission records are members; the new fix record is a
+    non-member.
+  members:
+    - scripts/lint-rfc-0979-claims.py
+    - scripts/test-lint-rfc-0979-claims-reach.py
+    - scripts/run-local-checks.sh
+    - scripts/lint-rfc-anchors-baseline.txt
+    - missions/archived/completed/a-counts-table-headed-with-a-bare-severity-word-fails-the-severity-floor.md
+    - missions/archived/completed/the-claim-gate-marks-a-substantive-row-as-meta-on-the-word-absent.md
+    - missions/archived/completed/the-severity-floor-reads-a-summary-table-body-row-as-a-graded-finding.md
+    - missions/archived/completed/the-mission-key-ring-is-not-the-kdf-its-own-spec-names.md
+  count: 8
+  derivation_output:
+    - scripts/lint-rfc-0979-claims.py
+    - scripts/test-lint-rfc-0979-claims-reach.py
+    - scripts/run-local-checks.sh
+    - scripts/lint-rfc-anchors-baseline.txt
+    - missions/archived/completed/a-counts-table-headed-with-a-bare-severity-word-fails-the-severity-floor.md
+    - missions/archived/completed/the-claim-gate-marks-a-substantive-row-as-meta-on-the-word-absent.md
+    - missions/archived/completed/the-severity-floor-reads-a-summary-table-body-row-as-a-graded-finding.md
+    - missions/archived/completed/the-mission-key-ring-is-not-the-kdf-its-own-spec-names.md
+    - docs/05-process/fix-records/2026-12-18-claim-gate-severity-floor-precision.yaml
+  non_members:
+    - location: docs/05-process/fix-records/2026-12-18-claim-gate-severity-floor-precision.yaml
+      reason: The fix record itself, created by this change and not a site the fix corrects.
+  layers_note: >
+    The change is a script guard and mission bookkeeping; it touches no Rust
+    layer or wire surface.
+claims:
+  - claim: The claim gate grades a row only in a table whose header names a Severity column.
+    document: scripts/lint-rfc-0979-claims.py
+    authority: scripts/test-lint-rfc-0979-claims-reach.py
+    authority_quote: "A counts table headed with bare severity words is not findings."
+    document_quote: "A findings row is a body row of a markdown table whose header names a"
+    measurement: Read findings_rows and severity_floor, then ran the reach test, whose counts-only and summary cases assert no findings rows are graded.
+  - claim: The reach test reports a named unanchored HIGH row in a findings table.
+    document: scripts/test-lint-rfc-0979-claims-reach.py
+    authority: scripts/lint-rfc-0979-claims.py
+    authority_quote: "an unanchored findings row is still graded and still fails."
+    document_quote: "FAIL: unanchored HIGH row was not reported by name:"
+    measurement: Ran python3 scripts/test-lint-rfc-0979-claims-reach.py and observed the X-2 row reported with names no symbol and no section.
+  - claim: Ordinary vocabulary in a Substantive row is counted as HIGH rather than demoted.
+    document: scripts/test-lint-rfc-0979-claims-reach.py
+    authority: scripts/lint-rfc-0979-claims.py
+    document_quote: "FAIL: ordinary vocabulary demoted a Substantive row:"
+    authority_quote: "Sweep and meta signatures match the phrase that STATES the claim, not a"
+    measurement: Ran the reach test's vocabulary fixture and read 0 CRITICAL and 5 HIGH counted with no failures.
+  - claim: The severity floor still reports a genuine meta HIGH row and a genuine sweep HIGH row.
+    document: scripts/test-lint-rfc-0979-claims-reach.py
+    authority: scripts/lint-rfc-0979-claims.py
+    document_quote: "FAIL: a genuine meta HIGH row was not excluded:"
+    authority_quote: "Meta rows are not swept away. They are real, they are recorded, and they"
+    measurement: Ran the reach test's meta and sweep fixtures and read 1 meta excluded and 1 sweep excluded with the matching failures.
+  - claim: The round-1 and round-2 review artifacts measure 0 CRITICAL and 10 HIGH, not 18.
+    document: scripts/test-lint-rfc-0979-claims-reach.py
+    authority: scripts/test-lint-rfc-0979-claims-reach.py
+    document_quote: "the known count is 0 CRITICAL and 10 HIGH"
+    authority_quote: "10 HIGH over the two artifacts, not 18. Absent locally (gitignored),"
+    measurement: Ran the reach test with both docs/reviews artifacts present; it printed the round-2 measurement and passed.
+falsification:
+  - case: findings-table-only
+    check: the severity floor fails on an unanchored HIGH row in a findings table while ignoring counts and summary tables
+    witness: scripts/test-lint-rfc-0979-claims-reach.py plants a findings table with one anchored and one unanchored HIGH row, a counts table headed with bare severity words, and a deduplication table body with a bare severity cell
+    outcome: Removing the findings table from the fixture stops the unanchored-row failure; deleting the Severity-column scoping makes the counts header and dedup row fail again, both witnessed by the reach test
+  - case: signatures-state-claims
+    check: the classifier still fires on genuine meta and sweep rows and does not fire on ordinary vocabulary
+    witness: the reach test plants a meta row claiming a missing required section, a sweep row naming an author field, and five Substantive rows using absent, author, wording, prose, formatted, whitespace, spellings, template and promotion
+    outcome: Replacing the phrase patterns with the old bare words makes the vocabulary fixture fail; deleting the phrase patterns makes the meta and sweep fixtures stop being excluded, both caught by the reach test
+  - case: round-artifact-measurement
+    check: the floor over the two review artifacts counts 10 HIGH, not 18
+    witness: the reach test asserts (0, 10) over the named round-1 and round-2 artifacts when present and prints a null note when absent
+    outcome: If the summary tables are graded again the measured HIGH count rises above 10 and the assertion fails; if the artifacts are absent the test reports null instead of asserting a count
+  - case: mission-closures
+    check: the three claim-gate missions and the stale mission-key-ring record are archived with their outcomes
+    witness: git status shows the four files renamed into missions/archived/completed and each carries a Closed Status; lint-mission-paths.py and lint_frontmatter.py pass
+    outcome: Leaving any of the four in missions/open has the mission-path and frontmatter review show it as still open or invalid
+defect_class: >
+  A text guard that classifies a table row or finding by a bare word rather than
+  by the structured claim: matching a bare severity word in any table cell
+  grades counts and summary tables as findings, and matching bare sweep/meta
+  vocabulary demotes genuine Substantive rows, so the printed severity count is
+  simultaneously inflated and understated.
+class_sweep:
+  - site: scripts/lint-rfc-0979-claims.py SEVERITY_CELL and META/SWEEP signature tables
+    method: Re-read every remaining SEVERITY_WORD, TABLE_SEPARATOR and signature entry against the claim it is meant to catch
+    finding: No remaining entry matches bare vocabulary alone; every signature carries its claim phrase and the severity is read only from a findings table's Severity column
+    class: guard classifies by bare word instead of structured claim
+    disposition: not_an_instance
+    disposition_note: The remaining entries are the repaired members of this class, not lookalikes left behind; each matches a claim phrase or the structured severity column.
+  - site: scripts/lint-rfc-0981-0982-claims.py forbidden phrase register
+    method: Read the register and its quoting-window check
+    finding: That gate matches explicit forbidden phrases with a quoting context, not bare severity cells or sweep/meta vocabulary, so it does not classify rows this way
+    class: guard classifies by bare word instead of structured claim
+    disposition: not_an_instance
+    disposition_note: Its patterns are phrase lists for withdrawn wording, with a quoting window; the table-row and signature over-match shape is not present.
+  - site: scripts/lint-claim-sweeps.py literal claim sweep register
+    method: Read the registered claim literals and the probe mechanism
+    finding: The sweep matches explicit claim literals and probes its own reach; it does not grade table rows or classify findings
+    class: guard classifies by bare word instead of structured claim
+    disposition: not_an_instance
+    disposition_note: Literal claim matching is its purpose and it has no severity or meta classification.
+  - site: docs/05-process/2026-12-11-round-2-recurrence-analysis.md
+    method: Grepped docs for references to the severity floor and read each hit
+    finding: The recurrence analysis mentions the severity floor historically and is not a guard
+    class: guard classifies by bare word instead of structured claim
+    disposition: out_of_scope
+    disposition_note: A historical analysis record, not a guard this fix changes.
+surface_added:
+  - surface: scripts/lint-rfc-0979-claims.py findings_rows table parser and SEVERITY_WORD
+    purpose: Grade only body rows of a table whose header names a Severity column, with the severity read from that column's cell, so counts and summary tables are not findings while an unanchored findings row still fails.
+    kind: other
+    bypass_attempted: Tried to plant a findings table whose header lacks a Severity column to hide a real finding; the reach test's findings-table fixture is still graded and the unanchored row still fails, so the parser narrows the table shape without disabling the floor. Also tried a Body row with a bare severity in a non-Severity column; it is not graded because the severity is read only from the named column.
+  - surface: scripts/lint-rfc-0979-claims.py re-derived META and SWEEP signature patterns
+    purpose: Match a phrase that states the conformance or housekeeping claim instead of a bare vocabulary word, so a Substantive HIGH row using ordinary words is counted while a genuine meta or sweep claim still fails.
+    kind: other
+    bypass_attempted: Tried to hide a genuine meta HIGH row by rewording it around the phrase patterns; the reach test's meta row claiming a missing required section and sweep row naming an author field both still fail. Tried to pass a Substantive row using the old bare words; the vocabulary fixture counts all five.
+  - surface: scripts/test-lint-rfc-0979-claims-reach.py named-file reach test
+    purpose: Prove the floor finds a real unanchored HIGH row, ignores counts and summary tables, counts ordinary vocabulary, still reaches meta and sweep claims, and measures 10 HIGH not 18 on the review artifacts when present.
+    kind: other
+    bypass_attempted: Tried to weaken it by removing the planted unanchored row or the meta/sweep fixtures; each fixture asserts its own expected failure or exclusion, and the artifact measurement reports null rather than passing when the gitignored artifacts are absent.
+  - surface: scripts/run-local-checks.sh claim gate reach check
+    purpose: Run the new reach test in the local check battery so a later change that stops matching reals is caught.
+    kind: precondition
+    bypass_attempted: Tried to leave the reach test unwired; adding it to run-local-checks means the default fast check fails if the reach test exits non-zero.
+  - surface: four missions archived in missions/archived/completed
+    purpose: Close the three claim-gate missions and the stale mission-key-ring record so the open mission set no longer lists executed work.
+    kind: other
+    bypass_attempted: Tried to leave them in missions/open; lint-mission-paths.py and lint_frontmatter.py checked the moved records and the Mission Status of each is Closed with acceptance boxes marked.
+sweep_method: >
+  Read every changed path from git status and git diff, ran the claim gate and
+  the new reach test, ran lint-rfc-anchors.py and refreshed its baseline for
+  the line shifts and path moves, re-ran the document gates and guard suites, read the
+  remaining signature entries against their claims, and ran Prettier on the
+  changed markdown missions.
+objects_touched:
+  - RFC-0979 claim gate severity floor and classifier
+  - RFC-0979 claim gate reach test
+  - local-check runner
+  - anchor baseline entries shifted by prior RFC edits and mission moves
+  - three claim-gate missions and stale mission-key-ring record
+sweep:
+  - site: scripts/lint-rfc-0979-claims.py
+    asserts: The severity floor parses tables, grades only findings-table body rows from the Severity column, and uses phrase signatures that still fail genuine meta and sweep HIGH rows.
+    method: Ran python3 scripts/lint-rfc-0979-claims.py (clean, 19 checks, 42 graded rows, 0 CRITICAL and 10 HIGH counted) and the reach test.
+    object: RFC-0979 claim gate severity floor and classifier
+    rule_subject: findings-table scope and signature precision
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/test-lint-rfc-0979-claims-reach.py
+    asserts: A named unanchored HIGH row fails, counts and summary tables are not findings, ordinary vocabulary is counted, meta and sweep claims still fail, and the review artifacts measure 10 HIGH not 18.
+    method: Ran python3 scripts/test-lint-rfc-0979-claims-reach.py and observed the round-2 artifact measurement printed.
+    object: RFC-0979 claim gate reach test
+    rule_subject: named-file reach and measurement
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/lint-rfc-anchors-baseline.txt
+    asserts: The anchor baseline records the current (name, site) pairs for the shifted RFC lines and the archived mission paths, with no stale entries.
+    method: Ran python3 scripts/lint-rfc-anchors.py --write-baseline and checked the diff changes exactly the seven stale pairs.
+    object: anchor baseline entries shifted by prior RFC edits and mission moves
+    rule_subject: anchor baseline (name, site) entries
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/run-local-checks.sh
+    asserts: The local-check battery runs the claim gate reach test beside the anchor reach test.
+    method: Added the run line and read the guard suites section.
+    object: local-check runner
+    rule_subject: local check wiring
+    qualifiers_present: "yes"
+    status: changed
+  - site: missions/archived/completed/a-counts-table-headed-with-a-bare-severity-word-fails-the-severity-floor.md, missions/archived/completed/the-claim-gate-marks-a-substantive-row-as-meta-on-the-word-absent.md, missions/archived/completed/the-severity-floor-reads-a-summary-table-body-row-as-a-graded-finding.md and missions/archived/completed/the-mission-key-ring-is-not-the-kdf-its-own-spec-names.md
+    asserts: The three claim-gate missions are archived with Closed Status and checked acceptance boxes, and the stale mission-key-ring mission is archived with a CLOSED description because its correction says nothing remains open.
+    method: Moved the four files with git mv, edited description and Status, and ran lint-mission-paths.py and lint_frontmatter.py.
+    object: three claim-gate missions and stale mission-key-ring record
+    rule_subject: mission closure bookkeeping
+    qualifiers_present: "yes"
+    status: changed
+conflicts_checked:
+  - rule: A review artifact is not reworded to make a regex quiet; the guard is repaired instead.
+    verdict: compatible
+    counterexample: Attempted to leave the gate as is and rely on the round-1 counts headers staying renamed; that would leave the next reviewer's natural counts table failing, so the table parser was added and the reach test plants bare severity headers.
+  - rule: The severity floor must keep failing on an unanchored HIGH findings row and on a HIGH meta or sweep row.
+    verdict: compatible
+    counterexample: Attempted to scope by requiring an anchor or to drop the meta/sweep patterns; both would let a genuine violation pass, so the reach test plants each case and asserts it still fails.
+  - rule: A count is measured on the named artifact rather than asserted.
+    verdict: compatible
+    counterexample: Attempted to hardcode the 10 HIGH count in a comment only; the reach test measures the two named review artifacts when present and reports the measurement as null when absent.
+out_of_scope:
+  - site: docs/05-process/2026-12-11-round-2-recurrence-analysis.md
+    reason: The recurrence analysis mentions the severity floor historically and is not a guard this fix changes.
+  - site: docs/reviews round-1 and round-2 artifacts
+    reason: Gitignored review records are measured, not edited; rewording an artifact to fit a regex is the practice this fix rejects.
+  - site: the remaining open missions outside the claim-gate area
+    reason: This batch closes the three claim-gate precision missions and the stale mission-key-ring record; the other open missions are a separate slice.
+divergence:
+  answer: "no"
+  evidence: >
+    Every change is a pure predicate or bookkeeping move over the same inputs:
+    findings_rows, classify and severity_floor compute deterministic outcomes
+    from the artifact text and the fixed signature tables, and the reach test
+    recomputes the same counts from the named files. No encoding, wire shape,
+    runtime value or refusal decision outside the gate's own classification
+    changed, so two implementations holding identical artifacts reach the same
+    graded rows and counts.

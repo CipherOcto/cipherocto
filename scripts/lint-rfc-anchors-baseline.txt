@@ -146,7 +146,7 @@ algorithms holderregistry	rfcs/accepted/economics/0969-dual-pipeline-authorizati
 algorithms is a pure	rfcs/accepted/networking/0976-derived-identity-and-the-gate.md:730
 algorithms is amended to name the caveat-based	missions/open/0969-c-gateway-verifier-diverges-from-rfc-and-has-no-production-implementation.md:354
 algorithms is the specification	missions/open/0977c-the-staleness-gate.md:499
-algorithms is unscoped and re-opens the round-5 critical in a derived	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1200
+algorithms is unscoped and re-opens the round-5 critical in a derived	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1223
 algorithms on rebind	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:649
 algorithms on the	rfcs/accepted/economics/0973-pluggable-proof-attestation-for-capabilities.md:854
 algorithms tv7-ish	missions/claimed/0870k-transport-request-response.md:22
@@ -361,6 +361,7 @@ constraint encoding	rfcs/accepted/process/0011-e-vault-operations.md:146
 context l10 ("v3	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1637
 convergence close-out summary	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1634
 coordinator lifecycle	rfcs/accepted/process/0011-g-governance-subcommands.md:203
+correction is the current	missions/archived/completed/the-mission-key-ring-is-not-the-kdf-its-own-spec-names.md:20
 cost computation	rfcs/accepted/economics/0904-real-time-cost-tracking.md:108
 cost computation	rfcs/accepted/economics/0904-real-time-cost-tracking.md:1112
 cost computation	rfcs/accepted/economics/0910-pricing-table-registry.md:1051
@@ -406,7 +407,7 @@ definitions external	missions/open/0205-001-stewards-meta-bootstrap.md:121
 definitions external	missions/open/0205-001-stewards-meta-bootstrap.md:63
 definitions external	missions/open/0205-001-stewards-meta-bootstrap.md:90
 dependencies and in	rfcs/accepted/networking/0858-onion-relay-routing.md:6988
-dependencies and is why rfc-0979	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:312
+dependencies and is why rfc-0979 is in the	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:327
 dependencies as substrate	rfcs/accepted/process/0011-g-governance-subcommands.md:59
 dependencies optional	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:96
 dependencies optional (rfc-0959	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1104
@@ -873,7 +874,7 @@ replay protocol	missions/archived/completed/0871e-force-relinquish-governance.md
 request routing	missions/archived/0917-c-phase3b-lite-llm-mode.md:233
 request routing algorithm	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1412
 request routing algorithm for the full	rfcs/accepted/networking/0870-distributed-quota-router-network.md:1117
-requirements r5	missions/open/the-mission-key-ring-is-not-the-kdf-its-own-spec-names.md:61
+requirements r5	missions/archived/completed/the-mission-key-ring-is-not-the-kdf-its-own-spec-names.md:66
 revocation oracles	rfcs/accepted/economics/0957-capability-token-format.md:689
 rfc cross-references for the	missions/claimed/0850h-a-matrix-auth-onboarding.md:145
 rfc process"	rfcs/accepted/economics/0968-a2-discriminant-stability.md:118
@@ -917,8 +918,8 @@ roles updates (rfc-0971	missions/archived/completed/0971-a-role-binding.md:1
 roles virtual-key operator	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:805
 roles/§adversary (5-question a1-a5	rfcs/accepted/economics/0959-ask-settlement-chain.md:998
 router cli	docs/06-operations/operator-guide.md:3961
-rule d9 and the resource	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1211
-rule d9 and the resource	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1244
+rule d9 and the resource	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1234
+rule d9 and the resource	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1267
 rust feature gates"	missions/archived/0917-a-latency-tracker-alignment.md:75
 s2 acl	rfcs/accepted/process/0012-v2-audit-substrate-amendment.md:598
 s2 receipt 6-field	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:145
@@ -1111,8 +1112,8 @@ substrate-additions g3b	rfcs/accepted/process/0011-h-oct-cli-network-subcommands
 substrate-additions g3b	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:460
 substrate-additions g3b	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:793
 substrate-additions g8	docs/06-operations/operator-guide.md:3470
-summary and the	rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md:983
-summary and the peer-table	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1121
+summary and the	rfcs/accepted/networking/0875-the-node-envelope-path-runs-the-dispatcher-check-set.md:990
+summary and the peer-table	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1144
 table c	rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md:620
 tally canonicalisation	rfcs/draft/networking/0862p-a-writer-election-bootstrap.md:19
 template engine	missions/archived/completed/0948-a-prompt-registry.md:69

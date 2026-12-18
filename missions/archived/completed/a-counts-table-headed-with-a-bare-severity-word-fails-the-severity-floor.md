@@ -1,6 +1,6 @@
 ---
 name: a-counts-table-headed-with-a-bare-severity-word-fails-the-severity-floor
-description: "scripts/lint-rfc-0979-claims.py's SEVERITY_CELL matches any table cell holding a bare severity word, so a review artifact's counts table headed | HIGH | MEDIUM | is read as two unanchored findings rows and fails the severity floor. The gate's own docstring says requiring the severity to stand alone in a cell separates a findings table from a changelog that mentions one — but a counts table also has the severity standing alone in a cell, in its header. Found while writing the round-1 artifact for RFC-0983/0984/0985/0979, whose counts table used bare severity words as column headers."
+description: "CLOSED — fixed in scripts/lint-rfc-0979-claims.py. The severity floor now grades only body rows of a markdown table whose header names a Severity column, reading the severity from that column's cell; header rows and counts-table body rows are not graded. A named-file reach test in scripts/test-lint-rfc-0979-claims-reach.py plants a counts table headed with bare severity words and asserts it is not read as findings, and plants an unanchored HIGH row in a findings table and asserts it is still reported by file. Original finding: scripts/lint-rfc-0979-claims.py's SEVERITY_CELL matched any table cell holding a bare severity word, so a review artifact's counts table headed | HIGH | MEDIUM | was read as two unanchored findings rows and failed the severity floor. The gate's own docstring said requiring the severity to stand alone in a cell separates a findings table from a changelog that mentions one — but a counts table also has the severity standing alone in a cell, in its header. Found while writing the round-1 artifact for RFC-0983/0984/0985/0979, whose counts table used bare severity words as column headers."
 metadata:
   node_type: mission
   type: implementation
@@ -11,6 +11,15 @@ metadata:
 ---
 
 # Mission `a-counts-table-headed-with-a-bare-severity-word-fails-the-severity-floor` v1.0
+
+## Status
+
+**Closed 2026-12-18.** Fixed by parsing table structure in
+`scripts/lint-rfc-0979-claims.py`: a findings row is a body row of a table whose
+header names a `Severity` column, and the severity is that column's cell. A
+counts table headed with bare severity words is not findings, and an unanchored
+HIGH row in a genuine findings table is still reported. The reach test
+`scripts/test-lint-rfc-0979-claims-reach.py` covers both directions.
 
 ## The defect
 
@@ -74,11 +83,11 @@ none chosen here:
 
 ## Acceptance criteria
 
-- [ ] A counts table headed with bare severity words does not fail the severity
+- [x] A counts table headed with bare severity words does not fail the severity
       floor.
-- [ ] A genuine unanchored HIGH findings row still fails it.
-- [ ] The gate's exit code is unchanged for every case that passed before.
-- [ ] A named-file reach test proves the extractor still finds a real HIGH row, so
+- [x] A genuine unanchored HIGH findings row still fails it.
+- [x] The gate's exit code is unchanged for every case that passed before.
+- [x] A named-file reach test proves the extractor still finds a real HIGH row, so
       a `0` cannot mean the extractor stopped matching.
 
 ## Notes

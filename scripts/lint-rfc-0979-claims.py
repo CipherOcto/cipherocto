@@ -53,6 +53,14 @@ SEVERITY FLOOR
     A review round on this RFC produced zero findings rows today. That is
     reported as "the floor verified nothing", never as a pass.
 
+    A findings row is a body row of a markdown table whose header names a
+    `Severity` column, and the severity is the bare word in that column.
+    Header rows and the body of a counts, lens-verdict or deduplication table
+    are not findings: requiring a bare severity cell anywhere in a table made
+    those summary tables fail the floor and inflated the printed HIGH count.
+    Sweep and meta signatures match the phrase that STATES the claim, not a
+    bare word that may merely appear in a substantive finding.
+
 ROUND VERDICT
     The severity floor grades a row. The verdict decides whether a review
     round failed, and it is a separate axis because a round that only
@@ -139,24 +147,48 @@ VECTORS = [
 # What counts as sweep. Each entry is a signature, not a judgement: the gate
 # must be able to fail without an agent deciding whether something is
 # housekeeping.
+#
+# Each entry matches a phrase that STATES the sweep claim, not a vocabulary
+# word that may merely appear in a substantive finding. A bare `\bauthor\b`
+# or `\bwording\b` matches "the author's intent" and "the wording of R3
+# states", demoting a genuine HIGH finding out of the counted set; the
+# pattern has to carry the claim ("author field", "wording change").
 SWEEP_SIGNATURES = [
-    (r"\bauthor\b", "author field"),
-    (r"\bmaintainer\b", "maintainer field"),
-    (r"@[a-z][a-z0-9_-]*\b", "a handle"),
+    (r"\bauthor (?:field|line|metadata|handle)\b", "author field"),
+    (r"\bmaintainer (?:field|line|metadata|handle)\b", "maintainer field"),
+    (r"\b(?:author|maintainer|handle)\s+@[a-z][a-z0-9_-]+\b", "a handle"),
     (r"\bprettier\b", "formatting"),
-    (r"\bformat(?:ting|ted)?\b", "formatting"),
-    (r"\bpadding\b", "table padding"),
-    (r"\bwhitespace\b", "whitespace"),
+    (
+        r"\b(?:table|markdown|prettier|whitespace) format(?:ting|ted)?\b"
+        r"|\bformatting (?:only|issue|defect|nit|change)\b",
+        "formatting",
+    ),
+    (r"\b(?:table|column|cell) padding\b", "table padding"),
+    (
+        r"\b(?:trailing|leading|table|markdown) whitespace\b"
+        r"|\bwhitespace (?:only|formatting|padding)\b",
+        "whitespace",
+    ),
     (r"\bheading (?:level|hierarchy)\b", "heading style"),
     (r"\btypo\b", "typo"),
-    (r"\bspell(?:ing)?\b", "spelling"),
-    (r"\bwording\b", "wording"),
-    (r"\bprose\b", "prose"),
+    (r"\bmisspell(?:ed|ing)\b|\bspelling (?:error|mistake)\b", "spelling"),
+    (
+        r"\b(?:wording|reword(?:ing)?) (?:only|change|nit|issue|defect)\b"
+        r"|\bwording[- ]only\b",
+        "wording",
+    ),
+    (r"\bprose (?:only|style|nit|wording)\b|\bprose[- ]only\b", "prose"),
     (r"\bversion[- ]history row\b", "version-history row"),
     (r"\bchangelog\b", "changelog wording"),
     (r"\bcitation style\b", "citation style"),
-    (r"\bline[- ]number\b", "line-number citation"),
-    (r"\bfile:line\b", "line-number citation"),
+    (
+        r"\bline[- ]number (?:citation|reference|style|anchor)\b",
+        "line-number citation",
+    ),
+    (
+        r"\bfile:line (?:citation|reference|style|anchor)\b",
+        "line-number citation",
+    ),
     (r"\bhousekeeping\b", "self-described housekeeping"),
 ]
 
@@ -171,16 +203,42 @@ SWEEP_SIGNATURES = [
 #
 # Meta rows are not swept away. They are real, they are recorded, and they
 # block promotion. They simply cannot be CRITICAL or HIGH.
+#
+# The patterns name the conformance claim itself ("missing required section",
+# "BLUEPRINT requires"), not an ordinary word a substantive finding can use.
+# `\babsent\b`, `\bblueprint\b`, `\btemplate\b`, `\bchecklist\b`, `\bconformance\b`
+# and `\bpromotion\b` each matched rows such as "are absent from RFC-0858
+# §4.1's table", demoting a genuine HIGH finding out of the counted set.
 META_SIGNATURES = [
-    (r"\bmissing (?:required |mandated )?section", "missing section"),
+    (r"\bmissing (?:required |mandated )?section\b", "missing section"),
     (r"\bsections? (?:is|are) absent\b", "absent section"),
-    (r"\babsent\b", "absent section"),
-    (r"\bblueprint\b", "BLUEPRINT conformance"),
-    (r"\btemplate\b", "template conformance"),
-    (r"\bchecklist\b", "checklist conformance"),
-    (r"\bconformance\b", "conformance"),
-    (r"\bcompliance\b", "compliance"),
-    (r"\breview[- ]round", "review-round record"),
+    (
+        r"\bBLUEPRINT (?:conformance|compliance)\b"
+        r"|\b(?:conforms?|complies?) (?:to|with) (?:the )?BLUEPRINT\b"
+        r"|\bBLUEPRINT (?:requires|mandates|forbids)\b"
+        r"|\b(?:per|under|against) BLUEPRINT\b",
+        "BLUEPRINT conformance",
+    ),
+    (
+        r"\btemplate (?:conformance|compliance)\b"
+        r"|\b(?:conforms?|complies?) (?:to|with) (?:the )?(?:RFC )?template\b"
+        r"|\b(?:missing|mandated|required) template section\b",
+        "template conformance",
+    ),
+    (
+        r"\bchecklist (?:conformance|compliance)\b"
+        r"|\b(?:fails?|violates?|missing from) (?:the )?(?:Consistency )?checklist\b"
+        r"|\bnot (?:in|on) the (?:Consistency )?checklist\b",
+        "checklist conformance",
+    ),
+    (
+        r"\b(?:document|structural|process|BLUEPRINT|template|checklist)"
+        r" (?:conformance|compliance)\b"
+        r"|\b(?:conformance|compliance) (?:with|to) "
+        r"(?:the )?(?:BLUEPRINT|template|checklist|process)\b",
+        "conformance",
+    ),
+    (r"\breview[- ]round\b", "review-round record"),
     (r"\bmulti-round review\b", "review-round record"),
     (r"\bseverity classification\b", "review-round record"),
     (r"\breadme\b", "index"),
@@ -191,7 +249,11 @@ META_SIGNATURES = [
     (r"\bfrontmatter\b", "frontmatter"),
     (r"\bprocess defect\b", "process"),
     (r"\bnumbering authority\b", "process"),
-    (r"\bpromotion\b", "process"),
+    (
+        r"\bprocess (?:promotion|gate)\b|\bblocks? promotion\b"
+        r"|\bpromotion (?:blocker|criteria|gate)\b",
+        "process",
+    ),
 ]
 
 # What anchors a finding. A CRITICAL or HIGH row must name at least one.
@@ -204,13 +266,62 @@ ANCHOR = re.compile(
 
 SEVERITY = re.compile(r"\b(CRITICAL|HIGH|MEDIUM|LOW|INFO)\b")
 
-# A findings row carries its severity in its OWN cell. Matching the bare word
-# anywhere in the row was measured to be a false-positive source: this RFC's
-# own version-history rows describe review rounds and legitimately say "two
-# HIGH findings", and the gate graded those rows as findings. Requiring the
-# severity to stand alone in a cell is what separates a findings table from a
-# changelog that mentions one.
-SEVERITY_CELL = re.compile(r"\|\s*(CRITICAL|HIGH|MEDIUM|LOW|INFO)\s*\|")
+# A findings row is a BODY row of a table whose header names a `Severity`
+# column, and its severity is the bare word in that column's cell.
+#
+# Matching a bare severity word anywhere in a table row was measured to be a
+# false-positive source in two directions. A counts table headed `| HIGH |`
+# and a deduplication table whose body records `| M-02 HIGH |` both matched
+# and were graded as unanchored HIGH findings, inflating a quotable count.
+# Parsing the table structure separates a findings table from a counts,
+# lens-verdict, deduplication or changelog table without weakening the floor:
+# an unanchored findings row is still graded and still fails.
+SEVERITY_WORD = re.compile(r"^(CRITICAL|HIGH|MEDIUM|LOW|INFO)$")
+TABLE_SEPARATOR = re.compile(r"^\|[\s:\-|]+\|$")
+FINDINGS_HEADER = "severity"
+
+
+def split_row(line: str) -> list[str]:
+    """Split one markdown table row into stripped cells."""
+    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def findings_rows(text: str):
+    """Yield (line_number, raw_row, cells, severity) for every graded row.
+
+    A markdown table is a header row followed by a separator row and body rows
+    while the lines start with `|`. Only body rows of a table whose header
+    carries a cell named exactly `Severity` are findings; header rows are
+    never graded, and a counts, lens-verdict, deduplication or risk table has
+    no such column.
+    """
+    lines = text.splitlines()
+    index = 0
+    while index + 1 < len(lines):
+        header_line = lines[index].strip()
+        separator = lines[index + 1].strip()
+        if not (header_line.startswith("|") and TABLE_SEPARATOR.match(separator)):
+            index += 1
+            continue
+        header = split_row(header_line)
+        severity_col = next(
+            (
+                i
+                for i, cell in enumerate(header)
+                if cell.lower() == FINDINGS_HEADER
+            ),
+            None,
+        )
+        index += 2
+        while index < len(lines) and lines[index].strip().startswith("|"):
+            if severity_col is not None:
+                raw = lines[index].strip()
+                cells = split_row(raw)
+                if severity_col < len(cells):
+                    match = SEVERITY_WORD.match(cells[severity_col])
+                    if match is not None:
+                        yield index + 1, raw, cells, match.group(1)
+            index += 1
 
 
 class Unverifiable(Exception):
@@ -1080,46 +1191,31 @@ def finding_sources() -> list[Path]:
     return sources
 
 
-def classify(row: str) -> tuple[str | None, list[str], list[str], bool]:
+def classify(row: str, severity: str) -> tuple[str, list[str], list[str], bool]:
     """Return (severity, sweep reasons, meta reasons, anchored) for one row."""
-    match = SEVERITY_CELL.search(row)
-    if match is None:
-        return None, [], [], False
-    severity = match.group(1)
     sweep = [label for pattern, label in SWEEP_SIGNATURES if re.search(pattern, row, re.I)]
     meta = [label for pattern, label in META_SIGNATURES if re.search(pattern, row, re.I)]
     return severity, sweep, meta, bool(ANCHOR.search(row))
 
 
-def severity_floor(report: Report) -> None:
+def severity_floor(report: Report, sources: list[Path] | None = None) -> None:
     rows = 0
     counted = {"CRITICAL": 0, "HIGH": 0}
     sweep_excluded = 0
     meta_excluded = 0
-    for path in finding_sources():
+    for path in sources if sources is not None else finding_sources():
         try:
             text = read(path)
         except Unverifiable as exc:
             report.cannot("severity-floor", str(exc))
             return
-        for line in text.splitlines():
-            stripped = line.strip()
-            if not stripped.startswith("|"):
-                continue
-            cells = [c.strip() for c in stripped.strip("|").split("|")]
-            if not cells:
-                continue
-            # A table header naming a severity column, and a summary row for a
-            # finding of another RFC in a multi-RFC review document, are not
-            # findings of this RFC.
-            if cells[0].lower() in {"lens", "id", "row", "severity"}:
-                continue
+        for _line_no, raw, cells, severity in findings_rows(text):
+            # A summary row for a finding of another RFC in a multi-RFC review
+            # document is not a finding of this RFC.
             other = re.match(r"R\d+-(\d+)", cells[0])
             if other and other.group(1) != "0979":
                 continue
-            severity, sweep, meta, anchored = classify(stripped)
-            if severity is None:
-                continue
+            severity, sweep, meta, anchored = classify(raw, severity)
             rows += 1
             if severity not in ("CRITICAL", "HIGH"):
                 continue
@@ -1128,7 +1224,7 @@ def severity_floor(report: Report) -> None:
                 report.fail(
                     "severity-floor",
                     f"{rel(path)}: a {severity} row is sweep "
-                    f"({', '.join(sorted(set(sweep)))}): {stripped[:90]}",
+                    f"({', '.join(sorted(set(sweep)))}): {raw[:90]}",
                 )
                 continue
             if meta:
@@ -1136,14 +1232,14 @@ def severity_floor(report: Report) -> None:
                 report.fail(
                     "severity-floor",
                     f"{rel(path)}: a {severity} row is meta "
-                    f"({', '.join(sorted(set(meta)))}): {stripped[:90]}",
+                    f"({', '.join(sorted(set(meta)))}): {raw[:90]}",
                 )
                 continue
             if not anchored:
                 report.fail(
                     "severity-floor",
                     f"{rel(path)}: a {severity} row names no symbol and no section: "
-                    f"{stripped[:90]}",
+                    f"{raw[:90]}",
                 )
                 continue
             counted[severity] += 1

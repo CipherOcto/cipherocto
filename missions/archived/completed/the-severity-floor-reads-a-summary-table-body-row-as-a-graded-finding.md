@@ -1,6 +1,6 @@
 ---
 name: the-severity-floor-reads-a-summary-table-body-row-as-a-graded-finding
-description: "scripts/lint-rfc-0979-claims.py's SEVERITY_CELL matches a bare severity word in ANY table row, not only a header, so a deduplication table that records 'lens B graded this MEDIUM, lens D graded it HIGH' is read as an unanchored HIGH findings row and fails the severity floor. The filed header-row mission covers the counts-table-header case but not this one. Found while writing the round-2 artifact, where it made the gate report 18 HIGH counted against a real 10, and 89 graded rows against a real 46."
+description: "CLOSED — fixed in scripts/lint-rfc-0979-claims.py. The severity floor now parses markdown tables and grades only body rows of a table whose header carries a Severity column, reading the severity from that cell. Header rows, counts tables, lens-verdict tables and deduplication tables are not findings, so a summary body row holding a bare severity word neither fails the floor nor inflates the count. A named-file reach test in scripts/test-lint-rfc-0979-claims-reach.py plants a deduplication body row and a counts header and asserts neither is graded; when the round-1 and round-2 review artifacts are present it measures 0 CRITICAL and 10 HIGH counted, not 18, and reports the measurement as null when they are absent. Original finding: scripts/lint-rfc-0979-claims.py's SEVERITY_CELL matched a bare severity word in ANY table row, not only a header, so a deduplication table that recorded 'lens B graded this MEDIUM, lens D graded it HIGH' was read as an unanchored HIGH findings row and failed the severity floor. The filed header-row mission covered the counts-table-header case but not this one. Found while writing the round-2 artifact."
 metadata:
   node_type: mission
   type: implementation
@@ -12,6 +12,14 @@ metadata:
 ---
 
 # Mission `the-severity-floor-reads-a-summary-table-body-row-as-a-graded-finding` v1.0
+
+## Status
+
+**Closed 2026-12-18.** Fixed by parsing markdown tables in
+`scripts/lint-rfc-0979-claims.py`: only body rows of a table whose header names
+a `Severity` column are graded, and the severity is read from that column. Both
+the header variant and the summary-body-row variant are covered by the reach
+test `scripts/test-lint-rfc-0979-claims-reach.py`.
 
 ## The defect
 
@@ -29,16 +37,16 @@ The mission
 `a-counts-table-headed-with-a-bare-severity-word-fails-the-severity-floor`
 already covers the **header** case: a counts table headed `| HIGH | MEDIUM |`.
 This mission covers the **body-row** case, which that mission does not: a table
-whose data cells hold a bare severity word because the table is *about*
+whose data cells hold a bare severity word because the table is _about_
 severities.
 
 The round-2 artifact's deduplication table is exactly that. It records where two
 lenses graded the same finding differently:
 
 ```markdown
-| Merged ID | Lens B | Lens D | Severity taken | Note |
-| --- | --- | --- | --- | --- |
-| R2-0985-06 | S-07 MEDIUM | M-02 HIGH | **HIGH** | Lens D graded the duplicate subsection higher |
+| Merged ID  | Lens B      | Lens D    | Severity taken | Note                                          |
+| ---------- | ----------- | --------- | -------------- | --------------------------------------------- |
+| R2-0985-06 | S-07 MEDIUM | M-02 HIGH | **HIGH**       | Lens D graded the duplicate subsection higher |
 ```
 
 The `| M-02 HIGH |` cell matches `SEVERITY_CELL`. The gate grades the row as an
@@ -48,10 +56,10 @@ unanchored HIGH findings row and fails the severity floor.
 
 Measured on the round-2 artifact:
 
-| Quantity | Real value | Gate's value |
-| --- | --- | --- |
-| Graded rows | 46 (34 Substantive + 12 non-counted) | **89** |
-| HIGH counted | 10 | **18** |
+| Quantity     | Real value                           | Gate's value |
+| ------------ | ------------------------------------ | ------------ |
+| Graded rows  | 46 (34 Substantive + 12 non-counted) | **89**       |
+| HIGH counted | 10                                   | **18**       |
 
 The gate over-counts by 8 HIGH rows and 43 rows in total, because it reads the
 lens-verdict table and the deduplication table as findings tables.
@@ -89,7 +97,7 @@ here:
 
 1. **Require an anchor in the same row.** A real findings row names a symbol or
    a §section — that is what the gate already asserts when it reports "names no
-   symbol and no section". Applying that requirement *before* grading the row
+   symbol and no section". Applying that requirement _before_ grading the row
    would drop both summary-table variants without touching the rule's intent.
    Smallest change; also fixes the header case.
 2. **Scope the scan to tables whose header carries an ID column.** A findings
@@ -102,15 +110,15 @@ which rows the gate grades, and other checks may depend on that.
 
 ## Acceptance criteria
 
-- [ ] A summary table whose body rows carry bare severity words does not fail
+- [x] A summary table whose body rows carry bare severity words does not fail
       the severity floor.
-- [ ] A genuine unanchored HIGH findings row still fails it.
-- [ ] A counts table headed with bare severity words does not fail it (the
+- [x] A genuine unanchored HIGH findings row still fails it.
+- [x] A counts table headed with bare severity words does not fail it (the
       already-filed header case, closed by the same change or by a separate one).
-- [ ] The gate's exit code is unchanged for every case that passed before.
-- [ ] A named-file reach test proves the extractor still finds a real HIGH row,
+- [x] The gate's exit code is unchanged for every case that passed before.
+- [x] A named-file reach test proves the extractor still finds a real HIGH row,
       so a `0` cannot mean the extractor stopped matching.
-- [ ] A named-file reach test proves the extractor's count on the round-2
+- [x] A named-file reach test proves the extractor's count on the round-2
       artifact is 10 HIGH, not 18, so the fix is measured against a known
       artifact rather than asserted.
 

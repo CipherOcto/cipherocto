@@ -138,7 +138,7 @@ graph TD
     DGP[DGP<br/>RFC-0852<br/>v1.0.1]
     OCrypt[OCrypt<br/>RFC-0853<br/>v1.6.2]
     DPS[DPS<br/>RFC-0854<br/>v1.1.1]
-    MON[MON<br/>RFC-0855<br/>v1.2.0]
+    MON[MON<br/>RFC-0855<br/>v1.3.0]
     DRS[DRS<br/>RFC-0856<br/>v1.5.1]
     DOM[DOM<br/>RFC-0857<br/>v1.2.1]
     ORR[ORR<br/>RFC-0858<br/>v1.112.0]
@@ -190,7 +190,7 @@ graph TD
 | **GDP**     | 0851 | v1.1.2   | 11    | Gateway discovery: advertisements, heartbeat, anti-sybil                                                                                                                                   |
 | **PoRelay** | 0860 | v1.3.0   | 12    | Proof-of-relay: bandwidth, uptime, availability, scoring                                                                                                                                   |
 | **DPS**     | 0854 | v1.1.1   | 11    | Proof substrate: STARK/PLONK backends, recursive aggregation                                                                                                                               |
-| **MON**     | 0855 | v1.2.0   | 34    | Mission networks: lifecycle, membership, topology, governance                                                                                                                              |
+| **MON**     | 0855 | v1.3.0   | 34    | Mission networks: lifecycle, membership, topology, governance                                                                                                                              |
 | **DRS**     | 0856 | v1.5.1   | 8     | Route selection: trust scoring, multi-path, domain routing                                                                                                                                 |
 | **DOM**     | 0857 | v1.2.1   | 9     | Overlay mempool: intents, admission, ordering, eviction                                                                                                                                    |
 | **ORR**     | 0858 | v1.112.0 | 7     | Onion relay: layered encryption over a fixed wire format; cover traffic is a rate, **off by default**, and does not resist traffic analysis; **no forward secrecy**; route rotation per §9 |
@@ -216,7 +216,7 @@ graph TD
 > RFC-0850, RFC-0853, RFC-0855 and RFC-0856 and left these four standing).
 >
 > **The pins read**: RFC-0850 **v1.8.0**, RFC-0851 **v1.1.2**, RFC-0852 **v1.0.1**,
-> RFC-0853 **v1.6.2**, RFC-0854 **v1.1.1**, RFC-0855 **v1.2.0**, RFC-0856 **v1.5.1**,
+> RFC-0853 **v1.6.2**, RFC-0854 **v1.1.1**, RFC-0855 **v1.3.0**, RFC-0856 **v1.5.1**,
 > RFC-0857 **v1.2.1**, RFC-0858 **v1.92.0** and RFC-0860 **v1.3.0**. **The three places that record them — the
 > Mermaid module table, the Module Summary table and the per-section headings — now
 > agree**, and `scripts/lint-version-record-consistency.py` is the check that keeps them
@@ -459,7 +459,7 @@ pub enum ProofType {
 
 ## 8. MON — Mission Overlay Networks
 
-**RFC:** 0855 | **Version:** v1.2.0 | **Files:** 34
+**RFC:** 0855 | **Version:** v1.3.0 | **Files:** 34
 
 ### 8.1 Mission Lifecycle
 

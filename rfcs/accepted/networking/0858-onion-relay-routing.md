@@ -1,9 +1,9 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Accepted
-version: 1.112.0
+version: 1.113.0
 created: 2026-05-25
-updated: 2026-12-07
+updated: 2026-12-18
 authors:
   - CipherOcto Core Team
 related:
@@ -2775,10 +2775,13 @@ expand step is BLAKE3's keyed XOF, not an HMAC-based PRF expansion.
   BLAKE3's extract-and-expand construction — the one this section specifies — and whose §10
   uses the `"ocrypt:onion:v2"` domains. **RFC-0853 is the normative reference for this
   RFC's primitive** (the correction was introduced in v1.2.0 and is carried in RFC-0853's
-  current revision), and an implementation MUST NOT use the `"ocrypt:onion:v1"` or
-  `"ocrypt:nonce:v1"` domains, nor substitute an RFC 5869 HKDF. (Corrected in v1.9.0: this
-  paragraph said the divergence was still open and that "RFC-0858 does not amend RFC-0853
-  itself" — it did, in the same round.)
+  current revision), and an **ORR** implementation MUST NOT use the `"ocrypt:onion:v1"` or
+  `"ocrypt:nonce:v1"` domains, nor substitute an RFC 5869 HKDF. The prohibition is scoped to
+  ORR, as the v1.2.0 sentence states: `octo-network::ocrypt` is not ORR, so its
+  `ocrypt:nonce:v1` use as a session-nonce salt is outside this prohibition. (Corrected in
+  v1.9.0: this paragraph said the divergence was still open and that "RFC-0858 does not
+  amend RFC-0853 itself" — it did, in the same round. Scoped to ORR in v1.113.0; see
+  RFC-0979 Q1.)
 - **The panic path in the shipped implementation is not reachable from the onion path.** The
   shipped `hkdf_blake3` asserts that the requested output is at most 8160 bytes
   (`crates/octo-network/src/ocrypt/mod.rs`); every derivation in this section requests 12 or
@@ -2806,9 +2809,15 @@ constructions sit outside it and are **not** members of this family: the `transp
 (§2.7.2), the Merkle tree's internal node (§2.6), and the `relay_hash`, `transport_hash` and
 `diversity_hash` (§2.6). They are single digests with **no label, no salt and no info string**,
 they are **not** run through the extract-and-expand primitive, and they are **not** covered by
-this table's obligation. The obligation's true scope is: **every derivation that carries a
-label uses a label from this table and no other** — the table is exhaustive over the _labelled_
-derivations.) `hop_index` is 2 bytes big-endian; `route_id`
+this table's obligation. The obligation's true scope is: **every derivation in this RFC that
+carries a label uses a label from this table and no other** — the table is exhaustive over
+RFC-0858's own _labelled_ derivations. (Scope resolved in v1.113.0: the table is not a
+tree-wide registry of every label passed to the RFC-0853 §1.1 primitive. Other modules own
+their own labels and are outside this table — RFC-0979 Q1's census measured thirteen
+extract-and-expand labels outside it, none of them an ORR derivation, and no row is required
+for any of them. RFC-0853 §10's clause is scoped the same way in RFC-0853 v1.7.0; the
+`ocrypt:onion:v1` / `ocrypt:nonce:v1` prohibition stays scoped to ORR.) `hop_index` is 2
+bytes big-endian; `route_id`
 and `message_id` are 32 bytes each; `epoch` is 8 bytes big-endian. (Corrected in v1.5.0:
 v1.4.9 said "**Every** derivation uses a distinct ASCII label as **both** the salt and the
 leading bytes of the info string", while six of the derivations the same section tabulates are
@@ -15393,6 +15402,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.110.0 | 2026-12-07 | **The epoch does not need to be a time, and the blocker is smaller than v1.108.0 stated.** §2.1 requires "a monotonically increasing u64 that the network advances on a fixed schedule" and §Operational Requirements gives it a one-hour minimum — **neither is a statement about wall time**, and all three requirements are about an agreed integer advancing on an agreed schedule. A source deriving `epoch = finalized_height / blocks_per_epoch` therefore satisfies every epoch-dependent MUST in this document, and `ChainEpochSource` is that source. It conforms to RFC-0850 §5.3 **more** strictly than a time-derived one rather than less, because a height contains no physical clock at all — which is the opposite of the worry that made a height-derived epoch look suspect. Three limits are stated rather than implied: the height MUST be finalized, because a reorg lowers the epoch, so the source declares `monotonic: false` and the fence refuses the regression; the block time is **declared, not measured**, so if the chain's real block time drifts above the declared one the epoch is shorter than promised and the source cannot detect it; and a height says nothing about wall time, so `real_time` is `None`. **The three rejected time designs were answering a harder question than this RFC asks** — PBTS is a consensus modification rather than a clock, a beacon's operator can refuse to advance it, and a quorum-attested time is attacker-chosen while no validator set exists. The question is now "which chain finalizes a height". **It still refuses in this tree**: nothing emits a finalized height, so the source returns `SourceRefused` exactly as `NetworkEpochSource` does. Both sources remain registered options, not a protocol choice. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 | 1.111.0 | 2026-12-07 | **A height-derived epoch must outlast a reorg, and the availability cost is stated.** §2.1 defines the epoch as "a monotonically increasing u64" and a chain reorg can lower a height, so v1.110.0's source resolved that tension by assumption rather than by rule — it was monotonic only while a reorg could not cross an epoch boundary, and nothing checked that. `ChainEpochSource` now takes the chain's declared `max_reorg_depth` and **refuses** any configuration in which `blocks_per_epoch` is not strictly greater than it, because an epoch the declared reorg depth could roll back entirely is not monotonically increasing and so is not an epoch this RFC's routes can be valid for. This is the one configuration in which a height-derived source can be built into a state this RFC forbids, so it is refused at construction. **The availability cost is stated rather than left for an incident**: the fence keeps a high-water mark per `(clock, scope)`, so once an epoch has been read at `e` every read below `e` is refused **until the chain advances back to `e`** — a node that read epoch 10 and sees a reorg to 9 cannot construct routes for the whole period the chain sits below 10, not for one read. That is deliberate, since accepting the regressed epoch would contradict §2.1 and a route's epoch is inside its route id where no relay can check it. `reset_fence` MUST NOT be used to paper over a reorg: it discards the fence, so a caller using it accepts an epoch the chain has rolled back. **A reorg deeper than the declared depth is outside the rule** and reaches the fence, so the declared depth is a claim the deployment stands behind, exactly as the declared block time is. No source-side rule is added: a refused read means `construct_at` constructs nothing, which is §2.1's existing MUST. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 | 1.112.0 | 2026-12-07 | **Epoch 0 is reserved, so the series starts at 1 — and both sources this RFC specified were non-conforming.** Two Layer B types make epoch zero unrepresentable, and one of them encodes a substrate rule in it: `SeatBinding` refuses a zero epoch because "the advertisement rule is that an advertisement is admissible only when the writer is real, which the substrate expresses as `epoch != 0`", and `nullifier_checked` refuses it because an uninitialised epoch would otherwise produce a value indistinguishable from a real one. `NetworkEpochSource` computed `now / epoch_length_ms` and `ChainEpochSource` computed `finalized_height / blocks_per_epoch`, and **at genesis both yield 0** — so a source handed its consumer a value the consumer is built to read as _unset_, and an unreal writer could be advertised. Both now number the first epoch 1 and neither can report 0. **This corrects a premise this RFC stated**: v1.108.0's section says `0` "is a valid epoch at genesis", which is false. §2.1's rule is unchanged and better grounded — defaulting to `0` produces a value a consumer reads as unset, which is worse than a route that is merely invalid on arrival — and the v1.108.0 section is left as written because it records what that revision said. A source MUST also **refuse rather than wrap** when its computed epoch would exceed `u64::MAX`, which is reachable for a height-derived source and not a time-derived one: one block per epoch is admissible at a one-hour block time and a reorg depth of 0, so a height of `u64::MAX` yields `u64::MAX + 1`, and a wrapped epoch would be a small number. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
+| 1.113.0 | 2026-12-18 | **The family table's scope is settled as RFC-0858's own labelled derivations, and the `ocrypt:nonce:v1` prohibition is scoped to ORR.** RFC-0858 §4.1 stated its obligation twice with different scope, and RFC-0853 §10 stated a third; RFC-0979 Q1 measured thirteen extract-and-expand labels outside the table. §4.1 now states one scope: every derivation in this RFC that carries a label uses a label from this table and no other, and the table is not a tree-wide registry of the RFC-0853 §1.1 primitive. Other modules own their labels and no row is required for the thirteen. The v1.2.0/v1.9.0 prohibition on `ocrypt:onion:v1` and `ocrypt:nonce:v1` is stated to bind ORR only, so `octo-network::ocrypt`'s use of `ocrypt:nonce:v1` is outside it. No derivation, label, vector or wire byte changed. |
 
 ## Related RFCs
 

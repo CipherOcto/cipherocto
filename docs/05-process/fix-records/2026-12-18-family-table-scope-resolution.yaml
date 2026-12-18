@@ -1,0 +1,293 @@
+id: 2026-12-18-family-table-scope-resolution
+kind: mechanism
+object: >
+  RFC-0858 §4.1's family-table obligation was stated with two different scopes,
+  RFC-0853 §10 stated a third global scope, and RFC-0979 Q1 recorded thirteen
+  labels passed to the RFC-0853 §1.1 primitive outside the table. The amendment
+  settles the scope as RFC-0858's own labelled derivations and resolves the
+  ocrypt:nonce:v1 tension.
+acceptance: >
+  RFC-0858 §4.1 and RFC-0853 §10 state one scope: the family table is exhaustive
+  over RFC-0858's own labelled derivations, every derivation in RFC-0858 that
+  carries a label uses a label from that table and no other, no ORR derivation
+  runs through the extract-and-expand primitive unless its label is in that
+  table, and the table is not a tree-wide registry of the primitive's labels.
+  RFC-0979 Q1 is resolved: the thirteen labels outside the table require no row
+  and RFC-0979's label is admissible. The prohibition on ocrypt:onion:v1 and
+  ocrypt:nonce:v1 binds ORR only, so octo-network::ocrypt's non-test use of
+  ocrypt:nonce:v1 is outside it. The re-run census is 20 resolved labels passed
+  as the primitive's salt, 13 outside RFC-0858's table and 7 inside it. RFC-0985
+  Future Work, its dependency and related rows, the architecture version pins
+  and the shifted line citations are updated, and the mission is archived closed.
+acceptance_test: >
+  Ran python3 scripts/lint-version-history-order.py, lint-version-pins.py,
+  lint-line-refs.py, lint-rfc-anchors.py, lint-mission-paths.py,
+  lint-markdown-links.py, lint-version-record-consistency.py,
+  lint_frontmatter.py, bash scripts/lint_status_vh_sync.sh, bash
+  scripts/lint_no_vh_accepted.sh, prettier --write on the three amended RFCs,
+  the mission-path and anchor gates, then fix-protocol.py check, verify-quotes
+  and self-test. The census was re-run with ripgrep over hkdf_blake3 call sites
+  outside tests, reading 20 resolved labels as 13 outside and 7 inside.
+documents:
+  - rfcs/accepted/networking/0858-onion-relay-routing.md
+  - rfcs/accepted/networking/0853-overlay-cryptography.md
+  - rfcs/accepted/networking/0979-operational-key-derivation.md
+  - rfcs/accepted/networking/0985-the-configuration-carrier.md
+  - missions/archived/completed/0979-the-family-table-scope-question.md
+  - docs/architecture/octo-network-architecture.md
+cases:
+  - id: scope-settled-in-both-rfcs
+    trigger: a reader asks what RFC-0858 §4.1's family table governs
+    rule: RFC-0858 §4.1 and RFC-0853 §10 both state the table governs RFC-0858's own labelled derivations and is not a tree-wide registry
+    scope: RFC-0858 §4.1 v1.113.0 and RFC-0853 §10 v1.7.0
+    symbols:
+      - symbol: RFC-0858 scope sentence
+        kind: predicate
+        resolves_to: decision
+        resolution: the table is exhaustive over RFC-0858's own labelled derivations and not a tree-wide registry
+        authority: rfcs/accepted/networking/0858-onion-relay-routing.md
+        authority_quote: "the table is not a tree-wide registry of every label"
+      - symbol: RFC-0853 scope clause
+        kind: predicate
+        resolves_to: decision
+        resolution: no ORR derivation may run through the primitive unless its label is in the RFC-0858 table, and other modules are outside it
+        authority: rfcs/accepted/networking/0853-overlay-cryptography.md
+        authority_quote: "every labelled derivation in RFC-0858 uses a label from that table"
+  - id: census-answer
+    trigger: the thirteen labels outside the table are read against the scope decision
+    rule: under the settled narrow reading none requires a table row and RFC-0979's label is admissible
+    scope: RFC-0979 Q1 and its re-run census
+    symbols:
+      - symbol: Q1 resolution
+        kind: predicate
+        resolves_to: decision
+        resolution: Q1 records the scope as settled and the thirteen labels as outside the table with no row required
+        authority: rfcs/accepted/networking/0979-operational-key-derivation.md
+        authority_quote: "the scope is settled in v0.22.0"
+      - symbol: census count
+        kind: predicate
+        resolves_to: value
+        resolution: the census reads 20 resolved labels, 13 outside RFC-0858's table, 7 inside it
+        authority: rfcs/accepted/networking/0979-operational-key-derivation.md
+        authority_quote: "20 resolved labels, 13 outside RFC-0858's table, 7"
+  - id: nonce-tension-resolved
+    trigger: octo-network::ocrypt uses ocrypt:nonce:v1 as a salt while ORR forbids it
+    rule: the prohibition binds ORR only, so the non-test ocrypt use is outside it and the ORR-scoped FORBIDDEN_DOMAINS doc comment stays
+    scope: RFC-0858 §4.1 v1.113.0 prohibition paragraph and RFC-0979 Q1
+    symbols:
+      - symbol: ORR-scoped prohibition
+        kind: predicate
+        resolves_to: decision
+        resolution: RFC-0858 states the ocrypt:onion:v1 and ocrypt:nonce:v1 prohibition binds ORR only
+        authority: rfcs/accepted/networking/0858-onion-relay-routing.md
+        authority_quote: "The prohibition is scoped to ORR"
+      - symbol: code doc scope
+        kind: predicate
+        resolves_to: decision
+        resolution: crates/octo-network/src/orr/session.rs already documents FORBIDDEN_DOMAINS as domains RFC-0858 §4.1 forbids an ORR implementation from using
+        authority: crates/octo-network/src/orr/session.rs
+        authority_quote: "forbids an ORR implementation from using"
+closure:
+  universe: >
+    Every RFC, mission, architecture document and baseline the working tree
+    changes for this fix, plus the new fix record.
+  derivation: >
+    Listed the changed, renamed and untracked paths with git status --short after
+    git add -A, then confirmed each was needed by the amendment or the record.
+  result: >
+    Four RFCs, the archived mission, two citation-bearing open missions, the
+    architecture version pins and the anchor baseline are members; the fix record
+    is a non-member.
+  members:
+    - docs/architecture/octo-network-architecture.md
+    - missions/archived/completed/0979-the-family-table-scope-question.md
+    - missions/open/0858-a1c-relay-carrier-identity-has-no-owner.md
+    - missions/open/0858-e0-the-replay-eviction-residual-and-its-missing-error-variant.md
+    - rfcs/accepted/networking/0853-overlay-cryptography.md
+    - rfcs/accepted/networking/0858-onion-relay-routing.md
+    - rfcs/accepted/networking/0979-operational-key-derivation.md
+    - rfcs/accepted/networking/0985-the-configuration-carrier.md
+    - scripts/lint-rfc-anchors-baseline.txt
+  count: 9
+  derivation_output:
+    - docs/architecture/octo-network-architecture.md
+    - docs/05-process/fix-records/2026-12-18-family-table-scope-resolution.yaml
+    - missions/archived/completed/0979-the-family-table-scope-question.md
+    - missions/open/0858-a1c-relay-carrier-identity-has-no-owner.md
+    - missions/open/0858-e0-the-replay-eviction-residual-and-its-missing-error-variant.md
+    - rfcs/accepted/networking/0853-overlay-cryptography.md
+    - rfcs/accepted/networking/0858-onion-relay-routing.md
+    - rfcs/accepted/networking/0979-operational-key-derivation.md
+    - rfcs/accepted/networking/0985-the-configuration-carrier.md
+    - scripts/lint-rfc-anchors-baseline.txt
+  non_members:
+    - location: docs/05-process/fix-records/2026-12-18-family-table-scope-resolution.yaml
+      reason: The fix record itself, created by this change and not a site the fix corrects.
+  layers_note: >
+    The change amends three Accepted Layer B/A documents (RFC-0858, RFC-0853,
+    RFC-0979) and records the resolution in RFC-0985. No crate, dependency edge
+    or code path changes.
+claims:
+  - claim: RFC-0858's family table governs RFC-0858's own labelled derivations and is not a tree-wide registry.
+    document: rfcs/accepted/networking/0858-onion-relay-routing.md
+    authority: rfcs/accepted/networking/0853-overlay-cryptography.md
+    document_quote: "the table is not a tree-wide registry of every label"
+    authority_quote: "every labelled derivation in RFC-0858 uses a label from that table"
+    measurement: Read §4.1's factual paragraph and RFC-0853 §10 after the edit; both state the narrow scope and cite each other's versions.
+  - claim: RFC-0979 Q1 is resolved and the thirteen labels outside the table require no row.
+    document: rfcs/accepted/networking/0979-operational-key-derivation.md
+    authority: rfcs/accepted/networking/0858-onion-relay-routing.md
+    document_quote: "the scope is settled in v0.22.0"
+    authority_quote: "the table is not a tree-wide registry of every label"
+    measurement: "Read Q1 and re-ran the census with ripgrep over non-test hkdf_blake3 call sites: 20 resolved labels, 13 outside and 7 inside."
+  - claim: The ocrypt:nonce:v1 prohibition binds ORR only.
+    document: rfcs/accepted/networking/0858-onion-relay-routing.md
+    authority: crates/octo-network/src/orr/session.rs
+    document_quote: "The prohibition is scoped to ORR"
+    authority_quote: "forbids an ORR implementation from using"
+    measurement: Read the §4.1 prohibition paragraph and the FORBIDDEN_DOMAINS doc comment in orr/session.rs; the ocrypt session use is outside ORR.
+  - claim: RFC-0985 records the family-table scope question as resolved with the re-run census.
+    document: rfcs/accepted/networking/0985-the-configuration-carrier.md
+    authority: rfcs/accepted/networking/0979-operational-key-derivation.md
+    document_quote: "The RFC-0858 family-table scope question — resolved."
+    authority_quote: "20 resolved labels, 13 outside RFC-0858's table, 7"
+    measurement: Read RFC-0985 Future Work and the dependency and related rows; checked the Version History row 0.4.1 and Status version.
+falsification:
+  - case: scope-settled-in-both-rfcs
+    check: both Accepted texts state one scope for the family table
+    witness: RFC-0858 §4.1 says the table is exhaustive over RFC-0858's own labelled derivations and not a tree-wide registry, and RFC-0853 §10 says the same
+    outcome: Restoring the old global sentence in either text makes the two texts disagree again and contradicts RFC-0979 Q1's resolved scope
+  - case: census-answer
+    check: the thirteen outside labels require no row under the settled scope
+    witness: RFC-0979 Q1's census table lists thirteen labels outside RFC-0858's table and states no row is required
+    outcome: If the broad reading were adopted, thirteen rows would be missing and RFC-0858 §4.1's table would not carry them
+  - case: nonce-tension-resolved
+    check: the prohibition is ORR-scoped
+    witness: RFC-0858 §4.1 binds ORR only and octo-network::ocrypt's derive_nonce uses ocrypt:nonce:v1 as a salt outside ORR
+    outcome: Reading the prohibition as unqualified would forbid the ocrypt call site and contradict the v1.2.0 sentence
+defect_class: >
+  An Accepted RFC's exhaustiveness obligation stated more than one scope, so two
+  implementations reading the two texts admitted different sets of labelled
+  derivations and a reader could not tell whether thirteen existing labels were
+  missing table rows or outside the table.
+class_sweep:
+  - site: rfcs/accepted/networking/0858-onion-relay-routing.md §4.1 scope sentences
+    method: Read every sentence stating the table's exhaustiveness after the edit
+    finding: The section now states one narrow scope and labels the prior two sentences as corrected history
+    class: exhaustiveness obligation stated with more than one scope
+    disposition: not_an_instance
+    disposition_note: The remaining sentences are the corrected historical notes and the single resolved scope, not two live scopes.
+  - site: rfcs/accepted/networking/0853-overlay-cryptography.md §10 clause
+    method: Read the paragraph containing the exhaustiveness clause after the edit
+    finding: The clause is scoped to ORR and RFC-0858's own labelled derivations, with the broad reading kept only in the v1.4.0 correction history
+    class: exhaustiveness obligation stated with more than one scope
+    disposition: not_an_instance
+    disposition_note: The remaining broad wording is marked as the corrected v1.4.0 editorial note, not a live obligation.
+  - site: rfcs/accepted/networking/0979-operational-key-derivation.md Q1 and Exhaustiveness scope row
+    method: Read Q1 and the row after the edit
+    finding: Q1 is resolved to the narrow scope, and the three readings remain in a table explaining why the prior broad readings were wrong
+    class: exhaustiveness obligation stated with more than one scope
+    disposition: not_an_instance
+    disposition_note: The table records the history of the question; the live scope paragraph states one reading.
+surface_added:
+  - surface: RFC-0858 §4.1's single scope sentence and RFC-0853 §10's scoped clause
+    purpose: Give the family-table obligation one auditable scope so a label outside it is not a missing row.
+    kind: other
+    bypass_attempted: Tried to read the amended clause as still governing every primitive call site; the sentence explicitly excludes other modules' labelled derivations and cites RFC-0979 Q1's census, so a new module cannot be forced into the ORR table.
+  - surface: RFC-0979 Q1 resolved scope and RFC-0985 Future Work resolution
+    purpose: Record the decision and the re-run census in the RFCs that carried the question.
+    kind: other
+    bypass_attempted: Tried to leave Q1 open while editing RFC-0858; Q1's live paragraph and the RFC-0985 Future Work item now state the resolved narrow scope and point at RFC-0858 v1.113.0 and RFC-0853 v1.7.0.
+sweep_method: >
+  Read every changed path from git status, re-ran the census with ripgrep over
+  non-test hkdf_blake3 call sites, updated the version pins in the architecture
+  document, repaired two shifted open-mission line citations, refreshed the
+  anchor baseline for the shifted sites, ran the document gates and Prettier.
+objects_touched:
+  - RFC-0858 family table scope sentence
+  - RFC-0853 section 10 exhaustiveness clause
+  - RFC-0979 Q1 census and scope resolution
+  - RFC-0985 Future Work family-table item
+  - family-table scope mission closure
+  - octo-network architecture version pins
+  - RFC-0858 line citations in two open missions
+  - RFC anchor baseline shifted by the table edits
+sweep:
+  - site: rfcs/accepted/networking/0858-onion-relay-routing.md
+    asserts: §4.1 states one narrow scope for its family table and scopes the nonce prohibition to ORR, with version 1.113.0 and a Version History row.
+    method: Read §4.1 and checked the Version History order and Status/VH sync.
+    object: RFC-0858 family table scope sentence
+    rule_subject: family table exhaustiveness scope
+    qualifiers_present: "yes"
+    status: changed
+  - site: rfcs/accepted/networking/0853-overlay-cryptography.md
+    asserts: §10 scopes the exhaustiveness obligation to RFC-0858's own labelled derivations, with version 1.7.0 and a Version History row.
+    method: Read §10 and the Version History; ran lint-version-history-order.
+    object: RFC-0853 section 10 exhaustiveness clause
+    rule_subject: §10 exhaustiveness clause scope
+    qualifiers_present: "yes"
+    status: changed
+  - site: rfcs/accepted/networking/0979-operational-key-derivation.md
+    asserts: Q1 records the resolved narrow scope, the re-run census and the ORR-scoped nonce decision at version 0.22.0.
+    method: Read Q1 and the dependent rows; re-ran the census and checked the Version History order.
+    object: RFC-0979 Q1 census and scope resolution
+    rule_subject: Q1 scope resolution and census
+    qualifiers_present: "yes"
+    status: changed
+  - site: rfcs/accepted/networking/0985-the-configuration-carrier.md
+    asserts: Future Work, the Dependencies rows and the Related RFCs rows record the family-table question as resolved at version 0.4.1.
+    method: Read the changed rows and the new Version History row; ran lint_version_history_order and lint_status_vh_sync.
+    object: RFC-0985 Future Work family-table item
+    rule_subject: family-table Future Work resolution
+    qualifiers_present: "yes"
+    status: changed
+  - site: missions/archived/completed/0979-the-family-table-scope-question.md
+    asserts: The mission is archived as Closed with checked acceptance boxes and the re-run census count.
+    method: Moved with git mv, edited the Status and boxes, and ran lint-mission-paths and lint_frontmatter.
+    object: family-table scope mission closure
+    rule_subject: mission closure bookkeeping
+    qualifiers_present: "yes"
+    status: changed
+  - site: docs/architecture/octo-network-architecture.md
+    asserts: The RFC-0853 and RFC-0858 version pins read v1.7.0 and v1.113.0.
+    method: Grepped the document for the old pins and updated all six sites; ran lint-version-pins.
+    object: octo-network architecture version pins
+    rule_subject: version pin refresh
+    qualifiers_present: "yes"
+    status: changed
+  - site: missions/open/0858-a1c-relay-carrier-identity-has-no-owner.md and missions/open/0858-e0-the-replay-eviction-residual-and-its-missing-error-variant.md
+    asserts: The RFC-0858 line citations point at the shifted source_peer and eviction-argument lines.
+    method: Grepped the cited content in RFC-0858 and updated the line numbers; ran lint-line-refs.
+    object: RFC-0858 line citations in two open missions
+    rule_subject: shifted line citation repair
+    qualifiers_present: "yes"
+    status: changed
+  - site: scripts/lint-rfc-anchors-baseline.txt
+    asserts: The anchor baseline records the line-shifted pre-existing dangling sites with no stale entries.
+    method: Ran python3 scripts/lint-rfc-anchors.py --write-baseline after removing the new § token from the RFC-0979 row.
+    object: RFC anchor baseline shifted by the table edits
+    rule_subject: anchor baseline refresh
+    qualifiers_present: "yes"
+    status: changed
+conflicts_checked:
+  - rule: Published Version History rows are historical records and are not edited.
+    verdict: compatible
+    counterexample: Attempted to rewrite the old scope sentences inside older Version History rows; instead left them untouched and added new rows for the amendments, so the history stands.
+  - rule: A version pin names the revision the document describes and must be updated when the RFC advances.
+    verdict: compatible
+    counterexample: Attempted to leave the architecture document at v1.6.2 and v1.112.0; the version-pins gate reported six stale pins, so they were updated to v1.7.0 and v1.113.0.
+  - rule: A path:line citation must point at a line that exists and carries the cited content.
+    verdict: compatible
+    counterexample: Attempted to ignore the shifted citations; the line-refs gate reported the two open missions citing now-blank lines, so the lines were re-pointed to the shifted content.
+out_of_scope:
+  - site: the thirteen non-ORR labels' own RFC homes
+    reason: This fix decides the scope of RFC-0858's table; whether the thirteen labels should each be specified in their owning RFC is a separate documentation question that does not change the table obligation.
+divergence:
+  answer: "no"
+  evidence: >
+    Two implementations reading RFC-0858 §4.1 and RFC-0853 §10 now read one
+    scope: the table governs RFC-0858's labelled derivations and no other
+    module's, so the same label set is admissible to the same modules. The
+    census is a deterministic count over the same non-test call sites (20
+    resolved, 13 outside, 7 inside), and the ORR-only prohibition resolves the
+    nonce tension the same way for every reader.

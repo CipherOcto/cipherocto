@@ -314,10 +314,10 @@ closure follow-up	missions/archived/completed/0870h-property-tests-and-adversari
 closure follow-up	missions/archived/completed/0870h-property-tests-and-adversarial-e2e.md:318
 compatibility and in	rfcs/accepted/networking/0874-did-forms-are-told-apart-by-shape.md:18
 compatibility and is tree-only	rfcs/accepted/networking/0977-the-propagation-model.md:1536
-compatibility and the	rfcs/accepted/networking/0858-onion-relay-routing.md:4512
+compatibility and the	rfcs/accepted/networking/0858-onion-relay-routing.md:4521
 compatibility for the	docs/07-developers/octo-cli-implementation-guide.md:168
 compatibility for the post-cut	missions/archived/completed/0011-deprecation-stub-removal.md:66
-compatibility for v1	rfcs/accepted/networking/0858-onion-relay-routing.md:4850
+compatibility for v1	rfcs/accepted/networking/0858-onion-relay-routing.md:4859
 compatibility forward	missions/open/0205-stoolap-fork-retirement.md:43
 compatibility forward	missions/open/0205-stoolap-fork-retirement.md:44
 compatibility forward (drop-fork	missions/open/0205-stoolap-fork-retirement.md:71
@@ -327,7 +327,7 @@ compatibility forward (sister	missions/open/0206-octo-storage-core-deprecation.m
 compatibility is qualified	rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md:847
 compatibility is qualified on the sender	rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md:1199
 compatibility is rewritten as a	rfcs/accepted/networking/0975-derived-identity-and-key-holder-proof.md:831
-compatibility is where a peer	rfcs/accepted/networking/0858-onion-relay-routing.md:11348
+compatibility is where a peer	rfcs/accepted/networking/0858-onion-relay-routing.md:11357
 compatibility mixed-version	missions/archived/completed/0011-g-governance-attest-vote.md:96
 compatibility mixed-version compatibility	docs/04-tokenomics/token-design.md:354
 compatibility mixed-version compatibility	missions/archived/completed/0011-g-governance-attest-vote.md:201
@@ -406,7 +406,7 @@ definitions external	missions/open/0205-001-stewards-meta-bootstrap.md:114
 definitions external	missions/open/0205-001-stewards-meta-bootstrap.md:121
 definitions external	missions/open/0205-001-stewards-meta-bootstrap.md:63
 definitions external	missions/open/0205-001-stewards-meta-bootstrap.md:90
-dependencies and in	rfcs/accepted/networking/0858-onion-relay-routing.md:6988
+dependencies and in	rfcs/accepted/networking/0858-onion-relay-routing.md:6997
 dependencies and is why rfc-0979 is in the	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:327
 dependencies as substrate	rfcs/accepted/process/0011-g-governance-subcommands.md:59
 dependencies optional	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:96
@@ -460,7 +460,7 @@ error envelope (canonical	rfcs/accepted/process/0016-audit-receipt-api.md:176
 error handling's	missions/open/0858b-layered-onion-cryptographic-remediation.md:1156
 error handling's	missions/open/0858b-layered-onion-cryptographic-remediation.md:2207
 error handling's	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:1419
-error handling's	rfcs/accepted/networking/0985-the-configuration-carrier.md:2319
+error handling's	rfcs/accepted/networking/0985-the-configuration-carrier.md:2316
 event identity	missions/deferred/rfc-citations-in-rust-source-name-sections-that-do-not-exist.md:188
 event identity	rfcs/accepted/economics/0910-pricing-table-registry.md:145
 event sourcing	missions/deferred/rfc-citations-in-rust-source-name-sections-that-do-not-exist.md:264
@@ -591,7 +591,7 @@ implementation reference	rfcs/accepted/process/0009-identity-management.md:719
 implementation reference"	docs/07-developers/zk-capability-circuit-guide.md:284
 implementation reference'	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:232
 implicit assumptions audit's	missions/claimed/0975f-rfc-amendments.md:111
-implicit assumptions audit's	rfcs/accepted/networking/0985-the-configuration-carrier.md:2319
+implicit assumptions audit's	rfcs/accepted/networking/0985-the-configuration-carrier.md:2316
 implicit assumptions for extension-surface	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:34
 implicit assumptions ia-6	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:75
 implicit assumptions ia-7 (distinct	docs/research/pricing-axes-research.md:118
@@ -848,7 +848,7 @@ quorum recording (forward	rfcs/accepted/process/0011-g-governance-subcommands.md
 quorum recording (forward	rfcs/accepted/process/0011-g-governance-subcommands.md:862
 quota api key (per r41	rfcs/accepted/process/0009-identity-evolution-v12.md:1828
 raftlike writer election	rfcs/draft/networking/0862p-a-writer-election-bootstrap.md:16
-rationale and the c2	rfcs/accepted/networking/0858-onion-relay-routing.md:15271
+rationale and the c2	rfcs/accepted/networking/0858-onion-relay-routing.md:15280
 rationale for the layered	rfcs/accepted/process/0011-b-reputation-subcommands.md:186
 rationale for the reuse	rfcs/accepted/process/0011-b-reputation-subcommands.md:184
 rationale stwo	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1407

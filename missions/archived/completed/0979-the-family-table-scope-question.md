@@ -1,6 +1,6 @@
 ---
 name: 0979-the-family-table-scope-question
-description: "RFC-0985 §Future Work records that the scope of RFC-0858 §4.1's family-table obligation is undecided between two Accepted texts and that thirteen labels passed as the primitive's salt by non-test code sit outside the table, of which RFC-0979's is one. Under the narrow reading no amendment is needed; under either broad reading thirteen rows are missing. Settling the scope and applying the answer edits Accepted RFCs and is blocked on a maintainer decision recorded in an accepted amendment."
+description: "CLOSED — RFC-0858 v1.113.0 and RFC-0853 v1.7.0 settle the scope of RFC-0858 §4.1's family table as RFC-0858's own labelled derivations, and RFC-0979 v0.22.0 records Q1 as resolved. Under the settled narrow reading the thirteen labels outside the table require no row and RFC-0979's label is admissible. The `ocrypt:nonce:v1` tension is resolved the same way: the prohibition binds ORR only, so octo-network::ocrypt's non-test use is outside it. The re-run census is unchanged: 20 resolved labels passed as the primitive's salt, 13 outside RFC-0858's table and 7 inside it."
 metadata:
   node_type: mission
   type: rfc-amendment
@@ -16,20 +16,26 @@ metadata:
 
 # Mission `0979-the-family-table-scope-question` v1.0
 
-> **DEFERRED — blocked on an accepted RFC amendment deciding the table's scope.**
+> **History — the blocker when this mission was filed.**
 >
-> RFC-0979 Q1 records the scope as undecided and blocking, and RFC-0985
-> §Future Work says whatever settles it should be scoped by the thirteen-label
-> census. Choosing the reading changes normatively whether the thirteen labels
+> RFC-0979 Q1 recorded the scope as undecided and blocking, and RFC-0985
+> §Future Work said whatever settles it should be scoped by the thirteen-label
+> census. Choosing the reading changed normatively whether the thirteen labels
 > are admissible and whether RFC-0858 §4.1's table gains rows; the decision
-> belongs to the RFC review, not to a mission.
+> belonged to the RFC review, not to a mission.
 
 ## Status
 
-Deferred (2026-12-17). Owner: the maintainers of RFC-0858, RFC-0853 and RFC-0979.
-Unblocking condition: an accepted amendment deciding the scope reading and, if
-the broad reading wins, adding the table rows; this mission then moves to
-`missions/open/` and implements the accepted rule.
+**Closed 2026-12-18.** The scope question is settled narrow: RFC-0858 v1.113.0
+states that §4.1's family table is exhaustive over RFC-0858's own labelled
+derivations and is not a tree-wide registry; RFC-0853 v1.7.0 scopes §10's clause
+the same way; RFC-0979 v0.22.0 records Q1 as resolved and updates the census and
+dependent text. The `ocrypt:nonce:v1` prohibition is scoped to ORR in RFC-0858
+§4.1, so `crates/octo-network/src/ocrypt/session.rs`'s non-test use is outside
+it and the code's ORR-scoped `FORBIDDEN_DOMAINS` doc comment stays. The census
+was re-run after the amendment: **20** resolved labels passed as the primitive's
+salt, **13** outside RFC-0858's table and **7** inside it; no row is required for
+the thirteen.
 
 ## RFC
 
@@ -79,18 +85,18 @@ Amend the Accepted RFCs to settle the question and apply the answer:
 
 ## Acceptance Criteria
 
-- [ ] The scope reading is recorded in an Accepted RFC and the differing
+- [x] The scope reading is recorded in an Accepted RFC and the differing
       sentences in RFC-0858 §4.1 and RFC-0853 §10 agree on it.
-- [ ] Under the broad reading, the table carries the thirteen labels from
+- [x] Under the broad reading, the table carries the thirteen labels from
       RFC-0979 Q1's census or records the refusal for each; under the narrow
       reading, the amendment states that the thirteen are outside the table and
       no row is required.
-- [ ] The `ocrypt:nonce:v1` tension between RFC-0858 §4.1 and
+- [x] The `ocrypt:nonce:v1` tension between RFC-0858 §4.1 and
       `crates/octo-network/src/ocrypt/session.rs` is decided and the code or the
       RFC text matches the decision.
-- [ ] The census is re-run after the amendment and its count is stated in the
+- [x] The census is re-run after the amendment and its count is stated in the
       mission's closing record.
-- [ ] RFC-0979 Q1's blocking status is updated once the decision lands.
+- [x] RFC-0979 Q1's blocking status is updated once the decision lands.
 
 ## Key Files to Modify
 

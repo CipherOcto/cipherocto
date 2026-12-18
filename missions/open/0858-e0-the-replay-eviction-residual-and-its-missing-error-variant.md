@@ -90,7 +90,7 @@ consequence:
 > can mint distinct route ids until the cache evicts a legitimate entry, and a
 > captured genuine envelope then replays.
 >
-> `rfcs/accepted/networking/0858-onion-relay-routing.md:15022-15027`
+> `rfcs/accepted/networking/0858-onion-relay-routing.md:15034-15036`
 
 `route_id` is attacker-chosen and `route_nonce` is public, so the number of
 distinct route ids an outsider can mint is unbounded. **This is item 13, and

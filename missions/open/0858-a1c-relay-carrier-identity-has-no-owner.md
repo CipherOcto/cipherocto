@@ -97,7 +97,7 @@ Three claims in that paragraph were checked:
   hop's carrier envelope carries. `0858c` is also **deferred**, not open.
 - **"RFC-0858 never mentions `source_peer`" — literally false, substantively
   true.** RFC-0858 mentions `source_peer` exactly once, at
-  `rfcs/accepted/networking/0858-onion-relay-routing.md:11745`, and only to
+  `rfcs/accepted/networking/0858-onion-relay-routing.md:11754`, and only to
   enumerate RFC-0850's 282-byte envelope fields when explaining why a
   forwarding proof has no slot. **It states no requirement on what a relay's
   forwarded carrier envelope must carry**, which is the claim that matters.

@@ -1,7 +1,7 @@
 ---
 title: "RFC-0979: Operational Key Derivation From a Root Identity Key"
 status: Accepted
-version: 0.21.0
+version: 0.22.0
 created: 2026-12-05
 updated: 2026-12-18
 authors:
@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Accepted (2026-12-16), v0.21.0.
+Accepted (2026-12-16), v0.22.0.
 
 ## Authors
 
@@ -59,15 +59,16 @@ a DID document's verification methods.
 
 This was surveyed rather than assumed. RFC-0858 §4.1 carries the onion family's
 labelled derivations, and four properties put it at the wrong home for this
-derivation. Its table's scope is the question Q1 records, and the measured
-answer is that this RFC's label is **not** the only one outside it.
+derivation. Q1 records the table's scope, settled in v0.22.0 as RFC-0858's own
+labelled derivations; this RFC's label is one of thirteen labels outside it and
+no table row is required.
 
-| Criterion            | Finding                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Scope fit            | RFC-0858's family is `ocrypt:onion:v2:*` and every row is an onion-routing purpose. An identity derivation is not one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Wire freeze          | RFC-0858's wire format is frozen at `0x0106` since v1.101.0, when F19's per-hop outer header moved it; every revision from v1.4.4 to v1.100.0 was a rule change on `0x0105`. A new derivation would be a rule change on a frozen wire.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Exhaustiveness scope | RFC-0858 §4.1 states its obligation twice and the two sentences differ in scope: "**every derivation in this RFC** uses a label from this table and no other", and — after its v1.12.0 correction — "**every derivation that carries a label** uses a label from this table and no other". RFC-0853 §10 states a third: "no derivation may be run through the extract-and-expand primitive unless its label is in that table", in a paragraph about `dest_key` and the destination's AAD, inside a section titled Onion Relay Extension. **The scope is genuinely undecided between two Accepted texts, and this RFC does not decide it.** What is measured is that the answer changes how many rows are missing, from zero to thirteen — see Q1. |
-| Primitive reuse      | RFC-0853 §1.1 is the normative definition of the primitive and is already shared. A new RFC cites it rather than restating it, so no parallel construction is introduced.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Criterion            | Finding                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Scope fit            | RFC-0858's family is `ocrypt:onion:v2:*` and every row is an onion-routing purpose. An identity derivation is not one.                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Wire freeze          | RFC-0858's wire format is frozen at `0x0106` since v1.101.0, when F19's per-hop outer header moved it; every revision from v1.4.4 to v1.100.0 was a rule change on `0x0105`. A new derivation would be a rule change on a frozen wire.                                                                                                                                                                                                                                                                                                                             |
+| Exhaustiveness scope | **Settled in v0.22.0: the table governs RFC-0858's own labelled derivations.** RFC-0858 §4.1's two sentences and RFC-0853 §10's clause now state one scope — every derivation in RFC-0858 that carries a label uses a label from that table and no other, and no ORR derivation may run through the primitive unless its label is in that table — so the table is not a tree-wide registry. RFC-0979's label is one of thirteen labels outside it (Q1's census) and no row is required for any of them. RFC-0858 v1.113.0 and RFC-0853 v1.7.0 carry the amendment. |
+| Primitive reuse      | RFC-0853 §1.1 is the normative definition of the primitive and is already shared. A new RFC cites it rather than restating it, so no parallel construction is introduced.                                                                                                                                                                                                                                                                                                                                                                                          |
 
 The third row is the one this RFC turns on, and **v0.17.0 was wrong to call it
 settled**. The earlier revision of this paragraph said RFC-0858 scopes its
@@ -75,9 +76,10 @@ obligation to its own labelled derivations while RFC-0853 §10 states the same
 obligation globally, and that this RFC "does not choose between them". v0.17.0
 withdrew that and concluded the two texts agree, leaving "one missing table row".
 **The measurement does not support that conclusion under either reading**, and
-Q1 now states the census. What survives from the original paragraph is that the
-choice is real and belongs to the maintainer: settling it means amending an
-Accepted RFC's normative surface, which is not a Draft's call.
+Q1 states the census. v0.22.0 resolves the scope: RFC-0858 v1.113.0 and
+RFC-0853 v1.7.0 scoped both texts to RFC-0858's own labelled derivations, so
+the thirteen labels outside the table are outside its obligation and no row is
+required for any of them.
 
 The rest of the argument does not turn on that choice. A derivation smuggled
 into RFC-0858's table under an `ocrypt:onion:v2:*` label would satisfy the
@@ -572,8 +574,8 @@ are the consumers that would need an allocated revocation purpose.
 
 | RFC                | Relationship                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| RFC-0853           | The primitive, and the §10 clause whose scope Q1 records as undecided. The clause is not tree-wide on its face: it sits in a paragraph about `dest_key` and the destination's AAD, inside a section titled Onion Relay Extension. See Q1.                                                                                                                                                                                                                                       |
-| RFC-0858           | §4.1 owns the family table, the salt rule and the byte-level recipe this RFC's vectors depend on. Its own two scope sentences differ — "every derivation in this RFC" and "every derivation that carries a label". See Q1.                                                                                                                                                                                                                                                      |
+| RFC-0853           | The primitive, and the §10 clause whose scope Q1 settles. As amended in v1.7.0, it scopes the RFC-0858 §4.1 table to RFC-0858's own labelled derivations and not the tree's every labelled derivation. See Q1.                                                                                                                                                                                                                                                                  |
+| RFC-0858           | §4.1 owns the family table, the salt rule and the byte-level recipe this RFC's vectors depend on. As amended in v1.113.0, both of its scope sentences state one scope: RFC-0858's own labelled derivations. See Q1.                                                                                                                                                                                                                                                             |
 | RFC-0871           | Node lifecycle; specifies the network-key derivation.                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | RFC-0872           | Envelope construction and the `signer_did` rules. Its field-to-form table and Rule G1.2 conflict with this RFC's `from_did` — see Q8.                                                                                                                                                                                                                                                                                                                                           |
 | RFC-0875, RFC-0876 | The dispatcher admission check set that contains the key-binding check.                                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -589,29 +591,40 @@ are the consumers that would need an allocated revocation purpose.
 
 ## Open Questions
 
-**Q1 — the scope is undecided, and "one missing table row" is false under every
-reading.** An earlier revision said RFC-0858 scopes its obligation to its own
-labelled derivations while RFC-0853 §10 states it globally. v0.17.0 withdrew that
-as a false premise and concluded the two Accepted texts agree, leaving a single
-obligation whose table does not carry this RFC's label — "one missing table row".
-**The withdrawal was right and the conclusion was wrong.** The two texts do not
-state the same scope, and the census below shows the conclusion does not survive
-either reading.
+**Q1 — the scope is settled in v0.22.0: RFC-0858's family table governs
+RFC-0858's own labelled derivations.** An earlier revision said RFC-0858 scopes
+its obligation to its own labelled derivations while RFC-0853 §10 states it
+globally. v0.17.0 withdrew that as a false premise and concluded the two Accepted
+texts agree, leaving a single obligation whose table does not carry this RFC's
+label — "one missing table row". **The withdrawal was right and the conclusion
+was wrong.** The two texts did not state the same scope, and the census below
+shows the conclusion does not survive either reading. v0.22.0 settles the scope
+and records the answer below.
 
-**The three sentences, verbatim.**
+**The three sentences as they stood before the amendment.**
 
-| Source        | Sentence                                                                                                                                                                 | Scope it states                                      |
+| Source        | Sentence                                                                                                                                                                 | Scope it stated                                      |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
 | RFC-0858 §4.1 | "**every derivation in this RFC** uses a label from this table and no other"                                                                                             | RFC-0858's own derivations                           |
 | RFC-0858 §4.1 | "**every derivation that carries a label** uses a label from this table and no other — the table is exhaustive over the _labelled_ derivations" (the v1.12.0 correction) | every labelled derivation, if read as a global       |
 | RFC-0853 §10  | "no derivation may be run through the extract-and-expand primitive unless its label is in that table"                                                                    | the primitive's every call site, if read as a global |
 
-The first and the second are in the same section and are not the same claim: the
+The first and the second were in the same section and not the same claim: the
 v1.12.0 correction narrowed "every derivation" to "every derivation that carries
 a label" — it removed the five **unlabelled** BLAKE3 constructions from the
 obligation — and did not widen "in this RFC" to the tree. RFC-0853 §10's clause
 sits in a paragraph whose subject is `dest_key` and the destination's AAD, inside
-a section titled Onion Relay Extension, and states no scope of its own.
+a section titled Onion Relay Extension, and stated no scope of its own.
+
+**The settled scope.** RFC-0858 v1.113.0 states one scope for §4.1: the table is
+exhaustive over RFC-0858's own labelled derivations — every derivation in
+RFC-0858 that carries a label uses a label from this table and no other — and it
+is **not** a tree-wide registry of every label passed to the RFC-0853 §1.1
+primitive. RFC-0853 v1.7.0 scopes §10's clause the same way: no ORR derivation
+may be run through the extract-and-expand primitive unless its label is in that
+table, and labelled derivations in other modules are outside it. Under the
+settled narrow reading the thirteen labels below are outside the table and no row
+is required for any of them; this RFC's label is admissible without a row.
 
 **The measured census.** Non-test code passes **20** resolved labels as the
 `salt` to the primitive: **13 absent** from RFC-0858 §4.1's table (listed
@@ -643,7 +656,9 @@ call sites pass a caller-supplied salt that is not a literal label and cannot be
 resolved to fixed bytes — `mission_hash` at `crates/octo-network/src/mon/keys.rs:26,41`
 (two calls) and `context` at `crates/octo-network/src/ocrypt/randomness.rs:18`
 (one call) — and are **not** counted above, because a salt that is not a fixed
-label is not a table row under any reading.
+label is not a table row under any reading. The census is re-run after the
+amendment and unchanged: 20 resolved labels, 13 outside RFC-0858's table, 7
+inside it.
 
 **Why "one missing row" is false under every reading.**
 
@@ -653,37 +668,28 @@ label is not a table row under any reading.
 | RFC-0858's "every derivation **that carries a label**", read globally | outside the table                                   | **thirteen**                             |
 | RFC-0853 §10's clause, read globally                                  | outside the table                                   | **thirteen**                             |
 
-There is no reading on which the answer is one. The narrow reading removes the
-amendment v0.17.0 named as the path; the two broad readings make this RFC's
-label the least consequential of thirteen. **What v0.17.0 got wrong was treating
-the scope question as already settled and therefore counting only its own label.**
+There is no reading on which the answer is one. v0.22.0 adopts the first
+reading, matching the table's own `ocrypt:onion:v2:*` family: the obligation
+governs RFC-0858's derivations and no row is missing. **What v0.17.0 got wrong
+was treating the scope question as already settled and therefore counting only
+its own label.**
 
-**A second finding, independent of the scope question.** `ocrypt:nonce:v1` is
-listed in the same crate's own `FORBIDDEN_DOMAINS` —
-`crates/octo-network/src/orr/session.rs:84-89`, which names `orr:hop_session:v1`,
-`orr:hop_nonce:v1`, `ocrypt:onion:v1` and `ocrypt:nonce:v1` under the doc comment
-"Domains RFC-0858 §4.1 forbids an ORR implementation from using" — while
-`crates/octo-network/src/ocrypt/session.rs:12` defines `NONCE_DOMAIN =
-"ocrypt:nonce:v1"` and uses it as the salt in non-test `derive_nonce`. RFC-0858
-§4.1's prohibition is scoped "MUST NOT be used **by ORR**" in its v1.2.0
-sentence and is unqualified in its v1.9.0 sentence. The call site is in
-`octo_network::ocrypt`, not `octo_network::orr`, and the same label appears
-test-only at `crates/octo-network/tests/orr_onion.rs:2104,2107`, which **is** an
-ORR test target. **This RFC does not adjudicate which sentence governs**, and
-records the tension because a reader of either crate will hit it.
+**The `ocrypt:nonce:v1` tension is resolved the same way.** `ocrypt:nonce:v1` is
+listed in `crates/octo-network/src/orr/session.rs`'s `FORBIDDEN_DOMAINS`, whose
+doc comment reads "Domains RFC-0858 §4.1 forbids an ORR implementation from
+using", while `crates/octo-network/src/ocrypt/session.rs:12` defines
+`NONCE_DOMAIN = "ocrypt:nonce:v1"` and uses it as the salt in non-test
+`derive_nonce`. RFC-0858 v1.113.0 states the prohibition in its v1.9.0 sentence
+and §4.1 both as binding ORR only, matching the v1.2.0 sentence "MUST NOT be used
+by ORR". The call site is in `octo_network::ocrypt`, not `octo_network::orr`, so
+it is outside the prohibition; the label's test-only appearance at
+`crates/octo-network/tests/orr_onion.rs` is not a derivation. The code's
+`FORBIDDEN_DOMAINS` doc comment already names ORR as the bound party and stays.
 
-**What this RFC does not do.** It does not amend RFC-0858 or RFC-0853, does not
-choose the reading, and does not add a row to the family table. Each of those
-edits an Accepted RFC's normative surface. The measurement is recorded so the
-amendment that settles it is scoped by what is actually outside the table rather
-than by one label.
-
-**The decision remains open on an Accepted RFC, and the consequence is stated
-rather than waived.** Under the two broad readings the derivation is inadmissible
-until a table carries its label; under the narrow reading it is admissible
-without amendment and Q1 has no work in it at all. The RFC was accepted with Q1
-open; the amendment that settles it is mission
-`0979-the-family-table-scope-question`.
+**What v0.22.0 does.** It records the settlement carried by RFC-0858 v1.113.0 and
+RFC-0853 v1.7.0, amends no family table row because none is required, and closes
+Q1. Mission `0979-the-family-table-scope-question` is archived as completed with
+the re-run census.
 
 **Q2 — the unit of `revoked_at`. Answered by RFC-0985 §C8.** An earlier
 revision recorded that R3's record home was defined and its unit was not, and
@@ -953,14 +959,15 @@ derivation is called describes.
 **RFC-0981 and RFC-0982 depend on this RFC, and both are now Accepted.** Their
 dependency rows name RFC-0979 as required, and their promotion conditions were
 satisfied when RFC-0979 was Accepted. Neither appeared in §Dependencies and
-Related RFCs before v0.7.0; the dependency is recorded here because what still
-waits on Q1's scope question is the amendment scoped by Q1's census, not these
-two RFCs' promotion.
+Related RFCs before v0.7.0; the dependency is recorded here because the amendment scoped by Q1's census was
+this RFC's own table-scope question, now settled in v0.22.0 and not a condition
+on these two RFCs' promotion.
 
 ## Version History
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.22.0  | 2026-12-18 | **Q1 is resolved: RFC-0858 §4.1's family table governs RFC-0858's own labelled derivations.** RFC-0858 v1.113.0 and RFC-0853 v1.7.0 now state one scope: every derivation in RFC-0858 that carries a label uses a label from that table and no other, and no ORR derivation may run through the extract-and-expand primitive unless its label is in that table; the table is not a tree-wide registry. Under the settled narrow reading the thirteen labels outside the table in Q1's re-run census require no row and this RFC's label is admissible. The `ocrypt:nonce:v1` tension is resolved the same way: the prohibition binds ORR only, so `octo-network::ocrypt`'s non-test use is outside it. The `Why this is a new RFC` section scope row, the paragraph after the table, the dependency rows, Q1 and Q10's closing sentence are updated. No derivation, label or vector changed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 0.21.0  | 2026-12-18 | **The post-implementation tree state is applied, and the Q1 call site is re-anchored.** RFC-0983's implementation has landed: `validate_document_write` verifies the root-key proof at the storage boundary, `register` and `register_in_chain` enforce the proof together with `validate_methods` and the epoch rules, `VerificationMethod::derived` and `ed25519_derived` populate provenance while no non-test caller invokes them, `PublishMethodRequest` and `RegisterHandler::handle_publication` form a handler-level publication path with no allocated payload kind or non-test caller, `build_announce_envelope` takes `signer_did` separately, and the identity-resolver node attaches its registry at both receiver-path sites. RFC-0984 and RFC-0985 are Accepted and their implementations landed. R2, R3, R7, §Security Considerations, §Where the derivation is called, Q4, Q5, Q6, Q7, Q10, the dependency table and the Q1 promotion sentence are restated to that state; Q1's `ocrypt:identity:v1:operational` call-site row is moved from the output-buffer declaration to the `hkdf_blake3` call.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | 0.20.0  | 2026-12-15 | **RFC-0983's acceptance applied to R2 and R7, and the Q1 census scope corrected.** RFC-0983 is Accepted, so R2 now admits the third root-key use — authorizing a document-content write — and R7 is restored: an operational key MUST be published and root-authorized before it signs, through RFC-0983's storage-boundary write contract, which the tree has not yet implemented. Q1's table is captioned as the labels absent from RFC-0858 §4.1's table, states the total of 20 resolved labels (13 absent, 7 present), and cites call sites rather than constant declarations. Q5 qualifies the registration producer as the only write-side producer in the workspace and names the storage read-path constructors. Q4, Q5, Q7, Q10, §Security Considerations, §Where the derivation is called and the dependency table are swept for the accepted status and the restored R7. The RFC-0977 determinism row is attributed to RFC-0957-A2 D8. The Status line is brought to v0.20.0.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 0.19.2  | 2026-12-11 | **The R3 carrier claim is restated as current status.** An earlier revision of R3 asserted in the present tense that a `VerificationMethod` has no field that can carry `key_epoch` and enumerated five fields. The landed type carries six, including `derivation: Option<OperationalKeyProvenance>` with `key_epoch: u64`, which RFC-0983 §W6 specifies — so the claim was false and contradicted this RFC's own Q2 four hundred lines later. R3 now names the six fields, states that the provenance field is the only carrier because a `VerificationMethodId` is a UUIDv5 of a caller-supplied name and the derivation is not reversible, and records that no path in the tree populates it (Q5). The conclusion is unchanged: the rule remains unverifiable for retained epochs until a producer publishes a method carrying its provenance.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |

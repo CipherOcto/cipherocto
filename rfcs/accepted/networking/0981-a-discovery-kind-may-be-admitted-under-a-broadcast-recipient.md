@@ -580,7 +580,7 @@ eleven kinds.
   which reservation set a frame enters, and it is RFC-0982's rule.
 - **A `ReferenceDispatcher::new` constructor argument for the fence.** Withdrawn:
   the cache is taken **by value**, so a `ValidationCache` builder injects the set
-  with no signature change and no call site changes. The tree has 25
+  with no signature change and no call site changes. The tree has 32
   `ReferenceDispatcher::new` call sites today; the constructor signature is
   unchanged and the builder changes none of them.
 - **A private `broadcast_admitted_kinds` field.** Withdrawn and moved: privacy

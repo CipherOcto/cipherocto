@@ -589,9 +589,10 @@ impl ReferenceDispatcher {
     /// - the key is an **unrevoked verification method** of the identity →
     ///   admitted for `Authorization::Signature` when its provenance is absent
     ///   or names `envelope-sign`; a provenance naming another purpose is
-    ///   refused as `WrongPurpose`. No wire path publishes a method yet, so
-    ///   this branch is unreachable through a node path today (RFC-0979 Q5,
-    ///   Q10).
+    ///   refused as `WrongPurpose`. `IDENTITY_PUBLISH_METHOD` carries the
+    ///   publication route, but no non-test caller constructs a derived method
+    ///   and the resolver node's write coordinator defaults to `None`, so this
+    ///   branch is unreachable through a node path today (RFC-0979 Q5, Q10).
     /// - anything else → refused: a revoked method, a wrong-purpose method, a
     ///   key that is not in the document, or an identity with no document at
     ///   all.
@@ -726,9 +727,11 @@ impl ReferenceDispatcher {
                     // operational keys usable. The rule is not deleted, it is
                     // replaced by a stronger one. The stronger rule is a lookup:
                     // R7's root-key authorization is enforced at the storage
-                    // boundary where the document is written (RFC-0983), and a
-                    // handler-level publication request exists, but no wire path
-                    // publishes a method and no non-test caller drives it
+                    // boundary where the document is written (RFC-0983), and the
+                    // wire route `IDENTITY_PUBLISH_METHOD` carries the
+                    // publication request to `RegisterHandler::handle_publication`;
+                    // no non-test caller constructs a derived method and the
+                    // resolver node's write coordinator defaults to `None`
                     // (RFC-0979 Q5, Q7), so a node-generated operational key is
                     // refused as `Unbound` or `UnknownIdentity` (Q10).
                     let signer_key = crate::authorization::did_payload(signer_did)?;

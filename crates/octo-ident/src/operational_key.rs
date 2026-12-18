@@ -63,12 +63,15 @@
 //! come from the signed document. A method with no provenance is undecidable
 //! rather than valid.
 //!
-//! **R3 is also not satisfiable in the tree today.** The DID document is the
-//! retention home and `register` persists methods into it; what the tree lacks
-//! is a **producer** that publishes a method and an **authorization artifact**
-//! saying who may add one. So no record exists for the monotonicity rule to
-//! consult. The requirement is stated; its carrier is specified by RFC-0983 and
-//! RFC-0985 and not built. See RFC-0979 Q5, Q6 and Q10.
+//! **R3 is satisfiable through the landed write path, with no non-test
+//! producer.** The DID document is the retention home and `register` persists
+//! methods into it through the root-authorized storage boundary
+//! (`validate_document_write`, `validate_methods` and `enforce_epoch_rules`).
+//! The publication route (`IDENTITY_PUBLISH_METHOD` to
+//! `RegisterHandler::handle_publication`) and the derived constructors exist,
+//! but no non-test caller constructs a derived method and the resolver node's
+//! write coordinator defaults to `None`, so no running node holds a published
+//! record through this module. See RFC-0979 Q5, Q6 and Q10.
 //!
 //! R2's prohibition — a root key MUST NOT sign an envelope — is enforced where
 //! envelopes are signed, not where keys are derived.

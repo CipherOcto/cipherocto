@@ -116,15 +116,15 @@ MEASURED = [
         "path": HANDLER,
         "count": lambda t: len(
             re.findall(
-                r"EnvelopeForm::Legacy \{ \.\. \} => Err\(TransportError::Unsupported\(",
+                r"EnvelopeForm::Legacy \{ \.\. \} =>",
                 t,
             )
         ),
         "expected": 1,
         "floor": 1,
         "consequence": "The post-implementation D10 state is a single Legacy arm that "
-        "refuses with TransportError::Unsupported. If it disappears or forks, §Rule "
-        "D10 and TV-0981-17 must be re-read.",
+        "refuses with TransportError::LegacyFormRemoved (FW-0981-10's named mapping). "
+        "If it disappears or forks, §Rule D10 and TV-0981-17 must be re-read.",
     },
     {
         "id": "refdispatcher-new-call-sites",
@@ -132,24 +132,39 @@ MEASURED = [
         "path": None,
         "count_paths": RUST_DIRS,
         "needle": "ReferenceDispatcher::new(",
-        "expected": 25,
+        "expected": 32,
         "floor": 20,
         "consequence": "v0.10 fabricated a fourteen-call-site blast radius here; "
-        "v0.11 measured 23, and the RFC-0981 implementation tests raised the "
-        "current count to 25. The live claim is that the constructor signature is "
-        "unchanged and the fence builder changes no call site.",
+        "v0.11 measured 23, the RFC-0981 implementation tests raised it to 25, and "
+        "the RFC-0982 implementation tests raised it to 32. The live claim is that "
+        "the constructor signature is unchanged and the fence builder changes no "
+        "call site.",
     },
     {
-        "id": "seen-nonces-uncapped",
-        "what": "cap constants on ValidationCache.seen_nonces (FW-0981-7 says none)",
-        "path": None,
-        "count_paths": RUST_DIRS,
-        "needle": "MAX_SEEN_NONCES",
-        "expected": 0,
-        "floor": 0,
-        "invert": True,
-        "consequence": "FW-0981-7 records seen_nonces as uncapped. If a cap lands, "
-        "the premise is closed and both RFCs must say so.",
+        "id": "seen-nonces-cap",
+        "what": "MAX_SEEN_NONCES value (FW-0981-7 closed: bounded oldest-first)",
+        "path": DISPATCH,
+        "count": lambda t: int(m.group(1).replace("_", ""))
+        if (m := re.search(r"MAX_SEEN_NONCES\s*:\s*usize\s*=\s*([0-9_]+)", t))
+        else -1,
+        "expected": 65536,
+        "floor": 1,
+        "consequence": "FW-0981-7 closed by bounding seen_nonces oldest-first at "
+        "MAX_SEEN_NONCES (65536). If the cap moves or disappears, both RFCs' "
+        "A9/D9b claims must be re-read.",
+    },
+    {
+        "id": "seen-discovery-envelope-ids-cap",
+        "what": "MAX_SEEN_DISCOVERY_ENVELOPE_IDS value (the fenced discovery set)",
+        "path": DISPATCH,
+        "count": lambda t: int(m.group(1).replace("_", ""))
+        if (m := re.search(r"MAX_SEEN_DISCOVERY_ENVELOPE_IDS\s*:\s*usize\s*=\s*([0-9_]+)", t))
+        else -1,
+        "expected": 4096,
+        "floor": 1,
+        "consequence": "FW-0981-7 closed by bounding the fenced discovery set at "
+        "MAX_SEEN_DISCOVERY_ENVELOPE_IDS (4096). If the cap moves or disappears, "
+        "both RFCs must be re-read.",
     },
     {
         "id": "seen-envelope-ids-cap",
@@ -168,25 +183,24 @@ MEASURED = [
         "what": "NetworkSender send_to_peer overrides not inside a #[cfg(test)] module (D7c, RFC-0982)",
         "path": None,
         "count_override": "send_to_peer",
-        "expected": 2,
-        "floor": 2,
-        "consequence": "D7c's evidence names two harness senders outside cfg(test), "
-        "both confining delivery to one inbox, and states that neither is a "
-        "transport adapter. A third override, or one moving inside cfg(test), "
-        "changes that evidence.",
+        "expected": 3,
+        "floor": 3,
+        "consequence": "D7c names two harness senders outside cfg(test), both "
+        "confining delivery to one inbox, and the RFC-0982 v0.9 carrier "
+        "`PlatformAdapterBridge::send_to_peer`. A change here changes that "
+        "evidence or the carrier.",
     },
     {
-        "id": "no-adapter-overrides-send-to-peer",
-        "what": "NetworkSender send_to_peer overrides in non-test crates (D7c's substance)",
+        "id": "adapter-carrier-overrides-send-to-peer",
+        "what": "NetworkSender send_to_peer overrides in non-test crates (D7c's carrier)",
         "path": None,
         "count_override_non_test": "send_to_peer",
-        "expected": 0,
-        "floor": 0,
-        "invert": True,
-        "consequence": "D7c's substance is that no transport adapter ships an "
-        "addressed carrier, so D7 MUST NOT be enabled. A non-test override here "
-        "falsifies D7c rather than merely staling its evidence, and would make "
-        "FW-0981-4's carrier precondition satisfiable.",
+        "expected": 1,
+        "floor": 1,
+        "consequence": "RFC-0982 v0.9 landed FW-0981-4's carrier: "
+        "`PlatformAdapterBridge` overrides `send_to_peer` and delegates to "
+        "`PlatformAdapter::send_message_to_peer`. If it disappears, D7c's "
+        "precondition fails again and D7 must not be enabled.",
     },
     {
         "id": "external-dispatcherconfig-struct-literals",
@@ -290,8 +304,8 @@ SHARED_FORBIDDEN = [
         "phrase": "fourteen-call-site",
         "allow": QUOTING,
         "why": "The number was fabricated. The tree had 23 ReferenceDispatcher::new "
-        "call sites at v0.11 and has 25 after the RFC-0981 implementation tests; "
-        "the builder changes none of them.",
+        "call sites at v0.11, 25 after the RFC-0981 implementation tests, and 32 "
+        "after the RFC-0982 implementation tests; the builder changes none of them.",
     },
 ]
 

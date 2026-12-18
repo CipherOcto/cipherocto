@@ -1,7 +1,7 @@
 ---
 title: "RFC-0983: Authorized Writes to a DID Document"
 status: Accepted
-version: 0.9.0
+version: 0.10.0
 created: 2026-12-10
 updated: 2026-12-18
 authors:
@@ -19,7 +19,7 @@ related:
 
 ## Status
 
-Accepted (2026-12-15), v0.9.0.
+Accepted (2026-12-15), v0.10.0.
 
 ## Authors
 
@@ -386,23 +386,38 @@ document_body(doc) = dcs_serialize_struct([
     (3, collection(doc.controllers)),
     (4, collection(doc.verification_methods)),
     (5, collection(doc.capability_delegations)),
+    (6, retention_selection_body(doc.retention_selection)),
+    (7, retention_high_water_body(&doc.retention_high_water)),
 ])
 ```
 
-Each element of `verification_methods` is itself a DCS struct over the method's
-six fields — `id` as its raw 16 bytes, `algorithm_id` as its raw 16 bytes,
-`public_key`, `revoked_at` as a present-or-absent encoding, `derivation` as a
-present-or-absent pair, and `custody` as its discriminant byte. The order is the
-landed type's declared order, because §`document_body` assigns each field its id
-at its declaration index.
+Fields 6 and 7 are RFC-0984 §R6's fields — `retention_selection` and
+`retention_high_water` — encoded as that section pins. They are present in
+every regime (as `None` and an empty `DVEC` when unused), so the struct always
+carries fields `0` through `7`.
 
-> **The exact byte layout of `document_body` is not pinned by this revision.**
-> The encodings of `collection`, of the `derivation` present-or-absent pair
-> (`purpose` and `key_epoch`) and of the method fields are not byte-fixed here,
-> so two implementations are **not** yet guaranteed to produce one byte string.
-> §Test Vectors states what is pinned and what is outstanding, and this RFC
-> does not claim a document-level vector it has not computed. Pinning the layout
-> is Q1 and a condition on leaving Draft.
+**The byte layout is pinned by this revision (Q1).** Every primitive is
+RFC-0126's DCS encoding: a struct is `u32_be(field_id) ‖ value` for each field
+in ascending field-id order; `collection(items)` is a DCS struct whose field id
+is the element's zero-based index (an empty collection is the empty struct, zero
+bytes); BYTES is `u32_be(len) ‖ bytes`; STRING is the same over UTF-8; and an
+`Option` is `0x00` absent or `0x01 ‖ payload` present. Each element encodes as:
+
+- `service_endpoints`: a struct `{ 0: kind (STRING), 1: uri (STRING) }`.
+- `controllers`: a struct `{ 0: did (STRING) }`.
+- `capability_delegations`: a struct `{ 0: token_hash (BYTES) }`.
+- `verification_methods`: a struct over the landed type's six fields, in
+  declaration order — `0: id` (BYTES, the raw 16 bytes), `1: algorithm_id`
+  (BYTES, the raw 16 bytes), `2: public_key` (BYTES), `3: revoked_at` (Option:
+  `0x00` absent, `0x01 ‖ u64_be(epoch)` present), `4: derivation` (Option:
+  `0x00` absent, `0x01 ‖ struct { 0: purpose (BYTES, the UTF-8 of
+`OperationalPurpose::as_bytes()`), 1: key_epoch (u64_be) }` present), and
+  `5: custody` (one byte: `0x01` Hardware, `0x02` Software, `0x03`
+  Threshold).
+
+§Test Vectors publishes byte-exact `document_body` vectors computed with an
+encoder independent of the tree's (TV-0983-4 and TV-0983-5), so two
+implementations following this section produce one byte string.
 
 **Relationship to RFC-0010's data structures and trait.** RFC-0010 (v1.7)
 defines `DidDocument` with `public_key`, `revoked`, `chain_depth`,
@@ -751,13 +766,9 @@ proof, and no state from which a revoked identity returns.
 ### Determinism Requirements
 
 `request_context` is BLAKE3 over a fixed concatenation and is deterministic.
-`document_body` is intended to be a total function of the document's fields,
-but its exact byte layout is **not pinned by this revision** (§Algorithms,
-§Test Vectors): the encodings of collections, of the present-or-absent
-`derivation` pair and of the method fields are unspecified, so two
-implementations given one document are **not** yet guaranteed to produce one
-byte string. That is Q1 and a condition on leaving Draft; until it is pinned,
-interoperability of the signed context is not claimed.
+`document_body` is a total function of the document's fields, and its exact
+byte layout is pinned by §Algorithms; TV-0983-4 and TV-0983-5 pin it (§Test
+Vectors). Two implementations given one document produce one byte string.
 
 The write path's epoch rules read the **stored** document, so the outcome of a
 write depends on the stored state and not only on the request. That is intended —
@@ -775,13 +786,13 @@ namespace's row to decide a write.
 
 ### RFC-0008 Execution Class Mapping
 
-| Path                                         | Class                                | Reason                                                                                                                                                                                             |
-| -------------------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `document_body`, `document_write_context`    | B — proof-required until Q1          | pure and I/O-free, but the byte layout is not pinned (§Determinism, Q1); Class A's byte-exact replay across independent nodes is not yet claimed, and this becomes Class A when Q1 pins the layout |
-| the write path's verification and validation | A for the checks, B for the read     | the checks are pure; E2 and E3 read the stored document, which is state                                                                                                                            |
-| the write path's persist                     | B — stateful, single-writer          | it rewrites four columns under the existing row lock                                                                                                                                               |
-| the second write method's delegation         | B — stateful, same as the write path | it forwards into the single enforcement body, which reads the stored row and persists; §W4.1 requires it to carry no body of its own                                                               |
-| `check_key_binding`                          | B — reads an identity's key history  | it consults a registry (state); RFC-0957-A2 D8 states that an attribution path consulting identity key history would reclassify out of class A, and this read is classified B                      |
+| Path                                         | Class                                | Reason                                                                                                                                                                        |
+| -------------------------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `document_body`, `document_write_context`    | A                                    | pure and I/O-free, and the byte layout is pinned (§Algorithms, TV-0983-4, TV-0983-5); an independent encoder reproduces the vector byte for byte                              |
+| the write path's verification and validation | A for the checks, B for the read     | the checks are pure; E2 and E3 read the stored document, which is state                                                                                                       |
+| the write path's persist                     | B — stateful, single-writer          | it rewrites four columns under the existing row lock                                                                                                                          |
+| the second write method's delegation         | B — stateful, same as the write path | it forwards into the single enforcement body, which reads the stored row and persists; §W4.1 requires it to carry no body of its own                                          |
+| `check_key_binding`                          | B — reads an identity's key history  | it consults a registry (state); RFC-0957-A2 D8 states that an attribution path consulting identity key history would reclassify out of class A, and this read is classified B |
 
 ### Error Handling
 
@@ -1056,14 +1067,34 @@ The two are equal. §W3 states why this does not open a replay — the purpose i
 in the signed body — and an implementation MUST NOT add a second write purpose
 without re-deriving that argument against this vector.
 
-**Outstanding, and required before this RFC leaves Draft.** A byte-exact vector
-over `document_body` for a document carrying one method, pinning the DCS layout
-of all six document fields and all six method fields, including the `collection`
-encoding and the `derivation` present-or-absent pair. This revision does **not**
-publish one, and does not claim one: those encodings have not been computed
-independently, and a vector that pins an encoding nobody has checked is worse
-than no vector. Until Q1 pins them, §Determinism does not claim two
-implementations agree on `document_body`.
+**TV-0983-4 — `document_body` and its write context, pinned.** The document
+carries fixed test values (chosen for the vector, not drawn from a deployment):
+`public_key` = the 32 bytes `00 01 … 1f`; `revoked = false`; one service
+endpoint `{ kind: "homepage", uri: "https://example.org/octo" }`; one
+controller `{ did: "did:octo:zcontroller" }`; one verification method
+`{ id: 00..0f, algorithm_id: 10..1f, public_key: 0xAA × 32, revoked_at:
+Some(2), derivation: Some((purpose = "envelope-sign", key_epoch = 7)),
+custody: Software }`; one capability delegation `{ token_hash: 0x11 × 32 }`;
+`retention_selection = None`; `retention_high_water = []`.
+
+```text
+document_body = 0000000000000020000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f00000001000000010000000002000000000000000000000008686f6d6570616765000000010000001868747470733a2f2f6578616d706c652e6f72672f6f63746f000000030000000000000000000000146469643a6f63746f3a7a636f6e74726f6c6c657200000004000000000000000000000010000102030405060708090a0b0c0d0e0f0000000100000010101112131415161718191a1b1c1d1e1f0000000200000020aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa000000030100000000000000020000000401000000000000000d656e76656c6f70652d7369676e000000010000000000000007000000050200000005000000000000000000000020111111111111111111111111111111111111111111111111111111111111111100000006000000000700000000
+document_write_context = BLAKE3("cipherocto/did-document-write/v1" ‖ document_body)
+                       = 163dd22fe98cf7684dd859287690f6feea29a1a41c2ffe68a2b548442f13e5c2
+```
+
+**TV-0983-5 — the empty document.** The same `public_key` and `revoked = false`,
+with every collection empty and both retention fields absent:
+
+```text
+document_body = 0000000000000020000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f0000000100000001000000000200000003000000040000000500000006000000000700000000
+```
+
+Both vectors were computed with a DCS encoder written from RFC-0126 and this
+section, independent of the tree's, and are asserted byte for byte by
+`document_body_layout_is_pinned` in `crates/octo-ident/src/derived_identity.rs`;
+`document_body_pins_retention_fields` asserts fields 6 and 7 with a present
+policy id, a present scope id and a high-water entry.
 
 ## Alternatives Considered
 
@@ -1172,72 +1203,75 @@ RFC-0979's Q5 naming a mission that does not carry the work.
 
 ## Open Questions
 
-**Q1 — the document-body layout and its vector.** §Test Vectors publishes the
-context construction and records the document-level vector as outstanding. The
-byte layout of `document_body` — the `collection` encoding, the `derivation`
-present-or-absent pair, and the method fields — is not pinned by this revision,
-so two implementations are not yet guaranteed to produce one byte string
-(§Determinism). The layout must be pinned and the vector computed by an
-implementation independent of the tree's before this RFC leaves Draft.
+**Q1 — the document-body layout and its vector — resolved.** §Algorithms pins
+`document_body`'s byte layout: the DCS struct field ids, the collection
+encoding, the six verification-method fields (including the `derivation`
+present-or-absent pair) and RFC-0984 §R6's fields 6 and 7. TV-0983-4 and
+TV-0983-5 publish the byte-exact body and context digest, computed with an
+encoder independent of the tree's and exercised by `document_body_layout_is_pinned`
+and `document_body_pins_retention_fields` in
+`crates/octo-ident/src/derived_identity.rs`. §Determinism; §RFC-0008
+Execution Class Mapping classify the encoding as pinned and Class A.
 
-**Q2 — the provenance vocabulary collides with mission 0010's.** Mission
-`0010-verification-relationships-and-key-rotation`'s second scope item proposes
-a **key epoch and successor linkage** on `VerificationMethod`, reusing RFC-0853's
-overlay-identity rotation shape, and its first proposes a W3C **verification
-relationship** — authentication, assertion, key agreement, capability
-invocation. This RFC's `derivation` field carries a `(purpose, epoch)` pair
-using RFC-0979's allocated `OperationalPurpose`. **These are three vocabularies
-on one type, and only two of them are the same axis.** The relationship says what
-a key is _for_ in the W3C sense; the purpose says what RFC-0979 derived it
-_for_; "key agreement" appears in both. This RFC reuses `OperationalPurpose`
-because RFC-0979's R4 requires one allocated spelling, and does **not** decide
-the reconciliation. Mission 0010 is open and unclaimed, and this RFC does not
-edit it; the overlap is recorded here so the maintainer decides it once.
+**Q2 — the provenance vocabulary collides with mission 0010's — resolved.**
+Mission `0010-verification-relationships-and-key-rotation` is archived closed
+and superseded by RFC-0979, RFC-0983, RFC-0984 and RFC-0985: no accepted RFC
+allocates the W3C verification-relationship discriminator, so it is dropped, and
+`OperationalPurpose` on `derivation` is the one provenance vocabulary on the
+type. `capability_delegations` remains the document-level delegation field.
 
-**Q3 — mission 0010 says the decision belongs in an RFC amendment.** Its own
-text: the relationship vocabulary "should be made once, in an RFC amendment,
-rather than discovered by whichever consumer needs it first". This RFC is not
-that amendment — it specifies the write path, not the relationship vocabulary —
-but it is the first document to put an epoch on the type, which is the decision
-mission 0010 was waiting for. **This RFC does not claim to close mission 0010's
-question.**
+**Q3 — mission 0010 says the decision belongs in an RFC amendment — resolved.**
+Mission `0010-verification-relationships-and-key-rotation` is archived closed as
+superseded; the relationship vocabulary it proposed was not adopted, so no
+separate amendment is needed. This RFC remains the document that puts an epoch on
+the type: `VerificationMethod.derivation` carries `OperationalKeyProvenance`
+(RFC-0979), and `VerificationMethod::derived` and `ed25519_derived` populate it.
 
 **Q4 — may a third party publish on a holder's behalf?** §Roles names a
 Publisher distinct from the holder, because RFC-0975's Decision 2 records the
 same shape for the mint request. This RFC's W1 requires a root-key proof and
 does not require the publisher to _be_ the holder. Whether a third-party
 publisher is permitted is a policy question this RFC does not answer; RFC-0975
-leaves the mint request's version open in the same way.
+leaves the mint request's version open in the same way. **Settled as outside
+this RFC's decision:** W1 admits any publisher that can produce the root-key
+proof, so a third party holding the root key is indistinguishable from the
+holder; delegating publish authority without the root key would require a second
+proof purpose and is not part of this contract.
 
-**Q5 — the resolver boundary's coordinator step.** `RegisterHandler::handle`
-refuses with `CoordinatorUnavailable` because every construction site passes
-`write_coordinator: None`. This RFC does not change that, and a publication path
-that cannot reach the registry is not a publication path. Wiring a coordinator is
-RFC-0862's business; the interaction is recorded because a reader will otherwise
-assume W1 makes publication reachable today.
+**Q5 — the resolver boundary's coordinator step — recorded and settled.**
+`RegisterHandler::handle` refuses with `CoordinatorUnavailable` when
+`write_coordinator` is `None`, and `IdentityResolverNodeConfig::write_coordinator`
+defaults to `None` at every construction site. The publication wire route
+(`IDENTITY_PUBLISH_METHOD` dispatched by `IdentityResolverNode::handle_envelope`
+to `RegisterHandler::handle_publication`) exists, so a deployment must inject a
+coordinator for a received publication to reach the registry. RFC-0979 Q10
+records the same state. This is deployment configuration rather than an
+unresolved question of this RFC.
 
-**Q6 — RFC-0979's R2 and R7 must be amended on acceptance.** §W10. RFC-0979's
-R2 now records that this RFC specifies the authorization artifact and that if
-this RFC is accepted, R2 must admit the third use. Its R7 still states the
-withdrawal without naming this RFC, and its Q7 says this RFC does not restore R7
-because the authorization artifact does not exist in the tree. The two documents
-therefore disagree about R7 until RFC-0979 is amended; on acceptance, RFC-0979's
-R2 must admit the third use and R7 must be restored.
+**Q6 — RFC-0979's R2 and R7 must be amended on acceptance — resolved.**
+RFC-0979 v0.20.0 applied this RFC's acceptance: R2 admits the third root-key use
+(authorizing a document-content write) and R7 is restored (an operational key is
+published and root-authorized before it signs). §W10's amendment is applied.
 
 **Q7 — the identity-level revocation write is unauthenticated at the storage
-boundary.** `DidRegistry::revoke(public_key)` writes the `revoked` flag on the
-row with no proof parameter. `RevokeHandler` verifies a `RevokeRequest` proof
-under `cipherocto/identity-revoke/v1`, but a direct call to
-`DidRegistry::revoke` bypasses that check — the same direct-storage exposure
-this RFC closes for document-content writes. This RFC does not change `revoke`'s
-signature, does not add a proof parameter, and does not close the gap; it
-records the gap as a scoped exclusion rather than claiming G1 or W4 cover it. A
-follow-on RFC must give `revoke` the same boundary enforcement.
+boundary — settled as a scoped exclusion.** `DidRegistry::revoke(public_key)`
+writes the `revoked` flag on the row with no proof parameter. `RevokeHandler`
+verifies a `RevokeRequest` proof under `cipherocto/identity-revoke/v1` and binds
+the target to the revoker's derived identity (RFC-0975 Rule P3), but a direct
+call to `DidRegistry::revoke` bypasses that check. This RFC specifies the
+document-content write contract only and does not change `revoke`'s signature;
+identity-level revocation is a separate authority surface, and its handler path
+is where the proof is enforced. A caller with direct storage access is trusted
+local code — the same trust the storage boundary itself rests on — so this is a
+stated residual of the identity-level path, not an obligation of this RFC. G1,
+W4 and §Future Work therefore scope this RFC's guarantees to document-content
+writes and claim nothing for `revoke`.
 
 ## Version History
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.10.0  | 2026-12-18 | **Q1 is resolved and the document-body layout is pinned.** §Algorithms states the byte layout of `document_body` over all eight fields (including RFC-0984 §R6's `retention_selection` and `retention_high_water`); §Test Vectors adds TV-0983-4 (byte-exact body and `document_write_context` digest) and TV-0983-5 (the empty document), computed with an encoder independent of the tree's; §Determinism; §RFC-0008 Execution Class Mapping classify the encoding as pinned and Class A. Q2 and Q3 are resolved by the archived closure of mission 0010; Q5 (coordinator state) and Q6 (RFC-0979 R2/R7) are recorded as resolved; Q7 is settled as a stated scoped exclusion. No requirement changed.                                                                                                                                                                                                                                            |
 | 0.9.0   | 2026-12-18 | **Future Work is closed and the publication wire route is recorded.** `IDENTITY_PUBLISH_METHOD` and `IDENTITY_PUBLISH_METHOD_RESPONSE` allocate the publication message and `IdentityResolverNode::handle_envelope` dispatches it to `RegisterHandler::handle_publication`; §Implementation Phases Phase 2 and §Key Files name both sites. W7's E4 is settled against RFC-0984's retention seam instead of naming a mission as the carrier. §Future Work records every item as closed or settled: root-key-only authority admits no controller-authorized write, the whole-document write covers service endpoints/controllers/delegations, retention is RFC-0984's surface, and the `revoked_at` producer and authorization now exist.                                                                                                                                                                                                             |
 | 0.8.0   | 2026-12-15 | Round-6 review response. §Rationale no longer says a verification method has nowhere to put an epoch and now names the landed `derivation` field; W5 and §Compatibility qualify the test-writer claim to code inside the workspace and name the workspace-external experiment; §RFC-0008 Execution Class Mapping and §Related RFCs state RFC-0957-A2 D8's key-history reclassification as a conditional.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | 0.7.0   | 2026-12-15 | Round-5 review response. The Summary, Dependencies, Algorithms, Security Considerations and Related RFCs attribute `IdentityProof`, `ProofPurpose` and `identity_proof_body` to RFC-0976 and `request_context` to the landed helper in `crates/octo-ident/src/derived_identity.rs`; the Error Handling section no longer claims RFC-0975's error handling distinguishes `NoProofSupplied`; W5 and Compatibility name what is outside test targets rather than using prohibited production terminology; and §Rationale replaces the unsupported "ten review rounds" with the review rounds recorded in §Version History.                                                                                                                                                                                                                                                                                                                             |

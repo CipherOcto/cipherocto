@@ -723,18 +723,21 @@ PUBLISH_REACH = "crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs"
 
 
 def claim_publication_surface_scope(report: Report) -> None:
-    """Q5, Q7 and Q10: the handler-level request is the only publisher, and no
-    wire path or non-test caller drives it.
+    """Q5, Q7 and Q10: the handler-level request and its wire route exist, while
+    no non-test caller constructs a derived method.
 
     Q5 and Q6 were wrong once each — Q5 said the resolver's request was the
     only producer, and Q6 called the bound saturated on the strength of a doc
-    comment — so the fact is gated rather than asserted. The premise changed
-    again when RFC-0983's implementation landed: `PublishMethodRequest::document`
-    is a second non-test write-side producer. This check pins that new state: it
-    fails if a publisher appears outside the handler, if a non-test caller
-    invokes `handle_publication`, if a publication payload kind is allocated, or
-    if the RFC stops stating the handler-level scope. PUBLISH_REACH keeps the
-    extractors from passing vacuously.
+    comment — so the fact is gated rather than asserted. RFC-0983's
+    implementation landed `PublishMethodRequest::document`, and `v0.9` landed the
+    wire route: `IDENTITY_PUBLISH_METHOD` is dispatched by
+    `IdentityResolverNode::handle_envelope` to
+    `RegisterHandler::handle_publication`. This check pins that state: it fails
+    if a publisher appears outside the handler, if `handle_publication` is
+    invoked outside the resolver node's envelope dispatch, if the payload kind is
+    gone, or if the RFC stops stating the route and the absence of a non-test
+    derived-method constructor. PUBLISH_REACH keeps the extractors from passing
+    vacuously.
     """
     expected_prefix = "crates/octo-identity-resolver-node/src/handlers/registration.rs:"
     reach_hits = 0
@@ -781,26 +784,40 @@ def claim_publication_surface_scope(report: Report) -> None:
         for match in re.finditer(r"\.handle_publication\s*\(", text):
             line = text[: match.start()].count("\n") + 1
             callers.append(f"{rel(path)}:{line}")
-    if callers:
+    if not callers:
         report.fail(
             "publication-surface-scope",
-            "Q5 and Q10 are stale: a non-test path invokes handle_publication at "
-            f"{', '.join(sorted(set(callers)))}",
+            "the publication wire route is gone; Q5 and Q10 must be re-checked",
+        )
+        return
+    unexpected_callers = [
+        c
+        for c in callers
+        if not c.startswith(
+            "crates/octo-identity-resolver-node/src/node.rs:"
+        )
+    ]
+    if unexpected_callers:
+        report.fail(
+            "publication-surface-scope",
+            "Q5 and Q10 are stale: handle_publication is invoked outside the "
+            f"resolver node's dispatch at {', '.join(sorted(set(unexpected_callers)))}",
         )
         return
 
     payload = read(PAYLOAD_KIND)
-    if "PUBLISH" in payload:
+    if "IDENTITY_PUBLISH_METHOD" not in payload:
         report.fail(
             "publication-surface-scope",
-            "a publication payload kind now exists; Q5 and Q10 must be re-checked",
+            "the IDENTITY_PUBLISH_METHOD payload kind is gone; Q5 and Q10 must be re-checked",
         )
         return
 
     rfc = re.sub(r"\s+", " ", read(RFC))
     required = (
-        "`PublishMethodRequest` has no non-test caller and no payload kind allocates a publication message",
+        "`IDENTITY_PUBLISH_METHOD` allocates the publication message",
         "`PublishMethodRequest::document()` builds a document carrying the one caller-supplied verification method",
+        "no non-test caller constructs a derived method",
     )
     for phrase in required:
         if phrase not in rfc:
@@ -811,8 +828,8 @@ def claim_publication_surface_scope(report: Report) -> None:
             return
     report.ok(
         "publication-surface-scope",
-        f"one handler-level publisher ({sorted(set(non_test))[0]}), "
-        "no wire payload kind or non-test caller",
+        f"one handler-level publisher ({sorted(set(non_test))[0]}), wire route in node.rs, "
+        "no non-test derived-method caller",
     )
 
 
@@ -1018,7 +1035,7 @@ def claim_q5_producer_scope(report: Report) -> None:
     rfc = re.sub(r"\s+", " ", read(RFC))
     required = (
         "There are now two non-test **write-side** `DidDocument` producers in the workspace",
-        "no network path can publish a verification method today",
+        "`IDENTITY_PUBLISH_METHOD` allocates the publication message",
     )
     for phrase in required:
         if phrase not in rfc:

@@ -1,7 +1,7 @@
 ---
 title: "RFC-0979: Operational Key Derivation From a Root Identity Key"
 status: Accepted
-version: 0.23.0
+version: 0.24.0
 created: 2026-12-05
 updated: 2026-12-18
 authors:
@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Accepted (2026-12-16), v0.23.0.
+Accepted (2026-12-16), v0.24.0.
 
 ## Authors
 
@@ -86,6 +86,49 @@ into RFC-0858's table under an `ocrypt:onion:v2:*` label would satisfy the
 letter of RFC-0858's obligation while putting a non-onion purpose inside an
 onion family — the kind of scope drift a frozen wire should not absorb.
 
+## Roles and Authorities
+
+### Roles
+
+| Role                   | Identifier                                                      | Base capabilities                                                                                                             | Who can assume it                  | Who can revoke it                                                                    |
+| ---------------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------------------ |
+| Root-key holder        | The canonical DID derived from the root key (`DerivedIdentity`) | Derive operational keys; sign rotation and revocation linkage; authorize a document-content write (RFC-0983)                  | Whoever holds the root private key | Nothing revokes the root; a compromised root is a compromised identity               |
+| Operational-key signer | A `VerificationMethod` in the identity's DID document           | Sign envelopes and responses with `signer_did` naming the operational key and `from_did` naming the identity (RFC-0872 v1.7)  | Whoever holds the derived seed     | The root-key holder, through a root-authorized document write that sets `revoked_at` |
+| Verifier (dispatcher)  | `ReferenceDispatcher` with a `key_registry`                     | Read-only admission: refuse the root key, a revoked method, a wrong-purpose method, an unbound signer and an unknown identity | Any node                           | Not a revocable role; its rules are code                                             |
+
+### Authorities
+
+| Action                        | Granting role          | Scope                | Expiry                                                                                              | Audit trail                                          |
+| ----------------------------- | ---------------------- | -------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| Derive an operational key     | Root-key holder        | write (key material) | none — the seed exists until its holder discards it                                                 | none — pure derivation, no persisted artifact        |
+| Authorize publishing a method | Root-key holder        | write (the document) | the proof is single-request; the row persists until a later write or revocation                     | the stored document row (`revoked_at`, `derivation`) |
+| Sign an envelope              | Operational-key signer | write (the envelope) | epoch-bounded: valid while `revoked_at` is `None`, and retained-epoch validity follows RFC-0985 §C8 | the signature and its `signer_did`                   |
+| Revoke a published method     | Root-key holder        | write (the document) | permanent for that method record                                                                    | `revoked_at` in the document                         |
+
+### Role transitions
+
+| Transition          | Trigger                                                         | Deterministic? | Side effects                                                                     | Signing requirement                        |
+| ------------------- | --------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------- | ------------------------------------------ |
+| Derived → Published | A root-authorized document-content write that adds the method   | yes            | the document lists the method; a registry-equipped dispatcher may admit it       | the root key, over the document (RFC-0983) |
+| Published → Revoked | A root-authorized document-content write that sets `revoked_at` | yes            | the method remains for retention and is refused at admission                     | the root key, over the document (RFC-0983) |
+| Revoked → Evicted   | A root-authorized write that omits the method                   | yes            | the record leaves the document; retention beyond the bound is RFC-0984's surface | the root key, over the document (RFC-0983) |
+
+No transition restores a revoked epoch: RFC-0983's rule E3 refuses a resurrection and the write is refused as `EpochViolation`.
+
+### Out-of-scope roles
+
+- **Root-key custodian.** How the root key is stored, backed up or kept offline is an operational obligation, not a role this RFC defines (§Security Considerations).
+- **Directory or certificate authority.** There is no registry of operational keys beyond the identity's own DID document; publication is a document write, not a directory registration.
+- **Third-party publisher.** Whether a party other than the holder may submit a document write is RFC-0983 Q4's decision, not this RFC's.
+
+### Role/Authority Coverage Table
+
+| Role                   | Identifier                           | Authority Scope                          | Lifecycle                                                                              | Source/Ref           |
+| ---------------------- | ------------------------------------ | ---------------------------------------- | -------------------------------------------------------------------------------------- | -------------------- |
+| Root-key holder        | canonical DID derived from root key  | write: derive, authorize, revoke methods | the root is immutable (rotating it moves the DID, RFC-0009); keys are epoch-indexed    | R1, R2, RFC-0983 §W1 |
+| Operational-key signer | `VerificationMethod` in the document | write: sign envelopes                    | stateful: Derived → Published → Revoked → Evicted (§Lifecycle Requirements)            | R3, R7, RFC-0983 §W6 |
+| Verifier (dispatcher)  | `ReferenceDispatcher`                | read-only admission                      | stateless with justification: a validating function over the envelope and the registry | R2, R7, RFC-0979 Q10 |
+
 ## Specification
 
 ### The primitive
@@ -143,9 +186,11 @@ truncation explicitly.
   static-secret constructor for `key-agreement`, whose clamping is the
   algorithm's own and not a step this RFC adds. A hash-then-use implementation
   and a use-directly implementation would derive the same seed and publish
-  different verification-method bytes. Nothing in the tree detects that
-  divergence today: R3's record has no carrier, so a **future publication
-  requirement** is the only place that could compare keys, as R5 states.
+  different verification-method bytes. RFC-0983's `document_body` signs the
+  published method bytes and `check_key_binding` compares the signing key
+  against the published method's `public_key`, so two implementations that
+  differ after derivation produce different document bodies and disagree at
+  admission.
 
 #### The purpose tag
 
@@ -210,9 +255,10 @@ that artifact**, and its implementation has landed: `validate_document_write`
 verifies a root-key proof under the mandated document-write purpose, and
 `register` and `register_in_chain` enforce it together with the method-set and
 epoch rules at the storage boundary. Its §W10 required this amendment on
-acceptance, and R7 is restored for the same reason. What remains is a wire
-publication message and a non-test caller that drives the publication request;
-§Open Questions Q5 and Q7 record that gap.
+acceptance, and R7 is restored for the same reason. `IDENTITY_PUBLISH_METHOD`
+carries the publication route; no non-test caller constructs a derived method
+and the resolver node's write coordinator defaults to `None`, as §Open Questions
+Q5 and Q7 record.
 
 **R3 — epochs are monotonic and never repeat.** For a given identity and
 purpose, `key_epoch` MUST be strictly increasing across rotations, and an
@@ -230,12 +276,15 @@ not the purposes this RFC allocates.
 
 **The bound caps retention depth, not rotation count.** This distinction is the
 one an implementer must get right, and three earlier revisions of this paragraph
-got it wrong by counting rotations. `StoolapDidRegistry::register` rewrites
-`verification_methods` wholesale and never calls `validate_methods`, so a
-document holding `{current, most-recent-retired}` is a valid write on **every**
-rotation, indefinitely: the new key is admitted as an unrevoked method, the
-retired key is refused as `RevokedMethod`, the DID does not move, and `M` never
-exceeds the bound. Rotation is therefore **unbounded at the current bound**.
+got it wrong by counting rotations. `StoolapDidRegistry::register` (and its
+in-memory counterpart) enforces `validate_document_write`, `validate_methods`
+and the epoch rules at the storage boundary, and a document holding
+`{current, most-recent-retired}` is within the bound on **every** rotation,
+indefinitely: the new key is admitted as an unrevoked method, the retired key
+is refused as `RevokedMethod`, the DID does not move, and `M` never exceeds the
+bound. Rotation is therefore **unbounded at the current bound**. An earlier
+revision said `register` never called `validate_methods`; that was false before
+RFC-0983's implementation landed and is not the tree's state.
 
 What the bound costs is the **record**, not the rotation. Writing `N` for the
 number of methods the document holds whose `revoked_at` is `None` — current
@@ -283,12 +332,10 @@ accounting right:
   node attaches its registry at both receiver-path sites (§Where the derivation
   is called), and Q10 states the scoped version.
 - **A non-signing key is never checked, but may still occupy a slot.** Nothing
-  obliges publishing a `key-agreement` key and nothing forbids it, and mission
-  `0010-verification-relationships-and-key-rotation`'s first scope item allocates
-  four verification relationships — authentication, assertion, key agreement,
-  capability invocation — on `VerificationMethod`. Each published method spends a
-  slot the admission check never inspects, and an over-bound write still succeeds
-  and bricks the identity (Q6).
+  obliges publishing a `key-agreement` key and nothing forbids it. Each published
+  method spends a slot the admission check never inspects; the write boundary
+  refuses an over-bound set as `InvalidMethodSet` before anything is persisted
+  (Q6), so a slot is spent only by a set within the bound.
 
 So an identity publishing one signing key and nothing else rotates freely and
 retains one retired epoch. An identity that also publishes a non-signing method
@@ -308,9 +355,9 @@ defaults to `None` at every construction site, so a received publication is
 refused at the coordinator step until an operator injects one. §Summary's
 promise that a DID outlives the keys that sign on its behalf is therefore a
 deployment configuration plus a caller-supplied request away, not a missing
-surface; raising the bound — mission
-`0010-verification-relationships-and-key-rotation`'s third scope item — is
-neither necessary for rotation nor sufficient for the promise.
+surface; raising the bound is neither necessary for rotation nor sufficient for
+the promise, and mission `0010-verification-relationships-and-key-rotation` is
+archived closed with its method-bound item superseded.
 
 **R3 is now satisfiable through the RFC-0983 write path, and no non-test path
 realizes it.** Both halves turn on a published method record: the write boundary
@@ -440,6 +487,100 @@ method outside tests, and the resolver node's `write_coordinator` defaults to
 a received publication to reach the storage boundary; Q5 and Q7 record that
 state.
 
+### Lifecycle Requirements
+
+The stateful actor is an identity's **verification method** — the published form
+of an operational key — whose states are the document's record of the key.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Derived
+    Derived --> Published: root-authorized write
+    Published --> Revoked: root-authorized write sets revoked_at
+    Revoked --> Evicted: root-authorized write omits the method
+```
+
+| From      | To        | Trigger                                                           | Deterministic? | Side Effects                                                                     | Signing Requirement            |
+| --------- | --------- | ----------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------- | ------------------------------ |
+| Derived   | Published | RFC-0983 document-content write adding the method                 | yes            | the document lists the method; a registry-equipped dispatcher may admit it       | root key, over `document_body` |
+| Published | Revoked   | RFC-0983 write setting `revoked_at` at or above the current epoch | yes            | the method stays in `verification_methods` and is refused as `RevokedMethod`     | root key, over `document_body` |
+| Revoked   | Evicted   | RFC-0983 write dropping the method                                | yes            | the record leaves the document; epoch reuse after eviction is RFC-0984's surface | root key, over `document_body` |
+
+There is no transition from Revoked back to Published: rule E3 refuses
+resurrection, and an over-bound set is refused as `InvalidMethodSet`.
+
+- **Liveness check:** none. There is no heartbeat or lease; an operational key is
+  valid until revoked, and admission reads the document on each verification.
+- **Recovery semantics:** a compromised root key is not recovered by rotating
+  operational keys; a lost root key cannot revoke or republish its methods. A
+  compromised operational key is retired by a root-authorized write, with the
+  retained record bounded by `MAX_VERIFICATION_METHODS`.
+- **Time bounds:** epoch-indexed, not wall-clock. `revoked_at` is an epoch index
+  (RFC-0985 §C8); a signature by a since-revoked key is valid iff the method's
+  published epoch is strictly less than `revoked_at`.
+
+### Determinism Requirements
+
+1. The derivation is a pure function of `(root_private_key, key_epoch,
+purpose_tag, label)` with no clock, I/O or storage; TV-0979-1 to TV-0979-3
+   pin the output.
+2. `document_body` is deterministic and its byte layout is pinned by RFC-0983
+   §Algorithms and TV-0983-4/TV-0983-5.
+3. The write path's epoch rules read the stored document; a write's outcome is a
+   function of the incoming document and the stored row for its chain namespace,
+   and MUST NOT be cached.
+4. Admission reads the registry's document for the identity; two verifiers
+   holding the same document and the same envelope reach the same decision.
+5. `revoked_at` is an epoch index; no adjudication reads a wall clock
+   (RFC-0985 §C8).
+
+### RFC-0008 Execution Class Mapping
+
+| Operation                                            | Class                            | Rationale                                                                                               |
+| ---------------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `derive_operational_key`, `OperationalPurpose::info` | A                                | pure, I/O-free, pinned by TV-0979-1 to TV-0979-3                                                        |
+| `VerificationMethod::derived`, `ed25519_derived`     | A                                | pure constructors over the provenance fields                                                            |
+| `check_key_binding`                                  | B                                | reads the identity's document from the registry (state)                                                 |
+| `validate_document_write`                            | A for the checks, B for the read | the proof and method-set checks are pure; the write path reads the stored row for E1–E3 and persists it |
+| RFC-0984/0985 retention admission                    | B                                | reads the stored document's `retention_high_water` and the chain's policy                               |
+
+### Error Handling
+
+| Condition                                                           | Refusal                                                                                                                | Fail-closed? |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------ |
+| purpose ASCII form exceeds the one-byte length prefix               | `OperationalKeyError::PurposeTooLong { len }`                                                                          | yes          |
+| key-holder proof absent                                             | `IdentityError::NoProofSupplied`, wrapped as `DidRegistryError::Authorization` on a document write                     | yes          |
+| proof invalid or for another purpose                                | `IdentityError::ProofInvalid` / `IdentityError::PurposeNotRegistered(_)`, wrapped as `DidRegistryError::Authorization` | yes          |
+| method set over bound or malformed                                  | `DidRegistryError::InvalidMethodSet { public_key, violation }`                                                         | yes          |
+| epoch rule violated                                                 | `DidRegistryError::EpochViolation { public_key, rule }`                                                                | yes          |
+| signing key is the root key                                         | `ProtocolError::SignerNotBound { binding: SignerBinding::RootKey }`                                                    | yes          |
+| signing key is a revoked method                                     | `ProtocolError::SignerNotBound { binding: SignerBinding::RevokedMethod }`                                              | yes          |
+| signing key is a method with another purpose                        | `ProtocolError::SignerNotBound { binding: SignerBinding::WrongPurpose }`                                               | yes          |
+| signing key is not in the document, or the identity has no document | `ProtocolError::SignerNotBound { binding: SignerBinding::Unbound }` / `SignerBinding::UnknownIdentity`                 | yes          |
+
+## Performance Targets
+
+| Metric                      | Target                                                                                                    | Notes                                                                            |
+| --------------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Operational-key derivation  | O(1): one keyed-BLAKE3 extract and one expand block over a 32-byte output; < 1 ms per key (design target) | no I/O, clock or storage; no benchmark suite pins the latency                    |
+| Seed-to-signing-key         | O(1): one `SigningKey::from_bytes` or one X25519 clamp                                                    | once per key                                                                     |
+| Admission key binding       | O(M) over the identity's methods, with `M ≤ MAX_VERIFICATION_METHODS` (2)                                 | one registry read per signature verification; no proof verification per envelope |
+| Document write verification | one proof verification and `M` method checks per write                                                    | the stored-row read for E1–E3 is per write, not per envelope                     |
+
+## Implicit Assumptions Audit
+
+| Assumption                                                                           | Where Relied Upon | Blast Radius if False                                                                                             | Mitigation / Status                                                                                           |
+| ------------------------------------------------------------------------------------ | ----------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| The root private key is high-entropy and secret                                      | R1                | Every operational key and the identity are offline-searchable from one leaked key; unrecoverable                  | Stated caller obligation; no type or runtime enforcement; ACCEPTED RISK per §Security Considerations          |
+| The input is the 32-byte Ed25519 seed, not the clamped scalar or an expanded form    | R1                | A second implementation derives different keys and cannot verify signatures                                       | Stated and pinned by the vectors; the 32-byte type cannot distinguish the forms                               |
+| The value passed to `derive_operational_key` is private, not the public key          | R1                | Operational keys become publicly derivable                                                                        | No enforcement point; caller obligation                                                                       |
+| The epoch discipline is maintained by the caller of the derivation                   | R3                | A reused epoch silently re-derives a retired key                                                                  | Enforced at the document write boundary (E1–E3) for published records; the pure derivation holds no state     |
+| The document's `key_epoch` provenance is present on a retained method                | R3, RFC-0985 §C8  | A method without provenance is undecidable and refused                                                            | No non-test caller constructs a derived method today; the write boundary accepts the provenance when supplied |
+| The dispatcher has a DID registry attached                                           | R2, R7            | Without one, the root key is admitted when it signs as itself and an operational key is not bound to its identity | The identity-resolver node attaches its registry; the other three node crates are registry-less (Q10)         |
+| The storage backend returns the document that was written                            | R7                | A rewriting backend can inject or revoke methods                                                                  | Stated residual; RFC-0983 §W8 records the same assumption                                                     |
+| The root key's holder controls custody                                               | R2                | A stolen root key authorizes arbitrary document writes and derivations                                            | Operational obligation, not enforceable here; ACCEPTED RISK                                                   |
+| A deployment injects a write coordinator and a caller supplies a publication request | R3, R7            | A received publication refuses at the coordinator step or never arrives                                           | Stated deployment configuration (Q5, Q7); no non-test caller constructs a derived method                      |
+
 ## Security Considerations
 
 **The root is the whole identity.** A root key compromise is an identity
@@ -480,6 +621,18 @@ construction.
 key may and may not do. It does not specify how it is stored, and an
 implementation that keeps the root key in the same store as its operational
 keys has satisfied this RFC and lost the benefit of it.
+
+## Adversary Analysis
+
+| Threat                       | Who benefits                         | Cost to attacker                        | Gain if successful                                  | Defence                                                                                                                                          | Residual                                                                                    |
+| ---------------------------- | ------------------------------------ | --------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| Steal the root key           | Anyone with access to the root       | Theft or coercion                       | Full identity takeover, including reputation        | Cold storage and the R2 prohibition limit the key's exposure; the root signs document writes, never envelopes                                    | A compromised root is unrecoverable by design; no revocation of the root exists             |
+| Leak one operational key     | A node or network attacker           | Read access to one operating key        | Sign as the identity for that epoch until revoked   | Each epoch derives a different key; revocation refuses the key and the epoch                                                                     | A reader cannot recover the root or other epochs; rotation requires a root-authorized write |
+| Reuse a retired epoch        | The holder or a buggy implementation | Knowledge of the retired epoch and root | A key the verifier believes current                 | R3 and RFC-0983 rules E1–E3 refuse duplicate, regressed and resurrected epochs at the write boundary                                             | Retention is bounded at 2; eviction beyond the bound is RFC-0984's surface                  |
+| Cross-purpose key use        | A protocol confused about purposes   | None beyond a leaked seed               | Reuse of a key derived for another purpose          | R4's allocated purpose tag is in the info string and the signed document's provenance; `check_key_binding` refuses a non-`envelope-sign` purpose | An implementation that ignores the purpose tag can still misuse a key it holds              |
+| Sign with an unpublished key | Any key holder claiming an identity  | A signature                             | Attribution the document does not support           | R7 requires publication; a registry-equipped dispatcher refuses `Unbound` / `UnknownIdentity`                                                    | A registry-less dispatcher admits by key equality and cannot make this check                |
+| Root key signs traffic       | An operator taking a shortcut        | None                                    | Operationally valid signatures that expose the root | R2 and `check_key_binding` refuse `RootKey` when a registry is attached                                                                          | No enforcement on a registry-less dispatcher                                                |
+| Exhaust the epoch record     | A holder with the root key           | One root-authorized write per attempt   | Blocking rotation by occupying the method bound     | `MAX_VERIFICATION_METHODS = 2` is the bound; a write beyond it is refused as `InvalidMethodSet`                                                  | The bound also caps retention depth at 2 (R3)                                               |
 
 ## Test Vectors
 
@@ -572,13 +725,16 @@ resolver registry wiring. An earlier revision's claim that the surface "lands on
 mission's scope is the document _shape_ (a verification relationship, key epoch
 and successor linkage, raising the method bound, keeping the DID stable), it
 contains no producer, no proof-carrying request, no authorization check and no
-writer-to-identity binding, and its own text says it was filed rather than
-attempted because the decision belongs in an RFC amendment nobody had written.
-A wire payload kind for publication has not been allocated; introducing a
-publication message on the wire is an RFC's work. The two revocation missions —
-`0009-cg-key-revocation-is-never-checked-at-verify-time` and
-`nothing-bounds-revocation-growth-and-a-stolen-revoker-key-revokes-forever` —
-are the consumers that would need an allocated revocation purpose.
+writer-to-identity binding — and that mission is archived closed as superseded
+by RFC-0979, RFC-0983, RFC-0984 and RFC-0985. `IDENTITY_PUBLISH_METHOD`
+allocates the publication message and `IdentityResolverNode::handle_envelope`
+routes `PublishMethodRequest` to `RegisterHandler::handle_publication`; what the
+tree does not contain is a non-test caller that constructs a derived method, and
+the resolver node's write coordinator defaults to `None` (Q5, Q7). The two open
+revocation missions — `0009-cg-key-revocation-is-never-checked-at-verify-time`
+and `nothing-bounds-revocation-growth-and-a-stolen-revoker-key-revokes-forever`
+— are separate capability and identity revocation surfaces and are not
+conditions on this RFC's derivation.
 
 ## Dependencies and Related RFCs
 
@@ -647,7 +803,7 @@ The labels **absent** from RFC-0858 §4.1's table:
 
 | Label (verbatim)                 | Call site                                         | In RFC-0858 §4.1?      |
 | -------------------------------- | ------------------------------------------------- | ---------------------- |
-| `ocrypt:identity:v1:operational` | `crates/octo-ident/src/operational_key.rs:194`    | no                     |
+| `ocrypt:identity:v1:operational` | `crates/octo-ident/src/operational_key.rs:197`    | no                     |
 | `sync:v1`                        | `octo-sync/src/keyring.rs:108`                    | no                     |
 | `ocrypt:session:v1`              | `crates/octo-network/src/ocrypt/session.rs:48`    | no                     |
 | `ocrypt:nonce:v1`                | `crates/octo-network/src/ocrypt/session.rs:66`    | no — **and see below** |
@@ -748,43 +904,22 @@ three-valued outcome. An earlier revision of this answer said the remaining work
 was implementation and that the field did not yet carry an epoch index — that is
 no longer true.
 
-**Q3 — sections this Draft does not yet carry.** Adversary Analysis, Roles and
-Authorities, Implicit Assumptions Audit, Lifecycle Requirements, Performance
-Targets and the Execution Class Mapping are required before promotion and are
-not yet written. They are recorded here rather than fabricated in one revision.
+**Q3 — sections this RFC did not carry — resolved.** §Roles and Authorities,
+§Lifecycle Requirements, §Determinism Requirements, §RFC-0008 Execution Class
+Mapping, §Error Handling, §Performance Targets, §Implicit Assumptions Audit and
+§Adversary Analysis are present in this revision. They state the roles,
+transitions, classes, refusals, bounds and residuals the rest of this RFC relies
+on.
 
-**Q4 — an Accepted RFC reasons from this RFC's R3, and that reasoning is now
-false.** RFC-0957-a2's A2.42 row argues that a retired key ceasing to be
-honoured "is not a mechanism this tree lacks", resting on R3's retired epochs
-being retained in the identity's DID document as verification methods carrying
-a `revoked_at`. Under this revision no non-test path publishes such a record and
-no running node publishes a derived method (Q5), so the Accepted RFC's factual
-premise does not hold of the tree. An earlier revision described this as a
-process asymmetry — an Accepted RFC citing a Draft — and understated it: the
-defect is that the Accepted RFC's claim is untrue, and it stays untrue until a
-non-test publication path lands.
-
-**R3's satisfiability is now specified end to end, and the specified surfaces
-have landed.** RFC-0983, RFC-0984 and RFC-0985 are Accepted, and their
-implementations landed: the root-authorized write boundary, method-set and epoch
-checks, the retention policy seam and policy vectors, the chain configuration
-carrier and the retention ledger. The publication wire kind
-`IDENTITY_PUBLISH_METHOD` and the resolver node's dispatch exist; what the tree
-does not contain is a non-test caller that constructs a derived method, and the
-resolver node's write coordinator is `None` by default, so no running node
-retains a retired epoch without an operator-supplied coordinator and a
-caller-supplied request; the Accepted RFC's premise is therefore a deployment
-configuration rather than a missing specification surface.
-
-**This RFC amended it.** v0.8.0 added A2.43 to RFC-0957-a2, retracting A2.42's
-retention premise and recording that D8's exposure is worse than A2.42 described
-it. What A2.43 does **not** correct is the D8 decision row itself, which still
-asserts the retracted premise as fact and reasons from it; that is flagged as
-mission `0957-a2-d8-row-still-asserts-the-retention-a2-43-retracts` rather than
-edited here, because a dependent document's correction is that document's work.
-An earlier revision of this question said amending RFC-0957-a2 "is a maintainer
-decision, and this RFC does not make it". That sentence is no longer true and is
-withdrawn.
+**Q4 — resolved: the D8 row was corrected.** RFC-0957-a2's A2.44 row corrects
+the D8 decision row: the publication route now exists (`IDENTITY_PUBLISH_METHOD`
+carrying `PublishMethodRequest` to `RegisterHandler::handle_publication`), no
+non-test caller constructs a derived method, and `write_coordinator` defaults to
+`None` at every construction site, so the D8 row no longer asserts the retracted
+retention premise; mission `0957-a2-d8-row-still-asserts-the-retention-a2-43-retracts`
+is archived closed. The earlier framing of this question — a process asymmetry —
+was withdrawn: the defect was the Accepted RFC's premise, and A2.44 corrects it
+without changing D8's structural conclusion.
 
 **Q5 — the publication surface and its wire kind exist; no non-test constructor
 builds a derived method.** There are now two non-test **write-side** `DidDocument`
@@ -901,13 +1036,14 @@ implemented; a publication can now arrive over `IDENTITY_PUBLISH_METHOD`, but no
 non-test caller constructs a derived method and the resolver node's coordinator
 is `None` by default.
 
-**Q8 — the `from_did` form conflicts with RFC-0872.** RFC-0872's field-to-form
-table assigns `NodeEnvelope.from_did` to the signature form and Rule G1.2
-forbids the canonical DID there, while this RFC needs `from_did` to name the
-identity and `signer_did` to name the operational key. `check_key_binding`
-resolves both spellings, so a non-conforming implementation is silently
-admitted and two conforming ones diverge on the wire. This is an unamended
-conflict with an Accepted RFC and is a maintainer decision.
+**Q8 — resolved: RFC-0872 v1.7 adds the operational-key exception.** RFC-0872's
+field→form table and Rule G1.2 now state that when `signer_did` names an
+unrevoked verification method of the identity named by `from_did`, `from_did`
+names the identity (its canonical DID or the signature-form spelling of the same
+root key) and `signer_did` carries the operational key's signature-form DID; the
+signature is verified against the key recovered from `signer_did` and the
+dispatcher binds it to the identity's document. `check_key_binding` resolves both
+spellings of `from_did`, matching the amended rule. No wire change.
 
 **Q9 — `ocrypt:identity:v1` is already an allocated domain, but the example this
 question gave was wrong.** An earlier revision said "RFC-0853 §3 uses it for
@@ -987,6 +1123,7 @@ on these two RFCs' promotion.
 
 | Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.24.0  | 2026-12-18 | **The missing sections are added, Q3/Q4/Q8 are resolved and the stale derived claims are swept.** §Roles and Authorities, §Lifecycle Requirements, §Determinism Requirements, §RFC-0008 Execution Class Mapping, §Error Handling, §Performance Targets, §Implicit Assumptions Audit and §Adversary Analysis are added, closing Q3. Q4 records RFC-0957-a2 A2.44's correction of the D8 row and the archived mission; Q8 points at RFC-0872 v1.7's operational-key exception for `from_did`. The seed-to-key paragraph, R2's remainder, the retention-depth paragraph, the non-signing-slot bullet, the bound item and the wiring paragraph are swept to the landed state (`IDENTITY_PUBLISH_METHOD`, the write-boundary method/epoch checks, archived mission 0010). No requirement changed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 0.23.0  | 2026-12-18 | **The publication wire route is recorded, and Q5/Q7/Q10 are restated to it.** `IDENTITY_PUBLISH_METHOD` allocates the publication message and `IdentityResolverNode::handle_envelope` decodes `PublishMethodRequest` and dispatches it to `RegisterHandler::handle_publication`; RFC-0983 v0.9.0 records the same route and closes its Future Work. Q5, Q6, Q7, Q10, R3, R5, R7, §Security Considerations, §Where the derivation is called and the dependency table now state that the route exists, that no non-test caller constructs a derived method, and that the resolver node's `write_coordinator` defaults to `None` until an operator injects one. Q10 records that the admission route is complete and no RFC-0979 requirement remains unsatisfied.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 0.22.0  | 2026-12-18 | **Q1 is resolved: RFC-0858 §4.1's family table governs RFC-0858's own labelled derivations.** RFC-0858 v1.113.0 and RFC-0853 v1.7.0 now state one scope: every derivation in RFC-0858 that carries a label uses a label from that table and no other, and no ORR derivation may run through the extract-and-expand primitive unless its label is in that table; the table is not a tree-wide registry. Under the settled narrow reading the thirteen labels outside the table in Q1's re-run census require no row and this RFC's label is admissible. The `ocrypt:nonce:v1` tension is resolved the same way: the prohibition binds ORR only, so `octo-network::ocrypt`'s non-test use is outside it. The `Why this is a new RFC` section scope row, the paragraph after the table, the dependency rows, Q1 and Q10's closing sentence are updated. No derivation, label or vector changed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 0.21.0  | 2026-12-18 | **The post-implementation tree state is applied, and the Q1 call site is re-anchored.** RFC-0983's implementation has landed: `validate_document_write` verifies the root-key proof at the storage boundary, `register` and `register_in_chain` enforce the proof together with `validate_methods` and the epoch rules, `VerificationMethod::derived` and `ed25519_derived` populate provenance while no non-test caller invokes them, `PublishMethodRequest` and `RegisterHandler::handle_publication` form a handler-level publication path with no allocated payload kind or non-test caller, `build_announce_envelope` takes `signer_did` separately, and the identity-resolver node attaches its registry at both receiver-path sites. RFC-0984 and RFC-0985 are Accepted and their implementations landed. R2, R3, R7, §Security Considerations, §Where the derivation is called, Q4, Q5, Q6, Q7, Q10, the dependency table and the Q1 promotion sentence are restated to that state; Q1's `ocrypt:identity:v1:operational` call-site row is moved from the output-buffer declaration to the `hkdf_blake3` call.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |

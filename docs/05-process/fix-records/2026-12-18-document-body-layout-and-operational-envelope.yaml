@@ -1,0 +1,373 @@
+id: 2026-12-18-document-body-layout-and-operational-envelope
+kind: mechanism
+object: 'RFC-0983 v0.10 pins the document_body byte layout over all eight document fields, publishes TV-0983-4 and TV-0983-5 and classifies the encoding as Class A; RFC-0872 v1.7 adds the RFC-0979 operational-key exception to from_did and Rule G1.2; RFC-0979 v0.24 adds the missing BLUEPRINT sections and resolves Q3, Q4 and Q8; RFC-0984 v0.3.16 and RFC-0985 v0.7.0 record no remaining Future Work.'
+acceptance: An implementation that encodes a DID document through document_body following RFC-0983 §Algorithms reproduces TV-0983-4's body hex and document_write_context digest byte for byte, and the empty document reproduces TV-0983-5; fields 6 and 7 carry RFC-0984 §R6's retention selection and high-water entries in every regime; document_body and document_write_context are Class A. An envelope whose from_did names the identity's canonical DID is admitted when signer_did names an unrevoked verification method of that identity, and the dispatcher resolves either from_did spelling while still refusing a root key, a revoked method, a wrong-purpose method and an unbound signer. RFC-0979 carries the BLUEPRINT sections and records Q3, Q4 and Q8 as resolved; RFC-0984 and RFC-0985 state Future Work None.
+acceptance_test: Wrote an independent DCS encoder in Python from RFC-0126 and RFC-0983 §Algorithms using the blake3 package; it reproduced the pinned body hex of TV-0983-4, the context digest 163dd22fe98cf7684dd859287690f6feea29a1a41c2ffe68a2b548442f13e5c2 and the empty-document body of TV-0983-5 exactly. Ran cargo test -p octo-ident --lib document_body (2 passed), cargo test -p octo-protocol --lib dispatch (33 passed), cargo clippy on the touched crates with -D warnings, the document lints, prettier, fix-protocol.py check, verify-quotes and self-test.
+documents:
+- rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md
+- rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md
+- rfcs/accepted/networking/0979-operational-key-derivation.md
+- rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md
+- rfcs/accepted/networking/0985-the-configuration-carrier.md
+- rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+cases:
+- id: document-body-byte-layout
+  trigger: an implementation encodes a DID document into document_body for its write context
+  rule: document_body is a DCS struct over fields 0 through 7 in ascending field-id order with the pinned collection, primitive and verification-method encodings
+  scope: RFC-0983 v0.10 §Algorithms and §Test Vectors, crates/octo-ident/src/derived_identity.rs
+  symbols:
+  - symbol: document_body field layout
+    kind: construction
+    resolves_to: bytes
+    resolution: fields 0 through 7 are DCS struct fields; each collection is a struct keyed by its zero-based index; BYTES and STRING are u32_be length prefixed; an Option is 0x00 absent or 0x01 then payload; a method struct carries fields 0 id, 1 algorithm_id, 2 public_key, 3 revoked_at, 4 derivation, 5 custody
+    authority: rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md
+    authority_quote: 'The byte layout is pinned by this revision (Q1).'
+  - symbol: TV-0983-4 body and context digest
+    kind: construction
+    resolves_to: value
+    resolution: document_body_layout_is_pinned asserts the body hex and the document_write_context digest 163dd22fe98cf7684dd859287690f6feea29a1a41c2ffe68a2b548442f13e5c2
+    authority: crates/octo-ident/src/derived_identity.rs
+    authority_quote: 'the encoding is deterministic'
+  - symbol: TV-0983-5 empty document
+    kind: construction
+    resolves_to: value
+    resolution: the same test asserts the empty document body where fields 2 through 7 are empty structs of zero bytes
+    authority: crates/octo-ident/src/derived_identity.rs
+    authority_quote: 'The empty document: no collections, so each collection field is an'
+  - symbol: deterministic encoding
+    kind: predicate
+    resolves_to: decision
+    resolution: encoding the same document twice yields identical bytes
+    authority: crates/octo-ident/src/derived_identity.rs
+    authority_quote: 'assert_eq!(document_body(&doc), body, "the encoding is deterministic");'
+- id: document-body-retention-fields
+  trigger: a document sets retention_selection or carries a retention high-water entry
+  rule: document_body fields 6 and 7 encode the retention selection option and the high-water DVEC as RFC-0984 §R6 pins
+  scope: RFC-0983 v0.10 §Algorithms, RFC-0984 v0.3.16 §R6, crates/octo-ident/src/derived_identity.rs
+  symbols:
+  - symbol: retention fields 6 and 7
+    kind: construction
+    resolves_to: bytes
+    resolution: field 6 is an Option of the policy or scope discriminant and field 7 is a DVEC of DCS structs in ascending purpose order
+    authority: crates/octo-ident/src/derived_identity.rs
+    authority_quote: 'RFC-0984 §R6 — the two new `document_body` fields are pinned byte for'
+  - symbol: retention field witness
+    kind: construction
+    resolves_to: value
+    resolution: document_body_pins_retention_fields asserts expected bytes for a policy selection, a scope selection and a high-water entry
+    authority: crates/octo-ident/src/derived_identity.rs
+    authority_quote: 'RFC-0984 §R6 — the two new `document_body` fields are pinned byte for'
+  - symbol: retention option encoding
+    kind: predicate
+    resolves_to: decision
+    resolution: an absent retention selection encodes as option 0x00 and a present policy encodes as option 0x01 then the policy discriminant
+    authority: crates/octo-ident/src/derived_identity.rs
+    authority_quote: '// Field 6: Some(Policy(0x0002)) -> 01 (Some) 01 (Policy) 0002 (BE u16).'
+- id: document-body-class-a
+  trigger: a conformance claim about replaying a document write across nodes
+  rule: document_body and document_write_context are Class A because the layout is pinned and independently reproduced
+  scope: RFC-0983 v0.10 §Determinism and §RFC-0008 Execution Class Mapping
+  symbols:
+  - symbol: class mapping
+    kind: predicate
+    resolves_to: decision
+    resolution: the execution-class table assigns Class A to both functions with the independent reproduction as the reason
+    authority: rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md
+    authority_quote: 'pure and I/O-free, and the byte layout is pinned'
+  - symbol: determinism claim
+    kind: predicate
+    resolves_to: decision
+    resolution: document_body is a total function of the document's fields and two implementations given one document produce one byte string
+    authority: rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md
+    authority_quote: 'Two implementations given one document produce one byte string.'
+- id: operational-envelope-from-did
+  trigger: an envelope carries an operational key in signer_did and the identity's canonical DID in from_did
+  rule: Rule G1.2's same-key prohibition does not apply when signer_did names an unrevoked verification method of the from_did identity, and the dispatcher resolves either from_did spelling
+  scope: RFC-0872 v1.7 field-to-form table and Rule G1.2, crates/octo-protocol/src/dispatch.rs
+  symbols:
+  - symbol: Rule G1.2 operational-key exception
+    kind: predicate
+    resolves_to: decision
+    resolution: from_did names the identity and signer_did carries the operational key when signer_did names an unrevoked method of that identity
+    authority: rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md
+    authority_quote: 'Rule G1.2''s prohibition is a same-key conformance rule and does not apply to this case.'
+  - symbol: dual-spelling registry lookup
+    kind: predicate
+    resolves_to: decision
+    resolution: check_key_binding resolves the registry first by the payload as canonical hash and then as key, refusing an unknown identity when both miss
+    authority: crates/octo-protocol/src/dispatch.rs
+    authority_quote: '`from_did` may name the identity in either spelling, and the two are'
+closure:
+  universe: 'Every working-tree path changed for this fix: the two edited source files, the six amended accepted RFCs, the two claim-gate scripts, the refreshed generated baseline, and the new fix record.'
+  derivation: Ran git status --short and listed every modified and untracked path; classified each as a corrected source comment, an amended accepted document, a claim-gate register, a refreshed generated baseline, or this record.
+  result: Twelve swept members cover the two source comments, the six RFCs, the two claim-gate registers, the generated baseline and this record; no derived location is a non-member.
+  members:
+  - crates/octo-ident/src/operational_key.rs
+  - crates/octo-protocol/src/dispatch.rs
+  - rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md
+  - rfcs/accepted/networking/0979-operational-key-derivation.md
+  - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+  - rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md
+  - rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md
+  - rfcs/accepted/networking/0985-the-configuration-carrier.md
+  - scripts/lint-rfc-0979-claims.py
+  - scripts/lint-rfc-0981-0982-claims.py
+  - scripts/lint-rfc-anchors-baseline.txt
+  - docs/05-process/fix-records/2026-12-18-document-body-layout-and-operational-envelope.yaml
+  count: 12
+  derivation_output:
+  - crates/octo-ident/src/operational_key.rs
+  - crates/octo-protocol/src/dispatch.rs
+  - rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md
+  - rfcs/accepted/networking/0979-operational-key-derivation.md
+  - rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+  - rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md
+  - rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md
+  - rfcs/accepted/networking/0985-the-configuration-carrier.md
+  - scripts/lint-rfc-0979-claims.py
+  - scripts/lint-rfc-0981-0982-claims.py
+  - scripts/lint-rfc-anchors-baseline.txt
+  - docs/05-process/fix-records/2026-12-18-document-body-layout-and-operational-envelope.yaml
+  non_members: []
+  layers:
+  - layer: Layer B identity substrate
+    binds: the pinned document_body layout reaches every document write implementation because each encodes the document through document_body and must reproduce the published vector bytes
+    shared_mechanism: the RFC-0126 DCS encoding of document_body with document fields 0 through 7 and verification-method fields 0 through 5
+claims:
+- claim: RFC-0983 v0.10 pins document_body's byte layout over all eight document fields and publishes TV-0983-4 and TV-0983-5.
+  document: rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md
+  authority: crates/octo-ident/src/derived_identity.rs
+  authority_quote: "RFC-0983 Q1 — `document_body`'s byte layout is pinned by this"
+  document_quote: 'The byte layout is pinned by this revision (Q1).'
+  measurement: Read §Algorithms, §Determinism and §Test Vectors; re-encoded the TV-0983-4 document with an independent Python DCS encoder and blake3 and ran cargo test -p octo-ident --lib document_body (2 passed).
+- claim: RFC-0983 v0.10 classifies document_body and document_write_context as Class A.
+  document: rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md
+  authority: crates/octo-ident/src/derived_identity.rs
+  authority_quote: 'expected bytes were computed independently of this crate.'
+  document_quote: 'pure and I/O-free, and the byte layout is pinned'
+  measurement: Read the §RFC-0008 Execution Class Mapping row and ran the vector test asserting the pinned bytes.
+- claim: RFC-0872 v1.7 adds the operational-key exception to the from_did table row and Rule G1.2.
+  document: rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md
+  authority: crates/octo-protocol/src/dispatch.rs
+  authority_quote: '`from_did` may name the identity in either spelling, and the two are'
+  document_quote: "Rule G1.2's prohibition is a same-key conformance rule and does not apply to this case."
+  measurement: Read the field-to-form table and the exception paragraph; ran cargo test -p octo-protocol --lib dispatch (33 passed).
+- claim: RFC-0979 v0.24 adds the missing BLUEPRINT sections and records Q3, Q4 and Q8 as resolved.
+  document: rfcs/accepted/networking/0979-operational-key-derivation.md
+  authority: crates/octo-ident/src/operational_key.rs
+  authority_quote: 'R3 is satisfiable through the landed write path'
+  document_quote: 'They state the roles, transitions, classes, refusals, bounds and residuals the rest of this RFC relies on.'
+  measurement: Read §Roles and Authorities, §Lifecycle Requirements, §Determinism Requirements, §RFC-0008 Execution Class Mapping, §Error Handling, §Performance Targets, §Implicit Assumptions Audit, §Adversary Analysis and Q3, Q4, Q8; compared the derived claims with grep of the source.
+- claim: RFC-0984 v0.3.16 records that every Future Work item is closed or settled and that TV-0983-4/5 carry fields 6 and 7.
+  document: rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md
+  authority: crates/octo-ident/src/derived_identity.rs
+  authority_quote: 'RFC-0984 §R6 — the two new `document_body` fields are pinned byte for'
+  document_quote: 'None. Every item this RFC registered is closed or settled in this revision:'
+  measurement: Read §R6, Phase 2 step 7 and §Future Work, and ran cargo test -p octo-ident --lib document_body.
+- claim: RFC-0985 v0.7.0 records that every Future Work item is resolved, landed or settled.
+  document: rfcs/accepted/networking/0985-the-configuration-carrier.md
+  authority: rfcs/accepted/networking/0985-the-configuration-carrier.md
+  authority_quote: 'None. Every item this RFC registered is closed or settled in this revision:'
+  document_quote: 'None. Every item this RFC registered is closed or settled in this revision:'
+  measurement: Read §Future Work and the new v0.7.0 row.
+- claim: RFC-0981 states the live count of ReferenceDispatcher::new call sites as 32.
+  document: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md
+  authority: scripts/lint-rfc-0981-0982-claims.py
+  authority_quote: 'the RFC-0982 implementation tests raised it to 32'
+  document_quote: 'The tree has 32 `ReferenceDispatcher::new` call sites today; the constructor signature is unchanged and the builder changes none of them.'
+  measurement: Grepped the workspace for ReferenceDispatcher::new call sites and ran python3 scripts/lint-rfc-0981-0982-claims.py.
+falsification:
+- case: document-body-byte-layout
+  check: document_body encodes the TV-0983-4 document to the published hex and digest
+  witness: document_body_layout_is_pinned encodes the fixed document and compares both outputs
+  outcome: Reordering the method struct fields or encoding the purpose as envelope-sig shifts the bytes at offset 550 and fails the assert_eq.
+- case: document-body-retention-fields
+  check: fields 6 and 7 encode the retention selection and high-water entry as pinned
+  witness: document_body_pins_retention_fields asserts the policy, scope and high-water encodings
+  outcome: Omitting field 6 or 7 or encoding the scope subject without a BYTES length prefix fails the expected hex.
+- case: document-body-class-a
+  check: RFC-0983 claims Class A for document_body and document_write_context
+  witness: the §RFC-0008 Execution Class Mapping row and the independent Python re-encoding of TV-0983-4
+  outcome: Leaving the Class B or "not pinned" statement would contradict the pinned layout and the vector test.
+- case: operational-envelope-from-did
+  check: an operational-key envelope with a canonical from_did is admitted and a root-key signer is refused
+  witness: check_key_binding's dual-spelling resolve and the dispatch tests
+  outcome: Removing the second resolve branch would return UnknownIdentity for a canonical from_did, and removing the root-key branch would admit the root key.
+defect_class: A closure pass left the document_body byte layout unpinned and classified as not-yet-Class-A, left an unamended RFC-0872 conflict and stale absence claims in the derived text, and left Future Work sections phrased as pending, so two implementers could not agree on one byte string and readers were given a stale contract.
+class_sweep:
+- site: rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md §Algorithms, §Determinism, §RFC-0008 Execution Class Mapping, §Test Vectors and §Open Questions
+  method: Read each section, compared the document_body formula with crates/octo-ident/src/derived_identity.rs, and re-encoded TV-0983-4 independently with Python and blake3
+  finding: the layout is pinned over fields 0 through 7, TV-0983-4 and TV-0983-5 are asserted and the encoding is Class A; Q1 through Q7 are resolved or settled
+  class: unpinned normative encoding
+  disposition: superseded
+- site: rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md field-to-form table and Rule G1.2
+  method: Read the table row and Rule G1.2 and compared them with check_key_binding's dual-spelling resolve in crates/octo-protocol/src/dispatch.rs
+  finding: the operational-key exception admits a canonical from_did when signer_did names an unrevoked method, with no wire change
+  class: unamended cross-RFC conflict
+  disposition: superseded
+- site: rfcs/accepted/networking/0979-operational-key-derivation.md inserted sections and Q3, Q4, Q8
+  method: Read the inserted sections and the three questions and grepped RFC-0979 for stale absence and unsupported-claim phrases
+  finding: the BLUEPRINT sections are present, Q3, Q4 and Q8 are resolved and the derived claims name IDENTITY_PUBLISH_METHOD and the landed write boundary
+  class: missing normative sections and stale derived claim
+  disposition: superseded
+- site: rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md §R6, Phase 2 step 7 and §Future Work
+  method: Read the three sections and grepped for outstanding and pending wording
+  finding: the document_body vector is no longer called outstanding and Future Work states None with both registered items recorded as landed
+  class: stale closure item still presented as pending
+  disposition: superseded
+- site: rfcs/accepted/networking/0985-the-configuration-carrier.md §Future Work
+  method: Read §Future Work and grepped for pending wording
+  finding: Future Work states None and all four items are recorded as resolved or landed
+  class: stale closure item still presented as pending
+  disposition: superseded
+- site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md §Rejected or deferred alternatives
+  method: Grepped the workspace for ReferenceDispatcher::new call sites and compared the count with the RFC text
+  finding: the live count is 32 and the RFC now states 32
+  class: stale measured count
+  disposition: superseded
+- site: scripts/lint-rfc-0979-claims.py and scripts/lint-rfc-0981-0982-claims.py
+  method: Ran both claim gates and updated the expected phrases and counts to the landed tree
+  finding: both gates pass and assert the current route phrases and counts
+  class: stale claim gate register
+  disposition: superseded
+surface_added:
+- surface: RFC-0983 v0.10 pinned document_body byte layout
+  purpose: Pin every document field and verification-method field so two implementations produce one byte string for the signed write context.
+  kind: must
+  party: an implementation encoding or validating a DID document write context
+  party_holds: the eight document fields and the RFC-0126 DCS primitive encodings
+  party_holds_object: pinned document_body byte layout
+  bypass_attempted: Attempted to encode the derivation purpose as envelope-sig and to reorder the method fields; the independent Python DCS encoder written from RFC-0126 produced the pinned body hex and digest only with purpose envelope-sign (13 bytes, 0x0d prefix) and declaration order 0 through 5, and document_body_layout_is_pinned rejects any deviation.
+- surface: RFC-0872 v1.7 operational-key from_did exception
+  purpose: Admit a canonical DID in from_did when signer_did names an unrevoked verification method of that identity, so an operational-key envelope verifies without a wire change.
+  kind: must
+  party: an envelope sender or verifier using an operational key
+  party_holds: from_did, signer_did and the identity's DID document
+  party_holds_object: operational-key envelope from_did exception
+  bypass_attempted: Attempted to treat the canonical from_did as a Rule G1.2 violation; the exception admits it only when signer_did names an unrevoked method of the document bound to from_did, and check_key_binding still refuses a root key, a revoked method, a wrong-purpose method and an unbound signer.
+sweep_method: Read every path from git status --short, diffed each changed file, re-derived TV-0983-4 and TV-0983-5 with an independent Python DCS encoder, ran the targeted Rust tests per crate and clippy with -D warnings, ran prettier and the full document lint suite including the claim gates, and verified the anchor baseline refresh.
+objects_touched:
+- R3 module documentation
+- dispatcher publication-route documentation
+- RFC-0979 sections and answers
+- RFC-0984 Future Work closure
+- RFC-0985 Future Work closure
+- RFC-0981 call-site count
+- RFC-0979 claim gate
+- RFC-0981/0982 claim gate
+- anchor baseline
+- pinned document_body byte layout
+- operational-key envelope from_did exception
+- fix record
+sweep:
+- site: crates/octo-ident/src/operational_key.rs R3 module paragraph
+  asserts: R3 is satisfiable through the landed write path and no non-test caller constructs a derived method.
+  method: Edited the paragraph; ran cargo test -p octo-ident --lib operational_key (9 passed) and clippy with -D warnings.
+  object: R3 module documentation
+  rule_subject: operational key module documentation
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-protocol/src/dispatch.rs check_key_binding and verify_all comments
+  asserts: both comments name IDENTITY_PUBLISH_METHOD and RegisterHandler::handle_publication instead of claiming no wire path exists.
+  method: Edited both comments; ran cargo test -p octo-protocol --lib dispatch (33 passed) and clippy with -D warnings.
+  object: dispatcher publication-route documentation
+  rule_subject: dispatcher publication route documentation
+  qualifiers_present: 'yes'
+  status: changed
+- site: rfcs/accepted/networking/0983-authorized-writes-to-a-did-document.md algorithms, determinism, class, vectors and questions
+  asserts: RFC-0983 v0.10 pins document_body over eight fields, publishes TV-0983-4/5, claims Class A and resolves or settles Q1 through Q7.
+  method: Edited the sections and added the v0.10.0 row; ran prettier and the document gates.
+  object: pinned document_body byte layout
+  rule_subject: RFC-0983 document_body pinning
+  qualifiers_present: 'yes'
+  status: changed
+- site: rfcs/accepted/networking/0872-specialized-node-identity-and-response-envelope.md field-to-form table and Rule G1.2
+  asserts: RFC-0872 v1.7 admits the operational-key from_did exception.
+  method: Edited the table row, added the exception paragraph and the 1.7 row; ran prettier and the document gates.
+  object: operational-key envelope from_did exception
+  rule_subject: operational-key envelope identity form
+  qualifiers_present: 'yes'
+  status: changed
+- site: rfcs/accepted/networking/0979-operational-key-derivation.md roles, lifecycle, determinism, class, errors, performance, assumptions, adversary and Q3/Q4/Q8
+  asserts: RFC-0979 v0.24 carries the BLUEPRINT sections and resolves Q3, Q4 and Q8 with the derived claims swept to the landed state.
+  method: Inserted the sections, rewrote the questions and swept the stale claims; ran prettier and the document gates.
+  object: RFC-0979 sections and answers
+  rule_subject: RFC-0979 completeness and answers
+  qualifiers_present: 'yes'
+  status: changed
+- site: rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md future work and body-vector references
+  asserts: RFC-0984 v0.3.16 states Future Work None and refers to TV-0983-4/5.
+  method: Edited §R6, Phase 2 step 7, §Future Work and the 0.3.16 row; ran prettier and the document gates.
+  object: RFC-0984 Future Work closure
+  rule_subject: RFC-0984 closure
+  qualifiers_present: 'yes'
+  status: changed
+- site: rfcs/accepted/networking/0985-the-configuration-carrier.md future work
+  asserts: RFC-0985 v0.7.0 states Future Work None with all four items resolved or landed.
+  method: Rewrote §Future Work and added the 0.7.0 row; ran prettier and the document gates.
+  object: RFC-0985 Future Work closure
+  rule_subject: RFC-0985 Future Work closure
+  qualifiers_present: 'yes'
+  status: changed
+- site: rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md call-site count
+  asserts: The live ReferenceDispatcher::new call-site count is 32.
+  method: Updated the count and ran python3 scripts/lint-rfc-0981-0982-claims.py.
+  object: RFC-0981 call-site count
+  rule_subject: ReferenceDispatcher constructor call-site count
+  qualifiers_present: 'yes'
+  status: changed
+- site: scripts/lint-rfc-0979-claims.py publication and producer gates
+  asserts: The gate requires IDENTITY_PUBLISH_METHOD and the handle_publication call site and the current route phrases.
+  method: Updated the gate and ran it clean (19 checks).
+  object: RFC-0979 claim gate
+  rule_subject: RFC-0979 claim gate
+  qualifiers_present: 'yes'
+  status: changed
+- site: scripts/lint-rfc-0981-0982-claims.py count and absence gates
+  asserts: The gate expects 32 call sites, the legacy-form removal mapping, the capped seen-nonce and discovered-id sets, three harness senders and one carrier override.
+  method: Updated the gate and ran it clean.
+  object: RFC-0981/0982 claim gate
+  rule_subject: RFC-0981/0982 claim gate
+  qualifiers_present: 'yes'
+  status: changed
+- site: scripts/lint-rfc-anchors-baseline.txt baseline refresh
+  asserts: The baseline records the post-edit anchor state with no new dangling references.
+  method: Ran python3 scripts/lint-rfc-anchors.py --write-baseline and then the lint gate.
+  object: anchor baseline
+  rule_subject: anchor baseline refresh
+  qualifiers_present: n/a
+  note: The baseline refresh states no normative rule; it re-records shifted pre-existing anchor lines after the RFC additions.
+  status: changed
+- site: docs/05-process/fix-records/2026-12-18-document-body-layout-and-operational-envelope.yaml this record
+  asserts: The record enumerates the cases, symbols, closure, surfaces, sweeps and divergence for this slice.
+  method: Authored the record and ran fix-protocol.py check, verify-quotes and self-test.
+  object: fix record
+  rule_subject: fix protocol record
+  qualifiers_present: n/a
+  note: The record documents the fix and states no new rule of its own.
+  status: changed
+conflicts_checked:
+- rule: RFC-0983 §Determinism and RFC-0979 §Determinism Requirements must agree that document_body is deterministic.
+  verdict: compatible
+  counterexample: Attempted to keep the "not pinned" blockquote in RFC-0983 while RFC-0979 claimed document_body deterministic; both now state the layout is pinned and TV-0983-4/5 assert it.
+- rule: RFC-0872 Rule G1.2's same-key prohibition and RFC-0979 R7's operational-key signing must not contradict.
+  verdict: compatible
+  counterexample: Attempted to admit a canonical from_did under Rule G1.2 as written; the v1.7 exception scopes admission to signer_did naming an unrevoked method of the from_did identity, and check_key_binding still refuses a root key, a revoked method and an unbound signer.
+- rule: RFC-0983's document_body formula must carry RFC-0984 §R6's two retention fields while RFC-0984 points at RFC-0983's vector.
+  verdict: compatible
+  counterexample: Attempted to pin document_body over six fields only; the formula and TV-0983-4 encode fields 6 and 7 and RFC-0984 now points at TV-0983-4/5 rather than an outstanding vector.
+- rule: Published version-history rows are historical records and are not edited.
+  verdict: compatible
+  counterexample: Attempted to correct older rows in the five amended RFCs; instead new rows were added directly below the header separator and every prior row was left untouched.
+out_of_scope:
+- site: identity-level DidRegistry::revoke proof enforcement
+  reason: RFC-0983 Q7 settles it as a stated scoped exclusion; RevokeHandler enforces the proof and a direct storage call is trusted local code.
+- site: a non-test producer constructing a derived method or a configured write coordinator
+  reason: the tree's constructors remain test-only and write_coordinator defaults to None; RFC-0979 and RFC-0983 record this state.
+- site: a third-party publisher without the root key
+  reason: RFC-0983 Q4 settles publish authority on the root-key proof; delegating publish authority without the root key would require a second proof purpose.
+- site: rfcs/accepted/networking/0980 future work
+  reason: that document's remaining Future Work is outside this slice and is swept separately.
+divergence:
+  answer: 'no'
+  evidence: 'The document_body byte layout is fixed by RFC-0126 DCS and pinned byte for byte by TV-0983-4 and TV-0983-5 over fields 0 through 7 and method fields 0 through 5; the operational-key envelope exception matches check_key_binding''s existing dual-spelling registry resolve; no wire shape changed. Two implementations holding the same document, envelope and registry state therefore encode and decide identically.'

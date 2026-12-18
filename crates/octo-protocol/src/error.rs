@@ -14,8 +14,9 @@ use thiserror::Error;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SignerBinding {
     /// The key is the identity's own root key. RFC-0979 R2 forbids this: the
-    /// root derives operational keys and signs rotation linkage, and signing
-    /// envelopes with it is what the whole derivation exists to prevent.
+    /// root derives operational keys and signs rotation and revocation
+    /// linkage, and signing envelopes with it is what the whole derivation
+    /// exists to prevent.
     RootKey,
     /// The key is a verification method of the identity that has been revoked.
     ///

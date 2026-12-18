@@ -219,7 +219,7 @@ Future enhancements (optional):
 
 | Version | Date       | Changes |
 |---------|------------|---------|
-| v8      | 2026-04-18 | Round 33: fix R33C1 (v6 changelog row restored; was deleted instead of completed); fix R32L1 (Approval Criteria pinned to RFC-0903-B1 v22) |
+| v8      | 2026-04-18 | Round 33: fix R33C1 (v6 changelog entry restored; was deleted instead of completed); fix R32L1 (Approval Criteria pinned to RFC-0903-B1 v22) |
 | v7      | 2026-04-18 | Round 31: version-pin RFC-0903-B1 dependency to v22; update RFC-0914 footer; update Related RFCs section |
 | v6      | 2026-04-17 | Round 28 fixes: remove duplicate "## Related RFCs" header causing formatting error |
 | v5      | 2026-04-17 | Round 27 fixes: move key_spend to Legacy Data Model section (not in-scope/Implemented); updated version footer |

@@ -16,8 +16,10 @@ alike, and the corpus holds both:
 - *A row that names a sibling row of the same table* — "the v2.4 row says X".
   This is the copy class: the named row is rewritten when its revision is
   corrected, so the row that quotes it can contradict it. Measured over
-  `rfcs/`: **82 such references, carried by 50 rows, in 26 documents** — twenty-three
-  of them Accepted, two Draft (`0856`, `0979`) and one Final (`0909`).
+  `rfcs/`: **0 such references** after the 50 baselined rows were rewritten to
+  name published revisions instead. The debt was originally **82 references,
+  carried by 50 rows, in 26 documents** — twenty-three of them Accepted, two
+  Draft (`0856`, `0979`) and one Final (`0909`).
 - *A row that refers to an earlier revision's prose* — "the v0.3.0 text refused
   X". This is history, and it cannot drift: a published revision's text is
   fixed, so the reference stays true however the document is edited afterwards.
@@ -31,10 +33,11 @@ paths this lint runs, over the same corpus. A figure that cannot be re-read
 by running the tool is a claim, not a measurement.
 
 **A row's text is every cell after the version cell.** The corpus's version
-tables are not all three columns wide: **397 of their 1766 rows carry four
-cells or more**. In all 397 the last cell is non-empty, and in none of them
+tables are not all three columns wide: **402 of their 1821 rows carry four
+cells or more**. In all 402 the last cell is non-empty, and in none of them
 does the third cell repeat the last cell; the last cell is one of the row's
-longest cells in 367 of them and the third cell is in 19. An earlier version
+longest cells in 372 of them and the third cell is in 19 (one has an empty
+third cell). An earlier version
 of this lint read a fixed third cell, so it missed the row's text in those
 rows, and with it genuine sibling-row references — the gate reported the class
 and could not see all of it. The cells are read separately, so a reference is
@@ -49,8 +52,9 @@ version ("1.7", "v46"), a decorated revision ("1.9.2-r11", "v2.0-Accepted"),
 a date ("2026-08-02"), a dash ("—") and a word ("Accept") — and a row is a row
 whichever shape it carries. A rule that read only the plain shapes never
 scanned the decorated ones, so a copy sitting in a decorated row was invisible
-to it: **ten of the corpus's copies sit in a decorated row, in six documents**
-(RFC-0009, RFC-0853, RFC-0957, RFC-0959, RFC-0969 and RFC-0010-v17). The
+to it: **ten of the corpus's original copies sat in a decorated row, in six
+documents** (RFC-0009, RFC-0853, RFC-0957, RFC-0959, RFC-0969 and
+RFC-0010-v17); all are rewritten with the rest of the baselined debt. The
 table's header row and separator row are found structurally — the header
 is the row above the separator — so no row is skipped because its key does
 not look like a version.
@@ -71,15 +75,17 @@ together by a short phrase, not by adjacency alone: "the v2.4 row",
 "row 1.9.2-r8". Up to two words may stand between them. That width is a
 choice, and `--measure` prints the population the rule finds at each width:
 **47 references at no intervening word, 62 at one, 64 at two, 65 at three and
-65 at four** — so the population stops growing at three words, and the rule's
-width of two leaves one reference unreached. A version attributed to another
+65 at four** before the debt was fixed — so the population stopped growing at
+three words, and the rule's width of two left one reference unreached. After
+the rewrite `--measure` reports 0/0/0/1/1 at those widths, leaving one reference
+each at three and four words outside the rule's width of two. A version attributed to another
 document ("RFC-0856's 1.5.0 row") is a citation and is not reported.
 
 **The plural form is this class too.** A row may name several siblings at
 once — "the 1.2.0, 1.4.0 and 1.6.0 rows", "the rows for v0.14, v0.15, v0.16
 and v0.17", "prior version rows 0.2-0.5/1.1/1.2.0/1.2.1" — and a rule that
-reads only the singular form cannot see that shape at all. **Eighteen of the
-corpus's copies are made in the plural form, in six documents.** The rule
+reads only the singular form cannot see that shape at all. **Fifteen of the
+corpus's original copies were made in the plural form, in four documents.** The rule
 reports a plural list of **two or more** versions, in either order, because a
 single version followed by "rows" is attributive: "the v1.0 rows" means the data
 rows of the v1.0 wire form, not the version-history row named 1.0.
@@ -125,10 +131,12 @@ reference the row makes, so a row edited to name a different sibling reads as
 new, and a row edited to name none reads as fixed and is reported stale.
 
 A row that merely repeats a sibling's wording without naming it is **not**
-reported: the corpus holds **4244 row-pairs in 36 documents** that share eight
+reported: the corpus holds **4246 row-pairs in 37 documents** that share eight
 or more consecutive words, the largest sharing 71, so a text-overlap rule would
 report published history. That shape is a copy this lint cannot see, and the
-limit is stated rather than hidden. The measurement is reproducible, and
+limit is stated rather than hidden; the decision on the overlap class is
+recorded in mission
+`eighty-two-version-row-references-name-a-sibling-row-of-their-own-table`. The measurement is reproducible, and
 `--measure` computes it: take every unordered pair of rows of the SAME Version
 History table in `rfcs/`, take each row's text as every cell after its key
 cell, join those cells with a space, split the result on whitespace, and score

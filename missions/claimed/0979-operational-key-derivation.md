@@ -17,8 +17,9 @@ metadata:
 
 ## Status
 
-Claimed 2026-12-18 by @mmacedoeu. This mission was filed as an RFC-0858
-amendment and **restated** when the survey showed RFC-0858 to be the wrong home. The derivation now has its own
+Claimed 2026-12-18 by @mmacedoeu. Implemented 2026-12-18. This mission was
+filed as an RFC-0858 amendment and **restated** when the survey showed RFC-0858
+to be the wrong home. The derivation now has its own
 draft, RFC-0979, and this mission carries the code and the vectors.
 
 **R5 is satisfiable, and it has been amended.** RFC-0979's R5 requires the
@@ -126,25 +127,26 @@ cannot tell an operational key from a stranger's. The two are not alternatives:
 the stronger rule replaces the weaker one, and the weaker one is what a node
 without a document source can honestly enforce.
 
-### R3's home is the DID document
+### R3's home is the DID document, and the home has no writer
 
 R3 was recorded as having no home: nothing held operational-key epoch history,
-so a free-standing type would have had no consumer. The document is that home,
-and the end-to-end vector in
+so a free-standing type would have had no consumer. The document is that home:
+the DID document is the retention home and `register` persists methods into it.
+The end-to-end vector in
 `crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs` exercises it.
 
 **The home has no writer.** No non-test code in the tree publishes a
 verification method, so every row below is exercised by that vector and by
 nothing else, and RFC-0979 states in R3 that the requirement is not satisfiable
-in the tree today. A retired epoch has nowhere to be retained, and with no
-record to consult, "MUST NOT reuse a retired epoch" has nothing to check
-against.
+in the tree today. What the tree lacks is a **producer** that publishes a method
+and an **authorization artifact** saying who may add one; with no record to
+consult, "MUST NOT reuse a retired epoch" has nothing to check against.
 
-| R3's requirement                                  | How the document carries it                                                                                                                                                                |
-| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Epochs are monotonic and never repeat             | The derivation's `key_epoch` is an input, and the method's id names it. The id is the only place the epoch is recorded, and only the vector writes one.                                    |
-| A retired epoch is retained as a record           | The retired method stays in `verification_methods` with a `revoked_at`; it is not dropped. The bound is `MAX_VERIFICATION_METHODS = 2`, so two methods is the whole budget.                |
-| A retired epoch is refused, not silently accepted | The record is what makes it refusable — the receiver can see which epoch signed. It does **not** make the signature evaluable as of a time, because the unit of `revoked_at` is undefined. |
+| R3's requirement                                  | How the document carries it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Epochs are monotonic and never repeat             | The derivation's `key_epoch` is an input, and the method's id names it. The id is the only place the epoch is recorded, and only the vector writes one.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| A retired epoch is retained as a record           | The retired method stays in `verification_methods` with a `revoked_at`; it is not dropped. The bound is `MAX_VERIFICATION_METHODS = 2`; the root key is a separate field, so both slots are available to operational methods. The bound counts **every method the document holds**, and it caps retention depth, not rotation count: `register` rewrites `verification_methods` wholesale and never calls `validate_methods`, so `{current, most-recent-retired}` is a valid write on every rotation indefinitely. A signing key must be published to be admitted **when a registry is attached** (a registry-less dispatcher admits by key equality and never consults the document); a non-signing key is never checked but may still occupy a slot. What the bound costs is the record of older retired epochs. |
+| A retired epoch is refused, not silently accepted | The record is what makes it refusable — the receiver can see which epoch signed. RFC-0985 §C8 defines the unit of `revoked_at` as an epoch index: a signature by a since-revoked key is valid iff the method's published epoch is strictly less than `revoked_at`. No producer populates the provenance yet, so the retained epoch is unverifiable today and the receiver refuses a revoked method rather than evaluating it as of a time.                                                                                                                                                                                                                                                                                                                                                                         |
 
 The vector derives epoch 1, publishes it, signs with it, rotates to epoch 2, and
 asserts four things: the operational key is admitted, the root key is refused,
@@ -202,9 +204,11 @@ enforced. That is the same shape as the composition-root gap in mission
 that turns it on does not.
 
 **Measured: the composition root already exists, and wiring it is a reorder.**
-`with_key_registry` has no caller outside `#[cfg(test)]` — only
-`tv_0979_operational_key_rotation.rs` and the dispatcher's own tests pass one.
-Four node crates build a `ReferenceDispatcher` and none does:
+`with_key_registry` has two callers: the RFC-0979 end-to-end test
+`crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs`, an
+integration-test target carrying no `#[cfg(test)]`, and the dispatcher's own
+test module, which is under `#[cfg(test)]`. Four node crates build a
+`ReferenceDispatcher` and none does:
 `octo-identity-resolver-node`, `octo-reputation-anchor-node`,
 `octo-capability-issuer-node` and `octo-wallet-node`, two construction sites
 each.
@@ -259,9 +263,9 @@ enforcement point cannot be turned on without refusing everything.
 1. Implement the `ocrypt:identity:v1:operational` derivation in the identity
    substrate, using the RFC-0853 §1.1 primitive byte for byte. One
    implementation, no second.
-2. Add the byte-exact test vectors RFC-0979 requires: the derived key for a
+2. Add the byte-exact test vectors RFC-0979 requires: the derived **seed** for a
    fixed root key, epoch and purpose; a different epoch deriving a different
-   key; a different purpose deriving a different key.
+   seed; a different purpose deriving a different seed.
 3. Enforce the root-key prohibition where envelopes are signed. RFC-0979 makes
    it a requirement rather than a recommendation, so a root key presented as an
    envelope signer must be refused rather than accepted. **Landed as an
@@ -269,30 +273,51 @@ enforcement point cannot be turned on without refusing everything.
    key and admits only an unrevoked verification method of the identity's
    document. What remains is a node that derives a key, publishes it, signs
    with it, and wires the registry — see §What R2 actually needs. Until that
-   node exists, **a key RFC-0979 derives is refused as `Unbound` by every
-   dispatcher in the tree**, which RFC-0979 records as Q10.
+   node exists, a key RFC-0979 derives has no admission path: when a registry
+   is attached it is refused as `SignerBinding::Unbound`, and without one the
+   dispatcher returns `SenderSignerMismatch` — the variant every dispatcher in
+   the tree actually returns, because every dispatcher in the tree is
+   registry-less today (RFC-0979 Q10). Without a registry the dispatcher admits
+   a key whose own canonical DID equals `from_did`, which is the operational
+   key signing as itself rather than for an identity.
 4. Record retired epochs in the identity's DID document rather than as a
-   floor, so a verifier can see which epoch signed. RFC-0979's R3 does **not**
-   claim a verifier can decide whether a signature was valid when it was made:
-   the unit of `revoked_at` is undefined, so the record supports whether a key
-   is revoked, not when. The staleness-gate work already reached the same
-   conclusion for writer epochs, and the two should not diverge.
+   floor, so a verifier can see which epoch signed. RFC-0985 §C8 defines the
+   unit of `revoked_at` as an epoch index, so a signature by a since-revoked
+   key is valid iff the method's published epoch is strictly less than
+   `revoked_at`. The tree has no producer that populates the provenance, so the
+   retained epoch is undecidable today and the receiver refuses a revoked
+   method. The staleness-gate work reached the same conclusion for writer
+   epochs, and the two should not diverge.
 5. Keep the DID stable. Deriving, rotating and retiring an operational key must
    not move the canonical hash, and a test must pin that.
 
 ## Acceptance criteria
 
-- The derivation exists once, in the identity substrate, and matches RFC-0979's
-  table.
-- The three test vectors pass, and mutating the label, the epoch binding or the
-  purpose binding turns at least one of them red.
-- A root key presented as an envelope signer is refused.
-- Retired epochs are retained in the identity's DID document, and a signature
-  made under a retired epoch is refused rather than silently accepted. RFC-0979
-  does not claim the retired record makes such a signature evaluable as of a
-  time, because the unit of `revoked_at` is undefined.
-- The DID does not move across a derivation, a rotation or a retirement, and a
-  test pins that.
+- [x] The derivation exists once, in the identity substrate, and matches
+      RFC-0979's table. `derive_operational_key` in
+      `crates/octo-ident/src/operational_key.rs` delegates to the Layer A
+      `cipherocto_hkdf_blake3::hkdf_blake3` primitive and is the only copy.
+- [x] The three test vectors pass, and mutating the label, the epoch binding or
+      the purpose binding turns at least one of them red. `tv_0979_1_…` through
+      `tv_0979_3_…` in `operational_key.rs` pin the three seeds, the different
+      epoch and purpose cases assert the seeds differ, and
+      `tv_0979_1_a_mutated_label_derives_a_different_seed` asserts a mutated
+      label changes TV-0979-1.
+- [x] A root key presented as an envelope signer is refused. `check_key_binding`
+      returns `SignerBinding::RootKey`; TV-0979-E1 in
+      `crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs` asserts
+      the refusal and TV-0979-E2 asserts a revoked method is refused.
+- [x] Retired epochs are retained in the identity's DID document, and a
+      signature made under a retired epoch is refused rather than silently
+      accepted. TV-0979-E2 asserts the retired method stays in
+      `verification_methods` with `revoked_at` set and its signature is refused
+      as `SignerBinding::RevokedMethod`. RFC-0985 §C8 defines `revoked_at` as an
+      epoch index; no producer populates the provenance yet, so the retained
+      epoch is undecidable and refused.
+- [x] The DID does not move across a derivation, a rotation or a retirement, and
+      a test pins that. TV-0979-E2 asserts the canonical DID string is identical
+      before and after rotation, and `rotating_an_operational_key_does_not_move_the_did`
+      pins the pure-function property in `operational_key.rs`.
 
 ## Why this is filed rather than attempted
 

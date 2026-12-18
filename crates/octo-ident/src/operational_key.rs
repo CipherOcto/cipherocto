@@ -1,7 +1,7 @@
 //! Operational keys derived from an identity's root key (RFC-0979).
 //!
 //! An identity's **root key** is cold: it derives operational keys and signs
-//! rotation linkage, and it does not sign envelopes. An **operational key** is
+//! rotation and revocation linkage, and it does not sign envelopes. An **operational key** is
 //! what signs on the identity's behalf, and it rotates. The DID — and the
 //! reputation anchored to it — does not move when an operational key rotates,
 //! because the canonical hash covers the root and nothing else.
@@ -63,11 +63,12 @@
 //! come from the signed document. A method with no provenance is undecidable
 //! rather than valid.
 //!
-//! **R3 is also not satisfiable in the tree today.** No non-test code publishes a
-//! verification method, so there is nowhere to retain a retired epoch and no
-//! record for the monotonicity rule to consult. The requirement is stated; its
-//! carrier is specified by RFC-0983 and RFC-0985 and not built. See RFC-0979
-//! Q5, Q6 and Q10.
+//! **R3 is also not satisfiable in the tree today.** The DID document is the
+//! retention home and `register` persists methods into it; what the tree lacks
+//! is a **producer** that publishes a method and an **authorization artifact**
+//! saying who may add one. So no record exists for the monotonicity rule to
+//! consult. The requirement is stated; its carrier is specified by RFC-0983 and
+//! RFC-0985 and not built. See RFC-0979 Q5, Q6 and Q10.
 //!
 //! R2's prohibition — a root key MUST NOT sign an envelope — is enforced where
 //! envelopes are signed, not where keys are derived.
@@ -266,6 +267,24 @@ mod tests {
         assert_eq!(other.len(), 52, "key-agreement is also 13 bytes");
         assert_eq!(other[38], 13);
         assert_ne!(other[39..], info[39..], "the purpose is the last field");
+    }
+
+    /// A mutated label derives a different seed for TV-0979-1's inputs.
+    ///
+    /// R4 and the label's role in the salt are load-bearing: a one-byte change
+    /// to the domain label must change the output, so the vector turns red if
+    /// an implementation substitutes its own label.
+    #[test]
+    fn tv_0979_1_a_mutated_label_derives_a_different_seed() {
+        let mut label = OPERATIONAL_LABEL.to_vec();
+        label[0] ^= 1;
+        let info = OperationalPurpose::EnvelopeSign.info(1).expect("info");
+        let mut out = [0u8; OPERATIONAL_KEY_LEN];
+        hkdf_blake3(&label, &ROOT, &info, &mut out).expect("derives");
+        assert_ne!(
+            hex(&out),
+            "047dc4809cae09cab25817fa829be9e67ae51703bdf082e1c68384fdbabacd45"
+        );
     }
 
     /// A root key that differs in one bit derives a different operational key.

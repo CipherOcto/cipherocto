@@ -14,8 +14,12 @@ metadata:
 
 ## Status
 
-Claimed 2026-12-18 by @mmacedoeu. The gate is built and the corpus's debt is
-baselined; the debt itself is not fixed.
+Claimed 2026-12-18 by @mmacedoeu. Implemented 2026-12-18.
+
+All 50 baselined rows are fixed and the baseline is empty. Each sibling-row
+reference now names the published revision or history entry it refers to, so
+no row quotes a mutable sibling row. The overlap class is decided below, with
+the measurement behind it.
 
 ## The defect
 
@@ -106,13 +110,17 @@ re-read by running the tool is a claim, not a measurement.
 
 ## Acceptance
 
-- Every row in the tree's baseline for `scripts/lint-version-row-copies.py` is
-  either fixed or explained, and the baseline is shrunk to what remains.
-- The decision on the overlap class is written down with the measurement behind
-  it, and a lint is either built and witnessed failing or the decision says why
-  none is.
-- A run of the lint over the corpus reports no finding, or every finding it
-  reports is a genuine sibling-row reference.
+- [x] Every row in the tree's baseline for `scripts/lint-version-row-copies.py`
+      is either fixed or explained, and the baseline is shrunk to what remains.
+      All 50 baselined rows are rewritten and the baseline file is empty (0
+      entries).
+- [x] The decision on the overlap class is written down with the measurement
+      behind it, and a lint is either built and witnessed failing or the
+      decision says why none is. See §Resolution record below: no lint is built,
+      with `--measure`'s 4246 row-pairs in 37 documents and the reason stated.
+- [x] A run of the lint over the corpus reports no finding, or every finding it
+      reports is a genuine sibling-row reference. `python3
+scripts/lint-version-row-copies.py` reports 0 findings and 0 baselined.
 
 ## Out of scope
 
@@ -128,4 +136,37 @@ re-read by running the tool is a claim, not a measurement.
 
 ## Resolution record
 
-None yet.
+**The 50 rows are fixed, one at a time, and the baseline is empty.** Each
+reference to a sibling row was rewritten to name the published revision (or
+the history entry the revision added) rather than the mutable row: for example
+"the v0.6.0 VH row intro" became "the v0.6.0 revision intro", and "see prior
+version rows 0.2-0.5/1.1/1.2.0/1.2.1" became "see prior revisions
+0.2-0.5/1.1/1.2.0/1.2.1". A published revision's text and the record of what a
+revision changed are fixed; the row that quotes a sibling row is not. The
+rewrites touch only the flagged version-history rows, not their prose outside
+the table. `python3 scripts/lint-version-row-copies.py --write-baseline` shrank
+`scripts/lint-version-row-copies-baseline.txt` from 50 entries to 0.
+
+**The two legitimate shapes are intact, measured by `--measure`:**
+
+- references a row makes to itself: **15 in 14 rows of 8 documents**;
+- references to a published revision's text, wording or section: **9 in 9 rows
+  of 4 documents**;
+- redirect-excluded references (a data table's row as it stood): **1 in 1 row
+  of 1 document**.
+
+**The overlap class is decided: no lint is built.** Measured on the current
+corpus with `python3 scripts/lint-version-row-copies.py --measure`:
+**4246 unordered row-pairs in 37 documents share eight or more consecutive
+words, the largest shared run being 71**. (Before the 50 row rewrites the
+measurement was 4244 pairs in 36 documents; the rewrites changed the wording of
+those rows.) A text-overlap gate cannot distinguish a copy of a mutable sibling
+row from published history: every version-history row is a cumulative record,
+and two revisions legitimately restate the same constants, counts, paths and
+sentences without either depending on the other's mutable wording. A lint
+keyed on overlap would report published history at the rate of thousands of
+pairs, and any threshold tight enough to catch a real copy would first report
+every legitimate restatement. The narrow rule that names a sibling row is
+therefore the defensible scope; the overlap class is declared as a stated limit
+in `scripts/lint-version-row-copies.py`'s docstring rather than enforced by a
+gate that cannot separate it from the history it is part of.

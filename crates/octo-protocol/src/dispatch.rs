@@ -468,8 +468,8 @@ impl ReferenceDispatcher {
     /// operational keys. Three outcomes, and only the middle one admits:
     ///
     /// - the key **is** the identity's root key → refused. The root derives
-    ///   operational keys and signs rotation linkage; signing envelopes with it
-    ///   is the exposure the derivation exists to prevent.
+    ///   operational keys and signs rotation and revocation linkage; signing
+    ///   envelopes with it is the exposure the derivation exists to prevent.
     /// - the key is an **unrevoked verification method** of the identity →
     ///   admitted. This is what an RFC-0979 operational key would look like if
     ///   one were published in the identity's document. None is: no path in the
@@ -1387,9 +1387,9 @@ mod tests {
 
     #[test]
     fn a_root_key_signing_an_envelope_is_refused_when_a_registry_is_wired() {
-        // RFC-0979 R2. The root derives operational keys and signs rotation
-        // linkage; signing envelopes with it is the exposure the derivation
-        // exists to prevent.
+        // RFC-0979 R2. The root derives operational keys and signs rotation and
+        // revocation linkage; signing envelopes with it is the exposure the
+        // derivation exists to prevent.
         let root = seed_of(11);
         let root_pk = SigningKey::from_bytes(&root).verifying_key().to_bytes();
         let registry = InMemoryRegistry::default();

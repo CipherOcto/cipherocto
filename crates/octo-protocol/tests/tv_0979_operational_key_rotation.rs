@@ -11,19 +11,30 @@
 //! **What this vector does not show.** It demonstrates a document *shape*, not a
 //! reachable publication path. Its registry is an in-memory one that stores
 //! whatever document it is handed, and no non-test code in the tree publishes a
-//! verification method at all — so a key RFC-0979 derives is refused as
-//! `Unbound` by every dispatcher outside this file (RFC-0979 Q5, Q10). The
-//! rotated document below carries exactly two methods, which is the whole of
-//! `MAX_VERIFICATION_METHODS`, so a third epoch would have nowhere to go.
+//! verification method at all. With a registry attached a derived key is refused
+//! as `SignerBinding::Unbound`; without one the dispatcher returns
+//! `SenderSignerMismatch`, and every dispatcher in the tree is registry-less
+//! today, so that is the refusal actually returned (RFC-0979 Q5, Q10). Without a
+//! registry the dispatcher admits a key whose own canonical DID equals
+//! `from_did`, which is the operational key signing as itself rather than for an
+//! identity.
+//!
+//! The rotated document below holds two methods, which is the whole of
+//! `MAX_VERIFICATION_METHODS`: the bound caps retention depth, not rotation
+//! count. `register` rewrites `verification_methods` wholesale and never calls
+//! `validate_methods`, so the identity retains the most recent retired epoch and
+//! loses the record of any older one, while rotation itself remains unbounded.
 //!
 //! It also pins the shape R3 needs. R3 says a retired epoch is retained as a
 //! record rather than discarded, and that the identity's DID document is where
 //! that record lives: the retired epoch stays in `verification_methods` with a
-//! `revoked_at`, and its id still names the epoch it was derived under. R3 does
-//! **not** claim that this record lets a verifier decide whether a signature was
-//! valid when it was made — the unit of `revoked_at` is undefined, so the record
-//! supports whether a key is revoked, not when. This vector writes a
-//! `revoked_at` value and reads it only through `is_revoked()`.
+//! `revoked_at`, and its id still names the epoch it was derived under.
+//! RFC-0985 §C8 defines the unit of `revoked_at` as an epoch index: a signature
+//! by a since-revoked key is valid iff the method's published epoch is strictly
+//! less than `revoked_at`. No producer populates the provenance yet, so the
+//! retained epoch is undecidable today and the receiver refuses a revoked
+//! method; this vector writes a `revoked_at` value and reads it only through
+//! `is_revoked()`.
 
 use ed25519_dalek::{Signer, SigningKey};
 use octo_ident::did_forms::{canonical_did_from_key, signature_did_from_key};

@@ -1,0 +1,122 @@
+id: 2026-12-18-version-row-copies-and-0979-derived-text
+kind: editorial
+object: >
+  The 50 baselined version-history rows that named a sibling row of their own
+  table, the version-row copy mission and lint docstring and baseline, and the
+  RFC-0979 derived-text sweep in its mission record, module doc comment,
+  dispatcher doc comment, error variant doc comment and end-to-end vector
+  comment, plus the mutated-label witness test for TV-0979-1.
+acceptance: >
+  No version-history row in the tree names a mutable sibling row of its own
+  table; every flagged reference names a published revision or history entry.
+  The RFC-0979 derived text states the seed as the derived output, describes R3's
+  home as a document with a producer and authorization artifact rather than no
+  home, states the registry-attached and registry-less admission outcomes, and
+  records RFC-0985's epoch-index unit for revoked_at.
+documents:
+  - rfcs/accepted/economics/0105-v34-private-asset-namespace.md
+  - rfcs/accepted/economics/0914-stoolap-only-quota-router-persistence.md
+  - rfcs/accepted/economics/0957-capability-token-format.md
+  - rfcs/accepted/economics/0959-ask-settlement-chain.md
+  - rfcs/accepted/economics/0959-v27-burn-event-wire-form.md
+  - rfcs/accepted/economics/0960-v35-vault-path-taxonomy.md
+  - rfcs/accepted/economics/0967-a1-policy-registry.md
+  - rfcs/accepted/economics/0968-a2-discriminant-stability.md
+  - rfcs/accepted/economics/0969-dual-pipeline-authorization.md
+  - rfcs/accepted/networking/0850-deterministic-overlay-transport.md
+  - rfcs/accepted/networking/0853-overlay-cryptography.md
+  - rfcs/accepted/networking/0858-onion-relay-routing.md
+  - rfcs/accepted/networking/0861-coordinator-admin-trait-refinements.md
+  - rfcs/accepted/networking/0862-stoolap-data-sync.md
+  - rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md
+  - rfcs/accepted/networking/0977-the-propagation-model.md
+  - rfcs/accepted/networking/0978-the-replicated-apply-contract.md
+  - rfcs/accepted/networking/0979-operational-key-derivation.md
+  - rfcs/accepted/numeric/0127-dcs-blob-amendment.md
+  - rfcs/accepted/process/0009-identity-management.md
+  - rfcs/accepted/process/0010-v17-chain-id-registration-authority.md
+  - rfcs/accepted/process/0011-d-role-provisioning.md
+  - rfcs/accepted/proof-systems/0958-zk-capability-subclass.md
+  - rfcs/accepted/storage/0201-binary-blob-type-support.md
+  - rfcs/draft/networking/0856-deterministic-route-selection.md
+  - rfcs/final/economics/0909-deterministic-quota-accounting.md
+  - scripts/lint-version-row-copies.py
+  - scripts/lint-version-row-copies-baseline.txt
+  - missions/claimed/eighty-two-version-row-references-name-a-sibling-row-of-their-own-table.md
+  - missions/claimed/0979-operational-key-derivation.md
+  - missions/claimed/rfc-0979-derived-text-was-not-swept-for-v0-8-0.md
+  - crates/octo-ident/src/operational_key.rs
+  - crates/octo-protocol/src/error.rs
+  - crates/octo-protocol/src/dispatch.rs
+  - crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs
+sweep_method: >
+  Ran python3 scripts/lint-version-row-copies.py --measure before and after
+  rewriting the flagged rows, read every diff in the 26 RFC files to confirm only
+  version-history rows changed, and read the RFC-0979 derived-text sweep diffs
+  across the mission files, code comments and vector test.
+objects_touched:
+  - version-history rows
+  - version-row copy lint and baseline
+  - version-row mission record
+  - RFC-0979 derived text in mission and code
+  - RFC-0979 derived-text mission record
+sweep:
+  - site: the 26 RFC version-history tables
+    asserts: Every flagged sibling-row reference now names a published revision or history entry so no row quotes a mutable sibling row.
+    method: Generated the flagged row list with the lint, rewrote each flagged version-history row only, then diffed and re-ran the lint to an empty baseline.
+    object: version-history rows
+    status: changed
+  - site: scripts/lint-version-row-copies.py docstring and measurement text
+    asserts: The docstring records the measured corpus figures, the empty baseline after the rewrites, and the decision that no overlap lint is built.
+    method: Ran the lint with --measure and updated the docstring measurements to the post-rewrite output.
+    object: version-row copy lint and baseline
+    status: changed
+  - site: scripts/lint-version-row-copies-baseline.txt
+    asserts: The baseline holds zero entries after all 50 flagged rows were fixed.
+    method: Ran the lint with --write-baseline and confirmed the file is empty and reports 0 findings.
+    object: version-row copy lint and baseline
+    status: changed
+  - site: missions/claimed/eighty-two-version-row-references-name-a-sibling-row-of-their-own-table.md
+    asserts: The mission records implementation, the decision with the overlap measurement, and the empty baseline.
+    method: Read the updated mission file and its resolution record against the lint measurement output.
+    object: version-row mission record
+    status: changed
+  - site: missions/claimed/0979-operational-key-derivation.md
+    asserts: The mission records derived seeds, R3's home with no producer, both dispatcher admission outcomes, RFC-0985's revoked_at epoch unit and all acceptance criteria as implemented.
+    method: Read the mission diff against RFC-0979 and the code paths it cites.
+    object: RFC-0979 derived-text mission record
+    status: changed
+  - site: missions/claimed/rfc-0979-derived-text-was-not-swept-for-v0-8-0.md
+    asserts: The derived-text mission records every swept site, its acceptance criteria and the implementation status.
+    method: Read the mission diff and confirmed its site list matches the changed files.
+    object: RFC-0979 derived-text mission record
+    status: changed
+  - site: crates/octo-ident/src/operational_key.rs
+    asserts: The module comment states the root key signs rotation and revocation linkage and R3's home is the DID document lacking a producer and authorization artifact; the new test pins a mutated label changing TV-0979-1.
+    method: Read the diff and ran cargo test -p octo-ident --lib operational_key.
+    object: RFC-0979 derived text in mission and code
+    status: changed
+  - site: crates/octo-protocol/src/error.rs
+    asserts: The SignerBinding::RootKey doc comment states rotation and revocation linkage.
+    method: Read the diff.
+    object: RFC-0979 derived text in mission and code
+    status: changed
+  - site: crates/octo-protocol/src/dispatch.rs
+    asserts: The dispatcher doc comment and root-key refusal test comment state rotation and revocation linkage.
+    method: Read the diff.
+    object: RFC-0979 derived text in mission and code
+    status: changed
+  - site: crates/octo-protocol/tests/tv_0979_operational_key_rotation.rs
+    asserts: The vector comment states registry-attached Unbound, registry-less SenderSignerMismatch, the two-method retention depth bound, and RFC-0985's epoch-index unit for revoked_at.
+    method: Read the diff and ran cargo test -p octo-protocol --test tv_0979_operational_key_rotation.
+    object: RFC-0979 derived text in mission and code
+    status: changed
+divergence:
+  answer: "no"
+  evidence: >
+    These edits correct prose, comments, historical version-row wording and one
+    test expectation grounded in existing code behaviour; no derivation, wire
+    shape, refusal decision or runtime value changed. The rewritten rows state
+    the same historical facts by naming the published revision, and the RFC-0979
+    derived-text corrections restate facts already in RFC-0979, RFC-0985 and the
+    tree's dispatcher code.

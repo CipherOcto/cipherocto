@@ -366,7 +366,7 @@ mod tests {
         // tests we just need a messages row so the FK on embeddings
         // is satisfied.
         db.execute(
-            "INSERT INTO events (id, ts_unix_ms, ts_mono_ns, kind, payload) \
+            "INSERT INTO events (id, ts_unix_ms, ts_wall_ns, kind, payload) \
              VALUES (?, 0, 0, 'message', '{}')",
             vec![Value::from(event_id)],
         )

@@ -14,7 +14,7 @@ metadata:
 
 ## Status
 
-Claimed 2026-12-18 by @mmacedoeu. Implemented 2026-12-18.
+**Closed 2026-12-18 — implemented and verified.** Claimed 2026-12-18 by @mmacedoeu. Implemented 2026-12-18.
 
 ## RFC
 

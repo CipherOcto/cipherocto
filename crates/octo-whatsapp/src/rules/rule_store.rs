@@ -601,7 +601,7 @@ mod tests {
             peer: "p".into(),
             sender: "s".into(),
             ts_unix_ms: 0,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
             kind: MessageKind::Text,
             text: "hello".into(),
             media_token: None,

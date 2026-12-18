@@ -16,7 +16,7 @@
 //!    `raw_event_tx` lossy contract.
 //!
 //! 2. **Append-only NDJSON.** Each event is written as one line:
-//!    `{"id":N,"ts_unix_ms":...,"ts_mono_ns":...,"event":{...}}\n`.
+//!    `{"id":N,"ts_unix_ms":...,"ts_wall_ns":...,"event":{...}}\n`.
 //!    Append-friendly, crash-safe (last partial line is detectable on
 //!    reload), debuggable with `head`/`jq`.
 //!
@@ -435,7 +435,7 @@ pub struct PersistedEvent {
     /// buffer. Replayed as-is on reload.
     pub id: u64,
     pub ts_unix_ms: u64,
-    pub ts_mono_ns: u64,
+    pub ts_wall_ns: u64,
     pub event: InboundEvent,
 }
 
@@ -1340,15 +1340,12 @@ fn check_unknown_threshold(label: &str) {
 /// Encode + write one NDJSON line for `event` whose buffer-assigned
 /// id is `id`.
 async fn write_event(file: &mut File, id: u64, ev: &InboundEvent) -> Result<(), PersistError> {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
-    let mono = monotonic_ns();
+    let now = octo_time::wall::SystemClock.unix_millis();
+    let wall_ns = octo_time::wall::SystemClock.unix_nanos();
     let payload = PersistedEvent {
         id,
         ts_unix_ms: now,
-        ts_mono_ns: mono,
+        ts_wall_ns: wall_ns,
         event: ev.clone(),
     };
     let mut buf = Vec::with_capacity(512);
@@ -1356,14 +1353,6 @@ async fn write_event(file: &mut File, id: u64, ev: &InboundEvent) -> Result<(), 
     buf.push(b'\n');
     file.write_all(&buf).await?;
     Ok(())
-}
-
-fn monotonic_ns() -> u64 {
-    // Cheap monotonic clock; tokio's `Instant` doesn't expose ns.
-    let t = std::time::Instant::now();
-    // Round-trip via SystemTime isn't safe; use an epoch anchor from
-    // process start.
-    t.elapsed().as_nanos() as u64
 }
 
 // ---------------------------------------------------------------------------
@@ -1400,7 +1389,7 @@ mod tests {
         InboundEvent::parse(EventEnvelope {
             raw: "Message(id: \"X\", peer: \"P\", sender: \"S\", text: \"hi\", kind: Text, is_group: false)".to_string(),
             ts_unix_ms: 1000,
-            ts_mono_ns: 1,
+            ts_wall_ns: 1,
         })
     }
 
@@ -1409,7 +1398,7 @@ mod tests {
         let pe = PersistedEvent {
             id: 42,
             ts_unix_ms: 1_752_345_678_901,
-            ts_mono_ns: 123_456,
+            ts_wall_ns: 123_456,
             event: dummy(),
         };
         let line = serde_json::to_vec(&pe).unwrap();
@@ -1460,7 +1449,7 @@ mod tests {
             let pe = PersistedEvent {
                 id,
                 ts_unix_ms: i,
-                ts_mono_ns: i,
+                ts_wall_ns: i,
                 event: dummy(),
             };
             serde_json::to_writer(&mut f, &pe).unwrap();
@@ -1494,7 +1483,7 @@ mod tests {
             let pe = PersistedEvent {
                 id: i + 1,
                 ts_unix_ms: i,
-                ts_mono_ns: i,
+                ts_wall_ns: i,
                 event: dummy(),
             };
             serde_json::to_writer(&mut f, &pe).unwrap();
@@ -1507,7 +1496,7 @@ mod tests {
             let pe = PersistedEvent {
                 id: i + 1,
                 ts_unix_ms: i,
-                ts_mono_ns: i,
+                ts_wall_ns: i,
                 event: dummy(),
             };
             serde_json::to_writer(&mut f, &pe).unwrap();
@@ -1538,7 +1527,7 @@ mod tests {
             let pe = PersistedEvent {
                 id: i + 1,
                 ts_unix_ms: i,
-                ts_mono_ns: i,
+                ts_wall_ns: i,
                 event: dummy(),
             };
             serde_json::to_writer(&mut f, &pe).unwrap();
@@ -1681,7 +1670,7 @@ mod tests {
                 wacore_event: serde_json::json!({"seq": i}),
                 variant_label: "PictureUpdate".into(),
                 ts_unix_ms: 1000 + i,
-                ts_mono_ns: i as u64,
+                ts_wall_ns: i as u64,
             };
             h.push(ev).expect("push");
         }

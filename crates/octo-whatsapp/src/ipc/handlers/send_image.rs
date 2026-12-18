@@ -79,7 +79,7 @@ impl RpcHandler for SendImage {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_millis() as i64)
             .unwrap_or(0);
-        let ts_mono_ns = crate::events::now_mono_ns();
+        let ts_wall_ns = crate::events::now_wall_ns();
         let outbound_event = crate::events::InboundEvent::from_outbound_media(
             id.clone(),
             p.peer.clone(),
@@ -88,7 +88,7 @@ impl RpcHandler for SendImage {
             p.caption.clone(),
             Some(token.clone()),
             ts_unix_ms,
-            ts_mono_ns,
+            ts_wall_ns,
         );
         h.events_buffer().push(outbound_event);
         Ok(json!({

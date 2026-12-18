@@ -196,7 +196,7 @@ mod tests {
                 "Message(id: \"X\", peer: \"P\", sender: \"S\", text: \"hi\", kind: Text, is_group: false)"
                     .to_string(),
             ts_unix_ms: 1000,
-            ts_mono_ns: 1,
+            ts_wall_ns: 1,
         })
     }
 

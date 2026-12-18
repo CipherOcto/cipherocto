@@ -23,7 +23,7 @@ fn dummy_msg(id: &str) -> InboundEvent {
         peer: "P".to_string(),
         sender: "S".to_string(),
         ts_unix_ms: 0,
-        ts_mono_ns: 0,
+        ts_wall_ns: 0,
         kind: octo_whatsapp::events::MessageKind::Text,
         text: "hi".to_string(),
         media_token: None,

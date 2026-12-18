@@ -160,7 +160,7 @@ mod tests {
             peer: peer.to_string(),
             sender: peer.to_string(),
             ts_unix_ms: ts_ms,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
             kind: MessageKind::Text,
             text: text.to_string(),
             media_token: None,
@@ -177,7 +177,7 @@ mod tests {
     fn synth_connection_open(ts_ms: i64) -> InboundEvent {
         InboundEvent::Connected {
             ts_unix_ms: ts_ms,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         }
     }
 
@@ -263,7 +263,7 @@ mod tests {
             peer: "+1".into(),
             kind: crate::events::ReceiptKind::Delivered,
             ts_unix_ms: 1_700_000_000,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         });
         let ev = wait_for_id(&buf, "rcpt-1", Duration::from_secs(1)).expect("id match");
         assert!(matches!(ev, InboundEvent::Receipt { .. }));

@@ -46,9 +46,9 @@ RFC-0985 (Networking): The Configuration Carrier — §C2, §C5, §C7.4, §C10.2
 - **Requires RFC-0985** to be amended.
 - **Requires RFC-0984** where the retention record signature preimage and the
   selection error surface are concerned.
-- Depends on `missions/claimed/0985-the-configuration-carrier.md` for the
+- Depends on `missions/archived/completed/0985-the-configuration-carrier.md` for the
   implementation that pinned each choice, and on
-  `missions/claimed/0984-the-epoch-retention-policy-seam.md` for
+  `missions/archived/completed/0984-the-epoch-retention-policy-seam.md` for
   `RetentionSelectionError` and the write boundary.
 
 ## The blocker, measured

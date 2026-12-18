@@ -47,6 +47,10 @@ use crate::query::schema;
 use crate::query::tantivy_sidecar::{IndexedMessage, TantivyError, TantivySidecar};
 use octo_storage_core::Database;
 use octo_time::wall::WallClock;
+
+fn now_wall_ns() -> u64 {
+    octo_time::wall::SystemClock.unix_nanos()
+}
 use thiserror::Error;
 use tokio_util::sync::CancellationToken;
 
@@ -294,7 +298,7 @@ fn replay_ndjson_with_progress(
         }
         stats.lines_read += 1;
         // NDJSON schema (set by [`crate::events_persister::PersistedEvent`]):
-        // four-column shape: {id, ts_unix_ms, ts_mono_ns, event} where
+        // four-column shape: {id, ts_unix_ms, ts_wall_ns, event} where
         // `event` is the full `InboundEvent` (serde-tagged enum). The
         // `id` is the monotonic buffer-assigned id **persisted with
         // the event**, not re-derived from a process-local atomic —
@@ -308,7 +312,7 @@ fn replay_ndjson_with_progress(
                 // use it as the recorded-at fallback so receipts and
                 // presence rows ingested during replay carry a
                 // meaningful chronological value instead of 0.
-                let recorded_at = (pe.ts_unix_ms as i64, pe.ts_mono_ns);
+                let recorded_at = (pe.ts_unix_ms as i64, pe.ts_wall_ns);
                 s.handle_one_with_id(pe.id, recorded_at, &pe.event);
                 stats.lines_handled += 1;
             }
@@ -406,7 +410,7 @@ impl QuerySubsystem {
                                 // have a meaningful chronological
                                 // value when their event-internal ts
                                 // is 0.
-                                let recorded_at = (now_unix_ms(), self.next_mono_ns());
+                                let recorded_at = (now_unix_ms(), now_wall_ns());
                                 self.handle_one_with_id(id, recorded_at, &ev);
                             }
                             None => break, // subscriber closed
@@ -429,7 +433,7 @@ impl QuerySubsystem {
         // event. Used as the recorded-at fallback for events whose
         // event-internal ts is zero (Receipt / Presence / Unknown — WA
         // doesn't ship timestamps for those variants).
-        let recorded_at = (now_unix_ms(), self.next_mono_ns());
+        let recorded_at = (now_unix_ms(), now_wall_ns());
         self.handle_one_with_id(id, recorded_at, ev);
     }
 
@@ -440,7 +444,7 @@ impl QuerySubsystem {
     ///    instead of being re-derived from the process-local counter
     ///    (which restarts at 1 every boot, so replay and live would
     ///    collide on PKs);
-    /// 2. `PersistedEvent.ts_unix_ms` / `ts_mono_ns` — i.e. the wall
+    /// 2. `PersistedEvent.ts_unix_ms` / `ts_wall_ns` — i.e. the wall
     ///    clock at the time the persister first wrote the event to
     ///    disk — flow through into the SQL mirror so receipts and
     ///    presence rows carry a meaningful recorded-at value instead
@@ -516,18 +520,6 @@ impl QuerySubsystem {
     /// for hermeticity — the live daemon shares the same buffer so
     /// the values line up.
     fn next_event_id(&self) -> u64 {
-        use std::sync::atomic::{AtomicU64, Ordering};
-        static COUNTER: AtomicU64 = AtomicU64::new(1);
-        COUNTER.fetch_add(1, Ordering::Relaxed)
-    }
-
-    /// Allocate the next process-local monotonic nanosecond
-    /// counter. Used as a fallback `ts_mono_ns` when the inbound
-    /// event doesn't carry one (Receipt / Presence / Unknown). The
-    /// counter starts at 1 and increments per call — values are
-    /// comparable within a single daemon run but reset across
-    /// boots, which is acceptable for an in-memory recorded-at.
-    fn next_mono_ns(&self) -> u64 {
         use std::sync::atomic::{AtomicU64, Ordering};
         static COUNTER: AtomicU64 = AtomicU64::new(1);
         COUNTER.fetch_add(1, Ordering::Relaxed)
@@ -738,10 +730,10 @@ impl QuerySubsystem {
 /// derived views end up holding.
 ///
 /// The on-disk shape is [`crate::events_persister::PersistedEvent`],
-/// which serializes as `{id, ts_unix_ms, ts_mono_ns, event: <tagged
+/// which serializes as `{id, ts_unix_ms, ts_wall_ns, event: <tagged
 /// enum>}`. This test writes that shape and asserts replay hydrates
 /// every layer (SQL + tantivy). Before 2026-07-12 the test fixture
-/// used the wrong schema (`EventEnvelope {raw, ts_unix_ms, ts_mono_ns}`)
+/// used the wrong schema (`EventEnvelope {raw, ts_unix_ms, ts_wall_ns}`)
 /// and silently passed because the `replay_ndjson` parser also
 /// expected the wrong schema — masking the production bug where
 /// `events.ndjson` was being read as zero rows on every boot.
@@ -765,7 +757,7 @@ fn replay_ndjson_hydrates_derived_views() {
             mentions: Vec::new(),
             mentions_truncated: false,
             ts_unix_ms: ts as i64,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
             from_me: false,
             is_group: false,
             view_once: false,
@@ -774,7 +766,7 @@ fn replay_ndjson_hydrates_derived_views() {
         serde_json::to_string(&PersistedEvent {
             id,
             ts_unix_ms: ts,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
             event: ev,
         })
         .expect("serialize")
@@ -840,7 +832,7 @@ fn replay_ndjson_is_idempotent() {
         mentions: Vec::new(),
         mentions_truncated: false,
         ts_unix_ms: 1,
-        ts_mono_ns: 0,
+        ts_wall_ns: 0,
         from_me: false,
         is_group: false,
         view_once: false,
@@ -849,7 +841,7 @@ fn replay_ndjson_is_idempotent() {
     let line = serde_json::to_string(&PersistedEvent {
         id: 1,
         ts_unix_ms: 1,
-        ts_mono_ns: 0,
+        ts_wall_ns: 0,
         event: ev.clone(),
     })
     .unwrap();
@@ -882,7 +874,7 @@ fn replay_ndjson_is_idempotent() {
 }
 
 /// NDJSON lines that don't match the `PersistedEvent` schema (the
-/// legacy `{raw, ts_unix_ms, ts_mono_ns}` envelope shape, or the
+/// legacy `{raw, ts_unix_ms, ts_wall_ns}` envelope shape, or the
 /// pre-overhaul `Unknown { raw, untrusted }` shape) must be
 /// reported as `lines_failed_parse` rather than silently skipped —
 /// this is what surfaced the production bug where replay appeared
@@ -896,9 +888,9 @@ fn replay_ndjson_reports_parse_failures() {
     // shape + one garbage line.
     std::fs::write(
         &ndjson,
-        b"{\"id\":1,\"ts_unix_ms\":100,\"ts_mono_ns\":0,\"event\":{\"event\":\"unknown\",\"wacore_event\":\"Message(id: \\\"M1\\\", peer: \\\"p\\\", sender: \\\"p\\\", text: \\\"hi\\\", kind: Text, is_group: false)\",\"variant_label\":\"debug_fallback\",\"ts_unix_ms\":100,\"ts_mono_ns\":0}}\n\
-          {\"raw\":\"Message(id: \\\"legacy\\\", peer: \\\"p\\\", sender: \\\"p\\\", text: \\\"old\\\", kind: Text, is_group: false)\",\"ts_unix_ms\":1,\"ts_mono_ns\":0}\n\
-          {\"id\":2,\"ts_unix_ms\":200,\"ts_mono_ns\":0,\"event\":{\"event\":\"unknown\",\"raw\":\"old\",\"untrusted\":false,\"ts_unix_ms\":200,\"ts_mono_ns\":0}}\n\
+        b"{\"id\":1,\"ts_unix_ms\":100,\"ts_wall_ns\":0,\"event\":{\"event\":\"unknown\",\"wacore_event\":\"Message(id: \\\"M1\\\", peer: \\\"p\\\", sender: \\\"p\\\", text: \\\"hi\\\", kind: Text, is_group: false)\",\"variant_label\":\"debug_fallback\",\"ts_unix_ms\":100,\"ts_wall_ns\":0}}\n\
+          {\"raw\":\"Message(id: \\\"legacy\\\", peer: \\\"p\\\", sender: \\\"p\\\", text: \\\"old\\\", kind: Text, is_group: false)\",\"ts_unix_ms\":1,\"ts_wall_ns\":0}\n\
+          {\"id\":2,\"ts_unix_ms\":200,\"ts_wall_ns\":0,\"event\":{\"event\":\"unknown\",\"raw\":\"old\",\"untrusted\":false,\"ts_unix_ms\":200,\"ts_wall_ns\":0}}\n\
           not even close to json\n",
     )
     .unwrap();
@@ -934,12 +926,12 @@ fn replay_ndjson_receipt_uses_recorded_at_for_ts() {
         peer: "peer_q".into(),
         kind: ReceiptKind::Delivered,
         ts_unix_ms: 0,
-        ts_mono_ns: 0,
+        ts_wall_ns: 0,
     };
     let persisted = PersistedEvent {
         id: 9001,
         ts_unix_ms: 1_700_000_000_000,
-        ts_mono_ns: 0,
+        ts_wall_ns: 0,
         event: ev,
     };
     let line = serde_json::to_string(&persisted).expect("serialize");
@@ -1001,7 +993,7 @@ mod tests {
                 "Message(id: \"M{id}\", peer: \"{peer}\", sender: \"{peer}\", text: \"{text}\", kind: Text, is_group: false)"
             ),
             ts_unix_ms: ts,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         })
     }
 
@@ -1094,12 +1086,12 @@ mod tests {
                 peer: format!("peer_{}", i % 7),
                 kind: crate::events::ReceiptKind::Delivered,
                 ts_unix_ms: 1000 + i as i64,
-                ts_mono_ns: 0,
+                ts_wall_ns: 0,
             };
             let pe = crate::events_persister::PersistedEvent {
                 id: i + 1,
                 ts_unix_ms: 1000 + i,
-                ts_mono_ns: 0,
+                ts_wall_ns: 0,
                 event: ev,
             };
             content.push_str(&serde_json::to_string(&pe).expect("serialize"));
@@ -1196,12 +1188,12 @@ mod tests {
                 peer: format!("peer_{}", i % 7),
                 kind: crate::events::ReceiptKind::Delivered,
                 ts_unix_ms: 1000 + i as i64,
-                ts_mono_ns: 0,
+                ts_wall_ns: 0,
             };
             let pe = crate::events_persister::PersistedEvent {
                 id: i + 1,
                 ts_unix_ms: 1000 + i,
-                ts_mono_ns: 0,
+                ts_wall_ns: 0,
                 event: ev,
             };
             content.push_str(&serde_json::to_string(&pe).expect("serialize"));

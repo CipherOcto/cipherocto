@@ -14,8 +14,18 @@ metadata:
 
 ## Status
 
-Open, low priority. Deliberately not fixed alongside the wall-clock helper
-folding.
+**Closed 2026-12-18 — option 1 applied: the wall-clock read is renamed
+`now_wall_ns` / `ts_wall_ns`.**
+
+Consumers were read to choose between the options: the persisted events table
+is sorted by `ts_unix_ms`, and none of the consumers needs monotonicity, so the
+value is an epoch timestamp and option 1 is the truthful fix. The helper
+`now_mono_ns` and the `EventEnvelope` / `InboundEvent` field `ts_mono_ns` are
+now `now_wall_ns` and `ts_wall_ns` across `octo-adapter-whatsapp` and
+`octo-whatsapp`, including the serialized NDJSON field name and the SQL columns.
+The persister's `monotonic_ns` and the query subsystem's `next_mono_ns` fed a
+wall-clock-named column with a monotonic or counter value; both now call
+`octo_time::wall::SystemClock.unix_nanos()` so the value matches the name.
 
 ## The finding
 
@@ -76,11 +86,12 @@ mission rather than a drive-by fix.
 
 ## Acceptance criteria
 
-- [ ] The chosen option is recorded with the reason.
-- [ ] No name in either crate claims monotonicity for a wall-clock read.
-- [ ] The tree builds, tests and lints clean after the rename.
-- [ ] Any consumer that genuinely needs monotonicity gets a real source, not
-      a renamed wall clock.
+- [x] Option 1 (rename to `now_wall_ns` / `ts_wall_ns`) is recorded with the reason: consumers sort by `ts_unix_ms` and need an epoch timestamp, not monotonicity.
+- [x] No name in either crate claims monotonicity for a wall-clock read: `now_mono_ns`, `ts_mono_ns` and `mono`-named locals are renamed and the doc comments say wall clock.
+- [x] The tree builds, tests and lints clean after the rename (`cargo clippy` with `-D warnings`, per-crate tests).
+- [x] No consumer needs monotonicity; the two monotonic producers that wrote
+      `ts_wall_ns` were replaced with the canonical wall clock rather than
+      renamed.
 
 ## Notes
 

@@ -34,7 +34,7 @@ use crate::observability::metrics::Metrics;
 pub struct AuditEntry {
     pub seq_no: u64,
     pub ts_unix_ms: i64,
-    pub ts_mono_ns: u128,
+    pub ts_wall_ns: u128,
     pub caller_uid: String,
     pub caller_pid: u32,
     pub method: String,
@@ -50,7 +50,7 @@ pub struct AuditEntry {
 #[derive(Debug, Clone)]
 pub struct AuditEntryInput {
     pub ts_unix_ms: i64,
-    pub ts_mono_ns: u128,
+    pub ts_wall_ns: u128,
     pub caller_uid: String,
     pub caller_pid: u32,
     pub method: String,
@@ -136,7 +136,7 @@ impl AuditLog {
         let entry = AuditEntry {
             seq_no,
             ts_unix_ms: input.ts_unix_ms,
-            ts_mono_ns: input.ts_mono_ns,
+            ts_wall_ns: input.ts_wall_ns,
             caller_uid: input.caller_uid,
             caller_pid: input.caller_pid,
             method: input.method,
@@ -200,7 +200,7 @@ impl AuditLog {
             // link tampering).
             let input = AuditEntryInput {
                 ts_unix_ms: entry.ts_unix_ms,
-                ts_mono_ns: entry.ts_mono_ns,
+                ts_wall_ns: entry.ts_wall_ns,
                 caller_uid: entry.caller_uid.clone(),
                 caller_pid: entry.caller_pid,
                 method: entry.method.clone(),
@@ -266,7 +266,7 @@ mod tests {
     fn input(method: &str, status: &str) -> AuditEntryInput {
         AuditEntryInput {
             ts_unix_ms: 1000,
-            ts_mono_ns: 999,
+            ts_wall_ns: 999,
             caller_uid: "test".into(),
             caller_pid: 42,
             method: method.into(),

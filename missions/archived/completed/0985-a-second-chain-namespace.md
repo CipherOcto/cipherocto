@@ -43,7 +43,7 @@ Carrier — §C1.4, §C1.4.1, §Future Work ("A second chain namespace").
 - **Requires RFC-0010 v1.8** for the second chain-namespace allocation.
 - **Requires RFC-0985 v0.5.0** §C1.4 and §C1.4.1 for chain genesis, chain
   configuration and the per-chain isolation rule.
-- Depends on `missions/claimed/0985-the-configuration-carrier.md` for
+- Depends on `missions/archived/completed/0985-the-configuration-carrier.md` for
   `ChainParams`, `ChainGenesis` and `ChainConfigStore`.
 
 ## The blocker, as it stood before the allocation

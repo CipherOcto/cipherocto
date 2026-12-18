@@ -1,0 +1,807 @@
+id: 2026-12-18-f1-f2-closures-and-duplicate-epoch-refusal
+kind: mechanism
+object: 'RFC-0980 v0.12 closes F1 and F2: the wall-clock event helper and field are renamed now_wall_ns and ts_wall_ns across octo-adapter-whatsapp and octo-whatsapp, and the status/version-history gate accepts an unambiguous bold Status line under a mutation-checked rule. verify_append_record refuses a duplicate epoch with DuplicateEpoch before the ascending rule, and the in-scope claimed and closed missions are archived.'
+acceptance: No identifier in octo-adapter-whatsapp or octo-whatsapp names a wall-clock read as monotonic, and the serialized field and SQL column are ts_wall_ns with the persister and query fallbacks reading octo_time::wall::SystemClock::unix_nanos. A document whose only Status version is on a bold **Status:** line is compared when the line has no RFC-NNNN reference and exactly one version token, and stays NO_STATUS_VERSION otherwise; a planted mismatch on an admitted bold line reports OUT_OF_SYNC_STATUS_OLDER. verify_append_record returns DuplicateEpoch when the incoming epoch equals any existing ledger epoch even when a later epoch is higher. RFC-0980 and RFC-0985 record no remaining Future Work, the in-scope missions are archived closed, and every moved mission path resolves.
+acceptance_test: Ran cargo test -p octo-adapter-whatsapp --lib (165 passed) and cargo test -p octo-whatsapp --lib (918 passed); cargo clippy on octo-ident and octo-ident-storage with -D warnings; cargo test -p octo-ident-storage --test retention_ledger (2 passed) and cargo test -p octo-ident --lib retention_record (16 passed); bash scripts/lint_status_vh_sync.sh (CHECKED=98, STATUS_FROM_BOLD=1); bash scripts/mutation-verify-doc-guards.sh status_vh (7 passed); python3 scripts/lint-mission-paths.py; prettier and the document lint suite.
+documents:
+- rfcs/accepted/networking/0980-canonical-time-home.md
+- rfcs/accepted/networking/0985-the-configuration-carrier.md
+- rfcs/accepted/process/0206-v34-value-transfer-canonicalization.md
+- crates/octo-ident/src/retention_record.rs
+cases:
+- id: retention-append-duplicate
+  trigger: append_signed_record receives a record whose epoch already exists in the ledger and is below the current head
+  rule: verify_append_record returns DuplicateEpoch after the identity check and before the ascending comparison
+  scope: RFC-0985 C7 ledger append refusal, crates/octo-ident/src/retention_record.rs
+  symbols:
+  - symbol: duplicate checked before ascending
+    kind: predicate
+    resolves_to: decision
+    resolution: the loop checks record.epoch == existing.epoch before record.epoch < existing.epoch, so a duplicate epoch 9 below head 20 is DuplicateEpoch not EpochNotAscending
+    authority: crates/octo-ident/src/retention_record.rs
+    authority_quote: A duplicate is checked before the ascending rule
+  - symbol: duplicate witness
+    kind: construction
+    resolves_to: value
+    resolution: retention_ledger appends epochs 2, 9 and 20 and asserts appending 9 returns DuplicateEpoch
+    authority: crates/octo-ident-storage/tests/retention_ledger.rs
+    authority_quote: 'RetentionRecordError::DuplicateEpoch { epoch: 9 }'
+- id: wall-clock-rename
+  trigger: an event is timestamped, serialized or persisted in octo-adapter-whatsapp or octo-whatsapp
+  rule: the wall-clock read is now_wall_ns and the field and SQL column are ts_wall_ns, with fallbacks reading the canonical WallClock::unix_nanos
+  scope: RFC-0980 F1 and the two WhatsApp crates
+  symbols:
+  - symbol: wall-clock helper
+    kind: construction
+    resolves_to: value
+    resolution: now_wall_ns returns the wall-clock Unix nanosecond value from SystemClock::unix_nanos
+    authority: crates/octo-adapter-whatsapp/src/events.rs
+    authority_quote: pub fn now_wall_ns() -> u64 {
+  - symbol: canonical clock delegation
+    kind: predicate
+    resolves_to: decision
+    resolution: the helper and the persister fallback call the canonical WallClock read instead of an OS read or a monotonic counter
+    authority: crates/octo-adapter-whatsapp/src/events.rs
+    authority_quote: // Wall-clock read delegated to the canonical clock.
+  - symbol: persister wall timestamp
+    kind: construction
+    resolves_to: value
+    resolution: write_event stores SystemClock::unix_nanos into PersistedEvent.ts_wall_ns
+    authority: crates/octo-whatsapp/src/events_persister.rs
+    authority_quote: let wall_ns = octo_time::wall::SystemClock.unix_nanos();
+- id: bold-status-unambiguous
+  trigger: 'a document carries a bold **Status:** line naming a version and no ## Status block names one'
+  rule: the gate accepts the bold line only when it contains no RFC-NNNN reference and exactly one version token, and declines the line otherwise
+  scope: RFC-0980 F2, scripts/lint_status_vh_sync.sh and the status_vh mutation case
+  symbols:
+  - symbol: unambiguous bold Status rule
+    kind: predicate
+    resolves_to: decision
+    resolution: the bold-status fallback accepts the line when bold_count is 1 and an RFC-NNNN reference is absent, setting status_source to bold-status-line
+    authority: rfcs/accepted/networking/0980-canonical-time-home.md
+    authority_quote: accepts a bold `**Status:**` line
+  - symbol: bold status witness
+    kind: construction
+    resolves_to: value
+    resolution: case_status_vh_bold_line requires the clean bold line to be compared, the ambiguous line to be declined and a planted mismatch to report OUT_OF_SYNC_STATUS_OLDER
+    authority: missions/archived/completed/the-status-sync-gate-cannot-read-bold-status-lines-and-widening-it-is-not-safe-yet.md
+    authority_quote: The rule is mutation-checked by
+closure:
+  universe: 'Every working-tree path changed for this fix: the renamed and edited source files in the two WhatsApp crates and the identity crate, the two gate scripts, the three amended RFCs, the closure and reference edits in the missions tree, and the new fix record.'
+  derivation: Ran git status --porcelain and listed every modified, renamed-destination and untracked path; classified each as a timestamp rename site, a ledger refusal site, a gate script, an amended RFC, an archived or reference-updated mission, or this record.
+  result: 74 swept members cover every path the working tree changed, including all renamed destinations; no derived location is a non-member.
+  members: &id001
+  - crates/octo-adapter-whatsapp/src/adapter.rs
+  - crates/octo-adapter-whatsapp/src/events.rs
+  - crates/octo-ident/src/retention_record.rs
+  - crates/octo-whatsapp/examples/_extract_test.rs
+  - crates/octo-whatsapp/examples/diag_count.rs
+  - crates/octo-whatsapp/src/actions/agent_run.rs
+  - crates/octo-whatsapp/src/actions/escalate.rs
+  - crates/octo-whatsapp/src/actions/mcp_notify.rs
+  - crates/octo-whatsapp/src/actions/mod.rs
+  - crates/octo-whatsapp/src/actions/shell.rs
+  - crates/octo-whatsapp/src/actions/webhook.rs
+  - crates/octo-whatsapp/src/audit.rs
+  - crates/octo-whatsapp/src/daemon.rs
+  - crates/octo-whatsapp/src/daemon/tests.rs
+  - crates/octo-whatsapp/src/events.rs
+  - crates/octo-whatsapp/src/events_buffer.rs
+  - crates/octo-whatsapp/src/events_persister.rs
+  - crates/octo-whatsapp/src/events_query.rs
+  - crates/octo-whatsapp/src/events_router.rs
+  - crates/octo-whatsapp/src/ipc/handlers/audit.rs
+  - crates/octo-whatsapp/src/ipc/handlers/daemon_search.rs
+  - crates/octo-whatsapp/src/ipc/handlers/events.rs
+  - crates/octo-whatsapp/src/ipc/handlers/messages_list_ephemeral.rs
+  - crates/octo-whatsapp/src/ipc/handlers/messages_list_unavailable.rs
+  - crates/octo-whatsapp/src/ipc/handlers/messages_read_view_once.rs
+  - crates/octo-whatsapp/src/ipc/handlers/rules.rs
+  - crates/octo-whatsapp/src/ipc/handlers/send_audio.rs
+  - crates/octo-whatsapp/src/ipc/handlers/send_image.rs
+  - crates/octo-whatsapp/src/ipc/handlers/send_sticker.rs
+  - crates/octo-whatsapp/src/ipc/handlers/send_video.rs
+  - crates/octo-whatsapp/src/ipc/handlers/send_voice.rs
+  - crates/octo-whatsapp/src/ipc/handlers/status.rs
+  - crates/octo-whatsapp/src/query/embedder_job.rs
+  - crates/octo-whatsapp/src/query/ingester.rs
+  - crates/octo-whatsapp/src/query/schema.rs
+  - crates/octo-whatsapp/src/query/service.rs
+  - crates/octo-whatsapp/src/query/subsystem.rs
+  - crates/octo-whatsapp/src/rules/predicate.rs
+  - crates/octo-whatsapp/src/rules/rule_store.rs
+  - crates/octo-whatsapp/src/triggers/registry.rs
+  - crates/octo-whatsapp/tests/it_daemon_chain.rs
+  - crates/octo-whatsapp/tests/it_event_fanout.rs
+  - crates/octo-whatsapp/tests/it_event_persistence.rs
+  - crates/octo-whatsapp/tests/it_event_router_persistence.rs
+  - crates/octo-whatsapp/tests/live_daemon_test.rs
+  - docs/05-process/fix-records/2026-12-18-f1-f2-closures-and-duplicate-epoch-refusal.yaml
+  - missions/archived/completed/0855-mission-descriptor-carries-a-retention-policy.md
+  - missions/archived/completed/0979-operational-key-derivation.md
+  - missions/archived/completed/0979-the-family-table-scope-question.md
+  - missions/archived/completed/0981-quota-router-sender-binding-and-inbound-work-bounds.md
+  - missions/archived/completed/0982-broadcast-admission-for-the-routers-served-kinds.md
+  - missions/archived/completed/0983-authorized-writes-to-a-did-document.md
+  - missions/archived/completed/0984-canonical-policy-behaviour-vectors.md
+  - missions/archived/completed/0984-scope-not-mapped-refusal.md
+  - missions/archived/completed/0984-the-epoch-retention-policy-seam.md
+  - missions/archived/completed/0985-a-second-chain-namespace.md
+  - missions/archived/completed/0985-cross-chain-params-migration.md
+  - missions/archived/completed/0985-retention-ledger-storage.md
+  - missions/archived/completed/0985-the-carrier-clarifying-amendment.md
+  - missions/archived/completed/0985-the-configuration-carrier.md
+  - missions/archived/completed/0985-the-retention-anchor.md
+  - missions/archived/completed/0985-tv-1-proposal-id-digest.md
+  - missions/archived/completed/eighty-two-version-row-references-name-a-sibling-row-of-their-own-table.md
+  - missions/archived/completed/lint-rfc-anchors-cannot-verify-a-reference-with-a-lowercase-word.md
+  - missions/archived/completed/octo-adapter-whatsapp-ts-mono-ns-names-a-wall-clock-read.md
+  - missions/archived/completed/rfc-0979-derived-text-was-not-swept-for-v0-8-0.md
+  - missions/archived/completed/the-status-sync-gate-cannot-read-bold-status-lines-and-widening-it-is-not-safe-yet.md
+  - missions/archived/completed/the-tree-hand-rolls-proleptic-gregorian-calendar-math-in-three-places.md
+  - missions/archived/completed/two-adapters-canonicalize-without-verifying-and-the-guard-cannot-see-them.md
+  - rfcs/accepted/networking/0980-canonical-time-home.md
+  - rfcs/accepted/networking/0985-the-configuration-carrier.md
+  - rfcs/accepted/process/0206-v34-value-transfer-canonicalization.md
+  - scripts/lint_status_vh_sync.sh
+  - scripts/mutation-verify-doc-guards.sh
+  count: 74
+  derivation_output: *id001
+  non_members: []
+  layers:
+  - layer: Layer B identity substrate
+    binds: the duplicate-epoch refusal reaches every ledger append implementation through verify_append_record
+    shared_mechanism: verify_append_record in crates/octo-ident/src/retention_record.rs
+  - layer: Layer D transport adapters and the WhatsApp daemon
+    binds: the wall-clock rename reaches every serialized event, SQL column and timestamp consumer in the two crates through the shared event field and helper names
+    shared_mechanism: the ts_wall_ns field and now_wall_ns helper in the adapter events module
+  - layer: Documentation and tooling
+    binds: the bold-status rule governs every document the status/version-history gate scans through one fallback in the gate script
+    shared_mechanism: the bold Status fallback in scripts/lint_status_vh_sync.sh
+claims:
+- claim: No identifier in octo-adapter-whatsapp or octo-whatsapp names a wall-clock read as monotonic; the helper is now_wall_ns and the field and SQL column are ts_wall_ns.
+  document: rfcs/accepted/networking/0980-canonical-time-home.md
+  authority: crates/octo-adapter-whatsapp/src/events.rs
+  authority_quote: Build a fresh wall-clock sample in nanoseconds.
+  document_quote: 'Both items this RFC registered are closed in this revision:'
+  measurement: Grepped both crates for ts_mono_ns and now_mono_ns (zero hits) and ran cargo test -p octo-adapter-whatsapp --lib (165 passed) and cargo test -p octo-whatsapp --lib (918 passed).
+- claim: The status/version-history gate accepts a bold Status line only when it is unambiguous and declines the RFC-0862p-a shape.
+  document: rfcs/accepted/networking/0980-canonical-time-home.md
+  authority: rfcs/accepted/networking/0980-canonical-time-home.md
+  authority_quote: accepts a bold `**Status:**` line
+  document_quote: accepts a bold `**Status:**` line
+  measurement: Ran bash scripts/lint_status_vh_sync.sh (CHECKED=98, STATUS_FROM_BOLD=1, PASS) and bash scripts/mutation-verify-doc-guards.sh status_vh (7 passed, including status_vh/bold-status-unambiguous).
+- claim: verify_append_record refuses a duplicate epoch below the head with DuplicateEpoch before the ascending rule can return EpochNotAscending.
+  document: crates/octo-ident/src/retention_record.rs
+  authority: crates/octo-ident-storage/tests/retention_ledger.rs
+  authority_quote: 'RetentionRecordError::DuplicateEpoch { epoch: 9 }'
+  document_quote: record whose epoch is already present is refused as
+  measurement: Patched the loop and ran cargo test -p octo-ident-storage --test retention_ledger (2 passed) and cargo test -p octo-ident --lib retention_record (16 passed).
+- claim: RFC-0985 v0.7.1 updates the mission references to archived/completed and changes no requirement.
+  document: rfcs/accepted/networking/0985-the-configuration-carrier.md
+  authority: rfcs/accepted/networking/0985-the-configuration-carrier.md
+  authority_quote: The mission paths are updated after archival.
+  document_quote: The mission paths are updated after archival.
+  measurement: Grepped rfcs and missions for moved mission paths and ran prettier and the document gates.
+- claim: RFC-0206-v34 records its Version History table as knowingly non-monotonic with v3.4 current.
+  document: rfcs/accepted/process/0206-v34-value-transfer-canonicalization.md
+  authority: scripts/lint-version-history-order.py
+  authority_quote: non-monotonic Version History table(s)
+  document_quote: Version-history ordering (recorded 2026-12-18).
+  measurement: Appended the note and ran python3 scripts/lint-version-history-order.py (6 baselined, 0 new).
+falsification:
+- case: retention-append-duplicate
+  check: appending epoch 9 to a ledger holding epochs 2, 9 and 20 returns DuplicateEpoch
+  witness: retention_ledger appends the three records and asserts the second 9 returns DuplicateEpoch
+  outcome: 'Removing the equality branch makes the ascending check return EpochNotAscending { previous: 20, current: 9 } and fails the assertion.'
+- case: wall-clock-rename
+  check: no wall-clock timestamp is named mono and the persister and subsystem fallbacks read the canonical wall clock
+  witness: grep of both crates finds no ts_mono_ns or now_mono_ns and the 918-test octo-whatsapp suite round-trips ts_wall_ns
+  outcome: Reverting the field rename leaves the octo-whatsapp consumers referencing a nonexistent field and fails the build; restoring monotonic_ns would put a process-start monotonic value into ts_wall_ns.
+- case: bold-status-unambiguous
+  check: a clean bold Status line is compared, an ambiguous one is declined and a planted mismatch is reported
+  witness: case_status_vh_bold_line sets up one clean and one RFC-0862p-a-shaped file, then plants a v1.0.0/v1.1 mismatch
+  outcome: Removing the fallback drops CHECKED and fails the clean-phase comparison; removing the RFC-reference or single-token guard turns the ambiguous file into an OUT_OF_SYNC finding the case detects.
+defect_class: A wall-clock timestamp carried monotonic names across two crates, the status/version-history gate could not read bold Status lines, and the ledger append path reported a lower epoch as EpochNotAscending when the epoch was in fact a duplicate already present below the head.
+class_sweep:
+- site: crates/octo-adapter-whatsapp/src/events.rs and the octo-whatsapp timestamp consumers
+  method: Grepped both crates for ts_mono_ns, now_mono_ns, monotonic_ns and next_mono_ns and renamed every wall-clock read and field
+  finding: no identifier in the two crates names a wall-clock read as monotonic and the persister and subsystem fallbacks use SystemClock::unix_nanos
+  class: wall-clock read under a monotonic name
+  disposition: superseded
+- site: crates/octo-ident/src/retention_record.rs verify_append_record
+  method: Read the duplicate and ascending branches and ran the ledger integration test
+  finding: the equality branch now precedes the ascending comparison so a duplicate below the head returns DuplicateEpoch
+  class: refusal variant order hides a duplicate epoch
+  disposition: superseded
+- site: scripts/lint_status_vh_sync.sh bold Status handling
+  method: Implemented the unambiguous rule, counted STATUS_FROM_BOLD and mutation-checked both directions
+  finding: the gate admits one bold Status line and declines every ambiguous line without a false positive
+  class: unverifiable bold Status line
+  disposition: superseded
+- site: rfcs/accepted/networking/0980-canonical-time-home.md Future Work and live names
+  method: Read Future Work and grepped the RFC for the old mono names
+  finding: Future Work states None and both items are recorded closed with the live names updated
+  class: stale closure item still presented as pending
+  disposition: superseded
+- site: missions/archived/completed
+  method: Listed every mission referencing the in-scope RFCs under missions/claimed and missions/open, verified the acceptance criteria against tests, ticked and archived each into missions/archived/completed
+  finding: every in-scope claimed mission is closed and archived and the two open missions already marked Closed are archived
+  class: completed mission left pending under claimed
+  disposition: superseded
+surface_added:
+- surface: ts_wall_ns field and now_wall_ns helper across both WhatsApp crates
+  purpose: Make the event timestamp name match the wall-clock value it carries and keep one canonical wall-clock source.
+  kind: must
+  party: an implementer reading or writing serialized event rows and SQL columns
+  party_holds: the event field name, the SQL column name and the canonical WallClock read
+  party_holds_object: wall-clock event timestamp name
+  bypass_attempted: Attempted to keep ts_mono_ns and rename only the helper; the grep finds zero mono identifiers and the 918-test suite round-trips ts_wall_ns, while a mono name would still describe a wall-clock value.
+- surface: status/vh gate bold Status acceptance rule
+  purpose: Recover versions from unambiguous bold Status lines without guessing versions named in prose about another document.
+  kind: must
+  party: a document author and the status/version-history gate
+  party_holds: the bold Status line and its version tokens
+  party_holds_object: unambiguous bold Status acceptance
+  bypass_attempted: Attempted to admit RFC-0862p-a with its v1.4.0 prose version; the rule rejects any line with an RFC-NNNN reference or more than one token and the mutation case asserts it is declined.
+- surface: verify_append_record duplicate refusal ordering
+  purpose: Return DuplicateEpoch for an epoch already present even when a later epoch is the head.
+  kind: must
+  party: a caller appending a signed retention record
+  party_holds: the existing ledger epochs and the incoming record epoch
+  party_holds_object: duplicate-epoch refusal ordering
+  bypass_attempted: Appended epoch 9 to a ledger holding 2, 9 and 20; before the fix it returned EpochNotAscending and the retention_ledger test failed, and after the fix it returns DuplicateEpoch.
+sweep_method: Read git status --porcelain, diffed every changed path, reran the targeted tests and clippy per crate, ran the status gate and its mutation harness, ran prettier and the document lint suite, and rechecked mission references after archival.
+objects_touched:
+- wall-clock event timestamp name
+- duplicate-epoch refusal ordering
+- fix record
+- mission closure records
+- RFC-0980 closure
+- RFC-0985 mission paths
+- RFC-0206-v34 ordering record
+- unambiguous bold Status acceptance
+- mutation case inventory
+sweep:
+- site: crates/octo-adapter-whatsapp/src/adapter.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-adapter-whatsapp/src/events.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-ident/src/retention_record.rs
+  asserts: Appending an epoch already present returns DuplicateEpoch before the ascending rule can return EpochNotAscending.
+  method: Checked equality before the ascending comparison in verify_append_record; ran cargo test -p octo-ident --lib retention_record (16 passed) and cargo test -p octo-ident-storage --test retention_ledger (2 passed).
+  object: duplicate-epoch refusal ordering
+  rule_subject: retention append refusal ordering
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/examples/_extract_test.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/examples/diag_count.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/actions/agent_run.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/actions/escalate.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/actions/mcp_notify.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/actions/mod.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/actions/shell.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/actions/webhook.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/audit.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/daemon.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/daemon/tests.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/events.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/events_buffer.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/events_persister.rs
+  asserts: The persister writes the canonical wall-clock nanosecond timestamp under ts_wall_ns.
+  method: Replaced monotonic_ns with SystemClock::unix_nanos for PersistedEvent.ts_wall_ns; ran cargo test -p octo-whatsapp --lib (918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/events_query.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/events_router.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/ipc/handlers/audit.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/ipc/handlers/daemon_search.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/ipc/handlers/events.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/ipc/handlers/messages_list_ephemeral.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/ipc/handlers/messages_list_unavailable.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/ipc/handlers/messages_read_view_once.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/ipc/handlers/rules.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/ipc/handlers/send_audio.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/ipc/handlers/send_image.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/ipc/handlers/send_sticker.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/ipc/handlers/send_video.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/ipc/handlers/send_voice.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/ipc/handlers/status.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/query/embedder_job.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/query/ingester.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/query/schema.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/query/service.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/query/subsystem.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/rules/predicate.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/rules/rule_store.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/src/triggers/registry.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/tests/it_daemon_chain.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/tests/it_event_fanout.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/tests/it_event_persistence.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/tests/it_event_router_persistence.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: crates/octo-whatsapp/tests/live_daemon_test.rs
+  asserts: No name in either crate claims monotonicity for a wall-clock value, and the serialized field and SQL column carry ts_wall_ns.
+  method: Renamed ts_mono_ns to ts_wall_ns and now_mono_ns to now_wall_ns across both crates; ran cargo clippy with -D warnings and the per-crate lib tests (165 and 918 passed).
+  object: wall-clock event timestamp name
+  rule_subject: wall-clock event timestamp naming
+  qualifiers_present: 'yes'
+  status: changed
+- site: docs/05-process/fix-records/2026-12-18-f1-f2-closures-and-duplicate-epoch-refusal.yaml
+  asserts: The record enumerates the cases, symbols, closure, surfaces, sweeps and divergence for this slice.
+  method: Authored the record and ran fix-protocol.py check, verify-quotes and self-test.
+  object: fix record
+  rule_subject: fix protocol record
+  qualifiers_present: n/a
+  status: changed
+  note: The record documents the fix and states no new rule of its own.
+- site: missions/archived/completed/0855-mission-descriptor-carries-a-retention-policy.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/0979-operational-key-derivation.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/0979-the-family-table-scope-question.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/0981-quota-router-sender-binding-and-inbound-work-bounds.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/0982-broadcast-admission-for-the-routers-served-kinds.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/0983-authorized-writes-to-a-did-document.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/0984-canonical-policy-behaviour-vectors.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/0984-scope-not-mapped-refusal.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/0984-the-epoch-retention-policy-seam.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/0985-a-second-chain-namespace.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/0985-cross-chain-params-migration.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/0985-retention-ledger-storage.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/0985-the-carrier-clarifying-amendment.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/0985-the-configuration-carrier.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/0985-the-retention-anchor.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/0985-tv-1-proposal-id-digest.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/eighty-two-version-row-references-name-a-sibling-row-of-their-own-table.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/lint-rfc-anchors-cannot-verify-a-reference-with-a-lowercase-word.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/octo-adapter-whatsapp-ts-mono-ns-names-a-wall-clock-read.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/rfc-0979-derived-text-was-not-swept-for-v0-8-0.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/the-status-sync-gate-cannot-read-bold-status-lines-and-widening-it-is-not-safe-yet.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/the-tree-hand-rolls-proleptic-gregorian-calendar-math-in-three-places.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: missions/archived/completed/two-adapters-canonicalize-without-verifying-and-the-guard-cannot-see-them.md
+  asserts: Every in-scope mission is archived closed and every moved mission path resolves.
+  method: Closed or ticked the acceptance criteria, prefixed the closure status, archived the mission and updated dead references; ran python3 scripts/lint-mission-paths.py (0 new).
+  object: mission closure records
+  rule_subject: mission closure and archive
+  qualifiers_present: 'yes'
+  status: changed
+- site: rfcs/accepted/networking/0980-canonical-time-home.md
+  asserts: RFC-0980 records F1 and F2 closed with no Future Work left.
+  method: Updated live names, rewrote Future Work as None and added the 0.12 row; ran prettier and the document gates.
+  object: RFC-0980 closure
+  rule_subject: RFC-0980 Future Work closure
+  qualifiers_present: 'yes'
+  status: changed
+- site: rfcs/accepted/networking/0985-the-configuration-carrier.md
+  asserts: RFC-0985 names live archived mission paths and changes no requirement.
+  method: Pointed the retention-anchor and mission-descriptor references at archived/completed and added the 0.7.1 row; ran prettier and the document gates.
+  object: RFC-0985 mission paths
+  rule_subject: RFC-0985 mission reference update
+  qualifiers_present: 'yes'
+  status: changed
+- site: rfcs/accepted/process/0206-v34-value-transfer-canonicalization.md
+  asserts: The document records v3.4 as current and its table disorder as known.
+  method: Recorded the table as knowingly non-monotonic; ran python3 scripts/lint-version-history-order.py (6 baselined, 0 new).
+  object: RFC-0206-v34 ordering record
+  rule_subject: non-monotonic history record
+  qualifiers_present: 'yes'
+  status: changed
+- site: scripts/lint_status_vh_sync.sh
+  asserts: A bold Status line is compared only when it has no RFC-NNNN reference and one version token; ambiguous lines stay NO_STATUS_VERSION.
+  method: Added the bold-status fallback, STATUS_FROM_BOLD counter and subset check; ran bash scripts/lint_status_vh_sync.sh (CHECKED=98, STATUS_FROM_BOLD=1, PASS).
+  object: unambiguous bold Status acceptance
+  rule_subject: bold Status line recovery rule
+  qualifiers_present: 'yes'
+  status: changed
+- site: scripts/mutation-verify-doc-guards.sh
+  asserts: The bold-status rule fails on a planted mismatch and declines the ambiguous RFC-0862p-a shape.
+  method: Added case_status_vh_bold_line and registered it; ran bash scripts/mutation-verify-doc-guards.sh status_vh (7 passed).
+  object: mutation case inventory
+  rule_subject: status gate mutation witness
+  qualifiers_present: 'yes'
+  status: changed
+conflicts_checked:
+- rule: The rename changes the serialized NDJSON field and SQL columns while the tree is pre-production.
+  verdict: compatible
+  counterexample: Attempted to keep the old column name with a serde rename; the pre-production rule permits a clean break, and every reader and test in the two crates was moved to ts_wall_ns together.
+- rule: RFC-0980 accepts the bold Status line while RFC-0862p-a must not become a false positive.
+  verdict: compatible
+  counterexample: Attempted to read the bold line unconditionally; the done-widening measurement was reproduced and the unambiguous guard declines the RFC-0862p-a line, asserted by the mutation case.
+- rule: The duplicate-epoch refusal must not weaken the ascending refusal for a lower unseen epoch.
+  verdict: compatible
+  counterexample: Appended an unseen epoch below the head; it still returns EpochNotAscending because only an equal epoch takes the duplicate branch.
+- rule: Published version-history rows are historical records and are not edited.
+  verdict: compatible
+  counterexample: Attempted to fold the mission-path update into RFC-0985 v0.7.0; instead added a 0.7.1 row and left the 0.7.0 row untouched.
+out_of_scope:
+- site: missions/open/0009-b-algorithm-registry-still-calls-the-method-bound-saturated.md
+  reason: It corrects a different claimed mission about the algorithm registry framing and is not one of the in-scope RFC deliverables.
+- site: missions/open/nothing-bounds-revocation-growth-and-a-stolen-revoker-key-revokes-forever.md
+  reason: It is an RFC-0957-A2 gap about revocation growth and revoker-key rotation, outside this closure slice.
+- site: docs/plans historical scratchpads naming ts_mono_ns
+  reason: They are historical planning scratchpads and not live tree documentation.
+divergence:
+  answer: 'no'
+  evidence: The wall-clock rename is a pure identifier and field-name change with every read delegated to SystemClock::unix_nanos; the bold-status rule is a fixed predicate over the line text with no external state; verify_append_record compares the incoming epoch against the same ledger slice in a fixed order. Two implementations holding the same event, document or ledger therefore produce identical bytes and decisions.

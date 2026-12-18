@@ -14,7 +14,7 @@ metadata:
 
 ## Status
 
-Claimed 2026-12-18 by @mmacedoeu. Implemented 2026-12-18.
+**Closed 2026-12-18 — implemented and verified.** Claimed 2026-12-18 by @mmacedoeu. Implemented 2026-12-18.
 
 All 50 baselined rows are fixed and the baseline is empty. Each sibling-row
 reference now names the published revision or history entry it refers to, so

@@ -459,7 +459,7 @@ error envelope (canonical	rfcs/accepted/process/0016-audit-receipt-api.md:176
 error handling's	missions/open/0858b-layered-onion-cryptographic-remediation.md:1156
 error handling's	missions/open/0858b-layered-onion-cryptographic-remediation.md:2207
 error handling's	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:1423
-error handling's	rfcs/accepted/networking/0985-the-configuration-carrier.md:2377
+error handling's	rfcs/accepted/networking/0985-the-configuration-carrier.md:2378
 event identity	missions/deferred/rfc-citations-in-rust-source-name-sections-that-do-not-exist.md:188
 event identity	rfcs/accepted/economics/0910-pricing-table-registry.md:145
 event sourcing	missions/deferred/rfc-citations-in-rust-source-name-sections-that-do-not-exist.md:264
@@ -590,7 +590,7 @@ implementation reference	rfcs/accepted/process/0009-identity-management.md:719
 implementation reference"	docs/07-developers/zk-capability-circuit-guide.md:284
 implementation reference'	missions/archived/completed/0958-c-real-cairo-crypto-followup.md:232
 implicit assumptions audit's	missions/claimed/0975f-rfc-amendments.md:111
-implicit assumptions audit's	rfcs/accepted/networking/0985-the-configuration-carrier.md:2377
+implicit assumptions audit's	rfcs/accepted/networking/0985-the-configuration-carrier.md:2378
 implicit assumptions for extension-surface	rfcs/accepted/process/0016-a-audit-receipt-write-path.md:34
 implicit assumptions ia-6	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:75
 implicit assumptions ia-7 (distinct	docs/research/pricing-axes-research.md:118

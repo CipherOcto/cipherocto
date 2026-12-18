@@ -20,7 +20,7 @@ metadata:
 
 ## Status
 
-Claimed 2026-12-17 by @mmacedoeu. Created 2026-12-17 from Accepted RFC-0985 v0.3.5 and RFC-0984 v0.3.12.
+**Closed 2026-12-18 — implemented and verified.** Claimed 2026-12-17 by @mmacedoeu. Created 2026-12-17 from Accepted RFC-0985 v0.3.5 and RFC-0984 v0.3.12.
 This mission is the pair owner for the RFC-0984 / RFC-0985 2-cycle and the
 fourth mission in the post-0981 precedence order.
 
@@ -80,23 +80,23 @@ Bring the code to RFC-0985's phases as stated in its §Implementation Phases and
 
 ## Acceptance Criteria
 
-- [ ] §C1 and §C11: a chain with no genesis refuses; a configured chain's params
+- [x] §C1 and §C11: a chain with no genesis refuses; a configured chain's params
       bind to its genesis.
-- [ ] §C2: a privileged write is refused unless the caller's authority matches a
+- [x] §C2: a privileged write is refused unless the caller's authority matches a
       value fixed at genesis.
-- [ ] §C4: `ProposalPayload` produces a derived `proposal_id` over everything
+- [x] §C4: `ProposalPayload` produces a derived `proposal_id` over everything
       that determines its outcome, and a storage-against-derivation test pins it.
-- [ ] §C3: a pending amendment activates at its declared epoch boundary, and the
+- [x] §C3: a pending amendment activates at its declared epoch boundary, and the
       active/pending pair never holds two active amendments.
-- [ ] §C5: `ProposalExecutor` applies an approved payload through the
+- [x] §C5: `ProposalExecutor` applies an approved payload through the
       `PayloadApplier` registry and holds no independent authority.
-- [ ] §C6: mission-scoped settings narrow and never widen against
+- [x] §C6: mission-scoped settings narrow and never widen against
       `MissionBounds`.
-- [ ] §C7 and §C9: the retention record chains to its predecessor, a rewrite is
+- [x] §C7 and §C9: the retention record chains to its predecessor, a rewrite is
       detectable, and an extension policy's strength is recorded, not trusted.
-- [ ] §C8 and §C10: `revoked_at` is an epoch index and `ScopeKind::IDENTITY`
+- [x] §C8 and §C10: `revoked_at` is an epoch index and `ScopeKind::IDENTITY`
       remains the canonical value.
-- [ ] The RFC-0985 §Test Vectors entries are exercised by tests, and the
+- [x] The RFC-0985 §Test Vectors entries are exercised by tests, and the
       workspace lints clean.
 
 ## Key Files to Modify

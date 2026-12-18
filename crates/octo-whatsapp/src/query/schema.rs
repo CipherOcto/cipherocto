@@ -26,7 +26,7 @@ const CREATE_EVENTS_TABLE: &str = r#"
 CREATE TABLE IF NOT EXISTS events (
     id           INTEGER PRIMARY KEY,
     ts_unix_ms   INTEGER  NOT NULL,
-    ts_mono_ns   INTEGER  NOT NULL,
+    ts_wall_ns   INTEGER  NOT NULL,
     kind         TEXT     NOT NULL,
     variant      TEXT,
     peer         TEXT,
@@ -107,7 +107,7 @@ const CREATE_UNAVAILABLE_TABLE: &str = r#"
 CREATE TABLE IF NOT EXISTS unavailable_messages (
     id             INTEGER PRIMARY KEY,
     ts_unix_ms     INTEGER  NOT NULL,
-    ts_mono_ns     INTEGER  NOT NULL,
+    ts_wall_ns     INTEGER  NOT NULL,
     kind           TEXT     NOT NULL,
     peer           TEXT     NOT NULL,
     sender         TEXT     NOT NULL,
@@ -127,7 +127,7 @@ const CREATE_DISAPPEARING_MODE_CHANGES_TABLE: &str = r#"
 CREATE TABLE IF NOT EXISTS disappearing_mode_changes (
     id               INTEGER PRIMARY KEY,
     ts_unix_ms       INTEGER  NOT NULL,
-    ts_mono_ns       INTEGER  NOT NULL,
+    ts_wall_ns       INTEGER  NOT NULL,
     jid              TEXT     NOT NULL,
     duration_seconds INTEGER  NOT NULL
 )

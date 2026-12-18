@@ -23,7 +23,7 @@ fn dummy_msg(id: &str) -> InboundEvent {
         peer: "P".to_string(),
         sender: "S".to_string(),
         ts_unix_ms: 0,
-        ts_mono_ns: 0,
+        ts_wall_ns: 0,
         kind: octo_whatsapp::events::MessageKind::Text,
         text: "hi".to_string(),
         media_token: None,
@@ -176,18 +176,18 @@ async fn parse_with_now_propagates_far_future_ts_into_unknown() {
     let env = EventEnvelope {
         raw: "garbage payload".to_string(),
         ts_unix_ms: 4_102_444_800_000, // 2100-01-01
-        ts_mono_ns: 999,
+        ts_wall_ns: 999,
     };
     let events = InboundEvent::parse_with_now(env, 0);
     assert_eq!(events.len(), 1);
     match &events[0] {
         InboundEvent::Unknown {
             ts_unix_ms,
-            ts_mono_ns,
+            ts_wall_ns,
             ..
         } => {
             assert_eq!(*ts_unix_ms, 4_102_444_800_000);
-            assert_eq!(*ts_mono_ns, 999);
+            assert_eq!(*ts_wall_ns, 999);
         }
         other => panic!("expected Unknown variant, got {other:?}"),
     }

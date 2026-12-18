@@ -15,7 +15,7 @@ metadata:
 
 ## Status
 
-Claimed 2026-12-17 by @mmacedoeu. Implemented 2026-12-18.
+**Closed 2026-12-18 — implemented and verified.** Claimed 2026-12-17 by @mmacedoeu. Implemented 2026-12-18.
 
 RFC-0984 §Test Vectors records the behaviour vectors as outstanding and
 §Future Work names them once the policies exist. The four canonical policies —
@@ -33,7 +33,7 @@ RFC-0984 (Networking): The Epoch Retention Policy Seam — §Test Vectors and
 
 - **Requires RFC-0984** §Test Vectors for the vector shape and §R2 for the
   `admit` contract.
-- Depends on `missions/claimed/0984-the-epoch-retention-policy-seam.md` for
+- Depends on `missions/archived/completed/0984-the-epoch-retention-policy-seam.md` for
   `EpochRetentionPolicy`, `EpochAdmissionInput`, `EpochAdmission` and the four
   canonical policy implementations.
 

@@ -39,8 +39,8 @@ use serde::{Deserialize, Serialize};
 use octo_time::wall::WallClock;
 pub use wacore::types::events as wacore_events;
 
-/// Build a fresh monotonic-clock sample in nanoseconds.
-pub fn now_mono_ns() -> u64 {
+/// Build a fresh wall-clock sample in nanoseconds.
+pub fn now_wall_ns() -> u64 {
     // Wall-clock read delegated to the canonical clock.
     octo_time::wall::SystemClock.unix_nanos()
 }
@@ -56,7 +56,7 @@ pub fn now_mono_ns() -> u64 {
 /// anything else lands as `Unknown { wacore_event, variant_label }`
 /// with the full Debug string preserved.
 pub fn parse(env: EventEnvelope) -> InboundEvent {
-    parse_inner(&env.raw, env.ts_unix_ms, env.ts_mono_ns)
+    parse_inner(&env.raw, env.ts_unix_ms, env.ts_wall_ns)
 }
 
 /// Method-style shim for [`parse`]. Used at every test site that
@@ -101,14 +101,14 @@ pub fn parse_many(env: EventEnvelope, _now_unix_ms: Option<i64>) -> Vec<InboundE
             wacore_event: serde_json::Value::String(raw),
             variant_label: "Messages".into(),
             ts_unix_ms: env.ts_unix_ms,
-            ts_mono_ns: env.ts_mono_ns,
+            ts_wall_ns: env.ts_wall_ns,
         }]
     } else {
         vec![InboundEvent::parse(env)]
     }
 }
 
-fn parse_inner(raw: &str, ts_unix_ms: i64, ts_mono_ns: u64) -> InboundEvent {
+fn parse_inner(raw: &str, ts_unix_ms: i64, ts_wall_ns: u64) -> InboundEvent {
     // Default fallback: capture the raw envelope as Unknown. The
     // adapter currently emits projections for 5 wacore variants
     // (ChatPresence → Presence, Presence → Presence, NewsletterLiveUpdate
@@ -128,28 +128,28 @@ fn parse_inner(raw: &str, ts_unix_ms: i64, ts_mono_ns: u64) -> InboundEvent {
         .map(|(name, _)| name.trim().to_string())
         .unwrap_or_else(|| "debug_fallback".to_string());
     if let Some(rest) = raw.strip_prefix("Message(") {
-        return parse_message(rest, ts_unix_ms, ts_mono_ns);
+        return parse_message(rest, ts_unix_ms, ts_wall_ns);
     }
     if let Some(rest) = raw.strip_prefix("Presence(") {
         return parse_presence(rest);
     }
     if let Some(rest) = raw.strip_prefix("Receipt(") {
-        return parse_receipt(rest, ts_unix_ms, ts_mono_ns);
+        return parse_receipt(rest, ts_unix_ms, ts_wall_ns);
     }
     if let Some(rest) = raw.strip_prefix("NewsletterUpdate(") {
-        return parse_newsletter_update(rest, ts_unix_ms, ts_mono_ns);
+        return parse_newsletter_update(rest, ts_unix_ms, ts_wall_ns);
     }
     if let Some(rest) = raw.strip_prefix("Unavailable(") {
-        return parse_unavailable(rest, ts_unix_ms, ts_mono_ns);
+        return parse_unavailable(rest, ts_unix_ms, ts_wall_ns);
     }
     if let Some(rest) = raw.strip_prefix("DisappearingModeChanged(") {
-        return parse_disappearing_mode_changed(rest, ts_unix_ms, ts_mono_ns);
+        return parse_disappearing_mode_changed(rest, ts_unix_ms, ts_wall_ns);
     }
     InboundEvent::Unknown {
         wacore_event: serde_json::Value::String(raw_owned),
         variant_label,
         ts_unix_ms,
-        ts_mono_ns,
+        ts_wall_ns,
     }
 }
 
@@ -191,7 +191,7 @@ fn parse_presence(rest: &str) -> InboundEvent {
     }
 }
 
-fn parse_receipt(rest: &str, ts_unix_ms: i64, ts_mono_ns: u64) -> InboundEvent {
+fn parse_receipt(rest: &str, ts_unix_ms: i64, ts_wall_ns: u64) -> InboundEvent {
     let kind = match field(rest, "type")
         .or_else(|| field(rest, "r#type"))
         .or_else(|| field(rest, "kind"))
@@ -209,11 +209,11 @@ fn parse_receipt(rest: &str, ts_unix_ms: i64, ts_mono_ns: u64) -> InboundEvent {
         peer,
         kind,
         ts_unix_ms,
-        ts_mono_ns,
+        ts_wall_ns,
     }
 }
 
-fn parse_newsletter_update(rest: &str, ts_unix_ms: i64, ts_mono_ns: u64) -> InboundEvent {
+fn parse_newsletter_update(rest: &str, ts_unix_ms: i64, ts_wall_ns: u64) -> InboundEvent {
     let kind = match field(rest, "kind").as_deref() {
         Some("Subscribed") => NewsletterUpdateKind::Subscribed,
         Some("Unsubscribed") => NewsletterUpdateKind::Unsubscribed,
@@ -227,11 +227,11 @@ fn parse_newsletter_update(rest: &str, ts_unix_ms: i64, ts_mono_ns: u64) -> Inbo
         jid: unquote(&field(rest, "jid").unwrap_or_default()),
         kind,
         ts_unix_ms,
-        ts_mono_ns,
+        ts_wall_ns,
     }
 }
 
-fn parse_unavailable(rest: &str, ts_unix_ms: i64, ts_mono_ns: u64) -> InboundEvent {
+fn parse_unavailable(rest: &str, ts_unix_ms: i64, ts_wall_ns: u64) -> InboundEvent {
     let id = unquote(&field(rest, "id").unwrap_or_default());
     let peer = unquote(&field(rest, "peer").unwrap_or_default());
     let sender = unquote(&field(rest, "sender").unwrap_or_default());
@@ -254,11 +254,11 @@ fn parse_unavailable(rest: &str, ts_unix_ms: i64, ts_mono_ns: u64) -> InboundEve
         unavailable_type,
         is_unavailable,
         ts_unix_ms: ts,
-        ts_mono_ns,
+        ts_wall_ns,
     }
 }
 
-fn parse_disappearing_mode_changed(rest: &str, ts_unix_ms: i64, ts_mono_ns: u64) -> InboundEvent {
+fn parse_disappearing_mode_changed(rest: &str, ts_unix_ms: i64, ts_wall_ns: u64) -> InboundEvent {
     let jid = unquote(&field(rest, "jid").unwrap_or_default());
     let duration_seconds = field(rest, "duration_seconds")
         .and_then(|v| v.parse::<u32>().ok())
@@ -270,7 +270,7 @@ fn parse_disappearing_mode_changed(rest: &str, ts_unix_ms: i64, ts_mono_ns: u64)
         jid,
         duration_seconds,
         ts_unix_ms: ts,
-        ts_mono_ns,
+        ts_wall_ns,
     }
 }
 
@@ -279,7 +279,7 @@ fn parse_disappearing_mode_changed(rest: &str, ts_unix_ms: i64, ts_mono_ns: u64)
 /// `is_group`, `ephemeral_expires_at_seconds`. Keeps the existing
 /// behaviour for keys we can parse; anything else falls into sensible
 /// defaults so a partial Debug dump produces a valid event.
-fn parse_message(rest: &str, ts_unix_ms: i64, ts_mono_ns: u64) -> InboundEvent {
+fn parse_message(rest: &str, ts_unix_ms: i64, ts_wall_ns: u64) -> InboundEvent {
     let id = unquote(&field(rest, "id").unwrap_or_default());
     let peer = unquote(&field(rest, "peer").unwrap_or_default());
     let sender = unquote(&field(rest, "sender").unwrap_or_default());
@@ -309,7 +309,7 @@ fn parse_message(rest: &str, ts_unix_ms: i64, ts_mono_ns: u64) -> InboundEvent {
         peer,
         sender,
         ts_unix_ms,
-        ts_mono_ns,
+        ts_wall_ns,
         kind,
         text,
         media_token,
@@ -337,7 +337,7 @@ pub(crate) const UNKNOWN_SAMPLE_CAP: usize = 2048;
 pub struct EventEnvelope {
     pub raw: String,
     pub ts_unix_ms: i64,
-    pub ts_mono_ns: u64,
+    pub ts_wall_ns: u64,
 }
 
 /// First-class typed inbound event. One variant per wacore `Event`
@@ -352,7 +352,7 @@ pub enum InboundEvent {
         peer: String,
         sender: String,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
         kind: MessageKind,
         #[serde(default)]
         text: String,
@@ -379,7 +379,7 @@ pub enum InboundEvent {
         from: String,
         peer: String,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     /// Bridged from `Event::ChatPresenceUpdate` + `Event::PresenceUpdate`.
     Presence {
@@ -394,28 +394,28 @@ pub enum InboundEvent {
         peer: String,
         kind: ReceiptKind,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     Story {
         id: String,
         peer: String,
         kind: StoryKind,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     /// Echo of a community RPC success.
     CommunityUpdate {
         jid: String,
         kind: CommunityUpdateKind,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     /// Bridged from `Event::NewsletterLiveUpdate`.
     NewsletterUpdate {
         jid: String,
         kind: NewsletterUpdateKind,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     /// Bridged from `Event::UndecryptableMessage`.
     Unavailable {
@@ -425,14 +425,14 @@ pub enum InboundEvent {
         unavailable_type: UnavailableKind,
         is_unavailable: bool,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     /// Mirrors `Event::DisappearingModeChanged`.
     DisappearingModeChanged {
         jid: String,
         duration_seconds: u32,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     /// Bridged from `Event::PairingQrCode`.
     PairingQrCode {
@@ -440,35 +440,35 @@ pub enum InboundEvent {
         ref_string: String,
         timeout: u64,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     /// Bridged from `Event::PairingCode`.
     PairingCode {
         code: String,
         timeout: u64,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     /// Bridged from `Event::PairPasskeyRequest`.
     PairPasskeyRequest {
         auth: String,
         request_json: String,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     /// Bridged from `Event::PairPasskeyConfirmation`.
     PairPasskeyConfirmation {
         auth: String,
         confirmation_json: String,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     /// Bridged from `Event::PairPasskeyError`.
     PairPasskeyError {
         auth: String,
         error_json: String,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
 
     // ─── New: 1:1 wrappers for wacore-implemented variants ──────────────
@@ -483,62 +483,62 @@ pub enum InboundEvent {
         /// Full serialised wacore `Event::GroupUpdate` payload.
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     IncomingCall {
         peer: String,
         kind: String,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     MissedCall {
         peer: String,
         reason: Option<String>,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     CallEndedElsewhere {
         peer: String,
         outcome: Option<String>,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     /// `Event::Disconnected` — websocket dropped. No payload.
     Disconnected {
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     /// `Event::StreamReplaced` — another device took over.
     StreamReplaced {
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     TemporaryBan {
         reason: String,
         expires_at_ms: i64,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     ConnectFailure {
         reason: String,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     Connected {
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     LoggedOut {
         cause: Option<String>,
         on_connect: bool,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     PictureUpdate {
         jid: String,
@@ -547,14 +547,14 @@ pub enum InboundEvent {
         picture_id: Option<String>,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     UserAboutUpdate {
         jid: String,
         status: String,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     PushNameUpdate {
         jid: String,
@@ -562,19 +562,19 @@ pub enum InboundEvent {
         new_push_name: String,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     SelfPushNameUpdated {
         new_push_name: String,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     ContactUpdated {
         jid: String,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     ContactNumberChanged {
         jid: String,
@@ -582,26 +582,26 @@ pub enum InboundEvent {
         new_phone: Option<String>,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     ContactSyncRequested {
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     ContactUpdate {
         jid: String,
         from_full_sync: bool,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     PinUpdate {
         jid: String,
         pinned: bool,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     MuteUpdate {
         jid: String,
@@ -609,14 +609,14 @@ pub enum InboundEvent {
         mute_expires_at_ms: Option<i64>,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     ArchiveUpdate {
         jid: String,
         archived: bool,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     StarUpdate {
         jid: String,
@@ -625,7 +625,7 @@ pub enum InboundEvent {
         starred: bool,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     MarkChatAsReadUpdate {
         jid: String,
@@ -633,27 +633,27 @@ pub enum InboundEvent {
         unread_count: Option<u32>,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     DeleteChatUpdate {
         jid: String,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     ClearChatUpdate {
         jid: String,
         msg_count: Option<u32>,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     UserStatusMuteUpdate {
         jid: String,
         muted: bool,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     DeleteMessageForMeUpdate {
         jid: String,
@@ -661,7 +661,7 @@ pub enum InboundEvent {
         only_me: bool,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     ServerAck {
         msg_id: Option<String>,
@@ -669,21 +669,21 @@ pub enum InboundEvent {
         ack_class: Option<String>,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     DeviceListUpdate {
         user: String,
         device_count: usize,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     IdentityChange {
         timestamp_ms: i64,
         jid: Option<String>,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     LabelEditUpdate {
         label_id: u32,
@@ -692,7 +692,7 @@ pub enum InboundEvent {
         deleted: bool,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     LabelAssociationUpdate {
         label_id: u32,
@@ -700,7 +700,7 @@ pub enum InboundEvent {
         labeled: bool,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     PairSuccess {
         device_id: u32,
@@ -708,43 +708,43 @@ pub enum InboundEvent {
         platform: Option<String>,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     PairError {
         code: i32,
         message: String,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     PairingCodeRefresh {
         code: String,
         timeout_seconds: u64,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     QrScannedWithoutMultidevice {
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     ClientOutdated {
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     BusinessStatusUpdate {
         jid: String,
         status_kind: String,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     MexNotification {
         payload_kind: String,
         agent_id: Option<String>,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
     OfflineSyncPreview {
         total: u32,
@@ -753,7 +753,7 @@ pub enum InboundEvent {
         peer_count: u32,
         payload: serde_json::Value,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
 
     // ─── Unknown (graceful catch-all; never a compile error) ───────────
@@ -772,7 +772,7 @@ pub enum InboundEvent {
         /// `events.unknown_stats` for sorting / display.
         variant_label: String,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     },
 }
 
@@ -943,63 +943,63 @@ impl InboundEvent {
         }
     }
 
-    /// Monotonic timestamp (nanoseconds since boot).
-    pub fn ts_mono_ns(&self) -> Option<u64> {
+    /// Wall-clock Unix timestamp in nanoseconds.
+    pub fn ts_wall_ns(&self) -> Option<u64> {
         match self {
-            Self::Message { ts_mono_ns, .. }
-            | Self::Reaction { ts_mono_ns, .. }
-            | Self::Receipt { ts_mono_ns, .. }
-            | Self::Story { ts_mono_ns, .. }
-            | Self::CommunityUpdate { ts_mono_ns, .. }
-            | Self::NewsletterUpdate { ts_mono_ns, .. }
-            | Self::Unavailable { ts_mono_ns, .. }
-            | Self::DisappearingModeChanged { ts_mono_ns, .. }
-            | Self::PairingQrCode { ts_mono_ns, .. }
-            | Self::PairingCode { ts_mono_ns, .. }
-            | Self::PairPasskeyRequest { ts_mono_ns, .. }
-            | Self::PairPasskeyConfirmation { ts_mono_ns, .. }
-            | Self::PairPasskeyError { ts_mono_ns, .. }
-            | Self::GroupUpdate { ts_mono_ns, .. }
-            | Self::IncomingCall { ts_mono_ns, .. }
-            | Self::MissedCall { ts_mono_ns, .. }
-            | Self::CallEndedElsewhere { ts_mono_ns, .. }
-            | Self::Disconnected { ts_mono_ns, .. }
-            | Self::StreamReplaced { ts_mono_ns, .. }
-            | Self::TemporaryBan { ts_mono_ns, .. }
-            | Self::ConnectFailure { ts_mono_ns, .. }
-            | Self::Connected { ts_mono_ns, .. }
-            | Self::LoggedOut { ts_mono_ns, .. }
-            | Self::PictureUpdate { ts_mono_ns, .. }
-            | Self::UserAboutUpdate { ts_mono_ns, .. }
-            | Self::PushNameUpdate { ts_mono_ns, .. }
-            | Self::SelfPushNameUpdated { ts_mono_ns, .. }
-            | Self::ContactUpdated { ts_mono_ns, .. }
-            | Self::ContactNumberChanged { ts_mono_ns, .. }
-            | Self::ContactSyncRequested { ts_mono_ns, .. }
-            | Self::ContactUpdate { ts_mono_ns, .. }
-            | Self::PinUpdate { ts_mono_ns, .. }
-            | Self::MuteUpdate { ts_mono_ns, .. }
-            | Self::ArchiveUpdate { ts_mono_ns, .. }
-            | Self::StarUpdate { ts_mono_ns, .. }
-            | Self::MarkChatAsReadUpdate { ts_mono_ns, .. }
-            | Self::DeleteChatUpdate { ts_mono_ns, .. }
-            | Self::ClearChatUpdate { ts_mono_ns, .. }
-            | Self::UserStatusMuteUpdate { ts_mono_ns, .. }
-            | Self::DeleteMessageForMeUpdate { ts_mono_ns, .. }
-            | Self::ServerAck { ts_mono_ns, .. }
-            | Self::DeviceListUpdate { ts_mono_ns, .. }
-            | Self::IdentityChange { ts_mono_ns, .. }
-            | Self::LabelEditUpdate { ts_mono_ns, .. }
-            | Self::LabelAssociationUpdate { ts_mono_ns, .. }
-            | Self::PairSuccess { ts_mono_ns, .. }
-            | Self::PairError { ts_mono_ns, .. }
-            | Self::PairingCodeRefresh { ts_mono_ns, .. }
-            | Self::QrScannedWithoutMultidevice { ts_mono_ns, .. }
-            | Self::ClientOutdated { ts_mono_ns, .. }
-            | Self::BusinessStatusUpdate { ts_mono_ns, .. }
-            | Self::MexNotification { ts_mono_ns, .. }
-            | Self::OfflineSyncPreview { ts_mono_ns, .. }
-            | Self::Unknown { ts_mono_ns, .. } => Some(*ts_mono_ns),
+            Self::Message { ts_wall_ns, .. }
+            | Self::Reaction { ts_wall_ns, .. }
+            | Self::Receipt { ts_wall_ns, .. }
+            | Self::Story { ts_wall_ns, .. }
+            | Self::CommunityUpdate { ts_wall_ns, .. }
+            | Self::NewsletterUpdate { ts_wall_ns, .. }
+            | Self::Unavailable { ts_wall_ns, .. }
+            | Self::DisappearingModeChanged { ts_wall_ns, .. }
+            | Self::PairingQrCode { ts_wall_ns, .. }
+            | Self::PairingCode { ts_wall_ns, .. }
+            | Self::PairPasskeyRequest { ts_wall_ns, .. }
+            | Self::PairPasskeyConfirmation { ts_wall_ns, .. }
+            | Self::PairPasskeyError { ts_wall_ns, .. }
+            | Self::GroupUpdate { ts_wall_ns, .. }
+            | Self::IncomingCall { ts_wall_ns, .. }
+            | Self::MissedCall { ts_wall_ns, .. }
+            | Self::CallEndedElsewhere { ts_wall_ns, .. }
+            | Self::Disconnected { ts_wall_ns, .. }
+            | Self::StreamReplaced { ts_wall_ns, .. }
+            | Self::TemporaryBan { ts_wall_ns, .. }
+            | Self::ConnectFailure { ts_wall_ns, .. }
+            | Self::Connected { ts_wall_ns, .. }
+            | Self::LoggedOut { ts_wall_ns, .. }
+            | Self::PictureUpdate { ts_wall_ns, .. }
+            | Self::UserAboutUpdate { ts_wall_ns, .. }
+            | Self::PushNameUpdate { ts_wall_ns, .. }
+            | Self::SelfPushNameUpdated { ts_wall_ns, .. }
+            | Self::ContactUpdated { ts_wall_ns, .. }
+            | Self::ContactNumberChanged { ts_wall_ns, .. }
+            | Self::ContactSyncRequested { ts_wall_ns, .. }
+            | Self::ContactUpdate { ts_wall_ns, .. }
+            | Self::PinUpdate { ts_wall_ns, .. }
+            | Self::MuteUpdate { ts_wall_ns, .. }
+            | Self::ArchiveUpdate { ts_wall_ns, .. }
+            | Self::StarUpdate { ts_wall_ns, .. }
+            | Self::MarkChatAsReadUpdate { ts_wall_ns, .. }
+            | Self::DeleteChatUpdate { ts_wall_ns, .. }
+            | Self::ClearChatUpdate { ts_wall_ns, .. }
+            | Self::UserStatusMuteUpdate { ts_wall_ns, .. }
+            | Self::DeleteMessageForMeUpdate { ts_wall_ns, .. }
+            | Self::ServerAck { ts_wall_ns, .. }
+            | Self::DeviceListUpdate { ts_wall_ns, .. }
+            | Self::IdentityChange { ts_wall_ns, .. }
+            | Self::LabelEditUpdate { ts_wall_ns, .. }
+            | Self::LabelAssociationUpdate { ts_wall_ns, .. }
+            | Self::PairSuccess { ts_wall_ns, .. }
+            | Self::PairError { ts_wall_ns, .. }
+            | Self::PairingCodeRefresh { ts_wall_ns, .. }
+            | Self::QrScannedWithoutMultidevice { ts_wall_ns, .. }
+            | Self::ClientOutdated { ts_wall_ns, .. }
+            | Self::BusinessStatusUpdate { ts_wall_ns, .. }
+            | Self::MexNotification { ts_wall_ns, .. }
+            | Self::OfflineSyncPreview { ts_wall_ns, .. }
+            | Self::Unknown { ts_wall_ns, .. } => Some(*ts_wall_ns),
             Self::Presence { .. } => None,
         }
     }
@@ -1122,7 +1122,7 @@ impl InboundEvent {
     pub fn unknown_from_wacore(
         event: &wacore_events::Event,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     ) -> Self {
         let variant_label = discriminant_label(event).to_string();
         let wacore_event = serde_json::to_value(event).unwrap_or_else(|e| {
@@ -1137,7 +1137,7 @@ impl InboundEvent {
             wacore_event,
             variant_label,
             ts_unix_ms,
-            ts_mono_ns,
+            ts_wall_ns,
         }
     }
     /// Build a typed `InboundEvent::Message` that represents a message
@@ -1152,7 +1152,7 @@ impl InboundEvent {
         self_jid: String,
         text: String,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     ) -> Self {
         let text = Self::bound_text(text);
         Self::Message {
@@ -1160,7 +1160,7 @@ impl InboundEvent {
             peer,
             sender: self_jid,
             ts_unix_ms,
-            ts_mono_ns,
+            ts_wall_ns,
             kind: MessageKind::Text,
             text,
             media_token: None,
@@ -1188,7 +1188,7 @@ impl InboundEvent {
         caption: Option<String>,
         media_token: Option<String>,
         ts_unix_ms: i64,
-        ts_mono_ns: u64,
+        ts_wall_ns: u64,
     ) -> Self {
         let text = Self::bound_text(caption.unwrap_or_default());
         Self::Message {
@@ -1196,7 +1196,7 @@ impl InboundEvent {
             peer,
             sender: self_jid,
             ts_unix_ms,
-            ts_mono_ns,
+            ts_wall_ns,
             kind,
             text,
             media_token,
@@ -1221,7 +1221,7 @@ impl InboundEvent {
             wacore_event: serde_json::Value::String(text.into()),
             variant_label: label.into(),
             ts_unix_ms: 0,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         }
     }
 }

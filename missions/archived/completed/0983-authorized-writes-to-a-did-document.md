@@ -18,7 +18,7 @@ metadata:
 
 ## Status
 
-Claimed 2026-12-17 by @mmacedoeu. Created 2026-12-17 from Accepted RFC-0983 v0.8.0. Part of the post-0981
+**Closed 2026-12-18 — implemented and verified.** Claimed 2026-12-17 by @mmacedoeu. Created 2026-12-17 from Accepted RFC-0983 v0.8.0. Part of the post-0981
 precedence order: RFC-0983 depends on the accepted identity substrate
 (RFC-0975, RFC-0976, RFC-0010, RFC-0009), and RFC-0985 and RFC-0984 both require
 this mission's write path.
@@ -66,21 +66,21 @@ Bring the code to RFC-0983's phases as stated in its §Implementation Phases and
 
 ## Acceptance Criteria
 
-- [ ] W1: a document-content write without a valid root-key proof is refused at
+- [x] W1: a document-content write without a valid root-key proof is refused at
       the storage boundary, on both `register` and `register_in_chain`.
-- [ ] W2: the authorization is not stored in the document.
-- [ ] W3: a proof made under any other purpose is refused; the write supplies
+- [x] W2: the authorization is not stored in the document.
+- [x] W3: a proof made under any other purpose is refused; the write supplies
       `document_write_purpose()` itself.
-- [ ] W4.1: one enforcement body serves both write methods; a direct storage
+- [x] W4.1: one enforcement body serves both write methods; a direct storage
       caller cannot bypass the proof.
-- [ ] W5: method-id uniqueness and root-key duplicate refusal hold on the write
+- [x] W5: method-id uniqueness and root-key duplicate refusal hold on the write
       path.
-- [ ] W6: a derived method's `(purpose, epoch)` provenance is populated by the
+- [x] W6: a derived method's `(purpose, epoch)` provenance is populated by the
       producer, and a method that is not derived carries none.
-- [ ] W7: the epoch rules E1, E2 and E3 are enforced at the write boundary.
-- [ ] `check_key_binding` refuses a key whose purpose does not match with
+- [x] W7: the epoch rules E1, E2 and E3 are enforced at the write boundary.
+- [x] `check_key_binding` refuses a key whose purpose does not match with
       `SignerBinding::WrongPurpose`.
-- [ ] The RFC-0983 §Test Vectors entries are exercised by tests, and the
+- [x] The RFC-0983 §Test Vectors entries are exercised by tests, and the
       workspace lints clean.
 
 ## Key Files to Modify

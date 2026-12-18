@@ -147,7 +147,7 @@ fn main() {
                 lines_blank += 1;
                 continue;
             }
-            // Outer shape: {id, ts_unix_ms, ts_mono_ns, event}
+            // Outer shape: {id, ts_unix_ms, ts_wall_ns, event}
             let v: serde_json::Value = match serde_json::from_str(line) {
                 Ok(v) => v,
                 Err(_) => {

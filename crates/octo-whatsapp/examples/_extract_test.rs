@@ -6,7 +6,7 @@ fn main() {
         EventEnvelope {
             raw: s,
             ts_unix_ms: 0,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         },
         None,
     );

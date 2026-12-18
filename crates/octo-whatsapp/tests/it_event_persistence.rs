@@ -151,7 +151,7 @@ async fn reload_truncates_partial_trailing_line() {
         let pe = PersistedEvent {
             id: i + 1,
             ts_unix_ms: i,
-            ts_mono_ns: i,
+            ts_wall_ns: i,
             event: dummy_event(&format!("m{i}")),
         };
         serde_json::to_writer(&mut f, &pe).expect("encode");
@@ -189,7 +189,7 @@ async fn reload_skips_malformed_middle_lines() {
         let pe = PersistedEvent {
             id: i + 1,
             ts_unix_ms: i,
-            ts_mono_ns: i,
+            ts_wall_ns: i,
             event: dummy_event(&format!("good{i}")),
         };
         serde_json::to_writer(&mut f, &pe).expect("encode");
@@ -200,7 +200,7 @@ async fn reload_skips_malformed_middle_lines() {
         let pe = PersistedEvent {
             id: i + 1,
             ts_unix_ms: i,
-            ts_mono_ns: i,
+            ts_wall_ns: i,
             event: dummy_event(&format!("good{i}")),
         };
         serde_json::to_writer(&mut f, &pe).expect("encode");
@@ -234,7 +234,7 @@ async fn reload_assigns_next_id_after_max() {
         let pe = PersistedEvent {
             id: i + 1,
             ts_unix_ms: i,
-            ts_mono_ns: i,
+            ts_wall_ns: i,
             event: dummy_event(&format!("m{i}")),
         };
         serde_json::to_writer(&mut f, &pe).expect("encode");

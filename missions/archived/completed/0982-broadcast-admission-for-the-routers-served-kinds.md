@@ -40,7 +40,7 @@ broadcast recipient, with bound outcomes
 ## Precedence and dependencies
 
 - **Requires RFC-0982** (v0.9) and **RFC-0981** (v0.18).
-- Depends on `missions/claimed/0981-quota-router-sender-binding-and-inbound-work-bounds.md`
+- Depends on `missions/archived/completed/0981-quota-router-sender-binding-and-inbound-work-bounds.md`
   for the rules RFC-0982's D1c gates on.
 - RFC-0982 amends RFC-0876 G5.20, RFC-0875 G5.11, G5.15 and G5.16, RFC-0872
   G5.1 and G5.7, and RFC-0871 §Node Role; those amendments are declared in

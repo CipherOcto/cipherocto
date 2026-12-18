@@ -20,7 +20,7 @@ metadata:
 
 ## Status
 
-Claimed 2026-12-17 by @mmacedoeu. Created 2026-12-17 from Accepted RFC-0984 v0.3.12 and RFC-0985 v0.3.5.
+**Closed 2026-12-18 — implemented and verified.** Claimed 2026-12-17 by @mmacedoeu. Created 2026-12-17 from Accepted RFC-0984 v0.3.12 and RFC-0985 v0.3.5.
 Sister mission to `0985-the-configuration-carrier` (the pair owner) and last in
 the post-0981 precedence order, since RFC-0984 requires RFC-0985, RFC-0983,
 RFC-0979 and RFC-0978.
@@ -31,7 +31,7 @@ RFC-0984 and RFC-0985 are one mechanism split across two documents: this RFC
 requires RFC-0985's `ChainGenesis` to bind a regime to a chain, and RFC-0985
 requires this RFC's `RetentionStrength`. Both are Accepted (2026-12-16), so the
 gate is satisfied and both missions are claimable together. The pair owner is
-`missions/claimed/0985-the-configuration-carrier.md`; its YAML lists both RFC
+`missions/archived/completed/0985-the-configuration-carrier.md`; its YAML lists both RFC
 numbers under `depends_on` and carries the `pair: 2-Cycle Atomic Promotion`
 metadata block. This mission carries the same block and a cross-sibling
 `depends_on` entry.
@@ -79,19 +79,19 @@ Bring the code to RFC-0984's phases as stated in its §Implementation Phases and
 
 ## Acceptance Criteria
 
-- [ ] R1: `EpochRetentionPolicyId`'s band predicates classify allocated and
+- [x] R1: `EpochRetentionPolicyId`'s band predicates classify allocated and
       extension ids as specified.
-- [ ] R2: the policy trait's admission input and outcome types carry every
+- [x] R2: the policy trait's admission input and outcome types carry every
       field §R2 requires, and a refusing policy is evaluable from agreed state
       alone (RFC-0978).
-- [ ] R3: the four canonical policies are registered at construction.
-- [ ] R4: the registry enforces its three registration refusals, including the
+- [x] R3: the four canonical policies are registered at construction.
+- [x] R4: the registry enforces its three registration refusals, including the
       declaration-capability rule.
-- [ ] R5: no regime permits a downgrade below the strength floor; under
+- [x] R5: no regime permits a downgrade below the strength floor; under
       `ChainFixed` the comparison is equal by construction.
-- [ ] R6: the signed document body carries the two fields §R6 requires and the
+- [x] R6: the signed document body carries the two fields §R6 requires and the
       RFC-0983 `document_body` vector grows accordingly.
-- [ ] The RFC-0984 §Test Vectors entries are exercised by tests, and the
+- [x] The RFC-0984 §Test Vectors entries are exercised by tests, and the
       workspace lints clean.
 
 ## Key Files to Modify

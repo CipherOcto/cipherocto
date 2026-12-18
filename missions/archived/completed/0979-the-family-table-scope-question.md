@@ -47,7 +47,7 @@ From a Root Identity Key — Q1; RFC-0858 §4.1; RFC-0853 §10.
 
 - **Requires a decision recorded in an Accepted RFC** — the scope question blocks
   RFC-0979's promotion (RFC-0979 Q1) and RFC-0985 §Future Work records it.
-- Depends on `missions/claimed/0979-operational-key-derivation.md` for the
+- Depends on `missions/archived/completed/0979-operational-key-derivation.md` for the
   derivation whose label is one of the thirteen.
 - RFC-0858 §4.1 and RFC-0853 §10 are the two Accepted texts whose scope
   sentences differ.

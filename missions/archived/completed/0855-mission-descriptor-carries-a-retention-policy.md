@@ -16,7 +16,7 @@ metadata:
 
 ## Status
 
-Claimed 2026-12-17 by @mmacedoeu. Implemented 2026-12-18.
+**Closed 2026-12-18 — implemented and verified.** Claimed 2026-12-17 by @mmacedoeu. Implemented 2026-12-18.
 
 RFC-0985 §C6.3 names this mission and this path as the carrier of the
 amendment to RFC-0855 that gives `MissionDescriptor` a retention policy field.
@@ -38,7 +38,7 @@ RFC-0855 (Networking): Mission Overlay Networks — §2.1 `mission_hash` and §2
   serialization order and widen `mission_hash` to cover it, and §Future Work,
   which states the wider rule for the derivation.
 - **Requires RFC-0855** (Accepted), whose §2.1 and §2.2 are amended.
-- Depends on `missions/claimed/0985-the-configuration-carrier.md` for
+- Depends on `missions/archived/completed/0985-the-configuration-carrier.md` for
   `MissionParams`, `MissionBounds` and the chain configuration that supplies
   the regime and the floor.
 

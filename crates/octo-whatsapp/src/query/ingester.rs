@@ -56,11 +56,12 @@ impl QueryIngester {
     /// the `EventsBuffer` assigned; using it as the PK makes replay
     /// safe via `INSERT OR IGNORE`.
     ///
-    /// `recorded_at = (ts_unix_ms, ts_mono_ns)` is the wall-clock /
-    /// monotonic pair from the time the event was *observed* by the
+    /// `recorded_at = (ts_unix_ms, ts_wall_ns)` is the wall-clock pair
+    /// (milliseconds and nanoseconds) from the time the event was
+    /// *observed* by the
     /// query subsystem — either the live broadcast loop (uses
     /// `now()`) or the NDJSON replay path (uses
-    /// `PersistedEvent.ts_unix_ms/ts_mono_ns` set at first write).
+    /// `PersistedEvent.ts_unix_ms/ts_wall_ns` set at first write).
     /// When the event-internal ts is zero (Receipt / Presence /
     /// Unknown variants — WA doesn't ship timestamps for those), we
     /// fall back to `recorded_at` so the SQL row carries a
@@ -68,19 +69,19 @@ impl QueryIngester {
     /// `ORDER BY ts_unix_ms DESC` and `since_ts_unix_ms` filters
     /// useful for operators.
     pub fn ingest(&self, id: u64, recorded_at: (i64, u64), ev: &InboundEvent) -> Result<()> {
-        let (ev_ts_unix_ms, ev_ts_mono_ns) = event_ts(ev);
+        let (ev_ts_unix_ms, ev_ts_wall_ns) = event_ts(ev);
         let ts_unix_ms = if ev_ts_unix_ms > 0 {
             ev_ts_unix_ms
         } else {
             recorded_at.0
         };
-        let ts_mono_ns = if ev_ts_mono_ns > 0 {
-            ev_ts_mono_ns
+        let ts_wall_ns = if ev_ts_wall_ns > 0 {
+            ev_ts_wall_ns
         } else {
             // recorded_at.1 is u64; stoolap::Value::from doesn't
             // accept u64, so narrow to i64 — the value still fits
-            // for any wall-clock mono_ns we'll ever observe
-            // (Process startup ⇒ ~10^12 ns ⇒ well under 2^63).
+            // for any wall-clock timestamp in nanoseconds we'll ever
+            // observe (Unix epoch ⇒ ~10^18 ns ⇒ well under 2^63).
             recorded_at.1 as i64
         };
         let kind = event_kind_tag(ev);
@@ -90,12 +91,12 @@ impl QueryIngester {
 
         self.insert_idempotent(
             "INSERT INTO events \
-             (id, ts_unix_ms, ts_mono_ns, kind, variant, peer, sender, chat_jid, payload) \
+             (id, ts_unix_ms, ts_wall_ns, kind, variant, peer, sender, chat_jid, payload) \
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             vec![
                 Value::from(id as i64),
                 Value::from(ts_unix_ms),
-                Value::from(ts_mono_ns),
+                Value::from(ts_wall_ns),
                 Value::from(kind),
                 opt_text(variant),
                 opt_text(peer),
@@ -131,12 +132,12 @@ impl QueryIngester {
         } else if let Some(un) = unavailable_row(ev) {
             self.insert_idempotent(
                 "INSERT INTO unavailable_messages \
-                 (id, ts_unix_ms, ts_mono_ns, kind, peer, sender, is_unavailable) \
+                 (id, ts_unix_ms, ts_wall_ns, kind, peer, sender, is_unavailable) \
                  VALUES (?, ?, ?, ?, ?, ?, ?)",
                 vec![
                     Value::from(id as i64),
                     Value::from(ts_unix_ms),
-                    Value::from(ts_mono_ns),
+                    Value::from(ts_wall_ns),
                     Value::from(un.kind_str),
                     Value::from(un.peer),
                     Value::from(un.sender),
@@ -146,12 +147,12 @@ impl QueryIngester {
         } else if let Some(dmc) = disappearing_mode_change_row(ev) {
             self.insert_idempotent(
                 "INSERT INTO disappearing_mode_changes \
-                 (id, ts_unix_ms, ts_mono_ns, jid, duration_seconds) \
+                 (id, ts_unix_ms, ts_wall_ns, jid, duration_seconds) \
                  VALUES (?, ?, ?, ?, ?)",
                 vec![
                     Value::from(id as i64),
                     Value::from(ts_unix_ms),
-                    Value::from(ts_mono_ns),
+                    Value::from(ts_wall_ns),
                     Value::from(dmc.jid),
                     Value::from(dmc.duration_seconds),
                 ],
@@ -274,8 +275,8 @@ fn disappearing_mode_change_row(ev: &InboundEvent) -> Option<DisappearingModeCha
 
 fn event_ts(ev: &InboundEvent) -> (i64, i64) {
     let ts = ev.ts_unix_ms();
-    let mono = ev.ts_mono_ns().unwrap_or(0);
-    (ts, mono as i64)
+    let wall_ns = ev.ts_wall_ns().unwrap_or(0);
+    (ts, wall_ns as i64)
 }
 
 fn event_kind_tag(ev: &InboundEvent) -> &'static str {
@@ -547,7 +548,7 @@ mod tests {
             peer: peer.to_string(),
             sender: peer.to_string(),
             ts_unix_ms: ts,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
             kind: MessageKind::Text,
             text: text.to_string(),
             media_token: None,
@@ -610,7 +611,7 @@ mod tests {
         let ev = InboundEvent::parse(EventEnvelope {
             raw: r#"Receipt(msg_id: "M", peer: "p", type: Delivered)"#.into(),
             ts_unix_ms: 2000,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         });
         ingester.ingest(42, (2000, 0), &ev).expect("ingest receipt");
         assert_eq!(row_count(ingester.db(), "events"), 1);
@@ -652,21 +653,21 @@ mod tests {
         let ev1 = InboundEvent::parse(EventEnvelope {
             raw: r#"Receipt(msg_id: "M1", peer: "p", type: Delivered)"#.into(),
             ts_unix_ms: 1,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         });
         ingester.ingest(1, (1, 0), &ev1).unwrap();
         // Receipt(Read)
         let ev2 = InboundEvent::parse(EventEnvelope {
             raw: r#"Receipt(msg_id: "M2", peer: "p", type: Read)"#.into(),
             ts_unix_ms: 2,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         });
         ingester.ingest(2, (2, 0), &ev2).unwrap();
         // Receipt(Played) — third receipt variant for per-kind extraction
         let ev3 = InboundEvent::parse(EventEnvelope {
             raw: r#"Receipt(msg_id: "M3", peer: "p", type: Played)"#.into(),
             ts_unix_ms: 3,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         });
         ingester.ingest(3, (3, 0), &ev3).unwrap();
         assert_eq!(
@@ -698,7 +699,7 @@ mod tests {
         let ev = InboundEvent::parse(EventEnvelope {
             raw: r#"Receipt(msg_id: "M", peer: "p", type: Delivered)"#.into(),
             ts_unix_ms: 0, // receipt has no wall-clock; ingester falls back
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         });
         let recorded_at: (i64, u64) = (1_783_887_512_357, 999);
         ingester
@@ -706,16 +707,16 @@ mod tests {
             .expect("ingest zero-ts receipt");
         let mut rows = ingester
             .db()
-            .query("SELECT ts_unix_ms, ts_mono_ns FROM events WHERE id = 7", ())
+            .query("SELECT ts_unix_ms, ts_wall_ns FROM events WHERE id = 7", ())
             .expect("q");
         let row = rows.next().expect("row").expect("ok");
         let ts: i64 = row.get::<i64>(0).unwrap();
-        let mono: i64 = row.get::<i64>(1).unwrap();
+        let wall_ns: i64 = row.get::<i64>(1).unwrap();
         assert_eq!(
             ts, recorded_at.0,
             "ingester falls back to recorded_at when event ts is 0"
         );
-        assert_eq!(mono, recorded_at.1 as i64);
+        assert_eq!(wall_ns, recorded_at.1 as i64);
     }
 
     /// When the event-internal ts is non-zero, the ingester must
@@ -729,7 +730,7 @@ mod tests {
         let _ev = InboundEvent::parse(EventEnvelope {
             raw: "Receipt(msg_id: \"M\", peer: \"p\", type: Delivered)".into(),
             ts_unix_ms: 0, // parser sets to 0 anyway; we override below via Message
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         });
         // Use a real Message variant so the event ts is non-zero.
         let ev = synth_message(8, "peer_x", "hi", 1234);
@@ -758,7 +759,7 @@ mod tests {
         let ev = InboundEvent::parse(EventEnvelope {
             raw: raw.into(),
             ts_unix_ms: 1000,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         });
         ingester.ingest(42, (1000, 0), &ev).expect("ingest");
         let mut rows = ingester
@@ -790,7 +791,7 @@ mod tests {
         let ev = InboundEvent::parse(EventEnvelope {
             raw: raw.into(),
             ts_unix_ms: 1700000000,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         });
         ingester.ingest(7, (1700000000, 0), &ev).expect("ingest");
         let mut rows = ingester
@@ -818,7 +819,7 @@ mod tests {
         let ev = InboundEvent::parse(EventEnvelope {
             raw: raw.into(),
             ts_unix_ms: 1700000002,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         });
         ingester.ingest(11, (1700000002, 0), &ev).expect("ingest");
         let mut rows = ingester

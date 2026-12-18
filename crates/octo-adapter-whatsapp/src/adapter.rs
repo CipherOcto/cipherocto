@@ -1148,7 +1148,7 @@ impl WhatsAppWebAdapter {
                     fn project_inner_message(
                         m: &InboundMessage,
                         _ts_unix_ms: i64,
-                        ts_mono_ns: u64,
+                        ts_wall_ns: u64,
                     ) -> InboundEvent {
                         // Map the wa::Message variant to our typed
                         // `MessageKind` enum. Text covers both
@@ -1198,7 +1198,7 @@ impl WhatsAppWebAdapter {
                             // signature for callers that need to
                             // override (none today).
                             ts_unix_ms: m.info.timestamp.timestamp_millis(),
-                            ts_mono_ns,
+                            ts_wall_ns,
                             kind,
                             text: m
                                 .message
@@ -1253,7 +1253,7 @@ impl WhatsAppWebAdapter {
                     // last_seen: ... }` so `parse_presence()` matches.
 
                     let ts_unix_ms = chrono::Utc::now().timestamp_millis();
-                    let ts_mono_ns = crate::events::now_mono_ns();
+                    let ts_wall_ns = crate::events::now_wall_ns();
 
                     let typed_event: Arc<InboundEvent> = match &*event {
                         Event::ChatPresence(update) => {
@@ -1300,7 +1300,7 @@ impl WhatsAppWebAdapter {
                                 jid: nlu.newsletter_jid.to_string(),
                                 kind: NewsletterUpdateKind::MessageReceived,
                                 ts_unix_ms,
-                                ts_mono_ns,
+                                ts_wall_ns,
                             })
                         }
                         Event::UndecryptableMessage(un) => {
@@ -1319,7 +1319,7 @@ impl WhatsAppWebAdapter {
                                 unavailable_type,
                                 is_unavailable: true,
                                 ts_unix_ms: un.info.timestamp.timestamp_millis(),
-                                ts_mono_ns,
+                                ts_wall_ns,
                             })
                         }
                         Event::DisappearingModeChanged(dmc) => {
@@ -1327,20 +1327,20 @@ impl WhatsAppWebAdapter {
                                 jid: dmc.from.to_string(),
                                 duration_seconds: dmc.duration,
                                 ts_unix_ms: dmc.setting_timestamp.timestamp_millis(),
-                                ts_mono_ns,
+                                ts_wall_ns,
                             })
                         }
                         Event::Connected(_) => Arc::new(InboundEvent::Connected {
                             ts_unix_ms,
-                            ts_mono_ns,
+                            ts_wall_ns,
                         }),
                         Event::Disconnected(_) => Arc::new(InboundEvent::Disconnected {
                             ts_unix_ms,
-                            ts_mono_ns,
+                            ts_wall_ns,
                         }),
                         Event::StreamReplaced(_) => Arc::new(InboundEvent::StreamReplaced {
                             ts_unix_ms,
-                            ts_mono_ns,
+                            ts_wall_ns,
                         }),
                         Event::LoggedOut(lo) => {
                             let payload = serde_json::to_value(&*event)
@@ -1350,18 +1350,18 @@ impl WhatsAppWebAdapter {
                                 on_connect: lo.on_connect,
                                 payload,
                                 ts_unix_ms,
-                                ts_mono_ns,
+                                ts_wall_ns,
                             })
                         }
                         Event::PairingCode(inner) => Arc::new(InboundEvent::PairingCode {
                             code: inner.code.clone(),
                             timeout: inner.timeout.as_secs(),
                             ts_unix_ms,
-                            ts_mono_ns,
+                            ts_wall_ns,
                         }),
                         Event::ClientOutdated(_) => Arc::new(InboundEvent::ClientOutdated {
                             ts_unix_ms,
-                            ts_mono_ns,
+                            ts_wall_ns,
                         }),
                         Event::StreamError(err) => {
                             tracing::error!("WhatsApp stream error: {err:?}");
@@ -1427,13 +1427,13 @@ impl WhatsAppWebAdapter {
                             // id. Total = N broadcasts, no duplication.
                             if let Some(m) = iter.next() {
                                 first = Some(Arc::new(project_inner_message(
-                                    m, ts_unix_ms, ts_mono_ns,
+                                    m, ts_unix_ms, ts_wall_ns,
                                 )));
                             }
                             for m in iter {
                                 let _ = raw_event_tx
                                     .send(Arc::new(project_inner_message(
-                                        m, ts_unix_ms, ts_mono_ns,
+                                        m, ts_unix_ms, ts_wall_ns,
                                     )));
                             }
                             // Empty batch (rare — wacore filters empty
@@ -1446,7 +1446,7 @@ impl WhatsAppWebAdapter {
                                 Arc::new(InboundEvent::unknown_from_wacore(
                                     &event,
                                     ts_unix_ms,
-                                    ts_mono_ns,
+                                    ts_wall_ns,
                                 ))
                             })
                         }
@@ -1475,7 +1475,7 @@ impl WhatsAppWebAdapter {
                                 _ => ReceiptKind::Delivered,
                             },
                             ts_unix_ms,
-                            ts_mono_ns,
+                            ts_wall_ns,
                         }),
                         // ─── GroupUpdate — group admin events
                         // (add/remove/promote/demote/subject-change/...).
@@ -1494,7 +1494,7 @@ impl WhatsAppWebAdapter {
                                 action_kind: format!("{:?}", gu.action),
                                 payload,
                                 ts_unix_ms,
-                                ts_mono_ns,
+                                ts_wall_ns,
                             })
                         }
                         // ─── DeviceListUpdate — companion-device
@@ -1510,7 +1510,7 @@ impl WhatsAppWebAdapter {
                                 device_count: dlu.devices.len(),
                                 payload,
                                 ts_unix_ms,
-                                ts_mono_ns,
+                                ts_wall_ns,
                             })
                         }
                         // ─── PictureUpdate — profile picture set /
@@ -1528,7 +1528,7 @@ impl WhatsAppWebAdapter {
                                 payload: serde_json::to_value(&*event)
                                     .unwrap_or(serde_json::Value::Null),
                                 ts_unix_ms,
-                                ts_mono_ns,
+                                ts_wall_ns,
                             },
                         ),
                         // ─── ServerAck — server acknowledgment of OUR
@@ -1545,7 +1545,7 @@ impl WhatsAppWebAdapter {
                                 ack_class: sa.class.clone(),
                                 payload,
                                 ts_unix_ms,
-                                ts_mono_ns,
+                                ts_wall_ns,
                             })
                         }
                         // ─── Notification + RawNode — plan
@@ -1573,7 +1573,7 @@ impl WhatsAppWebAdapter {
                             InboundEvent::unknown_from_wacore(
                                 &event,
                                 ts_unix_ms,
-                                ts_mono_ns,
+                                ts_wall_ns,
                             ),
                         ),
                         // ─── BusinessStatusUpdate — verified-name / hash /
@@ -1591,7 +1591,7 @@ impl WhatsAppWebAdapter {
                                 status_kind: format!("{:?}", bsu.update_type),
                                 payload,
                                 ts_unix_ms,
-                                ts_mono_ns,
+                                ts_wall_ns,
                             })
                         }
                         // ─── ContactUpdated — address-book refresh
@@ -1607,7 +1607,7 @@ impl WhatsAppWebAdapter {
                                 jid: cu.jid.to_string(),
                                 payload,
                                 ts_unix_ms,
-                                ts_mono_ns,
+                                ts_wall_ns,
                             })
                         }
                         // ─── IdentityChange — account-level device
@@ -1627,7 +1627,7 @@ impl WhatsAppWebAdapter {
                                 jid: Some(ic.user.to_string()),
                                 payload,
                                 ts_unix_ms,
-                                ts_mono_ns,
+                                ts_wall_ns,
                             })
                         }
                         // ─── MexNotification — Meta Extension
@@ -1646,13 +1646,13 @@ impl WhatsAppWebAdapter {
                                 agent_id: mn.from.as_ref().map(|j| j.to_string()),
                                 payload,
                                 ts_unix_ms,
-                                ts_mono_ns,
+                                ts_wall_ns,
                             })
                         }
                         _ => Arc::new(InboundEvent::unknown_from_wacore(
                             &event,
                             ts_unix_ms,
-                            ts_mono_ns,
+                            ts_wall_ns,
                         )),
                     };
 

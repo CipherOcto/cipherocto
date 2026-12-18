@@ -65,7 +65,7 @@ mod tests {
     fn input(m: &str) -> AuditEntryInput {
         AuditEntryInput {
             ts_unix_ms: 1000,
-            ts_mono_ns: 999,
+            ts_wall_ns: 999,
             caller_uid: "test".into(),
             caller_pid: 1,
             method: m.into(),

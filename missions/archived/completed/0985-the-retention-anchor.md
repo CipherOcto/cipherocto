@@ -17,7 +17,7 @@ metadata:
 
 ## Status
 
-Claimed 2026-12-17 by @mmacedoeu. Implemented 2026-12-18.
+**Closed 2026-12-18 — implemented and verified.** Claimed 2026-12-17 by @mmacedoeu. Implemented 2026-12-18.
 
 Named by RFC-0985 §C7.1.1 and §C7.5 as the mission that closes the
 truncation gap and `RetentionGap::WholeChainRewrite`; the RFC says filing it is
@@ -49,9 +49,9 @@ RFC-0985 (Networking): The Configuration Carrier
 - **Requires RFC-0985** §C7.1.1 and §C7.5.
 - **Requires RFC-0984** for the retention ledger this anchor commits to and for
   `RetentionGap`.
-- Depends on `missions/claimed/0985-the-configuration-carrier.md` for the
+- Depends on `missions/archived/completed/0985-the-configuration-carrier.md` for the
   retention record chain and the anchor surface, and on
-  `missions/claimed/0985-retention-ledger-storage.md` for a persistent ledger to
+  `missions/archived/completed/0985-retention-ledger-storage.md` for a persistent ledger to
   anchor.
 
 ## What exists, measured

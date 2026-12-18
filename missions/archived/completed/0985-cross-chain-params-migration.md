@@ -37,7 +37,7 @@ RFC-0985 (Networking): The Configuration Carrier — §C1.4.1, §C1.4.2, §C2,
 ## Precedence and dependencies
 
 - **Requires RFC-0985 v0.6.0** §C1.4.2 for the migration rule.
-- Depends on `missions/claimed/0985-the-configuration-carrier.md` for
+- Depends on `missions/archived/completed/0985-the-configuration-carrier.md` for
   `ChainConfigStore`, `amend_params` and `PayloadApplier`/`ProposalExecutor`.
 
 ## What was implemented

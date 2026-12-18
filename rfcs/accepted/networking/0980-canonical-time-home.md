@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted (v0.11, 2026-12-17)
+Accepted (v0.12, 2026-12-18)
 
 ## Authors
 
@@ -152,7 +152,7 @@ Smoothing that case to zero would silently re-open it. The refusal therefore
 belongs in the canonical home, not re-derived by each consumer that needs it.
 
 `unix_nanos` answers the same question at a finer unit, for the two named
-helpers that read sub-millisecond time: `octo-adapter-whatsapp`'s `now_mono_ns`
+helpers that read sub-millisecond time: `octo-adapter-whatsapp`'s `now_wall_ns`
 and `octo-matrix-onboard`'s `format_rfc3339_now`. It **saturates** rather than
 wrapping: a wrapped nanosecond value would read as a small number, which is a
 timestamp before the epoch, which is the same class of defect as the zero
@@ -303,7 +303,7 @@ instant MUST reject it or call `try_unix_millis` before comparing.
 | ----------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | A host clock can be before the Unix epoch             | `WallClock::unix_millis`, `SystemClock`, every time gate                          | A zero timestamp passes a comparison; a freshness gate or `Before`/`NotAfter` caveat is bypassed | **ACCEPTED RISK** — handled by `try_unix_millis` and the consumer zero rejection; closure deadline: 2027-03-31, by which every time gate must reject zero or use the refusing form |
 | Consumers can distinguish an unusable clock from zero | `WallClock` contract; `octo-reputation` freshness gate                            | A frozen clock passes a freshness gate                                                           | **CONFIRMED** — `try_unix_millis` returns `None` when the clock cannot answer                                                                                                      |
-| Two named helpers need sub-millisecond time           | `octo-adapter-whatsapp` `now_mono_ns`, `octo-matrix-onboard` `format_rfc3339_now` | A millisecond-only clock forces a parallel OS read                                               | **CONFIRMED** — `unix_nanos` exists and saturates                                                                                                                                  |
+| Two named helpers need sub-millisecond time           | `octo-adapter-whatsapp` `now_wall_ns`, `octo-matrix-onboard` `format_rfc3339_now` | A millisecond-only clock forces a parallel OS read                                               | **CONFIRMED** — `unix_nanos` exists and saturates                                                                                                                                  |
 | A wall clock is not a finality source                 | Security Considerations; epoch and finality vocabulary                            | Wall time is substituted for agreed state                                                        | **CONFIRMED** — wall time is local and never agreed                                                                                                                                |
 | Policy values stay with their owning RFC              | Criterion 2; `epoch.rs` and `finality.rs`                                         | Policy constants drift into substrate                                                            | **CONFIRMED** — no policy constant is declared in `octo-time`                                                                                                                      |
 
@@ -399,14 +399,26 @@ Canonical cases live in the `crates/octo-time/src/*.rs` unit tests:
 
 ## Future Work
 
-| #   | Item                                                                    | Status |
-| --- | ----------------------------------------------------------------------- | ------ |
-| F1  | `octo-adapter-whatsapp` names a wall-clock read `now_mono_ns`           | Open   |
-| F2  | Whether the status/version-history sync gate can read bold Status lines | Open   |
+None. Both items this RFC registered are closed in this revision:
 
-F1 is a naming defect, not a substrate defect: the read is already canonical,
-but the name claims monotonicity. F2 is a gate-coverage question, recorded as a
-mission because a measured widening introduced a false positive.
+- **F1 — `octo-adapter-whatsapp` named a wall-clock read `now_mono_ns` — closed.**
+  The helper and the `EventEnvelope`/`InboundEvent` field `ts_mono_ns` are
+  renamed to `now_wall_ns` and `ts_wall_ns` across `octo-adapter-whatsapp` and
+  `octo-whatsapp`, including the serialized field name and the SQL columns. The
+  persister and the query subsystem fallbacks now read the canonical wall clock
+  (`SystemClock::unix_nanos`) instead of a monotonic counter or a process-local
+  counter, so no name in either crate claims monotonicity for a wall-clock
+  value. Consumers sort by `ts_unix_ms` and need an epoch timestamp, not
+  monotonicity.
+- **F2 — the status/version-history sync gate could not read bold Status lines
+  — closed.** `scripts/lint_status_vh_sync.sh` accepts a bold `**Status:**` line
+  only when it is unambiguous: no `RFC-NNNN` reference on the line and exactly
+  one version token on the line, otherwise the document stays
+  `NO_STATUS_VERSION` rather than being guessed. The rule is mutation-checked by
+  `status_vh/bold-status-unambiguous`; RFC-0862p-a's multi-document line is
+  declined and RFC-0206-v34's Version History is recorded as knowingly
+  non-monotonic in `scripts/lint-version-history-order-baseline.txt` and in the
+  document.
 
 ## Rationale
 
@@ -569,6 +581,7 @@ here.
 | 0.9     | 2026-12-17 | **Round-7 FAIL**, 1 MEDIUM. Rule 3 joins the declaration head and removes balanced generics from a head carrying visibility or `extern`; a method starting on a later trait-brace line is scanned; a `cfg(test) mod` whose brace is on a later line is skipped; escaped quote char literals strip cleanly; the flagged bundled record claims are split per guard.                                                                                                                                                                                   |
 | 0.10    | 2026-12-17 | **Round-8 PASS**, 0 Substantive, 7 LOW fixed. Record claims cited by the lens are split per guard; long escaped char literals strip cleanly; Rule 3 searches text after the opening brace on its line; a later-brace one-line trait method is scanned; Rule 2 joins a `pub`/`use` prefix split across lines; the CLAUDE.md measurement and the Round-7 record references are corrected.                                                                                                                                                             |
 | 0.11    | 2026-12-17 | **Round-9 PASS**, 0 Substantive, 5 LOW fixed. Rule 1 matches every method header on a trait opening-brace line; the char-literal escape rule is scoped to the literal scanner; residual bundled record claims are split; the one-line-helper claim and the two-guard protocol wording are corrected.                                                                                                                                                                                                                                                |
+| 0.12    | 2026-12-18 | **F1 and F2 are closed.** `octo-adapter-whatsapp`'s `now_mono_ns` and `ts_mono_ns` are renamed to `now_wall_ns` and `ts_wall_ns` across both crates, with the wall-clock fallbacks reading the canonical `SystemClock::unix_nanos`; the status/version-history gate accepts an unambiguous bold `**Status:**` line under a mutation-checked rule, declines the ambiguous RFC-0862p-a line, and RFC-0206-v34's non-monotonic history is recorded. §Future Work states None.                                                                          |
 
 ## Related RFCs
 

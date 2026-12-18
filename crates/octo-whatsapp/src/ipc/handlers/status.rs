@@ -267,7 +267,7 @@ mod tests {
             peer: "123@s.whatsapp.net".into(),
             sender: "123@s.whatsapp.net".into(),
             ts_unix_ms: EVENT_TS_MS,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
             kind: MessageKind::Text,
             text: "hi".into(),
             media_token: None,

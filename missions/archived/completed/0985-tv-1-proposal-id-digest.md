@@ -16,7 +16,7 @@ metadata:
 
 ## Status
 
-Claimed 2026-12-17 by @mmacedoeu. Implemented 2026-12-18.
+**Closed 2026-12-18 — implemented and verified.** Claimed 2026-12-17 by @mmacedoeu. Implemented 2026-12-18.
 
 RFC-0985 §Test Vectors records the TV-0985-1 digest as outstanding and
 requires it be pinned against an independent DCS implementation before the
@@ -39,7 +39,7 @@ RFC-0985 (Networking): The Configuration Carrier — §C4.1, §C4.1.3 and
 - **Requires RFC-0985** §C4.1 and its §Test Vectors.
 - **Requires RFC-0126** for the DCS field and integer encodings the vector
   names.
-- Depends on `missions/claimed/0985-the-configuration-carrier.md` for
+- Depends on `missions/archived/completed/0985-the-configuration-carrier.md` for
   `proposal_id_preimage`, `proposal_id` and the existing TV-0985-1 test.
 
 ## What exists, measured

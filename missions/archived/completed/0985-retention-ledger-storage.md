@@ -18,7 +18,7 @@ metadata:
 
 ## Status
 
-Claimed 2026-12-17 by @mmacedoeu. Implemented 2026-12-18.
+**Closed 2026-12-18 — implemented and verified.** Claimed 2026-12-17 by @mmacedoeu. Implemented 2026-12-18.
 
 RFC-0984 §Future Work names the ledger substrate and RFC-0985 Q3 leaves
 the ledger's location to the deployment. This mission is the deployment
@@ -48,9 +48,9 @@ RFC-0984 (Networking): The Epoch Retention Policy Seam — §R2 and §Determinis
   state.
 - **Requires RFC-0983** for the authorized write path a ledger record is written
   through.
-- Depends on `missions/claimed/0985-the-configuration-carrier.md` for the record
+- Depends on `missions/archived/completed/0985-the-configuration-carrier.md` for the record
   types and pure verification functions, and on
-  `missions/claimed/0984-the-epoch-retention-policy-seam.md` for the write
+  `missions/archived/completed/0984-the-epoch-retention-policy-seam.md` for the write
   boundary and `RetainedEpochsSource`.
 
 ## What exists, measured
@@ -154,4 +154,4 @@ Add the persistent ledger substrate and wire it into the write boundary:
   authorizes each record and a record that does not verify against it is
   refused at the storage boundary.
 - The anchor surface and its publication cadence are the separate mission
-  `missions/claimed/0985-the-retention-anchor.md`.
+  `missions/archived/completed/0985-the-retention-anchor.md`.

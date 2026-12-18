@@ -52,7 +52,7 @@ pub async fn dispatch(target: &str, reason: &str, ctx: &ActionContext) -> Result
         .audit_log()
         .record(crate::audit::AuditEntryInput {
             ts_unix_ms: now_ms,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
             caller_uid: ctx.caller_uid.clone(),
             caller_pid: 0,
             method: "action.escalate".into(),
@@ -111,7 +111,7 @@ mod tests {
                 peer: "p".into(),
                 sender: "s".into(),
                 ts_unix_ms: 0,
-                ts_mono_ns: 0,
+                ts_wall_ns: 0,
                 kind: MessageKind::Text,
                 text: "x".into(),
                 media_token: None,

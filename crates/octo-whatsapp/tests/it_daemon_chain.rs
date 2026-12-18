@@ -2640,7 +2640,7 @@ async fn it_chain_l2_full_restart() {
             let pe = octo_whatsapp::events_persister::PersistedEvent {
                 id: i,
                 ts_unix_ms: 1_700_000_000_000 + i,
-                ts_mono_ns: i * 1000,
+                ts_wall_ns: i * 1000,
                 event: octo_whatsapp::events::InboundEvent::Unknown {
                     wacore_event: serde_json::Value::String(if i == 2 {
                         marker.clone()
@@ -2649,7 +2649,7 @@ async fn it_chain_l2_full_restart() {
                     }),
                     variant_label: "Unknown".into(),
                     ts_unix_ms: (1_700_000_000 + i) as i64,
-                    ts_mono_ns: i * 1000,
+                    ts_wall_ns: i * 1000,
                 },
             };
             serde_json::to_writer(&mut f, &pe).expect("encode");

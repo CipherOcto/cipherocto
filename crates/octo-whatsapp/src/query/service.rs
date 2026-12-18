@@ -495,7 +495,7 @@ mod tests {
                 "Message(id: \"M{id}\", peer: \"{peer}\", sender: \"{peer}\", text: \"{text}\", kind: Text, is_group: false)"
             ),
             ts_unix_ms: ts,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         })
     }
 
@@ -539,7 +539,7 @@ mod tests {
         direct_db
             .execute(
                 "INSERT INTO events \
-                 (id, ts_unix_ms, ts_mono_ns, kind, peer, sender, chat_jid, payload) \
+                 (id, ts_unix_ms, ts_wall_ns, kind, peer, sender, chat_jid, payload) \
                  VALUES (?, ?, 0, 'message', ?, ?, ?, '{}')",
                 vec![
                     Value::from(id as i64),
@@ -617,7 +617,7 @@ mod tests {
             })
             .unwrap();
         db.execute(
-            "INSERT INTO events (id, ts_unix_ms, ts_mono_ns, kind, payload) VALUES (1, 1, 0, 'message', '{}')",
+            "INSERT INTO events (id, ts_unix_ms, ts_wall_ns, kind, payload) VALUES (1, 1, 0, 'message', '{}')",
             (),
         )
         .unwrap();
@@ -638,7 +638,7 @@ mod tests {
             })
             .unwrap();
         db.execute(
-            "INSERT INTO events (id, ts_unix_ms, ts_mono_ns, kind, payload) VALUES (2, 2, 0, 'message', '{}')",
+            "INSERT INTO events (id, ts_unix_ms, ts_wall_ns, kind, payload) VALUES (2, 2, 0, 'message', '{}')",
             (),
         )
         .unwrap();
@@ -774,7 +774,7 @@ mod tests {
         ingest_message(&tantivy, &db, 2, "peer_b", "msg_b", 200);
         // Insert a receipt event for peer_a (different kind).
         db.execute(
-            "INSERT INTO events (id, ts_unix_ms, ts_mono_ns, kind, variant, peer, payload) \
+            "INSERT INTO events (id, ts_unix_ms, ts_wall_ns, kind, variant, peer, payload) \
              VALUES (3, 300, 0, 'receipt', 'delivered', 'peer_a', '{}')",
             (),
         )
@@ -794,13 +794,13 @@ mod tests {
     fn find_filters_by_variant() {
         let (db, tantivy, ingester) = fixture();
         db.execute(
-            "INSERT INTO events (id, ts_unix_ms, ts_mono_ns, kind, variant, payload) \
+            "INSERT INTO events (id, ts_unix_ms, ts_wall_ns, kind, variant, payload) \
              VALUES (1, 100, 0, 'receipt', 'delivered', '{}')",
             (),
         )
         .unwrap();
         db.execute(
-            "INSERT INTO events (id, ts_unix_ms, ts_mono_ns, kind, variant, payload) \
+            "INSERT INTO events (id, ts_unix_ms, ts_wall_ns, kind, variant, payload) \
              VALUES (2, 200, 0, 'receipt', 'read', '{}')",
             (),
         )
@@ -844,7 +844,7 @@ mod tests {
         // Insert two messages, each with a tiny vector stored in
         // embeddings table.
         db.execute(
-            "INSERT INTO events (id, ts_unix_ms, ts_mono_ns, kind, payload) VALUES (1, 100, 0, 'message', '{}')",
+            "INSERT INTO events (id, ts_unix_ms, ts_wall_ns, kind, payload) VALUES (1, 100, 0, 'message', '{}')",
             (),
         )
         .unwrap();
@@ -861,7 +861,7 @@ mod tests {
         .map_err(|e| eprintln!("err1: {e:?}"))
         .expect("embeddings insert 1");
         db.execute(
-            "INSERT INTO events (id, ts_unix_ms, ts_mono_ns, kind, payload) VALUES (2, 200, 0, 'message', '{}')",
+            "INSERT INTO events (id, ts_unix_ms, ts_wall_ns, kind, payload) VALUES (2, 200, 0, 'message', '{}')",
             (),
         )
         .unwrap();

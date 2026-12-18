@@ -81,7 +81,7 @@ impl RpcHandler for MessagesListUnavailable {
         };
         let limit = p.limit.unwrap_or(100).min(500);
         let sql = format!(
-            "SELECT id, ts_unix_ms, ts_mono_ns, kind, peer, sender, is_unavailable FROM unavailable_messages{} ORDER BY ts_unix_ms DESC LIMIT {}",
+            "SELECT id, ts_unix_ms, ts_wall_ns, kind, peer, sender, is_unavailable FROM unavailable_messages{} ORDER BY ts_unix_ms DESC LIMIT {}",
             where_sql, limit
         );
         let _ = param_values; // unused: we inline-format for the same reason as messages.read_view_once.
@@ -101,7 +101,7 @@ impl RpcHandler for MessagesListUnavailable {
             items.push(json!({
                 "id": required(row.get::<i64>(0), "id")?,
                 "ts_unix_ms": required(row.get::<i64>(1), "ts_unix_ms")?,
-                "ts_mono_ns": required(row.get::<i64>(2), "ts_mono_ns")?,
+                "ts_wall_ns": required(row.get::<i64>(2), "ts_wall_ns")?,
                 "kind": required(row.get::<String>(3), "kind")?,
                 "peer": required(row.get::<String>(4), "peer")?,
                 "sender": required(row.get::<String>(5), "sender")?,
@@ -168,7 +168,7 @@ mod tests {
         let ev = InboundEvent::parse(EventEnvelope {
             raw,
             ts_unix_ms: 1000,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         });
         h.query_subsystem()
             .unwrap()

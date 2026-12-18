@@ -21,7 +21,7 @@ metadata:
 
 ## Status
 
-Claimed 2026-12-17 by @mmacedoeu. Created 2026-12-17 from Accepted RFC-0981 v0.16. First mission in the
+**Closed 2026-12-18 — implemented and verified.** Claimed 2026-12-17 by @mmacedoeu. Created 2026-12-17 from Accepted RFC-0981 v0.16. First mission in the
 0981 to 0982 precedence order: RFC-0982 requires RFC-0981, and its
 `broadcast_admitted_kinds` read has no purpose until this mission's D3, D4, D4a,
 D5, D6, D9, D9a, D10 and D11 have landed.
@@ -82,27 +82,27 @@ Bring the code to RFC-0981's rules as stated in its §Specification:
 
 ## Acceptance Criteria
 
-- [ ] D3: an envelope with an empty authorization vector, a `Capability` beside
+- [x] D3: an envelope with an empty authorization vector, a `Capability` beside
       a `Signature`, two `Signature` entries, or only a `Proof` is refused
       `AuthorizationFailed`; exactly one verifying `Signature` is admitted
       (TV-0981-3, -4, -5, -6, -21).
-- [ ] D4: each sender-bound node id field that is not derived from the signing
+- [x] D4: each sender-bound node id field that is not derived from the signing
       key is refused `SenderSignerMismatch` (TV-0981-7, -8, -10).
-- [ ] D4b: a restarted router presents the same derived node id (TV-0981-13).
-- [ ] D5: a `known_peers` entry is not admitted as `Verified`; a
+- [x] D4b: a restarted router presents the same derived node id (TV-0981-13).
+- [x] D5: a `known_peers` entry is not admitted as `Verified`; a
       signer-derived announce id may enter as `Verified` (TV-0981-9).
-- [ ] D9: an empty payload, a failed borsh decode and an unknown kind each
+- [x] D9: an empty payload, a failed borsh decode and an unknown kind each
       consume the global budget, because the charge is first (TV-0981-22).
-- [ ] D9a: an inbound flood does not rate-limit the node's own `route()`;
+- [x] D9a: an inbound flood does not rate-limit the node's own `route()`;
       `consumer_buckets` and `peer_buckets` are removed (TV-0981-24, -29).
-- [ ] D10: a legacy-discriminator frame of any kind is refused (TV-0981-17).
-- [ ] D11: a `New`-form frame whose `admit` fails never reaches a handler
+- [x] D10: a legacy-discriminator frame of any kind is refused (TV-0981-17).
+- [x] D11: a `New`-form frame whose `admit` fails never reaches a handler
       (TV-0981-30).
-- [ ] D12: two gossip emissions in one second carry distinct CSPRNG- or
+- [x] D12: two gossip emissions in one second carry distinct CSPRNG- or
       counter-derived nonces (TV-0981-19).
-- [ ] The six external `DispatcherConfig` struct-literal sites compile against
+- [x] The six external `DispatcherConfig` struct-literal sites compile against
       the new field.
-- [ ] Every RFC-0981 §Test Vectors entry is exercised by a test, and the
+- [x] Every RFC-0981 §Test Vectors entry is exercised by a test, and the
       workspace lints clean.
 
 ## Key Files to Modify

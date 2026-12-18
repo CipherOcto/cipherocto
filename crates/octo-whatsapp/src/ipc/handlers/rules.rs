@@ -712,7 +712,7 @@ mod tests {
                 "peer": "p",
                 "sender": "s",
                 "ts_unix_ms": 0,
-                "ts_mono_ns": 0,
+                "ts_wall_ns": 0,
                 "kind": "text",
                 "text": "hi",
                 "is_group": false,

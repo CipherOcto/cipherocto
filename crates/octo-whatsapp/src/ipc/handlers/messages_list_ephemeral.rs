@@ -146,7 +146,7 @@ mod tests {
         let ev = InboundEvent::parse(EventEnvelope {
             raw,
             ts_unix_ms: 1000,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         });
         h.query_subsystem()
             .unwrap()
@@ -162,7 +162,7 @@ mod tests {
         let ev = InboundEvent::parse(EventEnvelope {
             raw,
             ts_unix_ms: 1000,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         });
         h.query_subsystem()
             .unwrap()

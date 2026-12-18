@@ -1815,6 +1815,80 @@ types_guard() {
     python3 scripts/lint-rfc-type-refs.py --root "$FIX" --baseline "$FIX/baseline.txt"
 }
 
+# RFC-0980 F2: a bold `**Status:**` line is accepted only when it is
+# unambiguous — no `RFC-NNNN` reference and exactly one version token. The
+# clean bold line must be compared (CHECKED rises and it is in sync), the
+# RFC-0862p-a-shaped line must stay uncompared rather than become a false
+# positive, and a planted mismatch on the clean bold line must go red.
+case_status_vh_bold_line() {
+    if [ -n "$FILTER" ] && [[ "status_vh/bold-status-unambiguous" != *"$FILTER"* ]]; then
+        SKIP=$((SKIP + 1))
+        return 0
+    fi
+    local own="$WORK/case-status-vh-bold"
+    rm -rf "$own"
+    mkdir -p "$own/rfcs"
+    FIX="$own"
+    write_base_fixture
+    cat >"$FIX/rfcs/0010-bold-status.md" <<'EOF'
+# RFC-0010 Bold Status
+
+**Status:** Draft v1.1 (2026-02-01)
+
+## Version History
+
+| Version | Date | Changes |
+| --- | --- | --- |
+| 1.1 | 2026-02-01 | Initial |
+EOF
+    cat >"$FIX/rfcs/0011-bold-ambiguous.md" <<'EOF'
+# RFC-0011 Bold Ambiguous
+
+**Status:** Draft (2026-09-18) — stub per RFC-0011-h; v1.4.0 content remains in base RFC-0862
+
+## Version History
+
+| Version | Date | Changes |
+| --- | --- | --- |
+| 0.1.0 | 2026-09-18 | Initial |
+EOF
+    local out checked bad=""
+    out="$(status_vh_guard 2>&1)"
+    checked="$(grep -oE 'CHECKED=[0-9]+' <<< "$out" | head -1 | grep -oE '[0-9]+' || true)"
+    if ! grep -q 'PASS: Status/VH sync clean' <<< "$out"; then
+        bad="clean bold Status corpus failed the guard"
+    elif [ -z "$checked" ] || [ "$checked" -lt 2 ]; then
+        bad="the unambiguous bold Status line was not compared (CHECKED=${checked:-none})"
+    elif grep -qE 'OUT_OF_SYNC_STATUS_(OLDER|NEWER): .*0011-bold-ambiguous' <<< "$out"; then
+        bad="the ambiguous bold Status line produced a false positive"
+    else
+        # Plant a Status/VH mismatch on the bold line and require the finding.
+        cat >"$FIX/rfcs/0010-bold-status.md" <<'EOF'
+# RFC-0010 Bold Status
+
+**Status:** Draft v1.0 (2026-02-01)
+
+## Version History
+
+| Version | Date | Changes |
+| --- | --- | --- |
+| 1.1 | 2026-02-01 | Initial |
+EOF
+        out="$(status_vh_guard 2>&1 || true)"
+        if ! grep -q 'OUT_OF_SYNC_STATUS_OLDER: .*0010-bold-status' <<< "$out"; then
+            bad="planted mismatch on the bold Status line was missed"
+        fi
+    fi
+    if [ -n "$bad" ]; then
+        printf '%-34s %-8s %s\n' "status_vh/bold-status-unambiguous" "detect" "$bad"
+        FAIL=$((FAIL + 1))
+    else
+        printf '%-34s %-8s %s\n' "status_vh/bold-status-unambiguous" "detect" \
+            "ok (clean bold line compared, ambiguous line declined, planted mismatch reported)"
+        PASS=$((PASS + 1))
+    fi
+}
+
 run_case_fn case_section_cites
 run_case_fn case_section_cites_overdeep
 run_case_fn case_section_cites_quoted
@@ -1824,6 +1898,7 @@ run_case_fn case_status_vh_signed_heading
 run_case_fn case_status_vh_reconciles
 run_case_fn case_status_vh_discloses_ambiguous_line
 run_case_fn case_status_vh_discloses_frontmatter_source
+run_case_fn case_status_vh_bold_line
 run_case_fn case_no_vh
 run_case_fn case_no_vh_signed_heading
 run_case_fn case_vh_heading_all_shapes

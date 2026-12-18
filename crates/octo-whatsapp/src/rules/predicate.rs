@@ -643,7 +643,7 @@ mod tests {
             peer: peer.into(),
             sender: sender.into(),
             ts_unix_ms: 0,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
             kind: MessageKind::Text,
             text: text.into(),
             media_token: None,
@@ -674,7 +674,7 @@ mod tests {
             from: "s".into(),
             peer: "p".into(),
             ts_unix_ms: 0,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         };
         assert!(!p.matches(&react, 0));
     }
@@ -873,7 +873,7 @@ mod tests {
             from: "s".into(),
             peer: "p".into(),
             ts_unix_ms: 0,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         };
         assert_eq!(event_kind(&react), "reaction");
     }

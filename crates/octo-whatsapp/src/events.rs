@@ -4,7 +4,7 @@
 //! `docs/plans/2026-07-18-whatsapp-events-first-class-overhaul.md`).
 //!
 //! The actual enum + sub-enums + Debug-string parser helpers +
-//! `discriminant_label` + `known_kinds` + `now_mono_ns` all live in
+//! `discriminant_label` + `known_kinds` + `now_wall_ns` all live in
 //! `octo-adapter-whatsapp::events` so the adapter can construct typed
 //! events without a dependency cycle. This module re-exports every
 //! public item so consumers continue to write

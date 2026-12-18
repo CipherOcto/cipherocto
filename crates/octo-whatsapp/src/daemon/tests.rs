@@ -273,7 +273,7 @@ async fn pairing_stall_timer_fires_awaiting_user_action() {
             ref_string: String::new(),
             timeout: 60,
             ts_unix_ms: 0,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         },
     ))
     .expect("send PairingQrCode");
@@ -301,7 +301,7 @@ async fn pairing_stall_timer_cleared_by_terminal_event() {
             ref_string: String::new(),
             timeout: 60,
             ts_unix_ms: 0,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         },
     ))
     .expect("send PairingQrCode");
@@ -309,7 +309,7 @@ async fn pairing_stall_timer_cleared_by_terminal_event() {
     tx.send(std::sync::Arc::new(
         crate::events::InboundEvent::Connected {
             ts_unix_ms: 0,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         },
     ))
     .expect("send Connected");
@@ -340,7 +340,7 @@ async fn pairing_stall_timer_resets_on_re_pair() {
             ref_string: String::new(),
             timeout: 60,
             ts_unix_ms: 0,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         },
     ))
     .expect("send PairingQrCode #1");
@@ -352,7 +352,7 @@ async fn pairing_stall_timer_resets_on_re_pair() {
             on_connect: true,
             payload: serde_json::Value::Null,
             ts_unix_ms: 0,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         },
     ))
     .expect("send LoggedOut");
@@ -373,7 +373,7 @@ async fn pairing_stall_timer_resets_on_re_pair() {
             ref_string: String::new(),
             timeout: 60,
             ts_unix_ms: 0,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         },
     ))
     .expect("send PairingQrCode #2");
@@ -400,7 +400,7 @@ async fn pairing_stall_does_not_fire_without_pairing_prompt() {
     tx.send(std::sync::Arc::new(
         crate::events::InboundEvent::Connected {
             ts_unix_ms: 0,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         },
     ))
     .expect("send Connected");
@@ -439,7 +439,7 @@ async fn pair_passkey_request_event_marks_awaiting_passkey() {
             auth: String::new(),
             request_json: r#"{"challenge":"abc","rpId":"web.whatsapp.com"}"#.to_string(),
             ts_unix_ms: 0,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         },
     ))
     .expect("send PairPasskeyRequest");
@@ -482,7 +482,7 @@ async fn pair_passkey_confirmation_event_keeps_awaiting_passkey() {
             auth: String::new(),
             confirmation_json: r#"{"code":"ABCD1234","skip_handoff_ux":false}"#.to_string(),
             ts_unix_ms: 0,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         },
     ))
     .expect("send PairPasskeyConfirmation");
@@ -507,7 +507,7 @@ async fn pair_passkey_error_event_advances_to_logged_out() {
             auth: String::new(),
             error_json: "user_cancelled".to_string(),
             ts_unix_ms: 0,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         },
     ))
     .expect("send PairPasskeyError");
@@ -545,7 +545,7 @@ async fn awaiting_passkey_clears_pairing_stall_timer() {
             ref_string: String::new(),
             timeout: 60,
             ts_unix_ms: 0,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         },
     ))
     .expect("send PairingQrCode");
@@ -556,7 +556,7 @@ async fn awaiting_passkey_clears_pairing_stall_timer() {
             auth: String::new(),
             request_json: r#"{"challenge":"abc"}"#.to_string(),
             ts_unix_ms: 0,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         },
     ))
     .expect("send PairPasskeyRequest");

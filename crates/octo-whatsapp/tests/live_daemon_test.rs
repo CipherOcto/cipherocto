@@ -322,7 +322,7 @@ fn init_fixture() -> LiveTestFixture {
                         kind: octo_whatsapp::events::ConnectionKind::Connected,
                         cause: None,
                         ts_unix_ms: ts_connected_ms,
-                        ts_mono_ns: 0,
+                        ts_wall_ns: 0,
                     });
                     let cancel = daemon.cancel_token();
                     let events_buffer = daemon.handle().events_buffer().clone();
@@ -1280,7 +1280,7 @@ async fn live_send_sticker() {
 //   - `Receipt { kind: Read }` — peer device opened the chat
 //   - `Receipt { kind: Played }` — peer played the voice / video
 //
-// Our `Receipt` struct carries `{ msg_id, peer, kind, ts_unix_ms, ts_mono_ns }`.
+// Our `Receipt` struct carries `{ msg_id, peer, kind, ts_unix_ms, ts_wall_ns }`.
 // There is no `from_me` flag — direction is implicit in which side sent the
 // original: a Receipt whose target msg_id originated on our end is OUR outgoing
 // ack-receipt; one whose target msg_id was inbound on our daemon is the peer's

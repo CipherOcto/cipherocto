@@ -14,8 +14,20 @@ metadata:
 
 ## Status
 
-Open. A widening was implemented, measured, and **reverted on purpose**. The
-measurement is recorded here so the next attempt does not repeat it.
+**Closed 2026-12-18 — option 1 applied and mutation-checked.**
+
+`scripts/lint_status_vh_sync.sh` now accepts a bold `**Status:**` line only when
+it is unambiguous: no `RFC-NNNN` reference on the line and exactly one version
+token on the line. `rfcs/draft/process/0003-deterministic-execution-standard.md`
+is admitted (CHECKED 97 to 98 on the corpus); RFC-0862p-a's multi-document line
+and the other multi-token or RFC-referencing lines stay `NO_STATUS_VERSION`
+rather than being guessed. The rule is mutation-checked by
+`status_vh/bold-status-unambiguous` in `scripts/mutation-verify-doc-guards.sh`,
+which asserts a clean bold line is compared, the RFC-0862p-a shape is declined
+without a false positive, and a planted mismatch reports
+`OUT_OF_SYNC_STATUS_OLDER`. RFC-0206-v34's non-monotonic Version History is
+recorded as knowingly non-monotonic in the document and in
+`scripts/lint-version-history-order-baseline.txt`.
 
 ## The finding
 
@@ -110,13 +122,14 @@ should be mutation-checked in both directions.
 
 ## Acceptance criteria
 
-- [ ] A rule distinguishes a document's own version from a version mentioned
-      in prose about another document.
-- [ ] The rule is mutation-checked: it must **fail** on a planted Status/VH
-      mismatch and **pass** on `0862p-a`.
-- [ ] `0206-v34`'s Version History ordering is resolved by a human, or the
-      document is recorded as knowingly non-monotonic.
-- [ ] `CHECKED` rises from 89 and the gate stays green.
+- [x] A rule distinguishes a document's own version from a version mentioned
+      in prose about another document: no `RFC-NNNN` reference and exactly one
+      version token line.
+- [x] The rule is mutation-checked by `status_vh/bold-status-unambiguous`: it
+      fails on a planted Status/VH mismatch and declines the `0862p-a` shape.
+- [x] `0206-v34`'s Version History ordering is recorded as knowingly
+      non-monotonic in the document and in the ordering baseline.
+- [x] `CHECKED` rises (97 to 98 on the current corpus) and the gate stays green.
 
 ## Notes
 

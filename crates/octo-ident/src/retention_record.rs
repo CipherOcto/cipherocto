@@ -1125,6 +1125,14 @@ pub fn verify_append_record(
                 found: existing.identity.clone(),
             });
         }
+        // A duplicate is checked before the ascending rule: a ledger holding
+        // epochs 2, 9 and 20 already contains 9, so appending 9 again is a
+        // duplicate even though 9 is also below the head 20.
+        if record.epoch == existing.epoch {
+            return Err(RetentionRecordError::DuplicateEpoch {
+                epoch: record.epoch,
+            });
+        }
         if record.epoch < existing.epoch {
             return Err(RetentionRecordError::EpochNotAscending {
                 previous: existing.epoch,

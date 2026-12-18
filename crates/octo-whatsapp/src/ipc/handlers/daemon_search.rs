@@ -112,7 +112,7 @@ mod tests {
                 "Message(id: \"M{id}\", peer: \"{peer}\", sender: \"{peer}\", text: \"{text}\", kind: Text, is_group: false)"
             ),
             ts_unix_ms: ts,
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
         })
     }
 

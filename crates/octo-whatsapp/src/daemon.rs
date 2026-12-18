@@ -1318,7 +1318,7 @@ impl Daemon {
         // process info (not a real RPC caller).
         handle.audit_log().record(crate::audit::AuditEntryInput {
             ts_unix_ms: crate::security::tokens::now_unix_ms(),
-            ts_mono_ns: 0,
+            ts_wall_ns: 0,
             caller_uid: format!("supervisor:{}", std::process::id()),
             caller_pid: std::process::id(),
             method: "daemon.started".to_string(),

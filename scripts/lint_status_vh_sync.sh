@@ -20,6 +20,9 @@ OUT_OF_SYNC_NEWER=0
 # Not part of the partition below; bounded by CHECKED.
 STATUS_MULTI_TOKEN=0
 STATUS_FROM_FRONTMATTER=0
+# Files whose Status version came from an unambiguous bold `**Status:**` line
+# rather than a `## Status` block (RFC-0980 F2). Bounded by CHECKED.
+STATUS_FROM_BOLD=0
 NO_STATUS_VERSION=0
 NO_VH=0
 NO_VH_VERSION=0
@@ -274,6 +277,44 @@ PY
         status_version=$(cut -d, -f1 <<< "$status_tokens" 2>/dev/null | tr -d ' ' || true)
     fi
 
+    # Bold `**Status:**` fallback (RFC-0980 F2).
+    #
+    # Some RFCs write their status as a bold `**Status:**` paragraph rather
+    # than under a `## Status` heading, so the block reader above finds no
+    # version and the guard reports NO_STATUS_VERSION for a document that
+    # names one. Reading the bold line unconditionally re-creates a measured
+    # false positive: RFC-0862p-a's bold Status names a `v1.4.0` that belongs
+    # to its base RFC-0862, and the existing RFC-number exclusion covers only
+    # `RFC-NNNN-vX`. So accept a bold Status line only when it is unambiguous:
+    # no `RFC-NNNN` reference on the line and exactly one version token on the
+    # line. Anything else stays NO_STATUS_VERSION rather than being guessed.
+    if [ -z "$status_version" ]; then
+        bold_status_line=$(grep -m1 -E '^[[:space:]]*(>[[:space:]]*)?\*\*Status:?\*\*' "$rfc_file" 2>/dev/null || true)
+        if [ -n "$bold_status_line" ]; then
+            bold_scan=$(python3 - "$bold_status_line" <<'PY' 2>/dev/null || true
+import re, sys
+line = sys.argv[1]
+if re.search(r'RFC-[0-9]+', line, re.IGNORECASE):
+    print(0)
+    print("")
+else:
+    toks = []
+    for m in re.finditer(r'v[0-9]+(?:\.[0-9]+)*|A[0-9]+\.[0-9]+(?:\.[0-9]+)*', line):
+        tok = m.group(0)
+        toks.append(tok[1:] if tok.startswith('v') else tok)
+    print(len(toks))
+    print(", ".join(toks))
+PY
+)
+            bold_count=$(head -1 <<< "$bold_scan" 2>/dev/null || echo 0)
+            bold_tokens=$(sed -n '2p' <<< "$bold_scan" 2>/dev/null || true)
+            if [ "$bold_count" = "1" ] && [ -n "$bold_tokens" ]; then
+                status_version=$(cut -d, -f1 <<< "$bold_tokens" | tr -d ' ')
+                status_source="bold-status-line"
+            fi
+        fi
+    fi
+
     # If no ## Status block, try inline Status field in YAML frontmatter
     if [ -z "$status_version" ]; then
         yaml_status_version=$(awk '/^---$/{c++; next} c==1 && /^version:/ {print $2; exit}' "$rfc_file" 2>/dev/null || true)
@@ -469,6 +510,9 @@ PY
         elif [ "$status_source" = "frontmatter" ]; then
             status_provenance="; Status version read from frontmatter version:, not the ## Status block"
             STATUS_FROM_FRONTMATTER=$((STATUS_FROM_FRONTMATTER + 1))
+        elif [ "$status_source" = "bold-status-line" ]; then
+            status_provenance="; Status version read from an unambiguous bold **Status:** line, not a ## Status block"
+            STATUS_FROM_BOLD=$((STATUS_FROM_BOLD + 1))
         fi
         if [ "$(pad3 "$status_version")" = "$(pad3 "$vh_latest")" ]; then
             IN_SYNC=$((IN_SYNC + 1))
@@ -507,15 +551,16 @@ echo "         NOT_RFC=$NOT_RFC (CHANGELOG/README/INDEX; scanned but not RFC con
 echo "         CLASSIFIED=$CLASSIFIED UNCLASSIFIED=$UNCLASSIFIED (every scanned file, once)"
 echo "         STATUS_MULTI_TOKEN=$STATUS_MULTI_TOKEN (Status line named several versions; first compared)"
 echo "         STATUS_FROM_FRONTMATTER=$STATUS_FROM_FRONTMATTER (version read from frontmatter, not the Status block)"
+echo "         STATUS_FROM_BOLD=$STATUS_FROM_BOLD (version read from an unambiguous bold Status line, not a Status block)"
 #
-# Both of the above describe files inside CHECKED, so neither may exceed it. A
-# counter that can outrun the population it is a subset of is the same defect as
-# the derived-remainder counter `lint_no_vh_accepted.sh` carried: it reports a
+# All three describe files inside CHECKED, so none may exceed it. A counter that
+# can outrun the population it is a subset of is the same defect as the
+# derived-remainder counter `lint_no_vh_accepted.sh` carried: it reports a
 # number that cannot be true.
-if [ $((STATUS_MULTI_TOKEN + STATUS_FROM_FRONTMATTER)) -gt "$CHECKED" ]; then
+if [ $((STATUS_MULTI_TOKEN + STATUS_FROM_FRONTMATTER + STATUS_FROM_BOLD)) -gt "$CHECKED" ]; then
     echo "FAIL: guessed-version counters exceed the compared population:"
-    echo "      STATUS_MULTI_TOKEN=$STATUS_MULTI_TOKEN + STATUS_FROM_FRONTMATTER=$STATUS_FROM_FRONTMATTER"
-    echo "      is $((STATUS_MULTI_TOKEN + STATUS_FROM_FRONTMATTER)), but CHECKED=$CHECKED."
+    echo "      STATUS_MULTI_TOKEN=$STATUS_MULTI_TOKEN + STATUS_FROM_FRONTMATTER=$STATUS_FROM_FRONTMATTER + STATUS_FROM_BOLD=$STATUS_FROM_BOLD"
+    echo "      is $((STATUS_MULTI_TOKEN + STATUS_FROM_FRONTMATTER + STATUS_FROM_BOLD)), but CHECKED=$CHECKED."
     EXIT_CODE=1
 fi
 #

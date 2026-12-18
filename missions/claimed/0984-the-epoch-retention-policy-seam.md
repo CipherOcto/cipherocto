@@ -31,7 +31,7 @@ RFC-0984 and RFC-0985 are one mechanism split across two documents: this RFC
 requires RFC-0985's `ChainGenesis` to bind a regime to a chain, and RFC-0985
 requires this RFC's `RetentionStrength`. Both are Accepted (2026-12-16), so the
 gate is satisfied and both missions are claimable together. The pair owner is
-`missions/open/0985-the-configuration-carrier.md`; its YAML lists both RFC
+`missions/claimed/0985-the-configuration-carrier.md`; its YAML lists both RFC
 numbers under `depends_on` and carries the `pair: 2-Cycle Atomic Promotion`
 metadata block. This mission carries the same block and a cross-sibling
 `depends_on` entry.

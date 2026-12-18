@@ -6200,6 +6200,12 @@ fn receive_path_files() -> Vec<PathBuf> {
 
 /// The part of a source file that is compiled into a non-test build.
 fn production_source(src: &str) -> &str {
+    // Cut at the test module declaration, not at the first `#[cfg(test)]`: a
+    // production item may carry a `#[cfg(test)]` helper (the router handler's
+    // budget setters do), and cutting there hid its `impl NetworkReceiver`.
+    if let Some(i) = src.find("#[cfg(test)]\nmod tests") {
+        return &src[..i];
+    }
     match src.find("#[cfg(test)]") {
         Some(i) => &src[..i],
         None => src,
@@ -6210,10 +6216,7 @@ fn production_source(src: &str) -> &str {
 /// mission that owns it. A new entry here is a decision, not a bookkeeping
 /// step: it says a live receive path consumes envelope fields without
 /// authenticating any of them.
-const UNCHECKED_RECEIVE_PATHS: &[(&str, &str)] = &[(
-    "quota-router-core/src/node/handler.rs",
-    "the-quota-router-receive-path-authenticates-nothing",
-)];
+const UNCHECKED_RECEIVE_PATHS: &[(&str, &str)] = &[];
 
 /// Identifiers called in `body`, excluding Rust keywords and control flow.
 fn called_names(body: &str) -> Vec<String> {
@@ -6258,7 +6261,10 @@ fn called_names(body: &str) -> Vec<String> {
 /// rather than assumed safe, because this guard cannot read that far and an
 /// unread path is not a checked one.
 fn reaches_admission(src: &str, body: &str, depth: usize, seen: &mut Vec<String>) -> bool {
-    if body.contains("admit(") || body.contains("compute_envelope_id(") {
+    if body.contains("admit(")
+        || body.contains("admit_with_signer(")
+        || body.contains("compute_envelope_id(")
+    {
         return true;
     }
     if depth == 0 {

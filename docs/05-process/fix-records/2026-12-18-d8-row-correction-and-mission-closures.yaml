@@ -1,0 +1,63 @@
+id: 2026-12-18-d8-row-correction-and-mission-closures
+kind: editorial
+object: Correct RFC-0957-A2's D8 row to the publication-route state RFC-0979 v0.23 records, close the open missions this area settled, fix the receiver-admission gate discovery, and correct the two stale comments mission 0010 named.
+acceptance: The D8 row agrees with A2.43 and RFC-0979 v0.23 without changing its structural conclusion, the Status date matches the newest version-history row, the three settled missions are archived with their acceptance dispositions, the receiver gate discovers the router handler path and requires admit or admit_with_signer, and the two stale comments no longer claim the work is outstanding.
+documents:
+- rfcs/accepted/economics/0957-a2-revocation-authority-and-convergence.md
+- missions/archived/completed/0957-a2-d8-row-still-asserts-the-retention-a2-43-retracts.md
+- missions/archived/completed/the-quota-router-receive-path-authenticates-nothing.md
+- missions/archived/completed/0010-verification-relationships-and-key-rotation.md
+sweep_method: Read every path from git status --short, checked the D8 row against RFC-0957-A2 A2.43 and RFC-0979 v0.23, checked each mission acceptance criterion against the tree, ran the receiver-admission gate test, and ran prettier and the document gates.
+objects_touched:
+- D8 decision row
+- RFC-0957-A2 status and history
+- D8 mission closure
+- receiver path mission closure
+- mission 0010 closure
+- receiver admission gate
+- registry module comment
+- register roundtrip fixture header
+sweep:
+- site: rfcs/accepted/economics/0957-a2-revocation-authority-and-convergence.md D8 row
+  asserts: D8 now states the publication route exists, no non-test caller constructs a derived method and the coordinator defaults to None, so no running node retains a retired epoch; the structural conclusion that revocation cannot use RFC-0979's rotation is unchanged.
+  method: Replaced the retained-epoch premise in the D8 mitigation cell, bumped the Status to A2.44 and added the A2.44 row; ran prettier and the RFC gates.
+  object: D8 decision row
+  status: changed
+- site: rfcs/accepted/economics/0957-a2-revocation-authority-and-convergence.md Status and version table
+  asserts: The Status date and version match the newest A2.44 row.
+  method: Updated the Status line and inserted A2.44 directly below the version-table header; ran lint_status_vh_sync.sh and prettier.
+  object: RFC-0957-A2 status and history
+  status: changed
+- site: missions/archived/completed/0957-a2-d8-row-still-asserts-the-retention-a2-43-retracts.md D8 mission
+  asserts: All six acceptance criteria are recorded as met by A2.44 and the mission is Closed.
+  method: Rewrote Status, checked every acceptance box and git mv from missions/open; ran lint-mission-paths and lint_frontmatter.
+  object: D8 mission closure
+  status: changed
+- site: missions/archived/completed/the-quota-router-receive-path-authenticates-nothing.md receiver path mission
+  asserts: AC1, AC2, AC4, AC5, AC6 and AC7 are discharged by RFC-0981/0982 and the receiver gate, and AC3 is withdrawn per RFC-0981 v0.19.
+  method: Rewrote Status with per-AC dispositions, checked every box and git mv from missions/open; ran lint-mission-paths and lint_frontmatter.
+  object: receiver path mission closure
+  status: changed
+- site: missions/archived/completed/0010-verification-relationships-and-key-rotation.md mission 0010
+  asserts: The mission is closed as superseded by RFC-0979/0983/0984/0985, with the two stale comments corrected.
+  method: Rewrote Status with scope-by-scope dispositions, checked every box and git mv from missions/open; ran lint-mission-paths and lint_frontmatter.
+  object: mission 0010 closure
+  status: changed
+- site: crates/octo-cli/tests/security_regressions.rs receiver admission gate
+  asserts: The gate discovers the router handler by cutting at the test module declaration and accepts admit_with_signer as running the check set; the unchecked allowlist is empty.
+  method: Updated production_source and reaches_admission, emptied UNCHECKED_RECEIVE_PATHS and ran cargo test -p octo-cli --test security_regressions every_receive_path_runs_the_admission_check_set.
+  object: receiver admission gate
+  status: changed
+- site: crates/octo-ident/src/registry.rs module comment
+  asserts: The rich-document schema migrations v009/v010 have landed rather than being deferred to a separate mission.
+  method: Rewrote the out-of-scope bullet; ran cargo fmt.
+  object: registry module comment
+  status: changed
+- site: crates/octo-ident-storage/tests/register_roundtrip.rs fixture header
+  asserts: The full StoolapDidRegistry implementation has landed and the fixture exercises only the substrate open and apply_pending path.
+  method: Rewrote the module doc header; ran cargo fmt.
+  object: register roundtrip fixture header
+  status: changed
+divergence:
+  answer: 'no'
+  evidence: The edits change documented facts and test-side discovery only; no runtime mechanism, encoding or refusal condition changed, so two implementations reading the amended text reach the same conclusion about the D8 row and the receiver gate accepts the same set of receive paths.

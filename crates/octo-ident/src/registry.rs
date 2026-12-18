@@ -51,7 +51,7 @@
 //!   (mission 0871b-cross-node-forwarding AC-1); consumer is
 //!   `octo-identity-resolver-node` Layer C.
 //! - Multi-chain DID resolution (F2) — RFC-0010 §Future Work
-//! - `StoolapDidRegistry` schema migration v009/v010 (rich-document JSON columns) — separate mission
+//! - `StoolapDidRegistry` schema migrations v009/v010 (rich-document JSON columns) — landed
 //! - `canonical_hash` over rich fields — currently hashes only the stable
 //!   `(public_key, revoked)` tuple so adding service endpoints doesn't
 //!   shift the DID identity (W3C DID Core 1.0 invariant: identity ≠

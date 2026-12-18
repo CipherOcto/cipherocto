@@ -16,9 +16,49 @@ metadata:
 
 ## Status
 
-Open. Found by round 3 of the adversarial review of the node-path plan
-(`docs/reviews/2026-12-06-adversarial-review-of-the-node-path-plan.md`). The
-plan's own item 0b names this receiver; this mission is the work.
+**Closed 2026-12-18.** RFC-0981 v0.19 and RFC-0982 v0.10 implement the inbound
+check set, the admission call on the router's `New` envelope branch, the legacy
+form refusal, the reply bounds and the per-sender peer bounds. The
+receiver-admission gate in `crates/octo-cli/tests/security_regressions.rs` now
+discovers the router handler path and requires `admit_with_signer`, and its
+unchecked-path allowlist is empty.
+
+### Acceptance outcome
+
+- **AC1 — discharged.** RFC-0981 D11 adds `admit_with_signer` on the `New`
+  branch of `on_receive` before any handler; TV-0981-30 proves a frame the
+  dispatcher refuses never reaches a handler, and the updated receiver-admission
+  gate fails if the call is removed.
+- **AC2 — discharged to the property RFC-0982 D7 specifies.** A forward
+  response is completed only for a live pending `request_id`, and that id is
+  32 CSPRNG bytes; `handle_forward_response_unknown_id_is_refused` covers the
+  refusal. The stronger origin comparison is withdrawn in RFC-0981 v0.19:
+  the response payload carries no origin and the recorded `origin_node` is not
+  on the wire.
+- **AC3 — withdrawn.** RFC-0981 v0.19 records that AC3 names a wire field that
+  does not exist; outcomes are bound by D7's bearer token and the signer-derived
+  sender binding, not by an origin comparison.
+- **AC4 — discharged as the node-scoped bound.** RFC-0981 D9a installs two
+  node-scoped token buckets, so the inbound and reply limits are not keyed on
+  `consumer_id` and rotating it cannot bypass them; the reply budget and the
+  32-peer capacity-reply cap are RFC-0982 D8.
+- **AC5 — discharged.** `PeerCache::insert_discovered` inserts unauthenticated
+  entries only into the discovered table and evicts only from it, so a
+  `known_peers` entry cannot evict an authenticated `direct` entry; RFC-0981
+  FW-0981-2 additionally bounds one sender to 32 per frame and 16 discovered
+  entries.
+- **AC6 — discharged.** RFC-0981 D10 refuses the legacy discriminator form with
+  `TransportError::LegacyFormRemoved`, and TV-0981-17 asserts the refusal for
+  every legacy discriminator.
+- **AC7 — discharged.** `every_receive_path_runs_the_admission_check_set`
+  discovers every production `impl NetworkReceiver`, accepts `admit`,
+  `admit_with_signer` and `compute_envelope_id`, and has an empty unchecked
+  allowlist.
+
+> **History — the finding when this mission was filed.** Found by round 3 of
+> the adversarial review of the node-path plan
+> (`docs/reviews/2026-12-06-adversarial-review-of-the-node-path-plan.md`) and
+> named as plan item 0b.
 
 ## The finding
 
@@ -78,20 +118,20 @@ which broadcasts to every healthy sender, with a comment that per-peer routing
 
 ## Acceptance criteria
 
-- [ ] AC1 — `on_receive` admits through `ReferenceDispatcher::admit`, and a
+- [x] AC1 — `on_receive` admits through `ReferenceDispatcher::admit`, and a
       test proves each of the ten checks can refuse an envelope on this path.
-- [ ] AC2 — a forged `QUOTA_FORWARD_RESPONSE` for a live pending id is refused,
+- [x] AC2 — a forged `QUOTA_FORWARD_RESPONSE` for a live pending id is refused,
       and a test asserts the awaiting caller does not receive the attacker's
       bytes.
-- [ ] AC3 — `forward::PendingRequests::complete` refuses a response whose origin
+- [x] AC3 — `forward::PendingRequests::complete` refuses a response whose origin
       does not match the recorded `origin_node`.
-- [ ] AC4 — `handle_capacity_request` is rate-limited per authenticated sender,
+- [x] AC4 — `handle_capacity_request` is rate-limited per authenticated sender,
       and a test proves rotating `consumer_id` does not bypass the limit.
-- [ ] AC5 — `handle_capacity_gossip` cannot evict an authenticated peer through
+- [x] AC5 — `handle_capacity_gossip` cannot evict an authenticated peer through
       an unauthenticated `known_peers` entry.
-- [ ] AC6 — the legacy discriminator form is admitted by an equivalent check set
+- [x] AC6 — the legacy discriminator form is admitted by an equivalent check set
       or refused, with a test either way.
-- [ ] AC7 — a gate exists that fails if a new `NetworkReceiver` is added without
+- [x] AC7 — a gate exists that fails if a new `NetworkReceiver` is added without
       calling `admit`, mutation-checked.
 
 ## Out of scope

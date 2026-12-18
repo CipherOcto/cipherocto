@@ -17,9 +17,29 @@ metadata:
 
 ## Status
 
-Open. Filed from the identity survey that preceded the coordinator and writer
-election work: the substrate is further along than its own comments claim, and
-what remains is narrower and better defined than "build an identity layer".
+**Closed 2026-12-18 — superseded by RFC-0979, RFC-0983, RFC-0984 and RFC-0985.**
+The substrate now supplies the properties this mission's scope named:
+
+- **Purpose per key (scope 1).** `VerificationMethod.derivation` carries
+  `OperationalKeyProvenance { purpose: OperationalPurpose, key_epoch }`
+  (RFC-0979), and `check_key_binding` refuses a method whose purpose is not
+  `envelope-sign`. The W3C verification-relationship discriminator is dropped:
+  no accepted RFC allocates it, and `capability_delegations` remains the
+  document-level delegation field.
+- **Rotation representation (scope 2).** `key_epoch` and `revoked_at` give the
+  retired, current and ordered epochs; `validate_methods`, `enforce_epoch_rules`
+  and RFC-0984's retention policies and RFC-0985's ledger carry the retirement
+  record and the epoch high-water. A separate successor-linkage field would
+  duplicate the epoch record.
+- **The method bound (scope 3).** `MAX_VERIFICATION_METHODS` stays 2: RFC-0979
+  Q6 measures the bound as unused by any non-test producer, RFC-0984's retention
+  seam carries the rotation record independently of the bound, and RFC-0983
+  W7's E4 is settled against RFC-0984 rather than a bound change.
+- **DID stability (scope 4).** Covered by RFC-0979 R3 and the registry tests;
+  the canonical hash covers only the root key.
+
+The two stale comments the mission named are the only residue and are corrected
+with this closure.
 
 ## What already exists, measured
 

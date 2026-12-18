@@ -15,7 +15,15 @@ metadata:
 
 ## Status
 
-Open
+**Closed 2026-12-18.** RFC-0957-a2 A2.44 corrects the D8 decision row so it
+agrees with A2.43 and RFC-0979 v0.23: the row records that `check_key_binding`
+refuses a revoked method, that the publication route exists through
+`IDENTITY_PUBLISH_METHOD` and `RegisterHandler::handle_publication`, and that
+no non-test caller constructs a derived method while the resolver node's
+`write_coordinator` defaults to `None`, so no running node retains a retired
+epoch. The structural half of A2.42 is preserved unchanged, the Status date
+matches the newest version-history row, and the mission's acceptance criteria
+are met.
 
 ## RFC
 
@@ -30,12 +38,12 @@ Missions that must be completed before this one:
 
 ## Acceptance Criteria
 
-- [ ] The D8 decision row in `rfcs/accepted/economics/0957-a2-revocation-authority-and-convergence.md` no longer asserts R3's retired-epoch retention as an existing mechanism, and states what the tree actually has: `check_key_binding` refuses a revoked method, and no node path publishes a verification method (a handler-level publication request exists, but no wire payload kind or non-test caller drives it), so nothing is retained by a running node.
-- [ ] The row's conclusion is corrected rather than deleted: "a retired key stops being honoured" is not a mechanism this tree has, and D8's exposure is worse than A2.42 described it.
-- [ ] The A2.43 version-history row and the D8 row no longer contradict each other, and a reader arriving at D8 alone is not misled.
-- [ ] The structural half of A2.42 is preserved unchanged: `RevocationRecord::check` requires the record's DID to be the one its own key derives, so the revoker is the root key.
-- [ ] RFC-0957-a2's Status date matches the date of its newest version-history row.
-- [ ] No claim in the amended row asserts a tree fact that RFC-0979's claim gate does not currently confirm.
+- [x] The D8 decision row in `rfcs/accepted/economics/0957-a2-revocation-authority-and-convergence.md` no longer asserts R3's retired-epoch retention as an existing mechanism, and states what the tree actually has: `check_key_binding` refuses a revoked method, and no node path publishes a verification method (a handler-level publication request exists, but no wire payload kind or non-test caller drives it), so nothing is retained by a running node.
+- [x] The row's conclusion is corrected rather than deleted: "a retired key stops being honoured" is not a mechanism this tree has, and D8's exposure is worse than A2.42 described it.
+- [x] The A2.43 version-history row and the D8 row no longer contradict each other, and a reader arriving at D8 alone is not misled.
+- [x] The structural half of A2.42 is preserved unchanged: `RevocationRecord::check` requires the record's DID to be the one its own key derives, so the revoker is the root key.
+- [x] RFC-0957-a2's Status date matches the date of its newest version-history row.
+- [x] No claim in the amended row asserts a tree fact that RFC-0979's claim gate does not currently confirm.
 
 ### Type Coverage
 

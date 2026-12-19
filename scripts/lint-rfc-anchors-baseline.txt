@@ -683,7 +683,6 @@ module structure	missions/archived/0917-b-phase3-any-llm-mode.md:26
 motivation 4	missions/archived/completed/0871e-f7-coordinator-impl.md:58
 motivation 4	rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md:2034
 motivation and in	rfcs/accepted/networking/0876-a-request-names-its-recipient-by-its-canonical-did.md:901
-motivation is unambiguous	rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md:417
 multi-mission decomposition	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1061
 multi-mission decomposition	missions/archived/0009-l1-lifecycle-state-machine.md:243
 multi-mission decomposition	missions/archived/0009-l1-lifecycle-state-machine.md:260

@@ -185,7 +185,7 @@ bundle survives as a scoped descriptor is the maintainers' call, and it is
 written up as draft RFC-0009-A1 rather than decided here.
 
 **Routed, not finished.** The amendment is at
-`rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md` and the
+`rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md` and the
 implementation that would follow it is at
 `missions/deferred/0009-cj1-restore-the-v1-wire-as-the-mint-response-payload.md`,
 deferred because an RFC pending is one of the three named triggers for that state

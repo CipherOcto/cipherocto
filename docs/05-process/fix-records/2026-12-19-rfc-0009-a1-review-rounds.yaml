@@ -5,7 +5,7 @@ acceptance: 'In RFC-0009-A1 v1.2: the verification pipeline names the actual ver
   live in docs/reviews/ only.'
 acceptance_test: 'Read each round-1 and round-2 finding against the edited draft and the tree: crates/octo-wallet/src/capability/verify.rs, crates/octo-wallet-node/src/handlers/{mint,attenuate}.rs, crates/octo-capability-issuer-node/src/handlers/{issue,lookup}.rs, crates/quota-router-core/src/ingress/capability_verifier.rs, crates/octo-wallet/src/capability/dispatch.rs, crates/octo-cap-macaroon/src/{bundle_v2,token}.rs, crates/octo-protocol/src/payload_kind.rs, crates/octo-cap-zk/src/lib.rs, docs/BLUEPRINT.md, CLAUDE.md and RFC-0009, RFC-0957, RFC-0957-A1, RFC-0969. Re-ran scripts/fix-protocol.py check, verify-quotes and self-test, the document lints and prettier, and read the edited RFC top to bottom against the cited sources.'
 documents:
-- rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md
+- rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md
 - scripts/lint-rfc-anchors-baseline.txt
 cases:
 - id: verify-path-and-chain-gap
@@ -135,49 +135,49 @@ closure:
   result: 20 changed RFC sections named as members, plus three non-member locations (the drifted bundle_v2.rs doc comment, the gitignored round-1 review file and the regenerated anchor baseline)
   count: 20
   members:
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Summary
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Design Goals
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Motivation
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Data Structures
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Algorithms
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Lifecycle Requirements
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Error Handling
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Performance Targets
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Implicit Assumptions Audit
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Adversarial Review
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Adversary Analysis
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Compatibility
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Test Vectors
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Implementation Phases
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Future Work
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Rationale
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Review Rounds and Findings
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Version History
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Dependencies
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Related RFCs
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Summary
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Design Goals
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Motivation
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Data Structures
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Algorithms
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Lifecycle Requirements
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Error Handling
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Performance Targets
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Implicit Assumptions Audit
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Adversarial Review
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Adversary Analysis
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Compatibility
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Test Vectors
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Implementation Phases
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Future Work
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Rationale
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Review Rounds and Findings
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Version History
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Dependencies
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Related RFCs
   derivation_output:
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Summary
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Design Goals
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Motivation
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Data Structures
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Algorithms
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Lifecycle Requirements
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Error Handling
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Performance Targets
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Implicit Assumptions Audit
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Adversarial Review
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Adversary Analysis
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Compatibility
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Test Vectors
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Implementation Phases
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Future Work
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Rationale
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Review Rounds and Findings
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Version History
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Summary
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Design Goals
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Motivation
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Data Structures
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Algorithms
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Lifecycle Requirements
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Error Handling
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Performance Targets
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Implicit Assumptions Audit
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Adversarial Review
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Adversary Analysis
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Compatibility
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Test Vectors
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Implementation Phases
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Future Work
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Rationale
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Review Rounds and Findings
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Version History
   - crates/octo-cap-macaroon/src/bundle_v2.rs holder_record_bytes doc comment
   - docs/reviews/2026-12-19-rfc-0009-a1-adversarial-review-r1.md
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Dependencies
-  - rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Related RFCs
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Dependencies
+  - rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Related RFCs
   - scripts/lint-rfc-anchors-baseline.txt
   non_members:
   - location: crates/octo-cap-macaroon/src/bundle_v2.rs holder_record_bytes doc comment
@@ -189,10 +189,10 @@ closure:
   layers:
   - layer: implementers of the two issuing handlers
     binds: the response payload contract reaches them through the RFC Data Structures and Phase 1 contract
-    shared_mechanism: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Data Structures
+    shared_mechanism: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Data Structures
   - layer: implementers of the gateway verifier
     binds: the verification pipeline description and the chain-gap disclosure reach them through the RFC Algorithms section
-    shared_mechanism: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Algorithms
+    shared_mechanism: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Algorithms
 falsification:
 - case: verify-path-and-chain-gap
   check: read crates/octo-wallet/src/capability/verify.rs and searched the workspace for verify_macaroon_chain and verify_holder_sig
@@ -230,73 +230,73 @@ objects_touched:
 - the RFC cross-reference form
 claims:
 - claim: verify_with_resolve derives the capability root hash before any registry lookup
-  document: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md
+  document: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md
   authority: crates/octo-wallet/src/capability/verify.rs
   authority_quote: let cap_root_hash = compute_cap_root_hash_from_wire(token_wire)?;
   document_quote: verify_with_resolve performs the root-hash derivation
   measurement: read verify_with_resolve in verify.rs and compared with the Algorithms code block
 - claim: the registry record supplies holder_did and holder_pub to deserialize_wire on the verification path
-  document: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md
+  document: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md
   authority: crates/octo-wallet/src/capability/verify.rs
   authority_quote: let token = deserialize_wire(token_wire, rec.holder_did.clone(), &rec.holder_pub)?;
   document_quote: passes the registry's record
   measurement: read verify.rs
 - claim: the macaroon caveat chain and discharges are not evaluated on this verification path
-  document: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md
+  document: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md
   authority: crates/octo-wallet/src/capability/verify.rs
   authority_quote: The macaroon caveat CHAIN is not verified below.
   document_quote: The macaroon caveat chain and the discharge set are not evaluated on this path,
   measurement: read verify.rs and confirmed missions/open/0957-a2-capability-chain-and-discharge-verification.md exists
 - claim: CapError carries eleven variants
-  document: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md
+  document: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md
   authority: crates/octo-wallet/src/capability/dispatch.rs
   authority_quote: /// `CapError` (RFC-0969 §Phase 1) — capability verification failure modes.
   document_quote: CapError carries eleven variants — MacaroonInvalid, CaveatViolation, Expired, Malformed
   measurement: parsed the CapError enum body in dispatch.rs with a script and counted eleven variants; anchored on the enum own doc sentence
 - claim: the issuer response payload kind is CAPABILITY_ISSUE_RESPONSE and the wallet response kind is WALLET_MINT_RESPONSE
-  document: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md
+  document: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md
   authority: crates/octo-protocol/src/payload_kind.rs
   authority_quote: 'pub const CAPABILITY_ISSUE_RESPONSE: PayloadKindId = PayloadKindId(['
   document_quote: '`WALLET_MINT_RESPONSE` and `CAPABILITY_ISSUE_RESPONSE`, replacing the v1 macaroon wire.'
   measurement: read payload_kind.rs and the response() calls in mint.rs and issue.rs
 - claim: the implemented CapabilityBundleV2 struct carries token_v2, holder_record_bytes and discharge_macaroon_bytes
-  document: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md
+  document: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md
   authority: crates/octo-cap-macaroon/src/bundle_v2.rs
   authority_quote: pub struct CapabilityBundleV2 {
   document_quote: '`{ bundle_version: u8, token_v2: CapabilityTokenV2, holder_record_bytes: Vec<u8>, discharge_macaroon_bytes: Vec<u8> }`'
   measurement: read bundle_v2.rs
 - claim: three non-test reading files of the v1 wire exist, including the issue handler root-hash derivation
-  document: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md
+  document: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md
   authority: crates/octo-capability-issuer-node/src/handlers/issue.rs
   authority_quote: let cap_root_hash = compute_cap_root_hash_from_wire(&wire)
   document_quote: 3 reading files — verify_with_resolve, the WALLET_ATTENUATE_CAPABILITY handler, and the issue handler's
   measurement: grepped serialize_wire, deserialize_wire and compute_cap_root_hash_from_wire across crates outside cfg(test)
 - claim: the response-payload change is a clean break with no window, dual-write period or dated retirement
-  document: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md
+  document: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md
   authority: docs/BLUEPRINT.md
   authority_quote: 'compatibility guarantee, and an RFC states **a clean break**: the shape changes, the'
   document_quote: the disposition is a clean break with no
   measurement: read docs/BLUEPRINT.md §Compatibility and the clean-breaks checklist row
 - claim: chain_depth exists only on CapabilityTokenV2, not on the v1 CapabilityToken
-  document: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md
+  document: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md
   authority: crates/octo-cap-macaroon/src/bundle_v2.rs
   authority_quote: Chain depth (0 = root; 1..=8 = descendant). Lives on the
   document_quote: '`chain_depth` is absent because it lives only on `CapabilityTokenV2`'
   measurement: grepped token.rs and bundle_v2.rs for chain_depth
 - claim: every CapabilityBundleV2 and CapabilityBundleV2Envelope::canonical_de call site is inside a test, while the non-test canonical_de caller decodes a HolderRecord in the lookup response
-  document: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md
+  document: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md
   authority: crates/octo-capability-issuer-node/src/handlers/lookup.rs
   authority_quote: pub fn holder_record(&self) -> Result<Option<HolderRecord>, ProtocolError> {
   document_quote: every `CapabilityBundleV2::canonical_de` / `CapabilityBundleV2Envelope::canonical_de` call site is inside a test
   measurement: grepped canonical_de across crates outside cfg(test); the non-test caller is the body of holder_record in lookup.rs
 - claim: RFC-0009 is cited by number without a title or version pin
-  document: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md
+  document: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md
   authority: CLAUDE.md
   authority_quote: use only the number. Never include status, version pins, or metadata.
   document_quote: RFC-0009 (the base RFC being amended)
   measurement: read Dependencies and Related RFCs and confirmed no title or version pin remains
 - claim: the descriptor definition remains available while no non-test code reads CapabilityBundleV2 today
-  document: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md
+  document: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md
   authority: crates/octo-cap-zk/src/lib.rs
   authority_quote: /// Every production construction site writes `None`. The only `Some`
   document_quote: (no non-test code reads it for that today)
@@ -342,19 +342,19 @@ out_of_scope:
   reason: read for the clean-break rule; not changed by this round
 defect_class: a specification restating a symbol, count, field name or step as the tree actually has it without measuring it — stale restatement of an implementation fact
 class_sweep:
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Summary
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Summary
   method: read the Summary against RFC-0009 §Forward compatibility and bundle_v2.rs
   finding: 8 findings fixed; the descriptor sketch and implemented field names now both stated
   class: Substantive
   disposition: not_an_instance
   disposition_note: the section is a member fixed in this round, not a separate instance of the class
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Algorithms
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Algorithms
   method: read the pipeline block against verify.rs and capability_verifier.rs
   finding: 01 fixed; the pipeline and chain-gap disclosure now match source
   class: Substantive
   disposition: not_an_instance
   disposition_note: the section is a member fixed in this round, not a separate instance of the class
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Error Handling
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Error Handling
   method: counted CapError variants in dispatch.rs and read the handler error paths
   finding: 'two findings fixed: the count is eleven and the same-condition row matches the real code paths'
   class: Substantive
@@ -366,50 +366,50 @@ class_sweep:
   class: Drift
   disposition: out_of_scope
   disposition_note: outside the RFC; recorded in the review and left for the descriptor-doc change the RFC Key Files already names
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Motivation
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Motivation
   method: grepped canonical_de and CapabilityBundleV2 across crates and compared with the Motivation table
   finding: 'MEDIUM fixed: the all-call-sites claim is scoped to the V2 types and the non-test HolderRecord caller is named'
   class: Substantive
   disposition: not_an_instance
   disposition_note: the section is a member fixed in this round, not a separate instance of the class
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Dependencies
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Dependencies
   method: read the RFC-0009 entry against the RFC Reference Conventions and the base RFC header
   finding: 'MEDIUM fixed in Dependencies and Related RFCs: the title and version pin are removed'
   class: Substantive
   disposition: not_an_instance
   disposition_note: the section is a member fixed in this round, not a separate instance of the class
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Data Structures
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Data Structures
   method: read the descriptor sentence against non-test CapabilityBundleV2 reads
   finding: 'LOW fixed: the consumer claim now states no non-test code reads it today'
   class: Substantive
   disposition: not_an_instance
   disposition_note: the section is a member fixed in this round, not a separate instance of the class
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Test Vectors
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Test Vectors
   method: read TV5 against token.rs and bundle_v2.rs for chain_depth
   finding: 'round-1 HIGH fixed: TV5 states the added caveat and verify_issuer_sig and that chain_depth is absent'
   class: Substantive
   disposition: not_an_instance
   disposition_note: the section is a member fixed in round 1, not a separate instance of the class
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Lifecycle Requirements
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Lifecycle Requirements
   method: read the accept row against verify.rs
   finding: 'round-1 HIGH fixed: the accept row names registry resolution and issuer signature OK'
   class: Substantive
   disposition: not_an_instance
   disposition_note: the section is a member fixed in round 1, not a separate instance of the class
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Adversary Analysis
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Adversary Analysis
   method: read Q1 Q2 Q4 against verify.rs
   finding: 'round-1 HIGH fixed: the answers name issuer-signature verification and registry resolution and disclose the unverified chain'
   class: Substantive
   disposition: not_an_instance
   disposition_note: the section is a member fixed in round 1, not a separate instance of the class
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Rationale
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Rationale
   method: read Rationale against the Motivation measurement
   finding: 'round-1 MEDIUM fixed: Rationale states three non-test reading files and zero V2 bundle consumers'
   class: Substantive
   disposition: not_an_instance
   disposition_note: the section is a member fixed in round 1, not a separate instance of the class
 sweep:
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Summary
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Summary
   object: the descriptor schema
   asserts: the Summary describes the descriptor sketch and implemented field names and the two response payload kinds
   rule_subject: the descriptor schema description
@@ -417,7 +417,7 @@ sweep:
   method: read Summary against RFC-0009 §Forward compatibility and bundle_v2.rs
   status: changed
   note: ''
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Design Goals
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Design Goals
   object: the response payload kinds
   asserts: G4 says the metadata remains available in the retained descriptor type
   rule_subject: the design goal metric
@@ -425,7 +425,7 @@ sweep:
   method: read the Design Goals table
   status: changed
   note: ''
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Motivation
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Motivation
   object: the v1-wire measurement
   asserts: the measurement table states three non-test v1-wire reading files, the issue and mint handler roles, states zero V2 decoding consumers with the call sites scoped to the V2 canonical_de methods and names the non-test HolderRecord caller
   rule_subject: the v1-wire measurement
@@ -433,7 +433,7 @@ sweep:
   method: grepped the v1 wire functions across crates outside cfg(test)
   status: changed
   note: ''
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Data Structures
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Data Structures
   object: the response payload kinds
   asserts: the response payload kinds are WALLET_MINT_RESPONSE and CAPABILITY_ISSUE_RESPONSE, the descriptor struct bytes are unchanged and no non-test code reads it for catalog or announcement today
   rule_subject: the response payload contract
@@ -441,7 +441,7 @@ sweep:
   method: read Data Structures against payload_kind.rs and bundle_v2.rs
   status: changed
   note: ''
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Algorithms
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Algorithms
   object: the verification pipeline
   asserts: the pipeline is verify_with_resolve actual steps plus ProductionCapabilityVerifier ask resolution and discloses the unverified chain/discharge gap
   rule_subject: the verification pipeline
@@ -449,7 +449,7 @@ sweep:
   method: read verify.rs and capability_verifier.rs
   status: changed
   note: ''
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Lifecycle Requirements
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Lifecycle Requirements
   object: the verification pipeline
   asserts: the Presented to Accepted row says registry resolves holder and issuer signature OK, not chain plus sig
   rule_subject: the lifecycle transition conditions
@@ -457,7 +457,7 @@ sweep:
   method: read the Lifecycle table against verify.rs
   status: changed
   note: ''
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Error Handling
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Error Handling
   object: CapError error surface
   asserts: the error table names the real refusal conditions and CapError has eleven variants
   rule_subject: the CapError error surface
@@ -465,7 +465,7 @@ sweep:
   method: read dispatch.rs enum and the handler error paths
   status: changed
   note: ''
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Performance Targets
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Performance Targets
   object: the descriptor schema
   asserts: the payload-size row drops the unmeasured multiplier and states the shape difference
   rule_subject: the payload-size target
@@ -473,7 +473,7 @@ sweep:
   method: read the Performance Targets table against the wire and bundle shapes
   status: changed
   note: ''
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Implicit Assumptions Audit
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Implicit Assumptions Audit
   object: the mixed-version compatibility rule
   asserts: the audit says the tree is pre-production and a future wire change gets a new payload-kind id
   rule_subject: the mixed-version compatibility assumption
@@ -481,7 +481,7 @@ sweep:
   method: read the audit rows against the house rule
   status: changed
   note: ''
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Adversarial Review
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Adversarial Review
   object: the mixed-version compatibility rule
   asserts: the consumer-shape and V2-only rows no longer claim a deployment-lifetime decodability requirement
   rule_subject: the adversarial threat mitigations
@@ -489,7 +489,7 @@ sweep:
   method: read the threat table against the clean-break rule
   status: changed
   note: ''
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Adversary Analysis
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Adversary Analysis
   object: the verification pipeline
   asserts: Q1 Q2 Q4 name issuer-signature verification and registry resolution and disclose the unverified chain
   rule_subject: the 5-Question Adversary Test answers
@@ -497,7 +497,7 @@ sweep:
   method: read the five answers against verify.rs
   status: changed
   note: ''
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Compatibility
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Compatibility
   object: the mixed-version compatibility rule
   asserts: Compatibility states a clean break with no window and forward-engineering guidance
   rule_subject: the compatibility rule
@@ -505,7 +505,7 @@ sweep:
   method: read Compatibility against docs/BLUEPRINT.md §Compatibility
   status: changed
   note: ''
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Test Vectors
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Test Vectors
   object: Test Vectors
   asserts: TV2 names ProductionCapabilityVerifier::verify and TV5 states the added caveat and verify_issuer_sig and no chain_depth
   rule_subject: the test vector post-states
@@ -513,7 +513,7 @@ sweep:
   method: read the TV table against token.rs and capability_verifier.rs
   status: changed
   note: ''
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Implementation Phases
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Implementation Phases
   object: the issuing handler phase steps
   asserts: Phase 1 names both issuing handlers and the response-payload contract
   rule_subject: the Phase 1 steps
@@ -521,7 +521,7 @@ sweep:
   method: read Phase 1 against mint.rs and issue.rs
   status: changed
   note: ''
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Future Work
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Future Work
   object: the descriptor schema
   asserts: F3 names holder_record_bytes
   rule_subject: the descriptor field reference
@@ -529,7 +529,7 @@ sweep:
   method: read Future Work
   status: changed
   note: ''
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Rationale
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Rationale
   object: the v1-wire measurement
   asserts: Rationale states three non-test reading files and zero V2 bundle consumers
   rule_subject: the measurement restatement
@@ -537,7 +537,7 @@ sweep:
   method: read Rationale against Motivation
   status: changed
   note: ''
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Review Rounds and Findings
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Review Rounds and Findings
   object: the verification pipeline
   asserts: the round-1 table records every substantive finding with class severity and disposition
   rule_subject: the round-1 record
@@ -545,7 +545,7 @@ sweep:
   method: the table records the history rather than stating a rule
   status: changed
   note: the version and findings records state the change rather than a rule
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Version History
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Version History
   object: the response payload kinds
   asserts: v1.1 and v1.2 record adversarial review rounds 1 and 2 FAIL and the fixed findings including the removed payload-size multiplier
   rule_subject: the version record
@@ -553,7 +553,7 @@ sweep:
   method: the version row records the change rather than stating a rule
   status: changed
   note: the version and findings records state the change rather than a rule
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Dependencies
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Dependencies
   object: the RFC cross-reference form
   asserts: RFC-0009 is cited by number with no title or version pin
   rule_subject: the RFC cross-reference form
@@ -561,7 +561,7 @@ sweep:
   method: read Dependencies against CLAUDE.md RFC Reference Conventions
   status: changed
   note: ''
-- site: rfcs/draft/process/0009-a1-v2-bundle-is-not-a-credential.md §Related RFCs
+- site: rfcs/accepted/process/0009-a1-v2-bundle-is-not-a-credential.md §Related RFCs
   object: the RFC cross-reference form
   asserts: RFC-0009 is cited by number with no title or version pin
   rule_subject: the RFC cross-reference form

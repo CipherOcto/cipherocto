@@ -4,7 +4,7 @@ object: 'RFC-0860 v1.4.0 after a fresh independent final-round review and ten su
 acceptance: RFC-0860 v1.4.0 states a mechanism in which proofs are anchored to destination receipts or peer attestations, score and decay arithmetic is defined and computable in u64, aggregation has a type-correct child schema and rounding rule, the trust registry is ordered and deterministic, the anti-Sybil claims match the additive stake multiplier, dependencies and cross-RFC claims match the cited documents, the missing template sections and review record exist, and every drifted external reference is recorded.
 acceptance_test: 'Read each finding against the edited RFC and the tree: crates/octo-network/src/porelay/{score,registry,aggregation,availability,anti_sybil,error}.rs, rfcs/accepted/networking/{0850,0851,0858}-*.md, rfcs/draft/networking/{0854,0856}-*.md, rfcs/accepted/numeric/{0104,0105,0126}-*.md, docs/BLUEPRINT.md. Recomputed all numbers in Python and re-ran fix-protocol check, verify-quotes, self-test, the document lints and prettier. The third verification pass re-read the fixed sections against the fourth lens findings. Each verification pass re-read the edited sections against the lens findings and re-ran the fix-protocol gates and document lints.'
 documents:
-- rfcs/draft/networking/0860-proof-of-relay.md
+- rfcs/accepted/networking/0860-proof-of-relay.md
 cases:
 - id: anchored-proofs
   trigger: a gateway submits a forwarding, availability, bandwidth or uptime proof for verification or reward
@@ -73,7 +73,7 @@ cases:
     resolves_to: source
     resolution: the implementation averages availability with round-half-up integer division
     authority: crates/octo-network/src/porelay/aggregation.rs
-    authority_quote: 'let average_availability: u16 = ((avg_num + avg_den / 2) / avg_den.max(1))'
+    authority_quote: 'let average_availability: u16 = avail_sum'
   - symbol: RFC-0856 attestation input
     kind: predicate
     resolves_to: decision
@@ -123,7 +123,7 @@ cases:
     kind: predicate
     resolves_to: decision
     resolution: the destination receipt preimage covers byte_count and source_peer so leaf amounts and diversity cannot be chosen independently of the receipt
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: The destination receipt preimage binds the envelope's canonical byte length and source identity, so neither `byte_count` nor `source_peer` can be chosen independently of the receipt.
 - id: third-verification-corrections
   trigger: a verifier constructs the uptime witness, sorts L1 children, maps a failed anchor to an error, computes a low-availability penalty or publishes proof_of_relay
@@ -134,37 +134,37 @@ cases:
     kind: construction
     resolves_to: reference
     resolution: the shared witness supplies heartbeat leaf records, bodies and peer keys, and uptime includes the full §3.2 witness
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: 'The verifier is given the witness (with the proof, or fetched from the proof store by commitment): the leaf records plus the underlying signed objects'
   - symbol: aggregate child hash
     kind: construction
     resolves_to: reference
     resolution: L1 and L2/L3 sort keys use commitment(P), defined as BLAKE3 of the domain tag and canonical child bytes
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: commitment(P) = BLAKE3-256("ocrelay:agg:child" || canonical_bytes(P))
   - symbol: error split
     kind: predicate
     resolves_to: decision
     resolution: InvalidSignature is the proof signature failure and InvalidAnchor is an absent or unverifiable external anchor
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: Required external anchor (destination receipt or peer attestation) absent or its signature fails verification
   - symbol: low-availability integer penalty
     kind: construction
     resolves_to: value
     resolution: the deficit reduction uses multiplier = min(availability_score * 2, 1000) and reward = reward * multiplier / 1000 with floor division
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: 'Integer form for the sustained-low-availability row: `multiplier = min(availability_score * 2, 1000)` and `reward = reward * multiplier / 1000` (floor division; the multiplier is clamped to 0–1000)'
   - symbol: binary reward gate
     kind: predicate
     resolves_to: decision
     resolution: reward eligibility is binary at MINIMUM_STAKE with no partial ramp
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: 'Eligibility is binary at `MINIMUM_STAKE`: there is no partial ramp between 0 and `MINIMUM_STAKE`.'
   - symbol: proof_of_relay publication
     kind: construction
     resolves_to: reference
     resolution: proof_of_relay is the per-epoch accepted anchored attestation count published in the GDP advertisement and capped at 1000 by RFC-0856
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: published in the GDP advertisement (§10) and capped at 1000 by RFC-0856 §9.1
 - id: fourth-and-fifth-verification-corrections
   trigger: a verifier validates a BandwidthProof leaf, sorts aggregation inputs, or reads the published proof commitment
@@ -175,13 +175,13 @@ cases:
     kind: predicate
     resolves_to: decision
     resolution: the verifier resolves the leaf destination key, verifies the receipt signature, and requires the receipt to bind the same envelope_hash, byte_count and source_peer as the leaf
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: checks that the receipt binds the same `envelope_hash`, `byte_count` and `source_peer` as the leaf
   - symbol: proof commitment construction
     kind: construction
     resolves_to: reference
     resolution: proof_commitment is a §3 Merkle root over recent §5.3 commitment(P) leaves sorted lexicographically
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: 'Proof commitment: §3 Merkle root over every proof accepted for the'
 - id: sixth-verification-corrections
   trigger: a verifier accepts a BandwidthProof window or verifies an AvailabilityProof, BandwidthProof or UptimeProof signature
@@ -192,13 +192,13 @@ cases:
     kind: predicate
     resolves_to: decision
     resolution: a bandwidth proof window is one disjoint WINDOW_SECONDS grid window and every leaf receipt logical_timestamp lies inside it
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: a proof's window MUST be one grid window, and every leaf's receipt `logical_timestamp` MUST lie in `[window_start, window_end)`
   - symbol: proof signature verification
     kind: construction
     resolves_to: reference
     resolution: availability, bandwidth and uptime proofs each verify their own Ed25519 signature over the domain-tagged preimage
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: Verification also verifies the proof's Ed25519 `signature` (by `gateway_id`) over the `ocrelay:bandwidth:proof` preimage
 - id: seventh-verification-corrections
   trigger: a verifier accepts an AvailabilityProof window, checks a proof signature signer, or computes proof_count and proof_commitment
@@ -209,13 +209,13 @@ cases:
     kind: predicate
     resolves_to: decision
     resolution: availability windows are one disjoint WINDOW_SECONDS grid window and heartbeat timestamps are half-open
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: Availability windows use the fixed grid `[k * WINDOW_SECONDS, (k+1) * WINDOW_SECONDS)` from §3.4, so `window_start` is a multiple of `WINDOW_SECONDS` and `window_end - window_start = WINDOW_SECONDS`
   - symbol: aggregate proof count
     kind: construction
     resolves_to: value
     resolution: proof_count is the number of L1 inputs and the sum of child proof_count at L2/L3
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: proof_count = n (the number of inputs) for an L1 aggregate; for L2/L3
 - id: eighth-verification-corrections
   trigger: a verifier processes forwarding proofs or availability windows out of order, or rewards a short availability window
@@ -226,19 +226,19 @@ cases:
     kind: predicate
     resolves_to: decision
     resolution: a forwarding proof is rejected only when its (epoch, sequence) is already in the accepted set, not when a higher sequence was seen
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: the accepted `(epoch, sequence)` set for the current and immediately preceding epoch
   - symbol: window length constraint
     kind: predicate
     resolves_to: value
     resolution: WINDOW_SECONDS is a multiple of 3600 and at least 3600 so the integer uptime_hours is non-zero and exact
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: is at least 3600 and a multiple of 3600
   - symbol: forwarding timestamp span
     kind: predicate
     resolves_to: decision
     resolution: a forwarding proof logical_timestamp must lie in its epoch span in logical seconds
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: Verify P.logical_timestamp lies in the epoch span [P.epoch * EPOCH_seconds, (P.epoch + 1) * EPOCH_seconds)
 - id: ninth-verification-corrections
   trigger: a verifier runs the forwarding test vector or accepts a proof from a prior epoch
@@ -249,13 +249,13 @@ cases:
     kind: construction
     resolves_to: value
     resolution: the vector states EPOCH_seconds = 3600 and timestamp 25500 inside epoch 7 span [25200, 28800)
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: epoch 7 spans [25200, 28800)
   - symbol: accepted epoch window
     kind: predicate
     resolves_to: decision
     resolution: a forwarding proof epoch is accepted only for the current epoch or the immediately preceding epoch
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: Verify P.epoch is the current epoch or the immediately preceding epoch
 - id: tenth-verification-corrections
   trigger: a verifier accepts overlapping UptimeProof spans, an availability or bandwidth proof from an older epoch, or configures HEARTBEAT_INTERVAL
@@ -266,19 +266,19 @@ cases:
     kind: predicate
     resolves_to: decision
     resolution: accepted uptime spans are disjoint and a repeated availability window is ReplayDetected
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: accepted spans MUST be disjoint per gateway
   - symbol: single reward per window
     kind: predicate
     resolves_to: decision
     resolution: each availability window and compliant-window leaf is rewarded at most once
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: Each availability window and each compliant-window leaf is rewarded at most once
   - symbol: heartbeat interval positivity
     kind: predicate
     resolves_to: value
     resolution: HEARTBEAT_INTERVAL must be a positive logical second count so the class A divisor is never zero
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: default 30 logical seconds, > 0
 sweep_method: read every heading of the target RFC and, for each finding of the final round, searched the document for the symbol, number, field, formula and cross-reference in any wording and grepped the cited sources for the same objects
 closure:
@@ -287,122 +287,122 @@ closure:
   result: 43 changed RFC sections named as members, plus the ephemeral review note, the architecture-doc pin file and five formatting-only sections as non-members
   count: 43
   members:
-  - rfcs/draft/networking/0860-proof-of-relay.md §Frontmatter
-  - rfcs/draft/networking/0860-proof-of-relay.md §Dependencies
-  - rfcs/draft/networking/0860-proof-of-relay.md §Roles and Authorities
-  - rfcs/draft/networking/0860-proof-of-relay.md §2. Determinism Requirements (RFC-0008 Execution Classes)
-  - rfcs/draft/networking/0860-proof-of-relay.md §Lifecycle Requirements
-  - rfcs/draft/networking/0860-proof-of-relay.md §3.1 Forwarding Proof
-  - rfcs/draft/networking/0860-proof-of-relay.md §3.2 Availability Proof
-  - rfcs/draft/networking/0860-proof-of-relay.md §3.3 Bandwidth Proof
-  - rfcs/draft/networking/0860-proof-of-relay.md §3.4 Uptime Proof
-  - rfcs/draft/networking/0860-proof-of-relay.md §4. Relay Score Model
-  - rfcs/draft/networking/0860-proof-of-relay.md §5.1 Aggregation Hierarchy
-  - rfcs/draft/networking/0860-proof-of-relay.md §5.3 Aggregation Algorithm
-  - rfcs/draft/networking/0860-proof-of-relay.md §6. Trust Registry
-  - rfcs/draft/networking/0860-proof-of-relay.md §7. Anti-Sybil Mechanisms
-  - rfcs/draft/networking/0860-proof-of-relay.md §8. Economic Integration
-  - rfcs/draft/networking/0860-proof-of-relay.md §9. Error Types
-  - rfcs/draft/networking/0860-proof-of-relay.md §Error Handling
-  - rfcs/draft/networking/0860-proof-of-relay.md §Implicit Assumptions Audit
-  - rfcs/draft/networking/0860-proof-of-relay.md §Security Considerations
-  - rfcs/draft/networking/0860-proof-of-relay.md §Adversarial Review
-  - rfcs/draft/networking/0860-proof-of-relay.md §Adversary Analysis
-  - rfcs/draft/networking/0860-proof-of-relay.md §Economic Analysis
-  - rfcs/draft/networking/0860-proof-of-relay.md §Compatibility
-  - rfcs/draft/networking/0860-proof-of-relay.md §Test Vectors
-  - rfcs/draft/networking/0860-proof-of-relay.md §Key Files to Modify
-  - rfcs/draft/networking/0860-proof-of-relay.md §Future Work
-  - rfcs/draft/networking/0860-proof-of-relay.md §Review Rounds and Findings
-  - rfcs/draft/networking/0860-proof-of-relay.md §Version History
-  - rfcs/draft/networking/0860-proof-of-relay.md §Related RFCs
-  - rfcs/draft/networking/0860-proof-of-relay.md §10. Integration with DOT
-  - rfcs/draft/networking/0860-proof-of-relay.md §3. Proof Types
-  - rfcs/draft/networking/0860-proof-of-relay.md §5.2 Aggregation Structure
-  - rfcs/draft/networking/0860-proof-of-relay.md §Second verification round (2026-12-19)
-  - rfcs/draft/networking/0860-proof-of-relay.md §Third verification round (2026-12-19)
-  - rfcs/draft/networking/0860-proof-of-relay.md §Final fresh round (2026-12-19)
-  - rfcs/draft/networking/0860-proof-of-relay.md §Verification round (2026-12-19)
-  - rfcs/draft/networking/0860-proof-of-relay.md §Fourth verification round (2026-12-19)
-  - rfcs/draft/networking/0860-proof-of-relay.md §Fifth verification round (2026-12-19)
-  - rfcs/draft/networking/0860-proof-of-relay.md §Sixth verification round (2026-12-19)
-  - rfcs/draft/networking/0860-proof-of-relay.md §Seventh verification round (2026-12-19)
-  - rfcs/draft/networking/0860-proof-of-relay.md §Eighth verification round (2026-12-19)
-  - rfcs/draft/networking/0860-proof-of-relay.md §Ninth verification round (2026-12-19)
-  - rfcs/draft/networking/0860-proof-of-relay.md §Tenth verification round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Frontmatter
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Dependencies
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Roles and Authorities
+  - rfcs/accepted/networking/0860-proof-of-relay.md §2. Determinism Requirements (RFC-0008 Execution Classes)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Lifecycle Requirements
+  - rfcs/accepted/networking/0860-proof-of-relay.md §3.1 Forwarding Proof
+  - rfcs/accepted/networking/0860-proof-of-relay.md §3.2 Availability Proof
+  - rfcs/accepted/networking/0860-proof-of-relay.md §3.3 Bandwidth Proof
+  - rfcs/accepted/networking/0860-proof-of-relay.md §3.4 Uptime Proof
+  - rfcs/accepted/networking/0860-proof-of-relay.md §4. Relay Score Model
+  - rfcs/accepted/networking/0860-proof-of-relay.md §5.1 Aggregation Hierarchy
+  - rfcs/accepted/networking/0860-proof-of-relay.md §5.3 Aggregation Algorithm
+  - rfcs/accepted/networking/0860-proof-of-relay.md §6. Trust Registry
+  - rfcs/accepted/networking/0860-proof-of-relay.md §7. Anti-Sybil Mechanisms
+  - rfcs/accepted/networking/0860-proof-of-relay.md §8. Economic Integration
+  - rfcs/accepted/networking/0860-proof-of-relay.md §9. Error Types
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Error Handling
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Implicit Assumptions Audit
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Security Considerations
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Adversarial Review
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Adversary Analysis
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Economic Analysis
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Compatibility
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Test Vectors
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Key Files to Modify
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Future Work
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Review Rounds and Findings
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Version History
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Related RFCs
+  - rfcs/accepted/networking/0860-proof-of-relay.md §10. Integration with DOT
+  - rfcs/accepted/networking/0860-proof-of-relay.md §3. Proof Types
+  - rfcs/accepted/networking/0860-proof-of-relay.md §5.2 Aggregation Structure
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Second verification round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Third verification round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Final fresh round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Verification round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Fourth verification round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Fifth verification round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Sixth verification round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Seventh verification round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Eighth verification round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Ninth verification round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Tenth verification round (2026-12-19)
   derivation_output:
-  - rfcs/draft/networking/0860-proof-of-relay.md §Frontmatter
-  - rfcs/draft/networking/0860-proof-of-relay.md §Dependencies
-  - rfcs/draft/networking/0860-proof-of-relay.md §Roles and Authorities
-  - rfcs/draft/networking/0860-proof-of-relay.md §2. Determinism Requirements (RFC-0008 Execution Classes)
-  - rfcs/draft/networking/0860-proof-of-relay.md §Lifecycle Requirements
-  - rfcs/draft/networking/0860-proof-of-relay.md §3.1 Forwarding Proof
-  - rfcs/draft/networking/0860-proof-of-relay.md §3.2 Availability Proof
-  - rfcs/draft/networking/0860-proof-of-relay.md §3.3 Bandwidth Proof
-  - rfcs/draft/networking/0860-proof-of-relay.md §3.4 Uptime Proof
-  - rfcs/draft/networking/0860-proof-of-relay.md §4. Relay Score Model
-  - rfcs/draft/networking/0860-proof-of-relay.md §5.1 Aggregation Hierarchy
-  - rfcs/draft/networking/0860-proof-of-relay.md §5.3 Aggregation Algorithm
-  - rfcs/draft/networking/0860-proof-of-relay.md §6. Trust Registry
-  - rfcs/draft/networking/0860-proof-of-relay.md §7. Anti-Sybil Mechanisms
-  - rfcs/draft/networking/0860-proof-of-relay.md §8. Economic Integration
-  - rfcs/draft/networking/0860-proof-of-relay.md §9. Error Types
-  - rfcs/draft/networking/0860-proof-of-relay.md §Error Handling
-  - rfcs/draft/networking/0860-proof-of-relay.md §Implicit Assumptions Audit
-  - rfcs/draft/networking/0860-proof-of-relay.md §Security Considerations
-  - rfcs/draft/networking/0860-proof-of-relay.md §Adversarial Review
-  - rfcs/draft/networking/0860-proof-of-relay.md §Adversary Analysis
-  - rfcs/draft/networking/0860-proof-of-relay.md §Economic Analysis
-  - rfcs/draft/networking/0860-proof-of-relay.md §Compatibility
-  - rfcs/draft/networking/0860-proof-of-relay.md §Test Vectors
-  - rfcs/draft/networking/0860-proof-of-relay.md §Key Files to Modify
-  - rfcs/draft/networking/0860-proof-of-relay.md §Future Work
-  - rfcs/draft/networking/0860-proof-of-relay.md §Review Rounds and Findings
-  - rfcs/draft/networking/0860-proof-of-relay.md §Version History
-  - rfcs/draft/networking/0860-proof-of-relay.md §Related RFCs
-  - rfcs/draft/networking/0860-proof-of-relay.md §10. Integration with DOT
-  - rfcs/draft/networking/0860-proof-of-relay.md §3. Proof Types
-  - rfcs/draft/networking/0860-proof-of-relay.md §5.2 Aggregation Structure
-  - rfcs/draft/networking/0860-proof-of-relay.md §Second verification round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Frontmatter
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Dependencies
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Roles and Authorities
+  - rfcs/accepted/networking/0860-proof-of-relay.md §2. Determinism Requirements (RFC-0008 Execution Classes)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Lifecycle Requirements
+  - rfcs/accepted/networking/0860-proof-of-relay.md §3.1 Forwarding Proof
+  - rfcs/accepted/networking/0860-proof-of-relay.md §3.2 Availability Proof
+  - rfcs/accepted/networking/0860-proof-of-relay.md §3.3 Bandwidth Proof
+  - rfcs/accepted/networking/0860-proof-of-relay.md §3.4 Uptime Proof
+  - rfcs/accepted/networking/0860-proof-of-relay.md §4. Relay Score Model
+  - rfcs/accepted/networking/0860-proof-of-relay.md §5.1 Aggregation Hierarchy
+  - rfcs/accepted/networking/0860-proof-of-relay.md §5.3 Aggregation Algorithm
+  - rfcs/accepted/networking/0860-proof-of-relay.md §6. Trust Registry
+  - rfcs/accepted/networking/0860-proof-of-relay.md §7. Anti-Sybil Mechanisms
+  - rfcs/accepted/networking/0860-proof-of-relay.md §8. Economic Integration
+  - rfcs/accepted/networking/0860-proof-of-relay.md §9. Error Types
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Error Handling
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Implicit Assumptions Audit
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Security Considerations
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Adversarial Review
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Adversary Analysis
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Economic Analysis
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Compatibility
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Test Vectors
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Key Files to Modify
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Future Work
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Review Rounds and Findings
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Version History
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Related RFCs
+  - rfcs/accepted/networking/0860-proof-of-relay.md §10. Integration with DOT
+  - rfcs/accepted/networking/0860-proof-of-relay.md §3. Proof Types
+  - rfcs/accepted/networking/0860-proof-of-relay.md §5.2 Aggregation Structure
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Second verification round (2026-12-19)
   - docs/reviews/2026-12-19-rfc-0860-final-round-review.md
-  - rfcs/draft/networking/0860-proof-of-relay.md §Third verification round (2026-12-19)
-  - rfcs/draft/networking/0860-proof-of-relay.md §Final fresh round (2026-12-19)
-  - rfcs/draft/networking/0860-proof-of-relay.md §Verification round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Third verification round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Final fresh round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Verification round (2026-12-19)
   - docs/architecture/octo-network-architecture.md
-  - rfcs/draft/networking/0860-proof-of-relay.md §Fourth verification round (2026-12-19)
-  - rfcs/draft/networking/0860-proof-of-relay.md §Fifth verification round (2026-12-19)
-  - rfcs/draft/networking/0860-proof-of-relay.md §Sixth verification round (2026-12-19)
-  - rfcs/draft/networking/0860-proof-of-relay.md §Design Goals
-  - rfcs/draft/networking/0860-proof-of-relay.md §Relationship to Existing Proofs
-  - rfcs/draft/networking/0860-proof-of-relay.md §Seventh verification round (2026-12-19)
-  - rfcs/draft/networking/0860-proof-of-relay.md §Performance Targets
-  - rfcs/draft/networking/0860-proof-of-relay.md §Alternatives Considered
-  - rfcs/draft/networking/0860-proof-of-relay.md §Implementation Phases
-  - rfcs/draft/networking/0860-proof-of-relay.md §Eighth verification round (2026-12-19)
-  - rfcs/draft/networking/0860-proof-of-relay.md §Ninth verification round (2026-12-19)
-  - rfcs/draft/networking/0860-proof-of-relay.md §Tenth verification round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Fourth verification round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Fifth verification round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Sixth verification round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Design Goals
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Relationship to Existing Proofs
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Seventh verification round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Performance Targets
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Alternatives Considered
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Implementation Phases
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Eighth verification round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Ninth verification round (2026-12-19)
+  - rfcs/accepted/networking/0860-proof-of-relay.md §Tenth verification round (2026-12-19)
   non_members:
   - location: docs/reviews/2026-12-19-rfc-0860-final-round-review.md
     reason: ephemeral review artifact under gitignored docs/reviews/; not committed and not part of the normative corpus
   - location: docs/architecture/octo-network-architecture.md
     reason: changed only to update the RFC-0860 version pin at four pin sites so lint-version-pins passes; pre-existing pins-read prose disagreement for other RFCs is recorded in out_of_scope
-  - location: rfcs/draft/networking/0860-proof-of-relay.md §Design Goals
+  - location: rfcs/accepted/networking/0860-proof-of-relay.md §Design Goals
     reason: prettier table reflow only in this round; no normative text changed
-  - location: rfcs/draft/networking/0860-proof-of-relay.md §Relationship to Existing Proofs
+  - location: rfcs/accepted/networking/0860-proof-of-relay.md §Relationship to Existing Proofs
     reason: prettier table reflow only in this round; no normative text changed
-  - location: rfcs/draft/networking/0860-proof-of-relay.md §Performance Targets
+  - location: rfcs/accepted/networking/0860-proof-of-relay.md §Performance Targets
     reason: prettier table reflow only in this round; no normative text changed
-  - location: rfcs/draft/networking/0860-proof-of-relay.md §Alternatives Considered
+  - location: rfcs/accepted/networking/0860-proof-of-relay.md §Alternatives Considered
     reason: prettier table reflow only in this round; no normative text changed
-  - location: rfcs/draft/networking/0860-proof-of-relay.md §Implementation Phases
+  - location: rfcs/accepted/networking/0860-proof-of-relay.md §Implementation Phases
     reason: prettier table reflow only in this round; no normative text changed
   layers:
   - layer: gateway proof producers
     binds: the anchoring requirements reach them through §3 and §4
-    shared_mechanism: rfcs/draft/networking/0860-proof-of-relay.md §3.1 Forwarding Proof
+    shared_mechanism: rfcs/accepted/networking/0860-proof-of-relay.md §3.1 Forwarding Proof
   - layer: trust registry and reward implementers
     binds: score, decay and reward rules reach them through §4, §6 and §8
-    shared_mechanism: rfcs/draft/networking/0860-proof-of-relay.md §4. Relay Score Model
+    shared_mechanism: rfcs/accepted/networking/0860-proof-of-relay.md §4. Relay Score Model
 falsification:
 - case: anchored-proofs
   check: read §3.1-§3.4 and verified that no forwarding proof field carried a receipt and that heartbeat leaves were self-chosen
@@ -474,236 +474,236 @@ objects_touched:
 - compatibility and pre-production
 claims:
 - claim: a forwarding proof is anchored to a destination receipt whose verifier resolves the destination public key from its RFC-0850 gateway identity
-  document: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
   authority: rfcs/accepted/networking/0850-deterministic-overlay-transport.md
   authority_quote: '`gateway_id` MUST be derived as `BLAKE3-256(public_key || network_id || creation_epoch)`.'
   document_quote: anchored to the next hop's receipt
   measurement: read the verification algorithm and resolved gateway identity derivation in RFC-0850
 - claim: the relay score worked example computes 1188750
-  document: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
   authority: crates/octo-network/src/porelay/score.rs
   authority_quote: self.composite = raw.saturating_mul(stake_mult as u64).saturating_div(1000);
   document_quote: the composite evaluates to 1188750
   measurement: recomputed 792500 * 1500 / 1000 in Python and read compute_composite in score.rs
 - claim: score decay is applied per epoch with integer floor division
-  document: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
   authority: crates/octo-network/src/porelay/score.rs
   authority_quote: /// Compute score decay for inactive gateways.
   document_quote: integer floor division; it is NOT a single-round power formula
   measurement: read decay_score in score.rs and recomputed 0.95^60 as about 4.6%
 - claim: splitting stake is not penalised by the additive stake multiplier
-  document: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
   authority: crates/octo-network/src/porelay/score.rs
   authority_quote: /// Compute stake multiplier from OCTO-B stake amount.
   document_quote: Splitting is therefore **not** penalised by the stake multiplier itself.
   measurement: read compute_stake_multiplier and compared N identities with one stake amount
 - claim: RFC-0856 does not read the composite score
-  document: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
   authority: rfcs/draft/networking/0856-deterministic-route-selection.md
   authority_quote: let relay = (factors.proof_of_relay.min(1000)).saturating_mul(1000);
   document_quote: RFC-0856 does not read `composite`
   measurement: read RFC-0856 TrustScore and compute_trust_score
 - claim: the trust registry uses ordered maps
-  document: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
   authority: crates/octo-network/src/porelay/registry.rs
   authority_quote: /// Uses BTreeMap for deterministic iteration (Class A).
   document_quote: Ordered map of gateway_id -> current RelayScore
   measurement: read the TrustRegistry struct in registry.rs
 - claim: DQA is required and DFP is excluded from consensus paths
-  document: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
   authority: rfcs/accepted/numeric/0105-deterministic-quant-arithmetic.md
   authority_quote: DQA represents numbers as scaled integers (`value × 10^-scale`), providing float-like ergonomics with integer-speed arithmetic.
   document_quote: 'RFC-0105 (Numeric): DQA — deterministic quant arithmetic for trust score and reward computation'
   measurement: read the Dependencies list and the Class A invariant in the RFC and aligned it with the integer arithmetic in score.rs
 - claim: the implementation paths are under porelay
-  document: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
   authority: crates/octo-network/src/porelay/mod.rs
   authority_quote: //! Proof-of-Relay (PoRelay) — RFC-0860
   document_quote: discriminants and recovery mapping
   measurement: listed crates/octo-network/src/porelay and confirmed por does not exist
 - claim: the privacy row describes RFC-0858 cover traffic as a toggleable rate with no jitter and a source-configurable volume ratio
-  document: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
   authority: rfcs/accepted/networking/0858-onion-relay-routing.md
   authority_quote: The cover traffic is a **rate** with **no timing model** and no jitter (§6.2, §6.3), so
   document_quote: its volume ratio is source-configurable via `COVER_RATIO` (default 0/off), and it does not resist traffic analysis
   measurement: read RFC-0858 §What This Protocol Does Not Do item 3 and §6.2 COVER_RATIO text
 - claim: the wire contract is a clean break with no compatibility window
-  document: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
   authority: docs/BLUEPRINT.md
   authority_quote: RFCs MUST NOT specify a compatibility window, a dual-write period or a deprecation schedule for a fleet that does not exist.
   document_quote: this RFC specifies no compatibility window, no dual-write period and no dated retirement
   measurement: read docs/BLUEPRINT.md §Compatibility and the rewritten RFC Compatibility section
 - claim: the availability and uptime witness carries heartbeat leaf records, heartbeat bodies and peer public keys
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: for uptime, each `AvailabilityProof` body (hash-checked against its commit leaf) together with that proof's complete §3.2 witness (its heartbeat leaf records, heartbeat bodies and peer public keys)
   document_quote: for uptime, each `AvailabilityProof` body (hash-checked against its commit leaf) together with that proof's complete §3.2 witness (its heartbeat leaf records, heartbeat bodies and peer public keys)
   measurement: read the shared witness paragraph in §3. Proof Types and §3.4 Uptime Proof and checked the verifier steps use every supplied object
 - claim: children_root is a flat domain-separated commitment over sorted child proofs, not a Merkle tree
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: This is a flat domain-separated hash over the sorted child commitments
   document_quote: This is a flat domain-separated hash over the sorted child commitments
   measurement: read §5.2 field comment and §5.3 step 2 against the shared §3 Merkle construction
 - claim: InvalidSignature covers proof signature failures and InvalidAnchor covers absent or unverifiable anchors
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: Required external anchor (destination receipt or peer attestation) absent or its signature fails verification
   document_quote: Destination receipt or peer attestation absent or invalid
   measurement: compared §3.1 step 3, §9 variant comments and the §Error Handling rows
 - claim: the low-availability deficit reduction uses an integer multiplier clamped to 0-1000
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: '`multiplier = min(availability_score * 2, 1000)` and `reward = reward * multiplier / 1000`'
   document_quote: '`multiplier = min(availability_score * 2, 1000)` and `reward = reward * multiplier / 1000`'
   measurement: read §8.2 integer form and evaluated the multiplier at availability_score 0, 499 and 500
 - claim: reward eligibility is binary at MINIMUM_STAKE
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: 'Eligibility is binary at `MINIMUM_STAKE`: there is no partial ramp between 0 and `MINIMUM_STAKE`.'
   document_quote: 'Eligibility is binary at `MINIMUM_STAKE`: there is no partial ramp between 0 and `MINIMUM_STAKE`.'
   measurement: read §7.1 reward formula and confirmed no branch takes a partial value
 - claim: proof_of_relay is a defined per-epoch count published in the GDP advertisement
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: published in the GDP advertisement (§10) and capped at 1000 by RFC-0856 §9.1
   document_quote: published in the GDP advertisement (§10) and capped at 1000 by RFC-0856 §9.1
   measurement: read §7.3 definition and the §10 GatewayAdvertisementWithPoR field list
 - claim: the privacy row names source_peer among the fields raw proofs expose
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: Raw proofs expose `relay_gateway`, `source_peer` and `destination` (plus envelope hashes and lengths)
   document_quote: Raw proofs expose `relay_gateway`, `source_peer` and `destination` (plus envelope hashes and lengths)
   measurement: compared the privacy topology row with the ForwardingProof fields
 - claim: the bandwidth verifier resolves the destination key and requires the receipt to bind envelope_hash, byte_count and source_peer
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: checks that the receipt binds the same `envelope_hash`, `byte_count` and `source_peer` as the leaf
   document_quote: checks that the receipt binds the same `envelope_hash`, `byte_count` and `source_peer` as the leaf
   measurement: read §3.3 verification paragraph and compared it with the leaf record and the receipt preimage
 - claim: proof_commitment is defined as a §3 Merkle root over §5.3 commitment(P) leaves
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: 'Proof commitment: §3 Merkle root over every proof accepted for the'
   document_quote: 'Proof commitment: §3 Merkle root over every proof accepted for the'
   measurement: read the §10 GatewayAdvertisementWithPoR field comment and the §3 shared Merkle construction
 - claim: bandwidth windows use a fixed grid and every leaf receipt logical_timestamp lies inside the window
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: a proof's window MUST be one grid window, and every leaf's receipt `logical_timestamp` MUST lie in `[window_start, window_end)`
   document_quote: a proof's window MUST be one grid window, and every leaf's receipt `logical_timestamp` MUST lie in `[window_start, window_end)`
   measurement: read §3.3 verification paragraph against §3.4 window grid and checked disjointness of grid windows
 - claim: bandwidth, availability and uptime proofs each verify their own Ed25519 signature over the domain-tagged preimage
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: Verification also verifies the proof's Ed25519 `signature` (by `gateway_id`) over the `ocrelay:bandwidth:proof` preimage
   document_quote: Verification also verifies the proof's Ed25519 `signature` (by `gateway_id`) over the `ocrelay:bandwidth:proof` preimage
   measurement: read the verification paragraphs of §3.2, §3.3 and §3.4
 - claim: availability windows use the fixed WINDOW_SECONDS grid and half-open timestamp interval
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: Availability windows use the fixed grid `[k * WINDOW_SECONDS, (k+1) * WINDOW_SECONDS)` from §3.4, so `window_start` is a multiple of `WINDOW_SECONDS` and `window_end - window_start = WINDOW_SECONDS`
   document_quote: Availability windows use the fixed grid `[k * WINDOW_SECONDS, (k+1) * WINDOW_SECONDS)` from §3.4, so `window_start` is a multiple of `WINDOW_SECONDS` and `window_end - window_start = WINDOW_SECONDS`
   measurement: read §3.2 verification paragraph and §3.4 grid definition and compared the interval boundaries
 - claim: proof_count is the input count at L1 and the sum of child proof_count at L2/L3
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: proof_count = n (the number of inputs) for an L1 aggregate; for L2/L3
   document_quote: proof_count = n (the number of inputs) for an L1 aggregate; for L2/L3
   measurement: read §5.3 step 3 and the AggregatedRelayProof proof_count field
 - claim: ForwardingProof carries byte_count and source_peer and the destination receipt binds both
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: The destination receipt preimage binds the envelope's canonical byte length and source identity, so neither `byte_count` nor `source_peer` can be chosen independently of the receipt.
   document_quote: The destination receipt preimage binds the envelope's canonical byte length and source identity, so neither `byte_count` nor `source_peer` can be chosen independently of the receipt.
   measurement: read the ForwardingProof fields and the receipt preimage in §3.1
 - claim: L1 sort keys and window-in-epoch membership are defined per proof type
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: with per-type membership and sort keys
   document_quote: with per-type membership and sort keys
   measurement: read §5.3 step 1 against the four proof structs
 - claim: proof_commitment covers every proof accepted for the gateway in the current epoch
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: 'Proof commitment: §3 Merkle root over every proof accepted for the'
   document_quote: 'Proof commitment: §3 Merkle root over every proof accepted for the'
   measurement: read the §10 field comment and confirmed the input set is epoch-scoped
 - claim: replay comparison for forwarding proofs is accepted-set membership and is order-independent
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: the accepted `(epoch, sequence)` set for the current and immediately preceding epoch
   document_quote: the accepted `(epoch, sequence)` set for the current and immediately preceding epoch
   measurement: read §3.1 verification step 6 and the replay-state paragraph and compared with §2 determinism
 - claim: heartbeat replay uses an accepted set so multi-window proofs verify in any order
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: the verifier keeps the accepted `(gateway_id, epoch, sequence)` heartbeat set and rejects a duplicate as `ReplayDetected`
   document_quote: the verifier keeps the accepted `(gateway_id, epoch, sequence)` heartbeat set and rejects a duplicate as `ReplayDetected`
   measurement: read §3.2 replay paragraph and checked that witness leaf ordering is by hash not time
 - claim: WINDOW_SECONDS is at least 3600 and a multiple of 3600 so uptime_hours is exact
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: is at least 3600 and a multiple of 3600
   document_quote: is at least 3600 and a multiple of 3600
   measurement: read the §3.4 grid sentence and §4 constants table against the §8.1 uptime_hours formula
 - claim: commitment(P) covers every field preceding signature and excludes the signature
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: Here canonical_bytes(P) covers every field of P preceding `signature`
   document_quote: Here canonical_bytes(P) covers every field of P preceding `signature`
   measurement: read §5.3 step 2 commitment(P) definition
 - claim: the shared witness verifies outer proof signatures
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: verifies every outer proof signature against the gateway identity named by the proof
   document_quote: verifies every outer proof signature against the gateway identity named by the proof
   measurement: read the shared witness paragraph in §3 Proof Types
 - claim: the forwarding test vector timestamp lies inside epoch 7 under EPOCH_seconds = 3600
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: epoch 7 spans [25200, 28800)
   document_quote: epoch 7 spans [25200, 28800)
   measurement: computed 7 * 3600 = 25200 and 8 * 3600 = 28800 and checked 25500 lies inside
 - claim: a forwarding proof epoch is accepted only for the current or immediately preceding epoch
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: Verify P.epoch is the current epoch or the immediately preceding epoch
   document_quote: Verify P.epoch is the current epoch or the immediately preceding epoch
   measurement: read §3.1 verification step 6 and the replay-state paragraph
 - claim: the forwarding logical_timestamp must lie in its epoch span in logical seconds
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: Verify P.logical_timestamp lies in the epoch span [P.epoch * EPOCH_seconds, (P.epoch + 1) * EPOCH_seconds)
   document_quote: Verify P.logical_timestamp lies in the epoch span [P.epoch * EPOCH_seconds, (P.epoch + 1) * EPOCH_seconds)
   measurement: read §3.1 verification step 7 and the §4 EPOCH_seconds constant
 - claim: accepted uptime spans are disjoint and a window already accepted is refused as ReplayDetected
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: accepted spans MUST be disjoint per gateway
   document_quote: accepted spans MUST be disjoint per gateway
   measurement: read §3.4 acceptance rule and enumerated overlapping spans
 - claim: each availability window and compliant-window leaf is rewarded at most once
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: Each availability window and each compliant-window leaf is rewarded at most once
   document_quote: Each availability window and each compliant-window leaf is rewarded at most once
   measurement: read §8.1 reward rule against the §3.4 disjoint-span rule
 - claim: availability and bandwidth windows must lie wholly inside the current or immediately preceding epoch
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: does not lie wholly inside the current epoch or the immediately preceding epoch is refused as `InvalidEpoch`
   document_quote: does not lie wholly inside the current epoch or the immediately preceding epoch is refused as `InvalidEpoch`
   measurement: read §3.2 and §3.3 acceptance sentences
 - claim: HEARTBEAT_INTERVAL is greater than zero
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: default 30 logical seconds, > 0
   document_quote: default 30 logical seconds, > 0
   measurement: read the §4 constants table against the §3.2 divisor formula
 - claim: the verifier holds an accepted replay set declared in Roles and Lifecycle
-  document: rfcs/draft/networking/0860-proof-of-relay.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  document: rfcs/accepted/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: Accepted replay set per gateway and epoch
   document_quote: Accepted replay set per gateway and epoch
   measurement: read the §Roles and Authorities table and §Lifecycle Requirements
@@ -827,55 +827,55 @@ out_of_scope:
   reason: 'Drift finding: window fields are commented as epoch numbers rather than §3.2/§3.4 logical seconds, heartbeat_root covers un-attested hashes, and contiguous-span witness validation is absent; recorded for an implementation update, not edited in this RFC round'
 defect_class: a specification states numbers, field schemas, constraints and integration claims without deriving them from the source tree or checking them against the cited RFCs
 class_sweep:
-- site: rfcs/draft/networking/0860-proof-of-relay.md §3.1 Forwarding Proof
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §3.1 Forwarding Proof
   method: read §3.1 against the anchoring and canonical-encoding rules
   finding: 'CRITICAL fixed: destination receipt and epoch added; preimages domain-tagged'
   class: Substantive
   disposition: not_an_instance
   disposition_note: the section is a member fixed in this round
-- site: rfcs/draft/networking/0860-proof-of-relay.md §4. Relay Score Model
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §4. Relay Score Model
   method: recomputed the score vector and read score.rs
   finding: 'HIGH fixed: vector arithmetic and component definitions corrected'
   class: Substantive
   disposition: not_an_instance
   disposition_note: the section is a member fixed in this round
-- site: rfcs/draft/networking/0860-proof-of-relay.md §5.3 Aggregation Algorithm
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §5.3 Aggregation Algorithm
   method: compared the algorithm fields with §3 and §5.2
   finding: 'HIGH fixed: child schema, commitment and rounding defined'
   class: Substantive
   disposition: not_an_instance
   disposition_note: the section is a member fixed in this round
-- site: rfcs/draft/networking/0860-proof-of-relay.md §6. Trust Registry
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §6. Trust Registry
   method: read decay and registry struct against score.rs and registry.rs
   finding: 'HIGH fixed: iterative decay and ordered maps with history/last-proof state'
   class: Substantive
   disposition: not_an_instance
   disposition_note: the section is a member fixed in this round
-- site: rfcs/draft/networking/0860-proof-of-relay.md §7. Anti-Sybil Mechanisms
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §7. Anti-Sybil Mechanisms
   method: recomputed stake splitting against compute_stake_multiplier
   finding: 'HIGH fixed: splitting claim corrected and RFC-0856 read contract stated'
   class: Substantive
   disposition: not_an_instance
   disposition_note: the section is a member fixed in this round
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Economic Analysis
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Economic Analysis
   method: recomputed monthly revenue and costs in Python
   finding: 'MEDIUM fixed: bandwidth quantity corrected and net labelled after costs'
   class: Substantive
   disposition: not_an_instance
   disposition_note: the section is a member fixed in this round
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Security Considerations
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Security Considerations
   method: read threat mitigations and privacy rows against anchored proofs and RFC-0858
   finding: 'MEDIUM fixed: mitigations and traffic-analysis wording aligned'
   class: Substantive
   disposition: not_an_instance
   disposition_note: the section is a member fixed in this round
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Key Files to Modify
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Key Files to Modify
   method: listed crates/octo-network/src/porelay
   finding: 'MEDIUM fixed: paths corrected from por to porelay'
   class: Substantive
   disposition: not_an_instance
   disposition_note: the section is a member fixed in this round
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Roles and Authorities
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Roles and Authorities
   method: read required template sections against the BLUEPRINT and template
   finding: 'MEDIUM Meta fixed: missing sections added'
   class: Meta
@@ -893,14 +893,14 @@ class_sweep:
   class: Drift
   disposition: out_of_scope
   disposition_note: outside this RFC; recorded in out_of_scope for a follow-up amendment
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Third verification round (2026-12-19)
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Third verification round (2026-12-19)
   method: read the third verification round section against the fourth lens findings
   finding: 'LOW Meta fixed: third verification round findings and dispositions recorded'
   class: Meta
   disposition: not_an_instance
   disposition_note: the section is a member added in this round
 sweep:
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Frontmatter
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Frontmatter
   object: cross-RFC references
   asserts: frontmatter lists the cited RFCs and version 1.4.0
   rule_subject: cross-RFC references
@@ -908,7 +908,7 @@ sweep:
   method: read §Frontmatter against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Dependencies
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Dependencies
   object: numeric dependencies
   asserts: DQA is Required, DFP is Optional and excluded from consensus paths
   rule_subject: numeric dependencies
@@ -916,7 +916,7 @@ sweep:
   method: read §Dependencies against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Roles and Authorities
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Roles and Authorities
   object: RFC template conformance
   asserts: roles and authority coverage table added for every actor; verifier replay set lifecycle stated
   rule_subject: RFC template conformance
@@ -924,7 +924,7 @@ sweep:
   method: read §Roles and Authorities against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §2. Determinism Requirements (RFC-0008 Execution Classes)
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §2. Determinism Requirements (RFC-0008 Execution Classes)
   object: numeric dependencies
   asserts: the critical invariant requires DQA integer arithmetic and forbids DFP on consensus paths; heartbeat verification uses accepted-set replay
   rule_subject: numeric dependencies
@@ -932,7 +932,7 @@ sweep:
   method: read §2. Determinism Requirements (RFC-0008 Execution Classes) against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Lifecycle Requirements
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Lifecycle Requirements
   object: RFC template conformance
   asserts: stateful actors include the verifier replay set; verification is Class A with accepted replay state
   rule_subject: RFC template conformance
@@ -940,7 +940,7 @@ sweep:
   method: read §Lifecycle Requirements against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §3.1 Forwarding Proof
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §3.1 Forwarding Proof
   object: anchored proof verification
   asserts: forwarding proof carries a destination receipt, epoch field and domain-tagged canonical preimages; replay is accepted-set membership; timestamp span is defined
   rule_subject: anchored proof verification
@@ -948,7 +948,7 @@ sweep:
   method: read §3.1 Forwarding Proof against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §3.2 Availability Proof
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §3.2 Availability Proof
   object: anchored proof verification
   asserts: heartbeats carry epoch and peer receipts; fixed WINDOW_SECONDS grid, half-open interval and current/preceding epoch freshness; order-independent accepted-set replay; proof signature verified by gateway_id
   rule_subject: anchored proof verification
@@ -956,7 +956,7 @@ sweep:
   method: read §3.2 Availability Proof against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §3.3 Bandwidth Proof
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §3.3 Bandwidth Proof
   object: anchored proof verification
   asserts: bandwidth leaves bind envelope_hash, byte_count and source_peer through the destination receipt; fixed window grid, half-open timestamp binding and current/preceding epoch freshness; proof signature verified by gateway_id; diversity recomputed from verified leaves
   rule_subject: anchored proof verification
@@ -964,7 +964,7 @@ sweep:
   method: read §3.3 Bandwidth Proof against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §3.4 Uptime Proof
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §3.4 Uptime Proof
   object: anchored proof verification
   asserts: uptime score has zero/clamp rules, InvalidEpoch guard, epoch span in seconds, disjoint accepted spans, current/preceding epoch freshness, re-verification carve-out, proof signature verified by gateway_id and verified availability witnesses
   rule_subject: anchored proof verification
@@ -972,7 +972,7 @@ sweep:
   method: read §3.4 Uptime Proof against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §4. Relay Score Model
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §4. Relay Score Model
   object: score and decay arithmetic
   asserts: component derivations, fixed weights, constants table (WINDOW_SECONDS multiple of 3600, HEARTBEAT_INTERVAL > 0) and clamp rules are stated
   rule_subject: score and decay arithmetic
@@ -980,7 +980,7 @@ sweep:
   method: read §4. Relay Score Model against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §5.1 Aggregation Hierarchy
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §5.1 Aggregation Hierarchy
   object: aggregation schema
   asserts: aggregation hierarchy is a Mermaid diagram with per-epoch L1 aggregation
   rule_subject: aggregation schema
@@ -988,7 +988,7 @@ sweep:
   method: read §5.1 Aggregation Hierarchy against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §5.3 Aggregation Algorithm
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §5.3 Aggregation Algorithm
   object: aggregation schema
   asserts: per-type inputs, commitment(P) child hash excluding signature, flat domain-separated children_root, proof_count rule, zero-input guards and L1 cardinality wording defined; metrics and rounding specified
   rule_subject: aggregation schema
@@ -996,7 +996,7 @@ sweep:
   method: read §5.3 Aggregation Algorithm against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §6. Trust Registry
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §6. Trust Registry
   object: trust registry determinism
   asserts: ordered maps, history/last-proof state and per-epoch integer decay are defined
   rule_subject: trust registry determinism
@@ -1004,7 +1004,7 @@ sweep:
   method: read §6. Trust Registry against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §7. Anti-Sybil Mechanisms
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §7. Anti-Sybil Mechanisms
   object: anti-Sybil claims
   asserts: stake splitting is stated not mitigated by the multiplier, reward eligibility is binary at MINIMUM_STAKE, proof_of_relay count is defined and RFC-0856 reads a capped count
   rule_subject: anti-Sybil claims
@@ -1012,7 +1012,7 @@ sweep:
   method: read §7. Anti-Sybil Mechanisms against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §8. Economic Integration
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §8. Economic Integration
   object: economics arithmetic
   asserts: reward inputs, single reward per window, integer deficit-reduction formula, proportional allocation remainder rule and linear OCTO-B flow are stated
   rule_subject: economics arithmetic
@@ -1020,7 +1020,7 @@ sweep:
   method: read §8. Economic Integration against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §9. Error Types
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §9. Error Types
   object: anchored proof verification
   asserts: InvalidAnchor is added to the error discriminants
   rule_subject: anchored proof verification
@@ -1028,7 +1028,7 @@ sweep:
   method: read §9. Error Types against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Error Handling
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Error Handling
   object: anchored proof verification
   asserts: condition, error and recovery table separates proof signature from anchor failures and bounds the accepted epoch window
   rule_subject: anchored proof verification
@@ -1036,7 +1036,7 @@ sweep:
   method: read §Error Handling against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Implicit Assumptions Audit
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Implicit Assumptions Audit
   object: RFC template conformance
   asserts: implicit assumptions audit table added
   rule_subject: RFC template conformance
@@ -1044,7 +1044,7 @@ sweep:
   method: read §Implicit Assumptions Audit against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Security Considerations
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Security Considerations
   object: anchored proof verification
   asserts: threat mitigations match anchored proofs and membership replay, privacy row names source_peer and published fields, determinism violations stated
   rule_subject: anchored proof verification
@@ -1052,7 +1052,7 @@ sweep:
   method: read §Security Considerations against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Adversarial Review
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Adversarial Review
   object: anchored proof verification
   asserts: threat table matches the anchored proof and accepted-set replay mechanisms
   rule_subject: anchored proof verification
@@ -1060,7 +1060,7 @@ sweep:
   method: read §Adversarial Review against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Adversary Analysis
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Adversary Analysis
   object: RFC template conformance
   asserts: five-question adversary analysis added
   rule_subject: RFC template conformance
@@ -1068,7 +1068,7 @@ sweep:
   method: read §Adversary Analysis against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Economic Analysis
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Economic Analysis
   object: economics arithmetic
   asserts: gateway economics arithmetic corrected to 200 gross and 185 net after costs
   rule_subject: economics arithmetic
@@ -1076,7 +1076,7 @@ sweep:
   method: read §Economic Analysis against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Compatibility
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Compatibility
   object: compatibility and pre-production
   asserts: clean break with no window or dual-write period and forward guidance
   rule_subject: compatibility and pre-production
@@ -1084,7 +1084,7 @@ sweep:
   method: read §Compatibility against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Test Vectors
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Test Vectors
   object: score and decay arithmetic
   asserts: forwarding vector states EPOCH_seconds = 3600 and timestamp 25500 inside epoch 7 span; membership replay; score vector computes 1188750
   rule_subject: score and decay arithmetic
@@ -1092,7 +1092,7 @@ sweep:
   method: read §Test Vectors against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Key Files to Modify
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Key Files to Modify
   object: Key Files paths
   asserts: paths corrected to src/porelay/ including error.rs
   rule_subject: Key Files paths
@@ -1100,7 +1100,7 @@ sweep:
   method: read §Key Files to Modify against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Future Work
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Future Work
   object: anti-Sybil claims
   asserts: F7 controller-level stake aggregation added
   rule_subject: anti-Sybil claims
@@ -1108,7 +1108,7 @@ sweep:
   method: read §Future Work against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Review Rounds and Findings
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Review Rounds and Findings
   object: RFC template conformance
   asserts: the final round findings and dispositions are recorded
   rule_subject: RFC template conformance
@@ -1116,7 +1116,7 @@ sweep:
   method: read §Review Rounds and Findings against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Version History
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Version History
   object: RFC template conformance
   asserts: 1.4.0 row records all ten verification passes and earlier rows corrected
   rule_subject: RFC template conformance
@@ -1124,7 +1124,7 @@ sweep:
   method: read §Version History against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Related RFCs
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Related RFCs
   object: cross-RFC references
   asserts: all cited RFCs are listed
   rule_subject: cross-RFC references
@@ -1132,7 +1132,7 @@ sweep:
   method: read §Related RFCs against the cited source and recomputed the affected values
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §10. Integration with DOT
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §10. Integration with DOT
   object: cross-RFC references
   asserts: §10 states that PoRelay attestations supply the capped proof_of_relay count to RFC-0856, publishes proof_of_relay and an epoch-scoped proof_commitment, and composite is not read
   rule_subject: cross-RFC references
@@ -1140,7 +1140,7 @@ sweep:
   method: read §10. Integration with DOT against the cited source and the second verification pass findings
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §3. Proof Types
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §3. Proof Types
   object: anchored proof verification
   asserts: shared Merkle construction and full witness definition (heartbeat leaf records, bodies, peer keys, uptime carries §3.2 witness, outer proof signatures) are stated
   rule_subject: anchored proof verification
@@ -1148,7 +1148,7 @@ sweep:
   method: read §3. Proof Types against the second verification pass findings
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §5.2 Aggregation Structure
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §5.2 Aggregation Structure
   object: aggregation schema
   asserts: flat children_root comment points to §5.3 and the per-type L1 membership rule
   rule_subject: aggregation schema
@@ -1156,7 +1156,7 @@ sweep:
   method: read §5.2 Aggregation Structure against the second verification pass findings
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Second verification round (2026-12-19)
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Second verification round (2026-12-19)
   object: RFC template conformance
   asserts: second verification round findings and dispositions recorded
   rule_subject: RFC template conformance
@@ -1164,7 +1164,7 @@ sweep:
   method: read §Second verification round (2026-12-19) against the second verification pass findings
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Third verification round (2026-12-19)
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Third verification round (2026-12-19)
   object: RFC template conformance
   asserts: third verification round findings and dispositions recorded
   rule_subject: RFC template conformance
@@ -1172,7 +1172,7 @@ sweep:
   method: read §Third verification round (2026-12-19) against the fourth lens findings
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Final fresh round (2026-12-19)
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Final fresh round (2026-12-19)
   object: RFC template conformance
   asserts: final fresh round findings and dispositions recorded
   rule_subject: RFC template conformance
@@ -1180,7 +1180,7 @@ sweep:
   method: read the review subsection against the round findings and the version history row
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Verification round (2026-12-19)
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Verification round (2026-12-19)
   object: RFC template conformance
   asserts: verification round findings and dispositions recorded, including the dead partial-ramp account
   rule_subject: RFC template conformance
@@ -1188,7 +1188,7 @@ sweep:
   method: read the review subsection against the round findings and the version history row
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Fourth verification round (2026-12-19)
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Fourth verification round (2026-12-19)
   object: RFC template conformance
   asserts: fourth verification round findings and dispositions recorded
   rule_subject: RFC template conformance
@@ -1196,7 +1196,7 @@ sweep:
   method: read the review subsection against the lens findings and the version history row
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Fifth verification round (2026-12-19)
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Fifth verification round (2026-12-19)
   object: RFC template conformance
   asserts: fifth verification round findings and dispositions recorded
   rule_subject: RFC template conformance
@@ -1204,7 +1204,7 @@ sweep:
   method: read the review subsection against the lens findings and the version history row
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Sixth verification round (2026-12-19)
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Sixth verification round (2026-12-19)
   object: RFC template conformance
   asserts: sixth verification round findings and dispositions recorded
   rule_subject: RFC template conformance
@@ -1212,7 +1212,7 @@ sweep:
   method: read the review subsection against the seventh lens findings and the version history row
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Seventh verification round (2026-12-19)
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Seventh verification round (2026-12-19)
   object: RFC template conformance
   asserts: seventh verification round findings and dispositions recorded
   rule_subject: RFC template conformance
@@ -1220,7 +1220,7 @@ sweep:
   method: read the review subsection against the eighth lens findings and the version history row
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Eighth verification round (2026-12-19)
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Eighth verification round (2026-12-19)
   object: RFC template conformance
   asserts: eighth verification round findings and dispositions recorded
   rule_subject: RFC template conformance
@@ -1228,7 +1228,7 @@ sweep:
   method: read the review subsection against the ninth lens findings and the version history row
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Ninth verification round (2026-12-19)
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Ninth verification round (2026-12-19)
   object: RFC template conformance
   asserts: ninth verification round findings and dispositions recorded
   rule_subject: RFC template conformance
@@ -1236,7 +1236,7 @@ sweep:
   method: read the review subsection against the tenth lens findings and the version history row
   status: changed
   note: ''
-- site: rfcs/draft/networking/0860-proof-of-relay.md §Tenth verification round (2026-12-19)
+- site: rfcs/accepted/networking/0860-proof-of-relay.md §Tenth verification round (2026-12-19)
   object: RFC template conformance
   asserts: tenth verification round findings and dispositions recorded
   rule_subject: RFC template conformance

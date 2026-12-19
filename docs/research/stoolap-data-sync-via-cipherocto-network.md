@@ -928,7 +928,7 @@ Alternatives that should also be considered (deferred to F1):
 - [RFC-0857: Deterministic Overlay Mempool](../../rfcs/draft/networking/0857-deterministic-overlay-mempool.md) (mempool)
 - [RFC-0858: Onion Relay Routing](../../rfcs/accepted/networking/0858-onion-relay-routing.md) (onion)
 - [RFC-0859: Proof-Carrying Envelopes](../../rfcs/draft/networking/0859-proof-carrying-envelopes.md) (proofs)
-- [RFC-0860: Proof-of-Relay](../../rfcs/draft/networking/0860-proof-of-relay.md) (trust; composite scoring `composite = (forwarding * WF + availability * WA + bandwidth * WB + uptime * WU + diversity * WD) * stake_multiplier / 1000` with `WF=300, WA=250, WB=200, WU=150, WD=100`)
+- [RFC-0860: Proof-of-Relay](../../rfcs/accepted/networking/0860-proof-of-relay.md) (trust; composite scoring `composite = (forwarding * WF + availability * WA + bandwidth * WB + uptime * WU + diversity * WD) * stake_multiplier / 1000` with `WF=300, WA=250, WB=200, WU=150, WD=100`)
 - [RFC-0861: CoordinatorAdmin Trait Refinements](../../rfcs/accepted/networking/0861-coordinator-admin-trait-refinements.md) (most recent, 17 findings closed, 1,373 tests passing)
 - [RFC-0200: Production Vector-SQL Storage Engine v2](../../rfcs/draft/storage/0200-production-vector-sql-storage-v2.md) (the body-section Raft sketch in the Raft Log Replication Spec section and brief Appendix A Replication Model that we are superseding)
 - [RFC-0201: Binary BLOB Type Support](../../rfcs/accepted/storage/0201-binary-blob-type-support.md)

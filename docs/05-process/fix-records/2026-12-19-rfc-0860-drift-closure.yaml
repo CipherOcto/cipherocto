@@ -36,7 +36,7 @@ cases:
     kind: predicate
     resolves_to: reference
     resolution: RFC-0860 defines RelayScore in section 4, so RFC-0851 must cite section 4
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: The RelayScore combines all proof types into a single trust metric.
   - symbol: composite worked example
     kind: construction
@@ -59,13 +59,13 @@ cases:
     kind: predicate
     resolves_to: decision
     resolution: a forwarding proof requires a destination receipt and the epoch field, and the domain-tagged preimages cover all fields preceding signature
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: A self-signed forwarding claim with no destination receipt is not a valid proof and earns no reward.
   - symbol: error wire discriminants
     kind: predicate
     resolves_to: bytes
     resolution: PoRelayError is repr(u16) with discriminants 0x0001 through 0x0008 and InvalidAnchor at 0x0008
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: The wire discriminants below are normative; variant payloads are diagnostic fields carried by the error record.
 - id: aggregation-schema
   trigger: an aggregator composes L1 per-type proofs or L2/L3 aggregated proofs
@@ -76,13 +76,13 @@ cases:
     kind: predicate
     resolves_to: decision
     resolution: L1 inputs must be per-type proofs and L2/L3 inputs must be previous-level aggregates, otherwise aggregation refuses the child
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: Aggregation levels MUST NOT mix inputs from different levels
   - symbol: children commitment
     kind: construction
     resolves_to: bytes
     resolution: children_root is BLAKE3-256 of the domain tag ocrelay:agg:children followed by sorted child commitments
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: commitment(P) = BLAKE3-256("ocrelay:agg:child" || canonical_bytes(P))
 - id: registry-and-scoring
   trigger: a node updates the Trust Registry, applies decay, computes a boost or reduces a low-availability reward
@@ -93,13 +93,13 @@ cases:
     kind: construction
     resolves_to: value
     resolution: each inactive epoch multiplies the score by 950 and floor-divides by 1000 with saturating arithmetic
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: 'The decay is applied one epoch at a time with integer floor division; it is NOT a single-round power formula:'
   - symbol: proof_of_relay boost input
     kind: predicate
     resolves_to: value
     resolution: the boost is a function of the capped attestation count, not RelayScore.composite
-    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority: rfcs/accepted/networking/0860-proof-of-relay.md
     authority_quote: Route selection (RFC-0856 §9.1) reads RFC-0860 attestations as `TrustScore.proof_of_relay`, a capped attestation **count**, not `RelayScore.composite`
 - id: witness-binding-and-replay
   trigger: a live verifier accepts a forwarding, availability or bandwidth proof, a caller computes the PoR boost, or GDP code names GatewayHeartbeat
@@ -571,7 +571,7 @@ sweep:
 claims:
 - claim: RFC-0851 now cites RFC-0860 section 4 for RelayScore and normalizes the eviction trust score into 0-1000 basis points
   document: rfcs/accepted/networking/0851-gateway-discovery-protocol.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: The RelayScore combines all proof types into a single trust metric.
   document_quote: GDP's `trust_root` Merkle commitment references RFC-0860 Section 4 `RelayScore`.
   measurement: read RFC-0851 section 11.4 and the RFC-0860 section heading and definition
@@ -595,91 +595,91 @@ claims:
   measurement: read each cited RFC frontmatter and compared Mermaid, Module Summary, pins-read and per-section headings
 - claim: the forwarding proof carries the RFC-0860 section 3.1 anchored fields and domain-tagged preimages
   document: crates/octo-network/src/porelay/forwarding.rs
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: A self-signed forwarding claim with no destination receipt is not a valid proof and earns no reward.
   document_quote: "Anchored to the next hop's receipt: a self-signed forwarding claim with"
   measurement: read the struct and preimage helpers against section 3.1 and ran the signature unit test
 - claim: PoRelayError exposes the eight RFC-0860 section 9 error codes
   document: crates/octo-network/src/porelay/error.rs
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: The wire discriminants below are normative; variant payloads are diagnostic fields carried by the error record.
   document_quote: PoRelay Error Enum — 8 variants with normative wire discriminants
   measurement: read the enum and ran the discriminant unit test
 - claim: the Trust Registry keeps last_proof_epoch and bounded history and decays each inactive epoch exactly once
   document: crates/octo-network/src/porelay/registry.rs
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: 'The decay is applied one epoch at a time with integer floor division; it is NOT a single-round power formula:'
   document_quote: '/// The decay baseline is `max(last_proof_epoch, score.epoch)`: a score'
   measurement: read the registry fields and decay loop and ran the repeated-epoch and integration decay tests
 - claim: an UptimeProof is accepted once per span and its leaf windows are disjoint from previously accepted windows
   document: crates/octo-network/src/porelay/uptime.rs
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: 'An UptimeProof is accepted at most once per `(gateway_id, start_epoch, current_epoch)`, and accepted spans MUST be disjoint per gateway: the verifier records accepted `(gateway_id, window_start, window_end)` availability windows and refuses any leaf window already accepted in an earlier UptimeProof as `ReplayDetected`.'
   document_quote: '/// Live verification: the structural §3.4 witness check plus the'
   measurement: read verify_live and ran the repeated-proof and reused-window assertions
 - claim: heartbeat replay membership keys include the gateway_id
   document: crates/octo-network/src/porelay/heartbeat.rs
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: 'A GatewayHeartbeat is accepted at most once per `(gateway_id, epoch, sequence)`: the verifier keeps the accepted `(gateway_id, epoch, sequence)` heartbeat set and rejects a duplicate as `ReplayDetected`.'
   document_quote: '/// Verification checks membership of `(gateway_id, epoch, sequence)` in'
   measurement: read verify_full and ran the accepted-set test including a second gateway with the same (epoch, sequence)
 - claim: aggregation inputs are individually verified VerifiedChild values in a private-inner struct and verify checks the aggregator signature
   document: crates/octo-network/src/porelay/aggregation.rs
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: '1. Verify each child proof individually. L1 inputs are the gateway''s anchored'
   document_quote: '/// One child proof that has already passed individual verification'
   measurement: read the private-inner VerifiedChild constructors and verify, compiled an external driver confirming a wrapper cannot be built without a constructor, and ran the verified-child, signature and DPS round-trip tests
 - claim: aggregate_children refuses a repeated child commitment as DuplicateChild
   document: crates/octo-network/src/porelay/aggregation.rs
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: 'Input: Set of child proofs {P1, P2, ..., Pn} at level L'
   document_quote: '/// The same child proof commitment appears more than once.'
   measurement: read the L1 and L2 commitment sets and ran the duplicate L1 and L2 tests
 - claim: the unsupported float PoR earnings boost and the duplicate trust-factor function are removed, leaving the single count-keyed boost
   document: crates/octo-network/src/porelay/economics.rs
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: 'Route selection (RFC-0856 §9.1) reads RFC-0860 attestations as `TrustScore.proof_of_relay`, a capped attestation **count**, not `RelayScore.composite`'
   document_quote: '/// boost input, not `RelayScore.composite`; keeping one implementation under'
   measurement: searched the crate for apply_por_earnings_boost and relay_score_to_trust_factor and ran the score and economics boost tests
 - claim: the developer guide cites RFC-0860 section 3.2 for the heartbeat and lists merkle.rs in the porelay tree
   document: docs/07-developers/networking-implementation-guide.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: 'A GatewayHeartbeat is accepted at most once per `(gateway_id, epoch, sequence)`: the verifier keeps the accepted `(gateway_id, epoch, sequence)` heartbeat set and rejects a duplicate as `ReplayDetected`.'
   document_quote: '# Gateway Heartbeat (RFC-0851 §12, references RFC-0860 §3.2)'
   measurement: searched every RFC-0860 mention in docs and compared the porelay tree with the crate directory
 - claim: RFC-0851 normalizes composite into the 0-1000 trust input of the eviction formula
   document: rfcs/accepted/networking/0851-gateway-discovery-protocol.md
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: For the worked example in §Test Vectors the composite evaluates to 1188750.
   document_quote: 'basis points: trust_score = min(composite'
   measurement: read both eviction formula sites and recomputed the composite maximum 950000 * 10000 / 1000 = 9500000
 - claim: the forwarding proof exposes a full verifier that rejects stale epochs, out-of-span timestamps and accepted replay pairs
   document: crates/octo-network/src/porelay/forwarding.rs
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: 6. Verify P.epoch is the current epoch or the immediately preceding epoch and that (P.epoch, P.sequence) is not in the accepted set; reject a duplicate as ReplayDetected
   document_quote: 'let fresh = self.epoch == current_epoch || self.epoch.saturating_add(1) == current_epoch;'
   measurement: read verify_full and ran the branch tests for freshness, timestamp span, replay, commitment and signatures
 - claim: bandwidth witness verification resolves the destination key from the leaf destination and live verification adds freshness and replay
   document: crates/octo-network/src/porelay/bandwidth.rs
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: every destination receipt signature against the leaf's destination identity
   document_quote: 'let Some(destination_key) = destination_keys.get(&record.destination) else {'
   measurement: read verify_with_witness and verify_live and ran the witness, wrong-key and live tests
 - claim: availability live verification adds freshness and replay while the proof commitment excludes the signature
   document: crates/octo-network/src/porelay/availability.rs
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: 'An AvailabilityProof is accepted at most once per `(gateway_id, window_start, window_end)`; a duplicate is `ReplayDetected`.'
   document_quote: 'if !self.window_is_fresh(epoch_seconds, window_seconds, current_epoch) {'
   measurement: read verify_live and the commitment helper and ran the witness and live tests
 - claim: the PoRelay boost has one count-keyed implementation and economics re-exports it
   document: crates/octo-network/src/porelay/economics.rs
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: 'Route selection (RFC-0856 §9.1) reads RFC-0860 attestations as `TrustScore.proof_of_relay`, a capped attestation **count**, not `RelayScore.composite`'
   document_quote: '/// boost input, not `RelayScore.composite`; keeping one implementation under'
   measurement: read the re-export and ran the score and economics boost tests
 - claim: GDP re-exports the single GatewayHeartbeat definition and adds only the expiry rule
   document: crates/octo-network/src/gdp/heartbeat.rs
-  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority: rfcs/accepted/networking/0860-proof-of-relay.md
   authority_quote: 'A GatewayHeartbeat is accepted at most once per `(gateway_id, epoch, sequence)`: the verifier keeps the accepted `(gateway_id, epoch, sequence)` heartbeat set and rejects a duplicate as `ReplayDetected`.'
   document_quote: 'pub use crate::porelay::heartbeat::{GatewayHeartbeat, LoadClass, UptimeClass};'
   measurement: read the re-export and ran the gdp_discovery test

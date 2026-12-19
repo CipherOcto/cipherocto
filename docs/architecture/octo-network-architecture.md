@@ -143,7 +143,7 @@ graph TD
     DOM[DOM<br/>RFC-0857<br/>v1.2.1]
     ORR[ORR<br/>RFC-0858<br/>v1.113.0]
     PCE[PCE<br/>RFC-0859<br/>v1.1.0]
-    PoRelay[PoRelay<br/>RFC-0860<br/>v1.3.0]
+    PoRelay[PoRelay<br/>RFC-0860<br/>v1.4.0]
 
     GDP --> DOT
     DGP --> DOT
@@ -188,7 +188,7 @@ graph TD
 | **DGP**     | 0852 | v1.0.1   | 12    | Deterministic gossip: flood, incremental, directed, anti-entropy                                                                                                                           |
 | **OCrypt**  | 0853 | v1.7.0   | 10    | Encryption: session handshake, onion layers, mission keys                                                                                                                                  |
 | **GDP**     | 0851 | v1.1.2   | 11    | Gateway discovery: advertisements, heartbeat, anti-sybil                                                                                                                                   |
-| **PoRelay** | 0860 | v1.3.0   | 12    | Proof-of-relay: bandwidth, uptime, availability, scoring                                                                                                                                   |
+| **PoRelay** | 0860 | v1.4.0   | 12    | Proof-of-relay: bandwidth, uptime, availability, scoring                                                                                                                                   |
 | **DPS**     | 0854 | v1.1.1   | 11    | Proof substrate: STARK/PLONK backends, recursive aggregation                                                                                                                               |
 | **MON**     | 0855 | v1.3.0   | 34    | Mission networks: lifecycle, membership, topology, governance                                                                                                                              |
 | **DRS**     | 0856 | v1.5.1   | 8     | Route selection: trust scoring, multi-path, domain routing                                                                                                                                 |
@@ -217,7 +217,7 @@ graph TD
 >
 > **The pins read**: RFC-0850 **v1.8.0**, RFC-0851 **v1.1.2**, RFC-0852 **v1.0.1**,
 > RFC-0853 **v1.6.2**, RFC-0854 **v1.1.1**, RFC-0855 **v1.3.0**, RFC-0856 **v1.5.1**,
-> RFC-0857 **v1.2.1**, RFC-0858 **v1.92.0** and RFC-0860 **v1.3.0**. **The three places that record them — the
+> RFC-0857 **v1.2.1**, RFC-0858 **v1.92.0** and RFC-0860 **v1.4.0**. **The three places that record them — the
 > Mermaid module table, the Module Summary table and the per-section headings — now
 > agree**, and `scripts/lint-version-record-consistency.py` is the check that keeps them
 > agreeing.
@@ -632,7 +632,7 @@ pub struct MissionProofPolicy {
 
 ## 13. PoRelay — Proof-of-Relay
 
-**RFC:** 0860 | **Version:** v1.3.0 | **Files:** 12
+**RFC:** 0860 | **Version:** v1.4.0 | **Files:** 12
 
 ### 13.1 Relay Metrics
 

@@ -82,31 +82,24 @@ impl RewardDistribution {
         stake.saturating_mul(basis_points).saturating_div(10000)
     }
 
-    /// Reward reduction for low availability.
-    /// When availability_score < 500, reward is reduced proportionally:
-    ///   reduced = base_reward * availability_score / 500
-    /// When availability_score >= 500, full reward is returned.
+    /// Reward reduction for sustained low availability (RFC-0860 §8.2).
+    ///
+    /// Integer form: `multiplier = min(availability_score * 2, 1000)` and
+    /// `reward = reward * multiplier / 1000` (floor division; multiplier
+    /// clamped to 0–1000). At `availability_score >= 500`, the multiplier is
+    /// 1000 and no reduction applies.
     pub fn reward_reduction(base_reward: u64, availability_score: u16) -> u64 {
-        if availability_score >= 500 {
-            return base_reward;
-        }
-        base_reward
-            .saturating_mul(availability_score as u64)
-            .saturating_div(500)
+        let multiplier = (availability_score as u64).saturating_mul(2).min(1000);
+        base_reward.saturating_mul(multiplier).saturating_div(1000)
     }
 }
 
-/// Apply PoR (Proof-of-Relay) boost to a base trust score.
+/// Re-export the single PoR boost implementation from `score`.
 ///
-/// The boost is proportional to the composite relay score:
-///   boosted = base_score * (10000 + por_boost_bps) / 10000
-/// where por_boost_bps = min(composite_score / 10, 5000) (max 50% boost)
-pub fn apply_por_boost(base_score: u64, composite_relay_score: u64) -> u64 {
-    let boost_bps = composite_relay_score.saturating_div(10).min(5000);
-    base_score
-        .saturating_mul(10000u64.saturating_add(boost_bps))
-        .saturating_div(10000)
-}
+/// RFC-0860 §7.3 makes the capped `proof_of_relay` attestation count the
+/// boost input, not `RelayScore.composite`; keeping one implementation under
+/// both module paths prevents a second composite-keyed copy.
+pub use super::score::apply_por_boost;
 
 // =========================================================================
 // Monthly gateway earnings calculation (mission 0860a1 AC: Monthly
@@ -122,9 +115,10 @@ pub fn apply_por_boost(base_score: u64, composite_relay_score: u64) -> u64 {
 //   - diversity_premium:       distinct_peer_count * DIVERSITY_PREMIUM_OCTO_B_PER_PEER
 //                              (denominated in micro-OCTO-B)
 //
-// `apply_por_earnings_boost` multiplies both components by
-// `1.0 + max(0.0, relay_score)` per RFC-0860 §8 PoR boost clause
-// (relay_score is clamped >= 0; negative scores do not penalise earnings).
+// RFC-0860 §8 defines no composite or relay-score earnings boost: §8.1 pays
+// the linear per-proof formulas and §8.3 states the composite does not enter
+// them. The only attestation-derived boost is the count-keyed `apply_por_boost`
+// re-exported below, which feeds route selection (§7.3), not earnings.
 // =========================================================================
 
 /// Per-GB relay bandwidth revenue (micro-OCTO-B per GB).
@@ -137,8 +131,9 @@ pub const UPTIME_BONUS_MAX_OCTO_N: u64 = 50_000_000;
 pub const DIVERSITY_PREMIUM_OCTO_B_PER_PEER: u64 = 5_000;
 
 /// Sigmoid steepness constant for uptime bonus curve. Higher `k` =
-/// steeper transition around the 50% uptime midpoint; canonical
-/// value from RFC-0860 §8 economic tuning table.
+/// steeper transition around the 50% uptime midpoint; implementation
+/// parameter for the mission 0860a1 earnings helper (RFC-0860 §8 defines
+/// linear per-proof rewards, not this curve).
 pub const SIGMOID_K: f64 = 4.0;
 
 /// Inputs to `compute_monthly_earnings` — single-gateway monthly metrics
@@ -219,27 +214,6 @@ pub fn diversity_premium(distinct_peer_count: u32) -> u64 {
     (distinct_peer_count as u64).saturating_mul(DIVERSITY_PREMIUM_OCTO_B_PER_PEER)
 }
 
-/// Apply PoR (Proof-of-Relay) boost to an `EarningsBreakdown` per
-/// RFC-0860 §8 PoR boost clause. The boost multiplier is
-/// `1.0 + max(0.0, relay_score)`, applied to both the OCTO-B and
-/// OCTO-N components. Negative `relay_score` is clamped to 0 (no
-/// boost, no penalty — earnings are never reduced by relay score).
-pub fn apply_por_earnings_boost(
-    earnings: EarningsBreakdown,
-    relay_score: f64,
-) -> EarningsBreakdown {
-    let boost = 1.0 + relay_score.max(0.0);
-    EarningsBreakdown {
-        octo_b: (earnings.octo_b as f64 * boost) as u64,
-        octo_n: (earnings.octo_n as f64 * boost) as u64,
-    }
-}
-
-/// Convert a RelayScore composite to a trust factor in 0-10000 range.
-pub fn relay_score_to_trust_factor(composite_relay_score: u64) -> u64 {
-    composite_relay_score.min(10000)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -306,29 +280,22 @@ mod tests {
 
     #[test]
     fn test_por_boost() {
-        // composite=5000 -> boost_bps=500 -> 5% boost
-        let boosted = apply_por_boost(10000, 5000);
-        assert_eq!(boosted, 10500);
+        // 250 attestations -> 25% boost
+        let boosted = apply_por_boost(10000, 250);
+        assert_eq!(boosted, 12500);
     }
 
     #[test]
     fn test_por_boost_max_cap() {
-        // composite=100000 -> boost_bps capped at 5000 -> 50% boost
+        // attestation count is capped at 1000 -> 2x boost
         let boosted = apply_por_boost(10000, 100000);
-        assert_eq!(boosted, 15000);
+        assert_eq!(boosted, 20000);
     }
 
     #[test]
     fn test_por_boost_zero() {
         let boosted = apply_por_boost(10000, 0);
         assert_eq!(boosted, 10000);
-    }
-
-    #[test]
-    fn test_relay_score_to_trust_factor() {
-        assert_eq!(relay_score_to_trust_factor(5000), 5000);
-        assert_eq!(relay_score_to_trust_factor(15000), 10000); // capped
-        assert_eq!(relay_score_to_trust_factor(0), 0);
     }
 
     // ---- Mission 0860a1: Monthly gateway earnings tests ----
@@ -361,31 +328,6 @@ mod tests {
             octo_n_expected_lo,
             octo_n_expected_hi
         );
-    }
-
-    /// TV3 (mission 0860a1 AC): PoR boost multiplier behaviour.
-    /// relay_score=0.0 → no boost (1.0x); relay_score=1.0 → 2x;
-    /// relay_score=-0.5 → clamped to 0 boost (1.0x, never penalises).
-    #[test]
-    fn tv3_por_earnings_boost_multipliers() {
-        let base = EarningsBreakdown {
-            octo_b: 10_000_000,
-            octo_n: 40_000_000,
-        };
-        let zero = apply_por_earnings_boost(base, 0.0);
-        assert_eq!(zero.octo_b, base.octo_b, "0.0 boost = 1.0x");
-        assert_eq!(zero.octo_n, base.octo_n);
-
-        let two_x = apply_por_earnings_boost(base, 1.0);
-        assert_eq!(two_x.octo_b, base.octo_b * 2);
-        assert_eq!(two_x.octo_n, base.octo_n * 2);
-
-        let neg = apply_por_earnings_boost(base, -0.5);
-        assert_eq!(
-            neg.octo_b, base.octo_b,
-            "negative relay_score MUST clamp to 0 boost"
-        );
-        assert_eq!(neg.octo_n, base.octo_n);
     }
 
     /// Bytes below 1 GB earn zero bandwidth revenue (integer division

@@ -134,7 +134,7 @@ crates/octo-network/src/
 │   ├── discovery.rs               # GDP Discovery Scopes and Lifecycle (RFC-0851 §2, §8)
 │   ├── discovery_gossip.rs        # GDP Discovery Gossip Propagation (RFC-0851 §13)
 │   ├── error.rs                   # GDP Error Types (RFC-0851 §12)
-│   ├── heartbeat.rs               # Gateway Heartbeat (RFC-0851 §12, references RFC-0860 §2.2)
+│   ├── heartbeat.rs               # Gateway Heartbeat (RFC-0851 §12, references RFC-0860 §3.2)
 │   ├── identity.rs                # GDP Gateway Identity (RFC-0851 §1)
 │   ├── mod.rs                     # Gateway Discovery Protocol (GDP) — RFC-0851
 │   ├── overlay_endpoint.rs        # Overlay endpoint (RFC-0851 §6)
@@ -206,6 +206,7 @@ crates/octo-network/src/
 │   ├── error.rs                   # PoRelay Error Types (RFC-0860 §9)
 │   ├── forwarding.rs              # Forwarding Proof (RFC-0860 §3.1)
 │   ├── heartbeat.rs               # Gateway Heartbeat (RFC-0860 §3.2)
+│   ├── merkle.rs                  # Shared Merkle construction (RFC-0860 §3)
 │   ├── mod.rs                     # Proof-of-Relay (PoRelay) — RFC-0860
 │   ├── registry.rs                # Trust Registry (RFC-0860 §6)
 │   ├── score.rs                   # Relay Score Model (RFC-0860 §4)

@@ -1,0 +1,712 @@
+id: 2026-12-19-rfc-0860-drift-closure
+kind: mechanism
+object: 'The eleven drift findings recorded as out_of_scope by the RFC-0860 final-round review: RFC-0851 references and trust-score scale, RFC-0858 worked-example numeric copies, the mission header RFC status, the architecture pins-read prose, and the porelay implementation drift (error discriminants, proof schemas and domain tags, witness validation, aggregation child schema and sort keys, registry state and decay, score comments and boost input).'
+acceptance: 'Every location recorded as out_of_scope by the previous RFC-0860 fix record is corrected in place: the accepted RFCs and mission state references and numbers that match RFC-0860 v1.4.0, the architecture pins agree with each cited RFC frontmatter, and the porelay implementation builds, verifies and tests the v1.4.0 proof schemas, domain-tagged preimages, witnesses, aggregation schema, registry state and decay, error discriminants and helper semantics without a compatibility shim. Verifier entry points enforce epoch freshness, accepted-set replay membership (including the gateway-keyed heartbeat set and the uptime accepted-span and disjoint-window rules) and leaf-bound destination keys; the PoR boost and GatewayHeartbeat each have a single definition; apply_decay advances a per-epoch baseline so each inactive epoch decays once; aggregation accepts only individually verified children through a private-inner VerifiedChild, rejects duplicate child commitments, and verifies the aggregator signature; and the RFC-0851 eviction formula normalizes composite into its 0-1000 trust input.'
+acceptance_test: 'Read each of the eleven prior out_of_scope entries and the changed files, ran cargo check -p octo-network --all-targets, cargo clippy -p octo-network --all-targets --all-features -- -D warnings, cargo test -p octo-network --lib porelay (113 passed), cargo test -p octo-network --test porelay_proofs (26 passed), cargo test -p octo-network --test gdp_discovery (13 passed), prettier --write and prettier --check on the changed Markdown documents (the YAML record is not Prettier-formatted) and the document lint gates (all exit 0), and ran fix-protocol check, verify-quotes and self-test.'
+documents:
+- rfcs/accepted/networking/0851-gateway-discovery-protocol.md
+- rfcs/accepted/networking/0858-onion-relay-routing.md
+- missions/claimed/0860a1-dps-integration-and-economics.md
+- docs/architecture/octo-network-architecture.md
+- docs/07-developers/networking-implementation-guide.md
+- rfcs/accepted/economics/0105-v35-payment-caveat-asset-generality.md
+- missions/claimed/0860a-porelay-registry-anti-sybil.md
+- crates/octo-network/src/porelay/error.rs
+- crates/octo-network/src/porelay/forwarding.rs
+- crates/octo-network/src/porelay/bandwidth.rs
+- crates/octo-network/src/porelay/heartbeat.rs
+- crates/octo-network/src/porelay/availability.rs
+- crates/octo-network/src/porelay/uptime.rs
+- crates/octo-network/src/porelay/aggregation.rs
+- crates/octo-network/src/porelay/registry.rs
+- crates/octo-network/src/porelay/score.rs
+- crates/octo-network/src/porelay/mod.rs
+- crates/octo-network/src/porelay/economics.rs
+- crates/octo-network/src/porelay/merkle.rs
+- crates/octo-network/tests/porelay_proofs.rs
+- crates/octo-network/src/gdp/heartbeat.rs
+- crates/octo-network/tests/gdp_discovery.rs
+cases:
+- id: document-reference-corrections
+  trigger: a reader follows RFC-0851, RFC-0858, the mission header or the architecture pins read prose to RFC-0860 or a cited RFC
+  rule: cross-references name the RFC-0860 section that defines the object, the worked-example composite is 1188750, the mission names RFC-0854 as Draft, the architecture pins-read prose states the current RFC frontmatter versions, the cache-eviction formula consumes a 0-1000 normalized trust_score, and the developer guide cites RFC-0860 section 3.2 and lists merkle.rs
+  scope: applies to the accepted RFCs, the mission file, the developer guide and the architecture document; no wire rule changed
+  symbols:
+  - symbol: RFC-0860 RelayScore section
+    kind: predicate
+    resolves_to: reference
+    resolution: RFC-0860 defines RelayScore in section 4, so RFC-0851 must cite section 4
+    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority_quote: The RelayScore combines all proof types into a single trust metric.
+  - symbol: composite worked example
+    kind: construction
+    resolves_to: value
+    resolution: 792500 * 1500 / 1000 = 1188750, matching RFC-0860 section 4 and the score implementation
+    authority: crates/octo-network/src/porelay/score.rs
+    authority_quote: composite = (forwarding * 300 + availability * 250 + bandwidth * 200 + uptime * 150 + diversity * 100) * stake_multiplier / 1000
+  - symbol: cache eviction trust score normalization
+    kind: construction
+    resolves_to: value
+    resolution: composite max is 9500000 (raw 950000 at stake_multiplier 10000), so trust_score = min(composite * 1000 / 9500000, 1000) feeds the 0-1000 trust input the eviction weights were written for
+    authority: rfcs/accepted/networking/0851-gateway-discovery-protocol.md
+    authority_quote: 'basis points: trust_score = min(composite'
+- id: proof-schema-and-anchors
+  trigger: a gateway builds, signs or verifies a forwarding, availability, bandwidth, heartbeat or uptime proof
+  rule: proof fields, domain tags, signing digests, receipts and witness verification match RFC-0860 v1.4.0; error discriminants are 0x0001 through 0x0008 including InvalidAnchor
+  scope: applies to proof production and verification and to the error wire codes
+  symbols:
+  - symbol: forwarding anchoring
+    kind: predicate
+    resolves_to: decision
+    resolution: a forwarding proof requires a destination receipt and the epoch field, and the domain-tagged preimages cover all fields preceding signature
+    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority_quote: A self-signed forwarding claim with no destination receipt is not a valid proof and earns no reward.
+  - symbol: error wire discriminants
+    kind: predicate
+    resolves_to: bytes
+    resolution: PoRelayError is repr(u16) with discriminants 0x0001 through 0x0008 and InvalidAnchor at 0x0008
+    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority_quote: The wire discriminants below are normative; variant payloads are diagnostic fields carried by the error record.
+- id: aggregation-schema
+  trigger: an aggregator composes L1 per-type proofs or L2/L3 aggregated proofs
+  rule: L1 inputs are the four per-type proofs for one gateway and epoch, L2/L3 inputs are AggregatedRelayProof at the previous level, children sort by the RFC sort keys, children_root is the flat domain-separated hash over sorted commitment(P), metrics and rounding follow section 5.3
+  scope: applies to the aggregation entry points and the aggregated proof verification
+  symbols:
+  - symbol: aggregation level purity
+    kind: predicate
+    resolves_to: decision
+    resolution: L1 inputs must be per-type proofs and L2/L3 inputs must be previous-level aggregates, otherwise aggregation refuses the child
+    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority_quote: Aggregation levels MUST NOT mix inputs from different levels
+  - symbol: children commitment
+    kind: construction
+    resolves_to: bytes
+    resolution: children_root is BLAKE3-256 of the domain tag ocrelay:agg:children followed by sorted child commitments
+    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority_quote: commitment(P) = BLAKE3-256("ocrelay:agg:child" || canonical_bytes(P))
+- id: registry-and-scoring
+  trigger: a node updates the Trust Registry, applies decay, computes a boost or reduces a low-availability reward
+  rule: the registry keeps last_proof_epoch and bounded history and decays once per inactive epoch since the last accepted proof; the boost consumes the capped proof_of_relay count, not composite; the low-availability reduction uses the section 8.2 integer multiplier
+  scope: applies to registry state, class A score decay and reward helpers
+  symbols:
+  - symbol: per-epoch decay
+    kind: construction
+    resolves_to: value
+    resolution: each inactive epoch multiplies the score by 950 and floor-divides by 1000 with saturating arithmetic
+    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority_quote: 'The decay is applied one epoch at a time with integer floor division; it is NOT a single-round power formula:'
+  - symbol: proof_of_relay boost input
+    kind: predicate
+    resolves_to: value
+    resolution: the boost is a function of the capped attestation count, not RelayScore.composite
+    authority: rfcs/draft/networking/0860-proof-of-relay.md
+    authority_quote: Route selection (RFC-0856 §9.1) reads RFC-0860 attestations as `TrustScore.proof_of_relay`, a capped attestation **count**, not `RelayScore.composite`
+- id: witness-binding-and-replay
+  trigger: a live verifier accepts a forwarding, availability or bandwidth proof, a caller computes the PoR boost, or GDP code names GatewayHeartbeat
+  rule: forwarding verify_full enforces freshness, timestamp span, accepted-set membership, commitment and both signatures; availability and bandwidth verify_live enforce window freshness and once-per-window replay, and the bandwidth witness resolves the destination key from the leaf destination; the boost has one count-keyed implementation and GDP re-exports the single heartbeat type
+  scope: applies to the verifier entry points, score/economics helpers and the GDP heartbeat re-export
+  symbols:
+  - symbol: bandwidth destination key binding
+    kind: predicate
+    resolves_to: decision
+    resolution: the destination key is looked up from the leaf's destination field and an unknown destination is refused
+    authority: crates/octo-network/src/porelay/bandwidth.rs
+    authority_quote: 'let Some(destination_key) = destination_keys.get(&record.destination) else {'
+  - symbol: forwarding full verification
+    kind: predicate
+    resolves_to: decision
+    resolution: verify_full returns false for a stale epoch, an out-of-span timestamp, an accepted replay pair, a bad commitment or a bad receipt or proof signature
+    authority: crates/octo-network/src/porelay/forwarding.rs
+    authority_quote: 'let fresh = self.epoch == current_epoch || self.epoch.saturating_add(1) == current_epoch;'
+  - symbol: single boost implementation
+    kind: predicate
+    resolves_to: decision
+    resolution: porelay economics re-exports the score apply_por_boost so only the count-keyed boost exists
+    authority: crates/octo-network/src/porelay/economics.rs
+    authority_quote: '/// boost input, not `RelayScore.composite`; keeping one implementation under'
+  - symbol: single heartbeat definition
+    kind: predicate
+    resolves_to: decision
+    resolution: GDP re-exports GatewayHeartbeat from porelay instead of defining a duplicate struct
+    authority: crates/octo-network/src/gdp/heartbeat.rs
+    authority_quote: 'pub use crate::porelay::heartbeat::{GatewayHeartbeat, LoadClass, UptimeClass};'
+- id: stateful-verification-and-scale-closure
+  trigger: a node decays scores across epochs, accepts an uptime proof, verifies a heartbeat, builds an aggregate, computes earnings, or computes an eviction score
+  rule: apply_decay applies one step per inactive epoch and is idempotent in the same epoch; an UptimeProof is accepted at most once per span with disjoint leaf windows; heartbeat replay keys include gateway_id; aggregation inputs are verified children in a private-inner wrapper, duplicate child commitments are refused, and verify checks the aggregator signature; no second float earnings boost exists; RFC-0851 normalizes composite into the 0-1000 eviction trust input
+  scope: applies to registry state, verifier state, aggregation inputs and verification, economics helpers and the RFC-0851 eviction formula
+  symbols:
+  - symbol: per-epoch decay baseline
+    kind: predicate
+    resolves_to: decision
+    resolution: apply_decay decays from max(last_proof_epoch, score.epoch) and records current_epoch in score.epoch, so a repeated call in the same epoch is a no-op and each later epoch adds one step
+    authority: crates/octo-network/src/porelay/registry.rs
+    authority_quote: '/// The decay baseline is `max(last_proof_epoch, score.epoch)`: a score'
+  - symbol: uptime accepted-span replay
+    kind: predicate
+    resolves_to: decision
+    resolution: verify_live refuses a repeated (gateway_id, start_epoch, current_epoch) proof and any leaf window already accepted in an earlier uptime proof
+    authority: crates/octo-network/src/porelay/uptime.rs
+    authority_quote: '/// Live verification: the structural §3.4 witness check plus the'
+  - symbol: heartbeat gateway-keyed replay
+    kind: predicate
+    resolves_to: bytes
+    resolution: the accepted-set key is (gateway_id, epoch, sequence)
+    authority: crates/octo-network/src/porelay/heartbeat.rs
+    authority_quote: '/// Verification checks membership of `(gateway_id, epoch, sequence)` in'
+  - symbol: verified aggregation children
+    kind: predicate
+    resolves_to: decision
+    resolution: VerifiedChild is a struct with a private inner kind built only by individual proof verification, duplicate child commitments are refused with DuplicateChild, and AggregatedRelayProof::verify checks blob, root, and aggregator signature
+    authority: crates/octo-network/src/porelay/aggregation.rs
+    authority_quote: '/// One child proof that has already passed individual verification'
+  - symbol: distinct child commitments
+    kind: predicate
+    resolves_to: decision
+    resolution: aggregate_children rejects a repeated child commitment with DuplicateChild at L1 and L2/L3
+    authority: crates/octo-network/src/porelay/aggregation.rs
+    authority_quote: '/// The same child proof commitment appears more than once.'
+  - symbol: single earnings boost
+    kind: predicate
+    resolves_to: decision
+    resolution: the unsupported float earnings boost was removed; the count-keyed apply_por_boost is the single boost
+    authority: crates/octo-network/src/porelay/economics.rs
+    authority_quote: '/// boost input, not `RelayScore.composite`; keeping one implementation under'
+closure:
+  universe: every repository location that inherited one of the eleven drift findings recorded as out_of_scope by the RFC-0860 final-round record or that the RFC-0860 v1.4.0 implementation pass had to change
+  derivation: started from the eleven prior out_of_scope entries, read each named document and implementation file, listed every file the working-tree diff touched once, then added the sites identified by three independent lens passes (the duplicate boost, the leaf-bound destination key, the GDP heartbeat re-export, the forwarding full verifier, the live freshness and replay guards, the uptime accepted-span rule, the registry decay baseline, aggregation verified children with duplicate rejection and signature verification, the removal of the float earnings boost and duplicate trust factor, stale doc references in the developer guide, RFC-0105 and the earlier mission, and the RFC-0851 eviction scale normalization)
+  result: '23 yielded locations: 22 named as members and one non-member citation-line update'
+  count: 22
+  members:
+  - rfcs/accepted/networking/0851-gateway-discovery-protocol.md
+  - rfcs/accepted/networking/0858-onion-relay-routing.md
+  - missions/claimed/0860a1-dps-integration-and-economics.md
+  - docs/architecture/octo-network-architecture.md
+  - docs/07-developers/networking-implementation-guide.md
+  - rfcs/accepted/economics/0105-v35-payment-caveat-asset-generality.md
+  - missions/claimed/0860a-porelay-registry-anti-sybil.md
+  - crates/octo-network/src/porelay/error.rs
+  - crates/octo-network/src/porelay/forwarding.rs
+  - crates/octo-network/src/porelay/bandwidth.rs
+  - crates/octo-network/src/porelay/heartbeat.rs
+  - crates/octo-network/src/porelay/availability.rs
+  - crates/octo-network/src/porelay/uptime.rs
+  - crates/octo-network/src/porelay/aggregation.rs
+  - crates/octo-network/src/porelay/registry.rs
+  - crates/octo-network/src/porelay/score.rs
+  - crates/octo-network/src/porelay/mod.rs
+  - crates/octo-network/src/porelay/economics.rs
+  - crates/octo-network/src/porelay/merkle.rs
+  - crates/octo-network/tests/porelay_proofs.rs
+  - crates/octo-network/src/gdp/heartbeat.rs
+  - crates/octo-network/tests/gdp_discovery.rs
+  derivation_output:
+  - rfcs/accepted/networking/0851-gateway-discovery-protocol.md
+  - rfcs/accepted/networking/0858-onion-relay-routing.md
+  - missions/claimed/0860a1-dps-integration-and-economics.md
+  - docs/architecture/octo-network-architecture.md
+  - docs/07-developers/networking-implementation-guide.md
+  - rfcs/accepted/economics/0105-v35-payment-caveat-asset-generality.md
+  - missions/claimed/0860a-porelay-registry-anti-sybil.md
+  - crates/octo-network/src/porelay/error.rs
+  - crates/octo-network/src/porelay/forwarding.rs
+  - crates/octo-network/src/porelay/bandwidth.rs
+  - crates/octo-network/src/porelay/heartbeat.rs
+  - crates/octo-network/src/porelay/availability.rs
+  - crates/octo-network/src/porelay/uptime.rs
+  - crates/octo-network/src/porelay/aggregation.rs
+  - crates/octo-network/src/porelay/registry.rs
+  - crates/octo-network/src/porelay/score.rs
+  - crates/octo-network/src/porelay/mod.rs
+  - crates/octo-network/src/porelay/economics.rs
+  - crates/octo-network/src/porelay/merkle.rs
+  - crates/octo-network/tests/porelay_proofs.rs
+  - crates/octo-network/src/gdp/heartbeat.rs
+  - crates/octo-network/tests/gdp_discovery.rs
+  - docs/research/2026-08-26-payment-caveat-asset-generality.md
+  non_members:
+  - location: docs/research/2026-08-26-payment-caveat-asset-generality.md
+    reason: two line-number citations to a constant in economics.rs shifted when the boost re-export was added and were re-pointed to the same constant; this is a citation-line update, not a drift location
+  layers:
+  - layer: gateway proof producers and verifiers
+    binds: the proof schema, anchor and witness rules reach them through the porelay proof modules
+    shared_mechanism: crates/octo-network/src/porelay/forwarding.rs
+  - layer: trust registry, aggregation and reward implementers
+    binds: registry, aggregation and scoring rules reach them through the porelay aggregation, registry and score modules
+    shared_mechanism: crates/octo-network/src/porelay/aggregation.rs
+falsification:
+- case: proof-schema-and-anchors
+  check: ran the forwarding signature test, the availability and bandwidth witness tests, the heartbeat accepted-set test and the error code test
+  witness: the forwarding test signs a receipt then a proof over canonical bytes including destination_receipt; the bandwidth witness test turns on the receipt preimage and destination signature; the heartbeat test inserts the accepted pair to trigger refusal
+  outcome: deleting the receipt, tag or accepted-set check makes the corresponding test fail or the signature not verify
+- case: aggregation-schema
+  check: ran the L1 four-proof-type aggregation test, the L2 order-independence test, the domain-tag test and the invalid-child test
+  witness: the L1 test feeds forwarding, availability, bandwidth and uptime proofs for one gateway and epoch; the invalid-child test feeds an aggregate at L1; the tag test compares against an untagged hash
+  outcome: deleting the level check maps an aggregate at L1 to a refusal; removing the domain tag changes children_root and fails the tag test; deleting the duplicate-commitment check lets the duplicate L1 and L2 tests return Ok instead of DuplicateChild
+- case: registry-and-scoring
+  check: ran the registry decay unit and integration tests and the score boost tests
+  witness: the integration test sets current_epoch 20 and last proof epoch 1 and asserts decay_score(before, 19) plus history length 2; test_apply_decay_is_once_per_epoch calls apply_decay twice in epoch 2 and asserts the score is unchanged, then advances to epoch 3 and asserts exactly one more step; test_apply_decay_uses_later_proof_epoch_over_score_epoch sets score.epoch 1, records proof epoch 4 and expects one decay step; the boost test feeds counts 0, 500, 1000 and u64::MAX
+  outcome: using score.epoch unconditionally instead of max(last_proof_epoch, score.epoch) makes the later-proof-epoch test decay four steps instead of one and changes the repeated-call assertion; failing to record current_epoch after decay changes the repeated-call assertion and the boost vector
+- case: witness-binding-and-replay
+  check: ran the forwarding full-verification tests, the availability and bandwidth live tests, the wrong-destination-key bandwidth test, the score and economics boost tests and the gdp_discovery test
+  witness: the forwarding test flips the accepted pair, epoch and timestamp to trigger refusal; the bandwidth live test hides the destination key, replays the same window and passes a stale epoch; the availability live test replays the same window; the boost test asserts counts map to 12500 and 20000; the gdp_discovery test signs the re-exported heartbeat and verifies its signature
+  outcome: removing the accepted-set check, the destination key lookup, the freshness guard or the single re-export makes the corresponding test fail
+- case: document-reference-corrections
+  check: ran lint-version-pins, lint-version-history-order, lint-version-record-consistency and prettier --check on the changed documents, and re-read RFC-0858's worked-example sentence against the recomputation
+  witness: the architecture pins-read prose and tables state the RFC frontmatter versions; RFC-0851 and RFC-0858 version rows and status lines state the new versions; the porelay_proofs composite test recomputes 792500 * 1500 / 1000 = 1188750
+  outcome: reverting a pin fails lint-version-pins and reverting the composite formula fails the porelay_proofs test; the RFC-0858 prose itself is checked by reading and grep because no automated lint reads that sentence
+- case: stateful-verification-and-scale-closure
+  check: ran the registry repeated-decay and later-proof-epoch tests, the uptime live replay and reused-window checks, the heartbeat gateway-keyed replay assertion, the availability and bandwidth window-divisor tests, the aggregation verified-child and aggregator-signature tests, the economics boost tests, and the RFC-0851/developer-guide lint and Prettier checks
+  witness: test_apply_decay_is_once_per_epoch proves same-epoch idempotence and single-step advance and test_apply_decay_uses_later_proof_epoch_over_score_epoch proves the baseline uses the later proof epoch; test_window_is_fresh_requires_window_to_divide_epoch in availability and bandwidth proves a multiple of 3600 that does not divide the epoch is refused; the uptime test calls verify_live twice and preloads a leaf window; the heartbeat test adds a second gateway with the same (epoch, sequence); the aggregation tests tamper a forwarding child signature, pass duplicate child values at L1 and L2, and zero the aggregate signature; the economics tests cover apply_por_boost only
+  outcome: removing the baseline max, the window-divisor check, the accepted-span check, the gateway_id key, the VerifiedChild constructor check, the duplicate-commitment check or the aggregator signature check makes the corresponding assertion fail
+defect_class: specification and implementation drift from RFC-0860 v1.4.0 was recorded as out_of_scope follow-up instead of being corrected in place
+class_sweep:
+- site: rfcs/accepted/networking/0851-gateway-discovery-protocol.md §11.4 and §12
+  method: read the RFC-0860 section headings and compared every RFC-0860 reference in RFC-0851
+  finding: 'fixed: references moved to RFC-0860 sections 8, 4 and 3.2, the eviction trust_score is normalized to 0-1000 (min(composite * 1000 / 9500000, 1000)), and the heartbeat processing rule is accepted-set membership'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: rfcs/accepted/networking/0858-onion-relay-routing.md §Operational values and their defaults
+  method: recomputed the worked-example composite from RFC-0860 section 4 and searched every copy of the figure
+  finding: 'fixed: all copies of 1188 in the file now read 1188750'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: crates/octo-network/src/porelay/error.rs
+  method: compared the error enum against RFC-0860 section 9
+  finding: 'fixed: repr(u16), explicit discriminants through 0x0008 and InvalidAnchor added'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: crates/octo-network/src/porelay/forwarding.rs and bandwidth.rs
+  method: compared every proof field and preimage with RFC-0860 sections 3.1 and 3.3
+  finding: 'fixed: epoch, source_peer, byte_count and destination_receipt added; domain tags, receipts and witness verification implemented'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: crates/octo-network/src/porelay/aggregation.rs
+  method: compared the aggregation inputs, sort keys, root and signing with RFC-0860 section 5.3
+  finding: 'fixed: L1 per-type inputs arrive as a private-inner VerifiedChild struct, duplicate child commitments are refused with DuplicateChild, per-type sort keys, domain-tagged flat root, Ed25519 signature and signature check in verify implemented'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: crates/octo-network/src/porelay/registry.rs
+  method: compared registry fields and decay with RFC-0860 section 6
+  finding: 'fixed: last_proof_epoch and bounded history added; apply_decay decays from max(last_proof_epoch, score.epoch), records current_epoch after decaying, and is idempotent within an epoch'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: crates/octo-network/src/porelay/heartbeat.rs and availability.rs and uptime.rs
+  method: compared heartbeat fields, window units and witness validation with RFC-0860 sections 3.2 and 3.4
+  finding: 'fixed: heartbeat epoch field and gateway-keyed accepted set added; logical-second windows, peer-attested leaves, witness verification and uptime verify_live accepted-span/disjoint-window checks implemented'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: docs/architecture/octo-network-architecture.md pins read prose
+  method: read each cited RFC frontmatter version and compared all four pin sites
+  finding: 'fixed: all ten pins now match RFC frontmatter'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: crates/octo-network/src/porelay/economics.rs and score.rs
+  method: searched for every apply_por_boost definition and its input type
+  finding: 'fixed: economics re-exports the single count-keyed boost from score, the unsupported float earnings boost and duplicate trust factor are removed, and the tautological composite test is deleted'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: crates/octo-network/src/porelay/bandwidth.rs and availability.rs and forwarding.rs
+  method: checked each live acceptance path for freshness, replay membership and key binding against RFC-0860 sections 3.1 to 3.3
+  finding: 'fixed: forwarding has verify_full with freshness, span, membership and both signatures; availability and bandwidth have verify_live with freshness and replay; bandwidth resolves the destination key from the leaf'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: crates/octo-network/src/gdp/heartbeat.rs and crates/octo-network/tests/gdp_discovery.rs
+  method: searched for duplicate GatewayHeartbeat definitions and stale field usages
+  finding: 'fixed: gdp heartbeat re-exports the porelay type and adds only is_expired; gdp_discovery uses canonical_bytes and the epoch field'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: rfcs/accepted/networking/0851-gateway-discovery-protocol.md section 12 and section M-GDP-4
+  method: compared the heartbeat processing rule and the economic integration reference against RFC-0860 sections 3.2 and 8
+  finding: 'fixed: heartbeat replay is membership-based and out-of-order verification is allowed; the economic integration cites RFC-0860 Section 8'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: docs/07-developers/networking-implementation-guide.md
+  method: searched for RFC-0860 section citations and compared the porelay file tree with the crate directory
+  finding: 'fixed: the developer guide heartbeat entry cites RFC-0860 §3.2 and the porelay tree lists merkle.rs'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: crates/octo-network/src/porelay/uptime.rs
+  method: compared the uptime acceptance rule with RFC-0860 section 3.4
+  finding: 'fixed: verify_live enforces once-per-span acceptance and disjoint leaf windows, while verify_with_witness stays stateless for historical re-verification'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: crates/octo-network/src/porelay/aggregation.rs
+  method: compared the aggregation input contract and verification step with RFC-0860 section 5.3, and compiled an external bypass driver
+  finding: 'fixed: aggregation takes only a private-inner VerifiedChild struct built by per-proof verification, rejects duplicate commitments, and verify checks the aggregator Ed25519 signature'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: rfcs/accepted/economics/0105-v35-payment-caveat-asset-generality.md and missions/claimed/0860a-porelay-registry-anti-sybil.md
+  method: searched the workspace for the removed earnings boost and the moved trust-factor helper
+  finding: 'fixed: the RFC-0105 note no longer names the deleted helper and the earlier mission places apply_por_boost and relay_score_to_trust_factor in score.rs, with economics.rs re-exporting apply_por_boost and porelay/mod.rs re-exporting both'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: crates/octo-network/src/porelay/availability.rs and bandwidth.rs window freshness
+  method: compared the freshness guard with the RFC-0860 section 3.4 parameter invariant
+  finding: 'fixed: window_is_fresh requires window_seconds to be a multiple of 3600 and divide epoch_seconds'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+surface_added:
+- surface: 'the receipt-anchored proof schemas with domain-tagged preimages and witness verification in forwarding, availability, bandwidth, heartbeat and uptime proofs'
+  purpose: 'makes each proof verifiable against the destination receipt, peer-attested heartbeat leaves and full availability witness required by RFC-0860 v1.4.0'
+  kind: must
+  party: every gateway proof producer and proof verifier
+  party_holds: the proof record, signed envelope, destination receipt, heartbeat bodies, peer keys and accepted-set state
+  party_holds_object: porelay proof schemas and domain tags
+  bypass_attempted: 'tried verifying a self-signed forwarding proof with no destination receipt or an availability proof whose heartbeat_root covered un-attested hashes; forwarding verify_full returns false on a missing or bad anchor while the availability, bandwidth and uptime witness paths reject the missing anchor or mismatched root with InvalidAnchor or InvalidSignature, so no unanchored proof verifies'
+- surface: 'the L1 per-type aggregation input wrapper, per-type sort keys, duplicate rejection and flat domain-separated children_root'
+  purpose: 'fixes one deterministic children_root and metric derivation for both L1 and L2/L3 aggregation and makes unverified or duplicated children impossible to aggregate'
+  kind: must
+  party: every aggregator
+  party_holds: the child proofs, epoch parameters and signing key
+  party_holds_object: porelay aggregation child types
+  bypass_attempted: 'tried feeding an AggregatedRelayProof to an L1 aggregate, constructing a VerifiedChild with a fake value, an unverified child, a duplicate child, or a tampered aggregate; the inner kind is private so only the verification constructors build a wrapper (a bad proof returns ChildVerificationFailed), a duplicate commitment returns DuplicateChild, the level check returns InvalidChild, verify rejects a bad aggregator signature with InvalidSignature, and the sort key and tag change children_root'
+- surface: 'the Trust Registry last_proof_epoch and bounded history fields and parameterless per-epoch apply_decay'
+  purpose: 'ties decay to the last accepted proof epoch and gives the registry the ordered history state RFC-0860 section 6 declares'
+  kind: state
+  bypass_attempted: 'tried calling apply_decay twice in one epoch or across successive epochs; the baseline is max(last_proof_epoch, score.epoch) and decaying records current_epoch in score.epoch, so a same-epoch repeat is a no-op and each later epoch applies one step'
+- surface: 'the section 9 error discriminants and InvalidAnchor variant'
+  purpose: 'gives the eight RFC-0860 errors wire codes and an explicit unanchored-proof refusal'
+  kind: error_variant
+  bypass_attempted: 'tried matching the old seven-variant enum without InvalidAnchor; the enum now carries 0x0001 through 0x0008 and the witness paths return InvalidAnchor'
+- surface: 'the live verification entries forwarding verify_full, availability/bandwidth verify_live and uptime verify_live with destination-key resolution from the leaf, gateway-keyed replay state and the window-divisor check'
+  purpose: 'enforces RFC-0860 freshness, replay membership (gateway-keyed heartbeats, per-window availability/bandwidth and per-span uptime with disjoint windows) and destination-key binding on accepted proofs while keeping the stateless historical witness check intact'
+  kind: must
+  party: every gateway proof verifier
+  party_holds: the proof, its witness, the peer or destination key map, epoch bounds and accepted-set state
+  party_holds_object: porelay proof schemas and domain tags
+  bypass_attempted: 'tried accepting a forwarded proof without its pair in the accepted set, a heartbeat under another gateway with the same (epoch, sequence), a repeated uptime span or reused leaf window, a window grid whose window does not divide the epoch, or a bandwidth leaf with a destination key supplied for another leaf; the verifier rejects each with false, ReplayDetected, a failed freshness check or a failed key lookup'
+sweep_method: 'started from the eleven out_of_scope entries in docs/05-process/fix-records/2026-12-19-rfc-0860-final-round-review.yaml, read each named document and implementation file, searched every copy of the changed numbers and RFC section citations, checked git status for every modified file, then re-read three independent lens passes and swept the duplicate boost, duplicate trust factor, leaf key binding, live verification entries, uptime accepted spans, registry decay idempotence, aggregation child verification with private construction and duplicate rejection, duplicate heartbeat definition, stale developer-guide, RFC-0105 and mission references, window-divisor checks and the RFC-0851 eviction scale'
+objects_touched:
+- porelay proof schemas and domain tags
+- porelay aggregation child types
+- trust registry state and decay
+- score and economics helpers
+- document version corrections
+sweep:
+- site: rfcs/accepted/networking/0851-gateway-discovery-protocol.md §11.4, §11, §12, cache-eviction rows and Version History
+  object: document version corrections
+  asserts: RFC-0860 references point to sections 4, 8 and 3.2, heartbeat replay is membership-based, eviction trust_score is min(composite * 1000 / 9500000, 1000) and version 1.1.3 records the reference, processing-rule and scale corrections
+  rule_subject: cross-RFC references and numeric scale
+  qualifiers_present: 'yes'
+  method: read every RFC-0860 citation and trust_score formula in RFC-0851 and compared with RFC-0860 section headings and section 4
+  status: changed
+  note: ''
+- site: rfcs/accepted/networking/0858-onion-relay-routing.md §Operational values, review rounds and Version History
+  object: document version corrections
+  asserts: every copy of the worked-example composite reads 1188750 and version 1.114.0 records the numeric correction
+  rule_subject: worked-example composite
+  qualifiers_present: 'yes'
+  method: searched the whole file for the old and corrected figures and recomputed 792500 * 1500 / 1000
+  status: changed
+  note: ''
+- site: missions/claimed/0860a1-dps-integration-and-economics.md header
+  object: document version corrections
+  asserts: RFC-0854 is named Draft, matching its frontmatter status
+  rule_subject: RFC status reference
+  qualifiers_present: 'yes'
+  method: read the mission RFC header against RFC-0854 frontmatter
+  status: changed
+  note: ''
+- site: docs/architecture/octo-network-architecture.md pins (Mermaid, Module Summary, pins read, section headings)
+  object: document version corrections
+  asserts: all ten RFC pins equal the cited RFC frontmatter versions
+  rule_subject: architecture version pins
+  qualifiers_present: 'yes'
+  method: read each cited RFC frontmatter and compared all four pin sites
+  status: changed
+  note: ''
+- site: crates/octo-network/src/porelay/error.rs
+  object: porelay proof schemas and domain tags
+  asserts: PoRelayError is repr(u16) with codes 0x0001 through 0x0008 and includes InvalidAnchor
+  rule_subject: RFC-0860 section 9 error discriminants
+  qualifiers_present: 'yes'
+  method: read the enum and ran the discriminant unit test
+  status: changed
+  note: ''
+- site: crates/octo-network/src/porelay/forwarding.rs
+  object: porelay proof schemas and domain tags
+  asserts: ForwardingProof has the 11 RFC fields including source_peer, byte_count, epoch and destination_receipt, domain-tagged commitment, receipt and proof preimages, receipt verification and a verify_full entry that checks freshness, span, accepted-set membership and both signatures
+  rule_subject: RFC-0860 section 3.1 forwarding proof
+  qualifiers_present: 'yes'
+  method: read the struct against the RFC field order and ran the signature test
+  status: changed
+  note: ''
+- site: crates/octo-network/src/porelay/bandwidth.rs
+  object: porelay proof schemas and domain tags
+  asserts: BandwidthProof uses domain-tagged proof, leaf and receipt hashes, verifies anchored leaves with witness resolving the destination key from the leaf, and adds verify_live freshness (with the window-divisor check) and replay
+  rule_subject: RFC-0860 section 3.3 bandwidth proof
+  qualifiers_present: 'yes'
+  method: read the leaf and receipt preimages against the RFC and ran the witness test
+  status: changed
+  note: ''
+- site: crates/octo-network/src/porelay/heartbeat.rs
+  object: porelay proof schemas and domain tags
+  asserts: GatewayHeartbeat has 8 fields including epoch, domain-tagged signing and heartbeat hash (signature excluded), peer receipt message and gateway-keyed accepted-set replay check, and GDP re-exports this single definition
+  rule_subject: RFC-0860 section 3.2 heartbeat
+  qualifiers_present: 'yes'
+  method: read the struct and ran the signature and accepted-set tests
+  status: changed
+  note: ''
+- site: crates/octo-network/src/porelay/availability.rs
+  object: porelay proof schemas and domain tags
+  asserts: AvailabilityProof treats windows as logical seconds, uses domain tags and a signature-excluded commitment, grid checks, the divisor invariant in window_is_fresh, peer-attested witness verification and verify_live freshness and replay
+  rule_subject: RFC-0860 section 3.2 availability proof
+  qualifiers_present: 'yes'
+  method: read the field comments, signing path and witness verification and ran the witness test
+  status: changed
+  note: ''
+- site: crates/octo-network/src/porelay/uptime.rs
+  object: porelay proof schemas and domain tags
+  asserts: UptimeProof uses the uptime domain tag, recomputes expected windows, verifies contiguous coverage and availability witnesses without mutating the live set, and verify_live enforces accepted-span and disjoint-window rules
+  rule_subject: RFC-0860 section 3.4 uptime proof
+  qualifiers_present: 'yes'
+  method: read the expected-window helpers and witness verification and ran the unit tests
+  status: changed
+  note: ''
+- site: crates/octo-network/src/porelay/mod.rs
+  object: porelay proof schemas and domain tags
+  asserts: GatewayAdvertisementWithPoR carries the RFC section 10 proof_of_relay count alongside relay_score, proof_commitment and staked_octo_b
+  rule_subject: RFC-0860 section 10 advertisement
+  qualifiers_present: 'yes'
+  method: read the struct and ran the advertisement unit test
+  status: changed
+  note: ''
+- site: crates/octo-network/src/porelay/merkle.rs
+  object: porelay proof schemas and domain tags
+  asserts: the shared Merkle construction sorts leaves, domain-tags internal nodes and returns the zero root for an empty tree
+  rule_subject: RFC-0860 section 3 Merkle construction
+  qualifiers_present: 'yes'
+  method: read the construction and ran the merkle unit tests
+  status: changed
+  note: ''
+- site: crates/octo-network/src/porelay/aggregation.rs
+  object: porelay aggregation child types
+  asserts: L1 takes private-inner VerifiedChild wrappers for the four per-type proofs, L2/L3 take verified previous-level aggregates, duplicate commitments are refused as DuplicateChild, sort keys and flat domain-tagged children_root follow section 5.3, Ed25519 signs the proof preimage and verify checks the aggregator signature
+  rule_subject: RFC-0860 section 5.3 aggregation
+  qualifiers_present: 'yes'
+  method: read the input enum, sort keys and root computation and ran the aggregation tests
+  status: changed
+  note: ''
+- site: crates/octo-network/src/porelay/registry.rs
+  object: trust registry state and decay
+  asserts: TrustRegistry has last_proof_epoch and bounded history, and apply_decay decays from max(last_proof_epoch, score.epoch), records current_epoch, and applies one 95 percent step per inactive epoch exactly once
+  rule_subject: RFC-0860 section 6 trust registry
+  qualifiers_present: 'yes'
+  method: read the registry fields and decay loop and ran the registry tests
+  status: changed
+  note: ''
+- site: crates/octo-network/src/porelay/score.rs
+  object: score and economics helpers
+  asserts: stake multiplier comments match the 10000 maximum, decay documents per-epoch floor division and apply_por_boost consumes the capped proof_of_relay count
+  rule_subject: RFC-0860 sections 4 and 7.3
+  qualifiers_present: 'yes'
+  method: read the comments and boost function and ran the score tests
+  status: changed
+  note: ''
+- site: crates/octo-network/src/porelay/economics.rs
+  object: score and economics helpers
+  asserts: reward_reduction uses multiplier = min(availability_score * 2, 1000), reward = reward * multiplier / 1000, apply_por_boost is re-exported from score as the single count-keyed boost, relay_score_to_trust_factor is defined only in score.rs and re-exported by porelay/mod.rs, and the unsupported float earnings boost and duplicate trust factor are removed
+  rule_subject: RFC-0860 section 8.2 penalty
+  qualifiers_present: 'yes'
+  method: read the function against the RFC integer form and ran the reward tests
+  status: changed
+  note: ''
+- site: crates/octo-network/tests/porelay_proofs.rs
+  object: porelay proof schemas and domain tags
+  asserts: integration tests use canonical_bytes and parameterless apply_decay and assert the decayed value and history
+  rule_subject: RFC-0860 proof and registry contracts
+  qualifiers_present: 'yes'
+  method: read the changed tests and ran the integration test binary
+  status: changed
+  note: ''
+- site: crates/octo-network/src/gdp/heartbeat.rs
+  object: porelay proof schemas and domain tags
+  asserts: gdp heartbeat re-exports GatewayHeartbeat, LoadClass and UptimeClass from porelay and adds only the is_expired rule
+  rule_subject: RFC-0860 section 3.2 heartbeat
+  qualifiers_present: 'yes'
+  method: read the re-export and the unit tests and ran the gdp_discovery test
+  status: changed
+  note: ''
+- site: crates/octo-network/tests/gdp_discovery.rs
+  object: porelay proof schemas and domain tags
+  asserts: discovery tests build the 8-field heartbeat with epoch, sign over canonical_bytes and verify the re-exported heartbeat signature
+  rule_subject: RFC-0860 section 3.2 heartbeat
+  qualifiers_present: 'yes'
+  method: read the changed literals and ran the gdp_discovery test
+  status: changed
+  note: ''
+- site: docs/07-developers/networking-implementation-guide.md
+  object: document version corrections
+  asserts: the developer guide heartbeat entry cites RFC-0860 §3.2 and the porelay tree lists merkle.rs
+  rule_subject: developer guide RFC-0860 references and file tree
+  qualifiers_present: 'yes'
+  method: searched every RFC-0860 §2.2 mention and compared the tree with crates/octo-network/src/porelay
+  status: changed
+  note: ''
+- site: rfcs/accepted/economics/0105-v35-payment-caveat-asset-generality.md and missions/claimed/0860a-porelay-registry-anti-sybil.md
+  object: document version corrections
+  asserts: RFC-0105's note no longer names the deleted earnings helper and the earlier mission places the boost and trust-factor helpers in score.rs with economics.rs re-exporting them
+  rule_subject: stale helper references after the economics cleanup
+  qualifiers_present: 'yes'
+  method: searched the workspace for apply_por_earnings_boost and relay_score_to_trust_factor
+  status: changed
+  note: ''
+claims:
+- claim: RFC-0851 now cites RFC-0860 section 4 for RelayScore and normalizes the eviction trust score into 0-1000 basis points
+  document: rfcs/accepted/networking/0851-gateway-discovery-protocol.md
+  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority_quote: The RelayScore combines all proof types into a single trust metric.
+  document_quote: GDP's `trust_root` Merkle commitment references RFC-0860 Section 4 `RelayScore`.
+  measurement: read RFC-0851 section 11.4 and the RFC-0860 section heading and definition
+- claim: RFC-0858 states the worked-example composite as 1188750
+  document: rfcs/accepted/networking/0858-onion-relay-routing.md
+  authority: crates/octo-network/src/porelay/score.rs
+  authority_quote: composite = (forwarding * 300 + availability * 250 + bandwidth * 200 + uptime * 150 + diversity * 100) * stake_multiplier / 1000
+  document_quote: example composites to **1188750**, and an average relay composites to ~475000.
+  measurement: recomputed 792500 * 1500 / 1000 and searched every old copy in RFC-0858
+- claim: the mission header names RFC-0854 as Draft
+  document: missions/claimed/0860a1-dps-integration-and-economics.md
+  authority: rfcs/draft/networking/0854-deterministic-proof-substrate.md
+  authority_quote: "status: Draft\nversion: 1.1.1"
+  document_quote: 'RFC-0854 (Networking): Deterministic Proof Substrate (DPS) — Draft'
+  measurement: read the mission RFC header and RFC-0854 frontmatter
+- claim: the architecture pins-read prose states the current frontmatter versions of all ten cited RFCs
+  document: docs/architecture/octo-network-architecture.md
+  authority: rfcs/accepted/networking/0851-gateway-discovery-protocol.md
+  authority_quote: Accepted (2026-06-17) — Ratified v1.1.3 (2026-12-19)
+  document_quote: RFC-0850 **v2.2.0**, RFC-0851 **v1.1.3**, RFC-0852 **v1.0.1**,
+  measurement: read each cited RFC frontmatter and compared Mermaid, Module Summary, pins-read and per-section headings
+- claim: the forwarding proof carries the RFC-0860 section 3.1 anchored fields and domain-tagged preimages
+  document: crates/octo-network/src/porelay/forwarding.rs
+  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority_quote: A self-signed forwarding claim with no destination receipt is not a valid proof and earns no reward.
+  document_quote: "Anchored to the next hop's receipt: a self-signed forwarding claim with"
+  measurement: read the struct and preimage helpers against section 3.1 and ran the signature unit test
+- claim: PoRelayError exposes the eight RFC-0860 section 9 error codes
+  document: crates/octo-network/src/porelay/error.rs
+  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority_quote: The wire discriminants below are normative; variant payloads are diagnostic fields carried by the error record.
+  document_quote: PoRelay Error Enum — 8 variants with normative wire discriminants
+  measurement: read the enum and ran the discriminant unit test
+- claim: the Trust Registry keeps last_proof_epoch and bounded history and decays each inactive epoch exactly once
+  document: crates/octo-network/src/porelay/registry.rs
+  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority_quote: 'The decay is applied one epoch at a time with integer floor division; it is NOT a single-round power formula:'
+  document_quote: '/// The decay baseline is `max(last_proof_epoch, score.epoch)`: a score'
+  measurement: read the registry fields and decay loop and ran the repeated-epoch and integration decay tests
+- claim: an UptimeProof is accepted once per span and its leaf windows are disjoint from previously accepted windows
+  document: crates/octo-network/src/porelay/uptime.rs
+  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority_quote: 'An UptimeProof is accepted at most once per `(gateway_id, start_epoch, current_epoch)`, and accepted spans MUST be disjoint per gateway: the verifier records accepted `(gateway_id, window_start, window_end)` availability windows and refuses any leaf window already accepted in an earlier UptimeProof as `ReplayDetected`.'
+  document_quote: '/// Live verification: the structural §3.4 witness check plus the'
+  measurement: read verify_live and ran the repeated-proof and reused-window assertions
+- claim: heartbeat replay membership keys include the gateway_id
+  document: crates/octo-network/src/porelay/heartbeat.rs
+  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority_quote: 'A GatewayHeartbeat is accepted at most once per `(gateway_id, epoch, sequence)`: the verifier keeps the accepted `(gateway_id, epoch, sequence)` heartbeat set and rejects a duplicate as `ReplayDetected`.'
+  document_quote: '/// Verification checks membership of `(gateway_id, epoch, sequence)` in'
+  measurement: read verify_full and ran the accepted-set test including a second gateway with the same (epoch, sequence)
+- claim: aggregation inputs are individually verified VerifiedChild values in a private-inner struct and verify checks the aggregator signature
+  document: crates/octo-network/src/porelay/aggregation.rs
+  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority_quote: '1. Verify each child proof individually. L1 inputs are the gateway''s anchored'
+  document_quote: '/// One child proof that has already passed individual verification'
+  measurement: read the private-inner VerifiedChild constructors and verify, compiled an external driver confirming a wrapper cannot be built without a constructor, and ran the verified-child, signature and DPS round-trip tests
+- claim: aggregate_children refuses a repeated child commitment as DuplicateChild
+  document: crates/octo-network/src/porelay/aggregation.rs
+  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority_quote: 'Input: Set of child proofs {P1, P2, ..., Pn} at level L'
+  document_quote: '/// The same child proof commitment appears more than once.'
+  measurement: read the L1 and L2 commitment sets and ran the duplicate L1 and L2 tests
+- claim: the unsupported float PoR earnings boost and the duplicate trust-factor function are removed, leaving the single count-keyed boost
+  document: crates/octo-network/src/porelay/economics.rs
+  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority_quote: 'Route selection (RFC-0856 §9.1) reads RFC-0860 attestations as `TrustScore.proof_of_relay`, a capped attestation **count**, not `RelayScore.composite`'
+  document_quote: '/// boost input, not `RelayScore.composite`; keeping one implementation under'
+  measurement: searched the crate for apply_por_earnings_boost and relay_score_to_trust_factor and ran the score and economics boost tests
+- claim: the developer guide cites RFC-0860 section 3.2 for the heartbeat and lists merkle.rs in the porelay tree
+  document: docs/07-developers/networking-implementation-guide.md
+  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority_quote: 'A GatewayHeartbeat is accepted at most once per `(gateway_id, epoch, sequence)`: the verifier keeps the accepted `(gateway_id, epoch, sequence)` heartbeat set and rejects a duplicate as `ReplayDetected`.'
+  document_quote: '# Gateway Heartbeat (RFC-0851 §12, references RFC-0860 §3.2)'
+  measurement: searched every RFC-0860 mention in docs and compared the porelay tree with the crate directory
+- claim: RFC-0851 normalizes composite into the 0-1000 trust input of the eviction formula
+  document: rfcs/accepted/networking/0851-gateway-discovery-protocol.md
+  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority_quote: For the worked example in §Test Vectors the composite evaluates to 1188750.
+  document_quote: 'basis points: trust_score = min(composite'
+  measurement: read both eviction formula sites and recomputed the composite maximum 950000 * 10000 / 1000 = 9500000
+- claim: the forwarding proof exposes a full verifier that rejects stale epochs, out-of-span timestamps and accepted replay pairs
+  document: crates/octo-network/src/porelay/forwarding.rs
+  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority_quote: 6. Verify P.epoch is the current epoch or the immediately preceding epoch and that (P.epoch, P.sequence) is not in the accepted set; reject a duplicate as ReplayDetected
+  document_quote: 'let fresh = self.epoch == current_epoch || self.epoch.saturating_add(1) == current_epoch;'
+  measurement: read verify_full and ran the branch tests for freshness, timestamp span, replay, commitment and signatures
+- claim: bandwidth witness verification resolves the destination key from the leaf destination and live verification adds freshness and replay
+  document: crates/octo-network/src/porelay/bandwidth.rs
+  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority_quote: every destination receipt signature against the leaf's destination identity
+  document_quote: 'let Some(destination_key) = destination_keys.get(&record.destination) else {'
+  measurement: read verify_with_witness and verify_live and ran the witness, wrong-key and live tests
+- claim: availability live verification adds freshness and replay while the proof commitment excludes the signature
+  document: crates/octo-network/src/porelay/availability.rs
+  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority_quote: 'An AvailabilityProof is accepted at most once per `(gateway_id, window_start, window_end)`; a duplicate is `ReplayDetected`.'
+  document_quote: 'if !self.window_is_fresh(epoch_seconds, window_seconds, current_epoch) {'
+  measurement: read verify_live and the commitment helper and ran the witness and live tests
+- claim: the PoRelay boost has one count-keyed implementation and economics re-exports it
+  document: crates/octo-network/src/porelay/economics.rs
+  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority_quote: 'Route selection (RFC-0856 §9.1) reads RFC-0860 attestations as `TrustScore.proof_of_relay`, a capped attestation **count**, not `RelayScore.composite`'
+  document_quote: '/// boost input, not `RelayScore.composite`; keeping one implementation under'
+  measurement: read the re-export and ran the score and economics boost tests
+- claim: GDP re-exports the single GatewayHeartbeat definition and adds only the expiry rule
+  document: crates/octo-network/src/gdp/heartbeat.rs
+  authority: rfcs/draft/networking/0860-proof-of-relay.md
+  authority_quote: 'A GatewayHeartbeat is accepted at most once per `(gateway_id, epoch, sequence)`: the verifier keeps the accepted `(gateway_id, epoch, sequence)` heartbeat set and rejects a duplicate as `ReplayDetected`.'
+  document_quote: 'pub use crate::porelay::heartbeat::{GatewayHeartbeat, LoadClass, UptimeClass};'
+  measurement: read the re-export and ran the gdp_discovery test
+conflicts_checked:
+- rule: RFC-0856 section 9.1 route selection reads proof_of_relay count, not composite
+  verdict: compatible
+  counterexample: tried keeping apply_por_boost keyed on RelayScore.composite; the helper now accepts only the capped attestation count, and RFC-0856 consumes proof_of_relay, so the composite path is not used
+- rule: RFC-0008 Class A determinism and RFC-0105 integer arithmetic
+  verdict: compatible
+  counterexample: tried introducing floating point or HashMap in the decay, boost and ranking paths; all changed paths use ordered maps, integer floor division and saturating arithmetic
+- rule: RFC-0126 DCS domain separation and big-endian widths
+  verdict: compatible
+  counterexample: tried bare concatenation of proof fields as a preimage; every hash and signature preimage now carries its domain tag and fixed-width big-endian encoding
+- rule: RFC-0851 section 12 heartbeat processing and RFC-0860 section 3.2 membership replay
+  verdict: compatible
+  counterexample: tried keeping the ordered sequence and out-of-order rejection rule; RFC-0860 section 3.2 defines replay by accepted-set membership, so RFC-0851 now states membership acceptance and permits out-of-order verification
+- rule: RFC-0860 section 5.3 step 1 child verification and RFC-0854 aggregation blob verification
+  verdict: compatible
+  counterexample: tried passing an unverified or tampered child through the old open child enum and repeating a verified child; VerifiedChild now has a private inner kind built only by verifying constructors, duplicate commitments return DuplicateChild, and the aggregate verify now checks the aggregator signature
+- rule: pre-production clean break
+  verdict: compatible
+  counterexample: tried preserving old proof serialization or apply_decay threshold caller shape; the tree is pre-production and the new shapes replace the old ones with no compatibility window
+divergence:
+  answer: 'no'
+  evidence: every changed rule resolves to one deterministic construction over fixed-width big-endian bytes and integer arithmetic; both the RFC text and the implementation state the same field order, domain tags, sort keys, rounding and decay step; cargo check, clippy, the targeted porelay and gdp_discovery tests pass (113 porelay lib, 26 porelay_proofs, 13 gdp_discovery) and the document lints pass
+out_of_scope:
+- site: missions/archived/0851-gdp-gateway-discovery.md
+  reason: archived mission records are frozen historical material under missions/archived/ and were not rewritten; the active developer guide was corrected to RFC-0860 section 3.2 and lists merkle.rs
+- site: crates/octo-network/src/gdp/advertisement.rs
+  reason: the base RFC-0851 GatewayAdvertisement struct was not modified; RFC-0860 section 10 extends it through the separate GatewayAdvertisementWithPoR wrapper in porelay/mod.rs, so the base struct remains unchanged

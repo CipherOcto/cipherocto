@@ -1,9 +1,9 @@
 ---
 title: "RFC-0851: Gateway Discovery Protocol (GDP)"
 status: Accepted
-version: 1.1.2
+version: 1.1.3
 created: 2026-05-25
-updated: 2026-11-25
+updated: 2026-12-19
 authors:
   - CipherOcto Core Team
 related:
@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Accepted (2026-06-17) — Ratified v1.1.2 (2026-11-26)
+Accepted (2026-06-17) — Ratified v1.1.3 (2026-12-19)
 
 ## Authors
 
@@ -290,7 +290,7 @@ struct GatewayCacheEntry {
 
 ### 11. Anti-Sybil Mechanisms
 
-GDP MUST assume adversarial gateway creation. Anti-sybil integrates with RFC-0860 (PoRelay) Section 6.
+GDP MUST assume adversarial gateway creation. Anti-sybil integrates with RFC-0860 (PoRelay) Section 7.
 
 **11.1 Stake-Gated Discovery**
 
@@ -329,16 +329,16 @@ Non-compliant gateways are deprioritized (not rejected) in discovery ordering. D
 
 **11.4 Integration with RFC-0860**
 
-GDP's `trust_root` Merkle commitment references RFC-0860 Section 2.2 `RelayScore`. Gateways with higher PoRelay trust scores receive higher discovery priority.
+GDP's `trust_root` Merkle commitment references RFC-0860 Section 4 `RelayScore`. Gateways with higher PoRelay trust scores receive higher discovery priority.
 
 ### 12. Gateway Heartbeat and Failure Detection
 
-**H-GDP-1 fix:** The canonical `GatewayHeartbeat` struct is defined in RFC-0860 Section 2.2. GDP references RFC-0860's definition and specifies only the processing rules here.
+**H-GDP-1 fix:** The canonical `GatewayHeartbeat` struct is defined in RFC-0860 Section 3.2. GDP references RFC-0860's definition and specifies only the processing rules here.
 
 **GDP Heartbeat Processing Rules:**
 
-- Heartbeats are processed in `(gateway_id, sequence)` order
-- Duplicate or out-of-order heartbeats MUST be rejected
+- Heartbeats are accepted by membership: a `GatewayHeartbeat` is accepted at most once per `(gateway_id, epoch, sequence)`, the verifier keeps the accepted set and rejects a duplicate as `ReplayDetected`
+- Verification checks membership only, so heartbeats may arrive or be verified out of order without rejecting an earlier epoch's heartbeat
 - Gateway considered degraded after N missed heartbeats (default: 3, network-configured)
 - Heartbeat interval: 30s (default)
 - Failure detection: 90s (3 × 30s)
@@ -439,7 +439,7 @@ eviction_score = trust_score * 10 + utility_score * 5 + recency_score * 2
 
 Where:
 
-- `trust_score` = RFC-0860 `RelayScore.composite` (0-1000)
+- `trust_score` = RFC-0860 `RelayScore.composite` normalized to 0-1000 basis points: `trust_score = min(composite * 1000 / 9500000, 1000)` (integer floor division; `composite = raw_score * stake_multiplier / 1000`, `raw_score` at most 950000, `stake_multiplier` at most 10000, so `composite` is at most 9500000)
 - `utility_score` = number of routes using this gateway in last 100 epochs (0-1000)
 - `recency_score` = 1000 - min(1000, current_epoch - last_seen)
 
@@ -619,7 +619,7 @@ The authoritative stake requirements are defined in Section 11.1 (Anti-Sybil Mec
 
 **M-GDP-4 fix — Economic Integration:**
 
-GDP economic integration follows RFC-0850 Section 13 and RFC-0860 Section 7. Gateway discovery economics are governed by:
+GDP economic integration follows RFC-0850 Section 13 and RFC-0860 Section 8. Gateway discovery economics are governed by:
 
 - **Advertisement relay:** OCTO-B per advertisement relayed (per RFC-0850 bandwidth model)
 - **Discovery coordination:** OCTO-O for orchestration of discovery protocols
@@ -679,7 +679,7 @@ eviction_score = trust_score * 10 + utility_score * 5 + recency_score * 2
 
 Where:
 
-- `trust_score` = RFC-0860 `RelayScore.composite` (0-1000)
+- `trust_score` = RFC-0860 `RelayScore.composite` normalized to 0-1000 basis points: `trust_score = min(composite * 1000 / 9500000, 1000)` (integer floor division; `composite = raw_score * stake_multiplier / 1000`, `raw_score` at most 950000, `stake_multiplier` at most 10000, so `composite` is at most 9500000)
 - `utility_score` = number of routes using this gateway in last 100 epochs (0-1000)
 - `recency_score` = 1000 - min(1000, current_epoch - last_seen)
 
@@ -866,12 +866,13 @@ Deterministic eviction by (trust, utility, age) ensures convergence.
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1.0.0   | 2026-05-25 | Initial draft                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| 1.1.0   | 2026-06-25 | Added §14 "Discovery-DC Integration" (cache invalidation on decommission, DC lifecycle → trust level, scope mapping, gossip mode for domain discovery). Referenced by RFC-0851p-b and RFC-0863p-a.                                                                                                                                                                                                                                                                                                                                                                            |
-| 1.1.1   | 2026-11-25 | **Amendment — the three `§Related Use Cases` links now resolve.** They said `../../docs/use-cases/…`, which from `rfcs/accepted/networking/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist. All three target files exist, at `docs/use-cases/`. The same repair was made in RFC-0850, RFC-0853, RFC-0855 and RFC-0856 by the ORR review's round 74, and this document was left standing because it was not amended then. **No protocol rule, message, field or wire format changed** — this is a documentation correction                             |
-| 1.1.2   | 2026-11-26 | **Ratification — the amendment RFC-0858's adversarial review loop made to this RFC is ratified.** The ratified revision is **v1.1.1** (the three §Related Use Cases links now resolve: they said `../../docs/use-cases/…`, which from `rfcs/accepted/networking/` resolves to a directory that does not exist). **Ratified by @mmacedoeu on 2026-11-26**, on the same day RFC-0858 was Accepted. **Nothing changes in this revision**: no rule, field, size or wire format — v1.1.1 corrected three link paths, and this revision records the ratification of that correction |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1.0.0   | 2026-05-25 | Initial draft                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 1.1.0   | 2026-06-25 | Added §14 "Discovery-DC Integration" (cache invalidation on decommission, DC lifecycle → trust level, scope mapping, gossip mode for domain discovery). Referenced by RFC-0851p-b and RFC-0863p-a.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 1.1.1   | 2026-11-25 | **Amendment — the three `§Related Use Cases` links now resolve.** They said `../../docs/use-cases/…`, which from `rfcs/accepted/networking/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist. All three target files exist, at `docs/use-cases/`. The same repair was made in RFC-0850, RFC-0853, RFC-0855 and RFC-0856 by the ORR review's round 74, and this document was left standing because it was not amended then. **No protocol rule, message, field or wire format changed** — this is a documentation correction                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 1.1.2   | 2026-11-26 | **Ratification — the amendment RFC-0858's adversarial review loop made to this RFC is ratified.** The ratified revision is **v1.1.1** (the three §Related Use Cases links now resolve: they said `../../docs/use-cases/…`, which from `rfcs/accepted/networking/` resolves to a directory that does not exist). **Ratified by @mmacedoeu on 2026-11-26**, on the same day RFC-0858 was Accepted. **Nothing changes in this revision**: no rule, field, size or wire format — v1.1.1 corrected three link paths, and this revision records the ratification of that correction                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 1.1.3   | 2026-12-19 | **Amendment — stale RFC-0860 references and the trust-score scale are corrected.** §11.4 and §12 cited RFC-0860 §2.2 for `RelayScore` and `GatewayHeartbeat`, but RFC-0860 §4 defines `RelayScore` and §3.2 defines `GatewayHeartbeat`; §11 cited §6 for anti-sybil where RFC-0860 §7 defines it. The cache-eviction `trust_score` is now defined as RFC-0860's `RelayScore.composite` normalized to the 0-1000 basis the formula consumes (`min(composite * 1000 / 9500000, 1000)`; `composite = raw_score * stake_multiplier / 1000`, `raw_score` at most 950000, `stake_multiplier` at most 10000) instead of the stale 0-1000 composite claim; the §12 heartbeat processing rule now states RFC-0860 §3.2 accepted-set membership replay instead of rejecting out-of-order heartbeats, and M-GDP-4 cites RFC-0860 Section 8 for economic integration. **No field, size or wire format changed** — the §12 heartbeat processing rule is aligned to RFC-0860 §3.2 accepted-set membership (a rule correction), and the remaining changes are reference and scale corrections |
 
 ## Related RFCs
 

@@ -11,6 +11,7 @@ pub mod economics;
 pub mod error;
 pub mod forwarding;
 pub mod heartbeat;
+pub mod merkle;
 pub mod registry;
 pub mod score;
 pub mod uptime;
@@ -32,7 +33,11 @@ pub use uptime::UptimeProof;
 pub struct GatewayAdvertisementWithPoR {
     /// Current relay score
     pub relay_score: u64,
-    /// Proof commitment (Merkle root of recent proofs)
+    /// Capped proof-of-relay attestation count (RFC-0856 §9.1 input)
+    pub proof_of_relay: u64,
+    /// Proof commitment: §3 Merkle root over every proof accepted for the
+    /// gateway in the current epoch, using §5.3 commitment(P) leaves sorted
+    /// lexicographically
     pub proof_commitment: [u8; 32],
     /// Stake amount (OCTO-B)
     pub staked_octo_b: u64,
@@ -80,11 +85,13 @@ mod tests {
     #[test]
     fn test_gateway_advertisement_with_por() {
         let adv = GatewayAdvertisementWithPoR {
-            relay_score: 900_000,
+            relay_score: 1_188_750,
+            proof_of_relay: 3,
             proof_commitment: [0xAAu8; 32],
             staked_octo_b: 10_000,
         };
-        assert_eq!(adv.relay_score, 900_000);
+        assert_eq!(adv.relay_score, 1_188_750);
+        assert_eq!(adv.proof_of_relay, 3);
         assert_eq!(adv.staked_octo_b, 10_000);
     }
 

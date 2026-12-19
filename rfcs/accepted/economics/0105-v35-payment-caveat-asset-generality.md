@@ -717,7 +717,7 @@ RFC-0105 (this RFC) does NOT own these error enums — RFC-0965, RFC-0960, and R
 
 **Display-layer-only note (Round 1 cleanup rationale):** `UNITS_PER_OCTO_W = 1_000_000` is **display-layer only** — it exists for the `display_decimals = 6` conversion (10^6 micro-units per display unit). It MUST NOT be used in wire arithmetic: the on-wire form is `Dqa { value, wire_scale: 0 }` and `wire_scale` is the canonical magnitude, not the display denominator. Wallet/quota-router code that reads the registry MUST use `display_decimals` from `AssetMetadata` for the display conversion.
 
-**Asset-binding requirement (Round 1 cleanup completeness):** any earnings constant feeding a settlement or burn path MUST carry an explicit `asset_id` (either via `AssetRate` struct or via a paired `*_ASSET_ID` companion) to satisfy the RFC-0959 / RFC-0960 audit invariants. The `porelay/economics.rs` module-header comment block (`crates/octo-network/src/porelay/economics.rs`) MUST be updated to reflect the asset-qualified naming; the `apply_por_earnings_boost` doc names the old constant.
+**Asset-binding requirement (Round 1 cleanup completeness):** any earnings constant feeding a settlement or burn path MUST carry an explicit `asset_id` (either via `AssetRate` struct or via a paired `*_ASSET_ID` companion) to satisfy the RFC-0959 / RFC-0960 audit invariants. The `porelay/economics.rs` module-header comment block (`crates/octo-network/src/porelay/economics.rs`) MUST be updated to reflect the asset-qualified naming; the module-header comment block names the old constant.
 
 **Migration status:** §6 covers the in-scope cleanup for this RFC. `OCTO_WAmount` → `AssetAmount` retirement requires a follow-up RFC (out of scope for v3.5; tracked in `docs/audits/` once promoted).
 

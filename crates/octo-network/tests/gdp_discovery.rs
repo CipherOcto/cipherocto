@@ -86,6 +86,7 @@ fn test_advertisement_merkle_root_properties() {
 fn test_heartbeat_lifecycle() {
     let hb = GatewayHeartbeat {
         gateway_id: [0x42; 32],
+        epoch: 1,
         sequence: 1,
         active_routes: 5,
         load_class: 100,
@@ -94,7 +95,7 @@ fn test_heartbeat_lifecycle() {
         signature: [0u8; 64],
     };
 
-    let bytes = hb.to_signing_bytes();
+    let bytes = hb.canonical_bytes();
     assert!(!bytes.is_empty());
 
     // Not expired
@@ -106,9 +107,29 @@ fn test_heartbeat_lifecycle() {
 }
 
 #[test]
+fn test_heartbeat_re_export_signs_and_verifies() {
+    use ed25519_dalek::{Signer, SigningKey};
+    let sk = SigningKey::from_bytes(&[0x44; 32]);
+    let mut hb = GatewayHeartbeat {
+        gateway_id: [0x42; 32],
+        epoch: 1,
+        sequence: 1,
+        active_routes: 5,
+        load_class: 100,
+        uptime_class: 200,
+        logical_timestamp: 1000,
+        signature: [0u8; 64],
+    };
+    hb.signature = sk.sign(&hb.signing_message()).to_bytes();
+    let alg = octo_algo_ed25519::ed25519_algorithm_id();
+    assert!(hb.verify_signature(&alg, sk.verifying_key().as_bytes()));
+}
+
+#[test]
 fn test_heartbeat_signing_excludes_signature() {
     let mut hb = GatewayHeartbeat {
         gateway_id: [0x42; 32],
+        epoch: 1,
         sequence: 1,
         active_routes: 5,
         load_class: 100,
@@ -117,9 +138,9 @@ fn test_heartbeat_signing_excludes_signature() {
         signature: [0u8; 64],
     };
 
-    let b1 = hb.to_signing_bytes();
+    let b1 = hb.canonical_bytes();
     hb.signature = [0xFF; 64];
-    let b2 = hb.to_signing_bytes();
+    let b2 = hb.canonical_bytes();
     assert_eq!(b1, b2);
 }
 

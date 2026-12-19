@@ -216,10 +216,13 @@ fn test_registry_apply_decay() {
     let before = score.composite;
     reg.update_score(score);
 
-    reg.apply_decay(10); // threshold = 10, excess = 9
+    // RFC-0860 §6: one 95% step per inactive epoch since the last proof.
+    assert_eq!(reg.get_last_proof_epoch(&[0x01; 32]), Some(1));
+    reg.apply_decay();
     let after = reg.get_score(&[0x01; 32]).unwrap().composite;
-
+    assert_eq!(after, RelayScore::decay_score(before, 19));
     assert!(after < before);
+    assert_eq!(reg.get_history(&[0x01; 32]).len(), 2);
 }
 
 // ── Availability Proof ──
@@ -268,7 +271,7 @@ fn test_availability_proof_signing_bytes() {
         signature: [0u8; 64],
     };
 
-    let bytes = proof.to_signing_bytes();
+    let bytes = proof.canonical_bytes();
     assert_eq!(bytes.len(), 32 + 8 + 8 + 4 + 32 + 2);
 }
 
@@ -322,7 +325,7 @@ fn test_bandwidth_proof_signing_bytes() {
         signature: [0u8; 64],
     };
 
-    assert_eq!(proof.to_signing_bytes().len(), 104);
+    assert_eq!(proof.canonical_bytes().len(), 104);
 }
 
 // ── Economics: Reward Distribution ──

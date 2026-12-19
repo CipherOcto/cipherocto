@@ -29,7 +29,7 @@ pub struct RelayScore {
     pub uptime_score: u16,
     /// Diversity bonus (0-500)
     pub diversity_bonus: u16,
-    /// Stake multiplier (1000 = 1.0x, 2000 = 2.0x)
+    /// Stake multiplier (1000 = 1.0x, 10000 = 10.0x maximum)
     pub stake_multiplier: u32,
     /// Composite score (computed)
     /// composite = (forwarding * 300 + availability * 250 + bandwidth * 200 + uptime * 150 + diversity * 100) * stake_multiplier / 1000
@@ -72,7 +72,10 @@ impl RelayScore {
     }
 
     /// Compute score decay for inactive gateways.
-    /// effective_score = current_score * 950^epochs / 1000^epochs
+    ///
+    /// RFC-0860 §6 applies one step per inactive epoch with integer floor
+    /// division (`score = score * 950 / 1000`), saturating, NOT a single-round
+    /// power formula.
     pub fn decay_score(current_score: u64, epochs_inactive: u32) -> u64 {
         if epochs_inactive == 0 {
             return current_score;
@@ -97,35 +100,18 @@ impl RelayScore {
     }
 }
 
-/// PoR boost multiplier for high-scoring relays (1000 = 1.0x, 1500 = 1.5x).
-const POR_BOOST_BASELINE: u64 = 1000;
-const POR_BOOST_MAX: u64 = 2000; // 2.0x max boost
-const POR_BOOST_COMPOSITE_THRESHOLD: u64 = 500_000;
-
-/// Apply a Proof-of-Relay boost multiplier to a base score.
+/// Apply a Proof-of-Relay attestation-count boost to a base score.
 ///
-/// Relays with composite scores above the threshold receive a boost
-/// proportional to their relay score, capped at POR_BOOST_MAX.
-///
-/// boost_factor = baseline + (composite - threshold) / threshold * (max - baseline)
-/// clamped to [baseline, max]
-pub fn apply_por_boost(base_score: u64, relay_score: &RelayScore) -> u64 {
-    let composite = relay_score.composite;
-    if composite < POR_BOOST_COMPOSITE_THRESHOLD {
-        return base_score;
-    }
-
-    let excess = composite.saturating_sub(POR_BOOST_COMPOSITE_THRESHOLD);
-    let boost_range = POR_BOOST_MAX.saturating_sub(POR_BOOST_BASELINE);
-    let boost_factor = POR_BOOST_BASELINE.saturating_add(
-        excess
-            .saturating_mul(boost_range)
-            .saturating_div(POR_BOOST_COMPOSITE_THRESHOLD),
-    );
-    let clamped = boost_factor.min(POR_BOOST_MAX);
+/// RFC-0860 §7.3 defines the per-epoch attestation input as the capped
+/// `proof_of_relay` count (0–1000), not `RelayScore.composite`; route
+/// selection consumes this count and never `composite`. The boost is one
+/// basis point per accepted attestation, capped at 1000:
+/// `boosted = base_score * (1000 + min(proof_of_relay, 1000)) / 1000`.
+pub fn apply_por_boost(base_score: u64, proof_of_relay: u64) -> u64 {
+    let boost_bps = proof_of_relay.min(1000);
     base_score
-        .saturating_mul(clamped)
-        .saturating_div(POR_BOOST_BASELINE)
+        .saturating_mul(1000u64.saturating_add(boost_bps))
+        .saturating_div(1000)
 }
 
 /// Convert a RelayScore to a trust factor in the 0-10000 range.
@@ -224,36 +210,19 @@ mod tests {
     }
 
     #[test]
-    fn test_por_boost_below_threshold() {
-        let score = make_score(500_000 - 1);
-        assert_eq!(apply_por_boost(10_000, &score), 10_000);
+    fn test_por_boost_zero_count() {
+        assert_eq!(apply_por_boost(10_000, 0), 10_000);
     }
 
     #[test]
-    fn test_por_boost_at_threshold() {
-        let score = make_score(500_000);
-        assert_eq!(apply_por_boost(10_000, &score), 10_000);
-    }
-
-    #[test]
-    fn test_por_boost_above_threshold() {
-        let score = make_score(750_000);
-        let boosted = apply_por_boost(10_000, &score);
-        assert!(boosted > 10_000);
-        assert!(boosted <= 20_000); // max 2x
+    fn test_por_boost_scales_with_count() {
+        assert_eq!(apply_por_boost(10_000, 500), 15_000);
+        assert_eq!(apply_por_boost(10_000, 1000), 20_000);
     }
 
     #[test]
     fn test_por_boost_max_cap() {
-        let score = make_score(u64::MAX);
-        let boosted = apply_por_boost(10_000, &score);
-        assert_eq!(boosted, 20_000); // capped at 2x
-    }
-
-    #[test]
-    fn test_por_boost_zero_score() {
-        let score = make_score(0);
-        assert_eq!(apply_por_boost(10_000, &score), 10_000);
+        assert_eq!(apply_por_boost(10_000, u64::MAX), 20_000);
     }
 
     #[test]

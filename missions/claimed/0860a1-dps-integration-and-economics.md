@@ -9,7 +9,7 @@ Closed (Band A — 2026-08-07; audit-closure rolled up 2026-08-07). Implementati
 ## RFC
 
 RFC-0860 (Networking): Proof-of-Relay — §7 (Anti-Sybil), §8 (Economic Integration)
-RFC-0854 (Networking): Deterministic Proof Substrate (DPS) — Accepted
+RFC-0854 (Networking): Deterministic Proof Substrate (DPS) — Draft
 
 ## Summary
 
@@ -23,20 +23,20 @@ The `0860a` Band A closure deferred this work because (a) the DPS module is owne
 
 - [x] `crates/octo-network/src/porelay/aggregation.rs` — wire `crate::dps::recursive::{RecursiveAggregator, AggregatedProof, AggregationMethod}` + `crate::dps::suite::ProofSystemId` into `aggregate_children`; replaced `Vec::new()` placeholder with real `AggregatedProof` blob (80-byte header + `expected_blob_commitment` slot + `aggregated_blob` body); canonical BLAKE3 cascade computed via `compute_children_cascade_root` mirrors `children_root` for wire-format consistency.
 - [x] `crates/octo-network/src/dps/` — pre-existing module facade used (no new module required); substrate exports `RecursiveAggregator::new(system, method).add_proof(commitment).build(blob, public_input_root)` per RFC-0854.
-- [x] STARK verification on aggregation: `AggregatedRelayProof::verify(&self) -> Result<(), AggregationError>` — parses wire blob, calls DPS `AggregatedProof::verify(expected_blob_commitment)`, asserts `aggregation_root == children_root`.
+- [x] STARK verification on aggregation: `AggregatedRelayProof::verify(&self, algorithm: &AlgorithmId, aggregator_public_key: &[u8]) -> Result<(), AggregationError>` — parses wire blob, calls DPS `AggregatedProof::verify(expected_blob_commitment)`, asserts `aggregation_root == children_root`, and verifies the aggregator's Ed25519 signature over the aggregate preimage. L1 aggregation inputs are `VerifiedChild` values constructed only by per-proof verification (RFC-0860 §5.3 step 1).
 
 ### Monthly gateway earnings
 
 - [x] `crates/octo-network/src/porelay/economics.rs` — `pub fn compute_monthly_earnings(gateway: &GatewayMetrics, period_unix: RangeInclusive<i64>) -> EarningsBreakdown` returning `{ octo_b: u64, octo_n: u64 }` denominated in micro-units (1 OCTO = 1_000_000 micro).
 - [x] Components: `relay_bandwidth_revenue` (per-GB × `RELAY_RATE_B_MICRO_OCTO_PER_GB`), `uptime_bonus` (power-curve `uptime_fraction^SIGMOID_K` over uptime permille × `UPTIME_BONUS_MAX_OCTO_N` — replaces logistic sigmoid so 0% yields exactly 0), `diversity_premium` (linear in distinct_peer_count × `DIVERSITY_PREMIUM_OCTO_B_PER_PEER`).
-- [x] Constant tables: `RELAY_RATE_B_MICRO_OCTO_PER_GB = 100_000`, `UPTIME_BONUS_MAX_OCTO_N = 50_000_000`, `DIVERSITY_PREMIUM_OCTO_B_PER_PEER = 5_000`, `SIGMOID_K = 4.0` — all declared at module top with RFC-0860 §8 source comment.
-- [x] `apply_por_earnings_boost(earnings: EarningsBreakdown, relay_score: f64) -> EarningsBreakdown` — multiplies both components by `1.0 + max(0.0, relay_score)` per RFC-0860 §8 PoR boost clause; negative relay_score clamps to 0 (no penalty).
+- [x] Constant tables: `RELAY_RATE_B_MICRO_OCTO_PER_GB = 100_000`, `UPTIME_BONUS_MAX_OCTO_N = 50_000_000`, `DIVERSITY_PREMIUM_OCTO_B_PER_PEER = 5_000`, `SIGMOID_K = 4.0` — declared at module top; the OCTO-B/OCTO-N token split follows RFC-0860 §8 and the uptime bonus curve is this mission's implementation parameter (RFC-0860 §8 defines linear per-proof rewards, not this curve).
+- [x] RFC-0860 v1.4.0 §8 defines no composite or relay-score earnings boost (§8.3 states the composite does not enter the linear OCTO-B formulas); the unsupported `apply_por_earnings_boost` helper was removed. The only attestation boost is the count-keyed `apply_por_boost` (§7.3 route-selection input), re-exported from `economics.rs` to keep one definition.
 
 ### Test vectors
 
 - [x] TV1: Aggregation DPS wiring — `tv1_aggregate_children_dps_round_trip` asserts non-empty `proof_blob`, round-trips through `verify()`.
 - [x] TV2: Monthly earnings happy path — `tv2_monthly_earnings_happy_path` asserts 100 GB + 99.9% uptime + 5 peers → OCTO-B = 10_025_000 micro, OCTO-N in 49M-50M range.
-- [x] TV3: PoR boost — `tv3_por_earnings_boost_multipliers` asserts 0.0→1.0x, 1.0→2.0x, -0.5→clamped to 1.0x.
+- [x] TV3: PoR boost — the unsupported earnings boost test was removed with the helper; the count-keyed `apply_por_boost` is covered by the score/economics tests (250→12500, 100000→20000, 0→10000).
 - [x] TV4 (bonus): `verify_rejects_blob_body_tamper` + `verify_rejects_root_mismatch` + `verify_rejects_truncated_proof_blob` — security guard against in-transit blob mutation.
 
 ### Cross-crate compat

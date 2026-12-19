@@ -15,6 +15,10 @@ pub struct TrustRegistry {
     pub scores: BTreeMap<[u8; 32], RelayScore>,
     /// Map of gateway_id → stake amount (OCTO-B)
     pub stakes: BTreeMap<[u8; 32], u64>,
+    /// Ordered map of gateway_id → epoch of the last accepted proof
+    pub last_proof_epoch: BTreeMap<[u8; 32], u64>,
+    /// Ordered score history per gateway, bounded by history_depth
+    pub history: BTreeMap<[u8; 32], Vec<RelayScore>>,
     /// Current epoch
     pub current_epoch: u64,
     /// Score history depth (number of epochs retained)
@@ -27,14 +31,55 @@ impl TrustRegistry {
         Self {
             scores: BTreeMap::new(),
             stakes: BTreeMap::new(),
+            last_proof_epoch: BTreeMap::new(),
+            history: BTreeMap::new(),
             current_epoch: 0,
             history_depth,
         }
     }
 
-    /// Update or insert a relay score
+    /// Update or insert a relay score, record its epoch as the last accepted
+    /// proof epoch, and append it to the bounded per-gateway history.
     pub fn update_score(&mut self, score: RelayScore) {
-        self.scores.insert(score.gateway_id, score);
+        let gateway_id = score.gateway_id;
+        let epoch = score.epoch;
+        self.last_proof_epoch
+            .entry(gateway_id)
+            .and_modify(|e| *e = (*e).max(epoch))
+            .or_insert(epoch);
+        self.push_history(gateway_id, &score);
+        self.scores.insert(gateway_id, score);
+    }
+
+    /// Record an accepted proof epoch for a gateway.
+    pub fn record_proof(&mut self, gateway_id: [u8; 32], epoch: u64) {
+        self.last_proof_epoch
+            .entry(gateway_id)
+            .and_modify(|e| *e = (*e).max(epoch))
+            .or_insert(epoch);
+    }
+
+    fn push_history(&mut self, gateway_id: [u8; 32], score: &RelayScore) {
+        let depth = self.history_depth as usize;
+        let entry = self.history.entry(gateway_id).or_default();
+        entry.push(score.clone());
+        if entry.len() > depth {
+            let excess = entry.len() - depth;
+            entry.drain(0..excess);
+        }
+    }
+
+    /// Get the last accepted proof epoch for a gateway.
+    pub fn get_last_proof_epoch(&self, gateway_id: &[u8; 32]) -> Option<u64> {
+        self.last_proof_epoch.get(gateway_id).copied()
+    }
+
+    /// Get the bounded score history for a gateway.
+    pub fn get_history(&self, gateway_id: &[u8; 32]) -> &[RelayScore] {
+        self.history
+            .get(gateway_id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
     }
 
     /// Get relay score for a gateway
@@ -52,14 +97,34 @@ impl TrustRegistry {
         self.stakes.get(gateway_id).copied().unwrap_or(0)
     }
 
-    /// Apply score decay to all gateways that haven't submitted proofs recently
-    pub fn apply_decay(&mut self, epochs_inactive_threshold: u32) {
-        for score in self.scores.values_mut() {
-            let inactive_epochs = self.current_epoch.saturating_sub(score.epoch) as u32;
-            if inactive_epochs > epochs_inactive_threshold {
-                let excess = inactive_epochs - epochs_inactive_threshold;
-                score.composite = RelayScore::decay_score(score.composite, excess);
+    /// Apply RFC-0860 §6 score decay: one step per inactive epoch since the
+    /// last accepted proof, each step `score = score * 950 / 1000` with floor
+    /// division and saturating arithmetic.
+    ///
+    /// The decay baseline is `max(last_proof_epoch, score.epoch)`: a score
+    /// that was already decayed to an epoch carries that epoch in `epoch`, so
+    /// calling `apply_decay` again in the same epoch is a no-op and a later
+    /// epoch applies only that epoch's single step. Each decayed score records
+    /// the epoch it decayed through in `score.epoch`.
+    pub fn apply_decay(&mut self) {
+        let mut decayed: Vec<([u8; 32], RelayScore)> = Vec::new();
+        for (gateway_id, score) in self.scores.iter_mut() {
+            let last_proof = self
+                .last_proof_epoch
+                .get(gateway_id)
+                .copied()
+                .unwrap_or(score.epoch);
+            let baseline = last_proof.max(score.epoch);
+            let inactive = self.current_epoch.saturating_sub(baseline);
+            if inactive > 0 {
+                let epochs = inactive.min(u32::MAX as u64) as u32;
+                score.composite = RelayScore::decay_score(score.composite, epochs);
+                score.epoch = self.current_epoch;
+                decayed.push((*gateway_id, score.clone()));
             }
+        }
+        for (gateway_id, score) in decayed {
+            self.push_history(gateway_id, &score);
         }
     }
 
@@ -164,6 +229,50 @@ mod tests {
         let mut reg = TrustRegistry::new(100);
         reg.update_score(make_score(1, 500));
         assert_eq!(reg.get_score(&[1u8; 32]).unwrap().composite, 500);
+    }
+
+    #[test]
+    fn test_apply_decay_is_once_per_epoch() {
+        let mut reg = TrustRegistry::new(100);
+        reg.current_epoch = 2;
+        let mut score = make_score(1, 1_000_000);
+        score.epoch = 1;
+        reg.update_score(score);
+
+        reg.apply_decay();
+        let after_epoch_2 = reg.get_score(&[1u8; 32]).unwrap().composite;
+        assert_eq!(after_epoch_2, RelayScore::decay_score(1_000_000, 1));
+        assert_eq!(reg.get_score(&[1u8; 32]).unwrap().epoch, 2);
+
+        // A second call in the same epoch must not decay again.
+        reg.apply_decay();
+        assert_eq!(reg.get_score(&[1u8; 32]).unwrap().composite, after_epoch_2);
+        assert_eq!(reg.get_history(&[1u8; 32]).len(), 2);
+
+        // The next epoch applies exactly one more step.
+        reg.current_epoch = 3;
+        reg.apply_decay();
+        assert_eq!(
+            reg.get_score(&[1u8; 32]).unwrap().composite,
+            RelayScore::decay_score(after_epoch_2, 1)
+        );
+        assert_eq!(reg.get_history(&[1u8; 32]).len(), 3);
+    }
+
+    #[test]
+    fn test_apply_decay_uses_later_proof_epoch_over_score_epoch() {
+        let mut reg = TrustRegistry::new(100);
+        reg.current_epoch = 5;
+        let mut score = make_score(1, 1_000_000);
+        score.epoch = 1;
+        reg.update_score(score);
+        reg.record_proof([1u8; 32], 4);
+
+        reg.apply_decay();
+        assert_eq!(
+            reg.get_score(&[1u8; 32]).unwrap().composite,
+            RelayScore::decay_score(1_000_000, 1)
+        );
     }
 
     #[test]

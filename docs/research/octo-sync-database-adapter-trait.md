@@ -4,7 +4,7 @@
 **Date:** 2026-06-21
 **Author:** @cipherocto (research)
 
-> **Updated 2026-12-20:** the `DeterministicProofSystem` trait this report originally inventoried was removed from `crates/octo-network/src/dps/` (RFC-0854), so the inventory below lists the four existing traits and the report no longer carries a `trait_def.rs` path.
+> **Updated 2026-12-20:** the `DeterministicProofSystem` trait this report originally inventoried was removed from `crates/octo-network/src/dps/` (RFC-0854), so the inventory below lists the four existing traits; the removed trait lived in `trait_def.rs`.
 > **Trigger:** Phase 2 of `docs/research/stoolap-dep-on-cipherocto-circular-avoidance.md` recommends defining a `DatabaseSyncAdapter` trait as the in-process integration boundary between the Stoolap fork and the cipherocto sync engine.
 
 ## 1. Problem Statement

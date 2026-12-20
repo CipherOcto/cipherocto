@@ -1,7 +1,7 @@
 ---
 title: "RFC-0859: Proof-Carrying Envelopes (PCE)"
 status: Draft
-version: 1.1.6
+version: 1.1.7
 created: 2026-05-25
 updated: 2026-12-20
 authors:
@@ -219,21 +219,20 @@ struct ProofCarryingEnvelope {
 
 **Signature Coverage:**
 
-The PCE signature MUST cover:
+The shipped `ProofCarryingEnvelope::to_signing_bytes` in `crates/octo-network/src/dot/pce/envelope.rs` builds the signing preimage from the envelope id and proof fields:
 
 ```text
 signature = Ed25519_sign(
     private_key,
-    canonical_bytes(envelope) ||
-    proof_system_id ||
+    envelope_id ||
+    proof_system_id (u16, big-endian) ||
     proof_commitment ||
     public_input_root ||
-    execution_model ||
-    parent_proof_commitment (or 0x00 if None)
+    parent_proof_commitment (or 32 zero bytes if None)
 )
 ```
 
-This ensures proof attachment cannot be tampered with or detached without invalidating the signature.
+This ensures proof attachment cannot be tampered with or detached without invalidating the signature. The DPS envelope in `crates/octo-network/src/dps/envelope.rs` builds a different preimage — `proof_system_id || proof_commitment || public_input_root || execution_model || parent_proof_commitment` (the parent is appended only when present) — which omits `envelope_id` and does not zero-pad a missing parent.
 
 ### 3. Proof System Registry
 
@@ -831,7 +830,7 @@ Input:
 Expected:
   proof_commitment = BLAKE3-256(proof_blob)
   public_input_root = Merkle(BLAKE3-256("input1"), BLAKE3-256("input2"))
-  signature covers: envelope_bytes || 0x0001 || proof_commitment || public_input_root || 0x0001 || 0x00
+  signature covers: envelope_id || 0x0001 (proof_system_id) || proof_commitment || public_input_root || 32 zero bytes (no parent)
 ```
 
 ### Verification Result
@@ -1005,6 +1004,7 @@ Without aggregation, N proofs require N verifications. With recursive aggregatio
 | 1.1.4   | 2026-12-20 | **Round 3 adversarial review fix.** §3.2's `ProofCircuitModel` variant is renamed `ZkVm = 0x0004` to match the shipped `dot/pce/proof_type.rs` and RFC-0854 §2. **No wire format or verification rule changed**                                                                                                                                                                                                                                                                                                                                                                                           |
 | 1.1.5   | 2026-12-20 | **Round 4 adversarial review fixes.** §8.1's `MissionProofPolicy` fields use the shipped `Vec<u16>` and `u16` shapes, and §2's `ProofCarryingEnvelope` snippet drops the non-existent `#[repr(C)]`, matching `dot/pce/policy.rs` and `dot/pce/envelope.rs`. **No wire format or verification rule changed**                                                                                                                                                                                                                                                                                               |
 | 1.1.6   | 2026-12-20 | **Round 5 adversarial review fixes.** §7.1's `AggregatedProof` matches the shipped `dot/pce/aggregate.rs` shape (`u16` aggregation system, no `#[repr(C)]`), §4.1 shows the shipped eight-variant `ProofType` and its `ProofTypeValue` wrapper, §4.2 labels `ProofMetadata` as planned, and the Key Files row names the types `proof_type.rs` actually carries. **No wire format or verification rule changed**                                                                                                                                                                                           |
+| 1.1.7   | 2026-12-20 | **Round 6 adversarial review fixes.** §2's signature-coverage preimage and Proof Attachment vector now match the shipped `to_signing_bytes` in `dot/pce/envelope.rs` (`envelope_id`, no `execution_model`, 32 zero bytes for a missing parent) and record the different `dps/envelope.rs` preimage. **No wire format or verification rule changed** — documentation correction only                                                                                                                                                                                                                       |
 
 ## Related RFCs
 

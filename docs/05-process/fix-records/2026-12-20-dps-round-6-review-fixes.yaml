@@ -1,0 +1,104 @@
+id: 2026-12-20-dps-round-6-review-fixes
+kind: editorial
+object: >
+  The remaining LOW and Meta items from the Round 6 adversarial review
+  lens on commit 9e2a3a6f6: RFC-0859 §2's signature-coverage preimage and
+  Proof Attachment vector not matching the shipped `to_signing_bytes`,
+  `dot/pce/attachment.rs`'s stale §6.1 mapping-table citation, the
+  research report's self-referential removal note, the "oldest" eviction
+  test comment, imprecise module-doc section cites in `pce/registry.rs`,
+  `pce/proof_type.rs` and the guide, and Prettier formatting of the DPS
+  fix records.
+acceptance: >
+  RFC-0859 v1.1.7's §2 signature-coverage preimage shows the shipped
+  `dot/pce/envelope.rs` layout (`envelope_id`, proof system id, proof
+  commitment, public input root, parent commitment or 32 zero bytes) and
+  records the different `dps/envelope.rs` preimage; the Proof Attachment
+  vector states that preimage; its Version History records the change.
+  `dot/pce/attachment.rs` attributes the intent-to-proof mapping to the
+  shipped mapping and cites RFC-0859 §4.1 for the proof types. The
+  research report removal note no longer contradicts itself while naming
+  the removed trait and `trait_def.rs`. `dps/recursive.rs`'s eviction
+  test comment says the smallest key is evicted. `pce/registry.rs` and the
+  guide describe RFC-0859 §5.2 step 3 backend selection; `pce/proof_type.rs`
+  cites §3.1, §3.2 and §4.1. The architecture document pins RFC-0859
+  v1.1.7 at every record. The seven `2026-12-20-dps-*.yaml` fix records
+  pass `prettier --check`.
+documents:
+  - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+  - docs/architecture/octo-network-architecture.md
+  - docs/research/octo-sync-database-adapter-trait.md
+  - docs/07-developers/networking-implementation-guide.md
+  - crates/octo-network/src/dot/pce/attachment.rs
+  - crates/octo-network/src/dot/pce/registry.rs
+  - crates/octo-network/src/dot/pce/proof_type.rs
+  - crates/octo-network/src/dps/recursive.rs
+  - docs/05-process/fix-records/2026-12-20-dps-stale-references-and-0858e-facts.yaml
+  - docs/05-process/fix-records/2026-12-20-dps-round-1-review-fixes.yaml
+  - docs/05-process/fix-records/2026-12-20-dps-round-2-review-fixes.yaml
+  - docs/05-process/fix-records/2026-12-20-dps-round-3-review-fixes.yaml
+  - docs/05-process/fix-records/2026-12-20-dps-round-4-review-fixes.yaml
+  - docs/05-process/fix-records/2026-12-20-dps-round-5-review-fixes.yaml
+  - docs/05-process/fix-records/2026-12-20-dps-round-6-review-fixes.yaml
+sweep_method: >
+  Read the Round 6 lens report, re-checked each item against the shipped
+  PCE/DPS source (envelope.rs in both modules, attachment.rs, recursive.rs,
+  registry.rs, proof_type.rs) and RFC-0859 §2/§4.1/§5.2/§6.1, fixed every
+  live site, formatted the changed Markdown and YAML fix records, ran the
+  document lint battery, and ran the Rust format/test/clippy gates.
+objects_touched:
+  - RFC-0859 signature coverage and attachment vector, version 1.1.7
+  - architecture PCE version pin
+  - research report removal note
+  - PCE/DPS source doc comments and eviction test comment
+  - guide registry section cite
+  - DPS fix-record Prettier formatting
+sweep:
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    asserts: v1.1.7's §2 signature-coverage preimage and Proof Attachment vector match the shipped dot/pce/envelope.rs to_signing_bytes, note the different dps/envelope.rs preimage, and the Version History records the correction.
+    method: Read both envelope.rs to_signing_bytes implementations, rewrote the coverage block and vector, added the 1.1.7 row; ran Prettier and the document lints.
+    object: RFC-0859 signature coverage and attachment vector, version 1.1.7
+    status: changed
+  - site: docs/architecture/octo-network-architecture.md
+    asserts: RFC-0859 v1.1.7 is pinned in the Mermaid node, Module Summary, pins prose and section header.
+    method: Updated every PCE pin site; ran lint-version-pins, lint-version-record-consistency, lint-markdown-tables and Prettier.
+    object: architecture PCE version pin
+    status: changed
+  - site: docs/research/octo-sync-database-adapter-trait.md
+    asserts: The removal note lists the four existing traits and names trait_def.rs as the removed trait's file without claiming it no longer cites it.
+    method: Rewrote the removal note sentence; ran Prettier and the document lints.
+    object: research report removal note
+    status: changed
+  - site: crates/octo-network/src/dot/pce/attachment.rs
+    asserts: The mapping comment attributes the intent-to-proof mapping to the shipped mapping and cites RFC-0859 §4.1 for the proof types.
+    method: Rewrote the doc comment; ran cargo fmt, the octo-network unit tests and clippy.
+    object: PCE/DPS source doc comments and eviction test comment
+    status: changed
+  - site: crates/octo-network/src/dot/pce/registry.rs
+    asserts: The module doc cites RFC-0859 §5.2 step 3 backend selection as what the registry supports.
+    method: Rewrote the module doc line; ran cargo fmt, the octo-network unit tests and clippy.
+    object: PCE/DPS source doc comments and eviction test comment
+    status: changed
+  - site: crates/octo-network/src/dot/pce/proof_type.rs
+    asserts: The module doc cites RFC-0859 §3.1, §3.2 and §4.1 for the enums it defines.
+    method: Rewrote the module doc line; ran cargo fmt, the octo-network unit tests and clippy.
+    object: PCE/DPS source doc comments and eviction test comment
+    status: changed
+  - site: crates/octo-network/src/dps/recursive.rs
+    asserts: The eviction test comment says the smallest key is evicted, matching the implementation.
+    method: Rewrote the test comment; ran cargo fmt, the octo-network unit tests and clippy.
+    object: PCE/DPS source doc comments and eviction test comment
+    status: changed
+  - site: docs/07-developers/networking-implementation-guide.md
+    asserts: The registry.rs tree row cites RFC-0859 §5.2 step 3.
+    method: Updated the tree comment; ran Prettier and lint-doc-paths.
+    object: guide registry section cite
+    status: changed
+  - site: docs/05-process/fix-records/2026-12-20-dps-*.yaml
+    asserts: The seven 2026-12-20-dps-* fix records pass prettier --check after formatting their YAML quoting, with their content unchanged.
+    method: Ran prettier --write on the seven records, then prettier --check and fix-protocol.py check.
+    object: DPS fix-record Prettier formatting
+    status: changed
+divergence:
+  answer: "no"
+  evidence: The fixes correct prose, a test comment, source doc comments and YAML formatting against the shipped code and RFC headings; no wire format, encoding, verification rule or behaviour changes, so two implementations reach the same outcome.

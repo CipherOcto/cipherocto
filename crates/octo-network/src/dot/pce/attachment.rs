@@ -188,7 +188,7 @@ pub fn validate_proof_type_for_intent(intent_type: u16, proof_type: u16) -> Resu
 
 /// Get the expected proof type for a given intent type.
 ///
-/// Per RFC-0859 §6.1 mapping table.
+/// Shipped intent-type-to-proof-type mapping; RFC-0859 §4.1 defines the proof types.
 fn expected_proof_type(intent_type: u16) -> u16 {
     match intent_type {
         0x0001 => ProofType::InferenceProof as u16, // Transaction → Inference

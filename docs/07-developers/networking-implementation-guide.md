@@ -77,7 +77,7 @@ crates/octo-network/src/
 │   │   ├── mod.rs                 # Proof-Carrying Envelopes (PCE) — RFC-0859
 │   │   ├── policy.rs              # Mission Proof Policy (RFC-0859 §8)
 │   │   ├── proof_type.rs          # Proof system and circuit model enums (RFC-0859 §3.1, §3.2, §4.1)
-│   │   ├── registry.rs            # Verifier Registry — deterministic proof verifier lookup (RFC-0859 §5.2)
+│   │   ├── registry.rs            # Verifier Registry — deterministic proof verifier lookup (RFC-0859 §5.2 step 3)
 │   │   └── verify.rs              # Proof verification pipeline (RFC-0859 §5)
 │   ├── audit_store.rs             # Persistent audit log storage for decommission events (RFC-0850p-f v0.3)
 │   ├── binding.rs                 # Transport Group Binding — RFC-0850p-c

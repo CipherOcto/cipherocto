@@ -142,7 +142,7 @@ graph TD
     DRS[DRS<br/>RFC-0856<br/>v1.5.1]
     DOM[DOM<br/>RFC-0857<br/>v1.2.1]
     ORR[ORR<br/>RFC-0858<br/>v1.115.0]
-    PCE[PCE<br/>RFC-0859<br/>v1.1.6]
+    PCE[PCE<br/>RFC-0859<br/>v1.1.7]
     PoRelay[PoRelay<br/>RFC-0860<br/>v1.5.0]
 
     GDP --> DOT
@@ -190,7 +190,7 @@ graph TD
 | **GDP**     | 0851 | v1.1.4   | 11    | Gateway discovery: advertisements, heartbeat, anti-sybil                                                                                                                                   |
 | **PoRelay** | 0860 | v1.5.0   | 13    | Proof-of-relay: bandwidth, uptime, availability, scoring                                                                                                                                   |
 | **DPS**     | 0854 | v1.1.7   | 7     | Proof substrate: suite IDs, proof-carrying envelopes, verifier registry, recursive aggregation                                                                                             |
-| **PCE**     | 0859 | v1.1.6   | 9     | Proof-carrying envelopes: proof attachment, verification pipeline, aggregation                                                                                                             |
+| **PCE**     | 0859 | v1.1.7   | 9     | Proof-carrying envelopes: proof attachment, verification pipeline, aggregation                                                                                                             |
 | **MON**     | 0855 | v1.3.0   | 34    | Mission networks: lifecycle, membership, topology, governance                                                                                                                              |
 | **DRS**     | 0856 | v1.5.1   | 8     | Route selection: trust scoring, multi-path, domain routing                                                                                                                                 |
 | **DOM**     | 0857 | v1.2.1   | 9     | Overlay mempool: intents, admission, ordering, eviction                                                                                                                                    |
@@ -218,7 +218,7 @@ graph TD
 >
 > **The pins read**: RFC-0850 **v2.2.0**, RFC-0851 **v1.1.4**, RFC-0852 **v1.0.1**,
 > RFC-0853 **v1.7.0**, RFC-0854 **v1.1.7**, RFC-0855 **v1.3.0**, RFC-0856 **v1.5.1**,
-> RFC-0857 **v1.2.1**, RFC-0858 **v1.115.0**, RFC-0859 **v1.1.6** and RFC-0860 **v1.5.0**. **The three places that record them — the
+> RFC-0857 **v1.2.1**, RFC-0858 **v1.115.0**, RFC-0859 **v1.1.7** and RFC-0860 **v1.5.0**. **The three places that record them — the
 > Mermaid module table, the Module Summary table and the per-section headings — now
 > agree**, and `scripts/lint-version-record-consistency.py` is the check that keeps them
 > agreeing.
@@ -608,7 +608,7 @@ RFC-0858 explicitly does **not** provide.
 
 ## 12. PCE — Proof-Carrying Envelopes
 
-**RFC:** 0859 | **Version:** v1.1.6 | **Files:** 9
+**RFC:** 0859 | **Version:** v1.1.7 | **Files:** 9
 
 ### 12.1 Proof-Carrying Envelope
 

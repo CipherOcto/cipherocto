@@ -143,5 +143,5 @@ sweep:
     object: link and RFC type-ref baselines
     status: changed
 divergence:
-  answer: 'no'
+  answer: "no"
   evidence: The changes correct prose, citations, version records, mission facts and doc comments to match the shipped DPS/PCE code and RFC-0858; no protocol field, encoding, verification rule or behaviour changes, so two implementations reading the same tree reach the same outcome.

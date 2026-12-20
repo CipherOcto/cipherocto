@@ -583,7 +583,7 @@ mod tests {
         let mut reg = AggregationRegistry::new(2);
         reg.register([0x01; 32], [0xAA; 32]).unwrap();
         reg.register([0x02; 32], [0xBB; 32]).unwrap();
-        reg.register([0x03; 32], [0xCC; 32]).unwrap(); // evicts oldest
+        reg.register([0x03; 32], [0xCC; 32]).unwrap(); // evicts the smallest key
         assert_eq!(reg.len(), 2);
         assert!(!reg.is_canonical(&[0x01; 32])); // evicted
         assert!(reg.is_canonical(&[0x03; 32])); // newest

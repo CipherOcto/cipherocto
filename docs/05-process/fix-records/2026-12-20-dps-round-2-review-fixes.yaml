@@ -87,5 +87,5 @@ sweep:
     object: round-1 record correction
     status: changed
 divergence:
-  answer: 'no'
+  answer: "no"
   evidence: The fixes correct prose, error-type listings, vectors, pins, research inventory and fix-record claims against the shipped code and RFC facts; no wire format, encoding, verification rule or behaviour changes, so two implementations reach the same outcome.

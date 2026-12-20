@@ -5,7 +5,7 @@ use crate::dot::pce::error::PceError;
 use crate::dot::pce::proof_type::ProofSystemId;
 use crate::dot::pce::verify::compute_merkle_root;
 
-/// An aggregated proof combining multiple envelope proofs (RFC-0859 §7.2).
+/// An aggregated proof combining multiple envelope proofs (RFC-0859 §7.1).
 #[derive(Debug, Clone)]
 pub struct AggregatedProof {
     /// Commitments to the inner proofs being aggregated

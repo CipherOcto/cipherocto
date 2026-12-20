@@ -1,0 +1,92 @@
+id: 2026-12-20-dps-round-5-review-fixes
+kind: editorial
+object: >
+  The findings of the Round 5 adversarial review lens on commit
+  d04ace483: RFC-0859 §7.1's AggregatedProof matching the shipped
+  `dot/pce/aggregate.rs` shape, RFC-0859 §4.1's ProofType enum missing
+  the ProofTypeValue wrapper, and the adjacent LOW items in the same live
+  files (RFC-0859 §4.2 ProofMetadata and the proof_type.rs Key Files row,
+  RFC-0854 §7's CryptoSuiteId section cite, the stale source and guide
+  section citations, the AggregationRegistry register comment, and the
+  research report removal note).
+acceptance: >
+  RFC-0859 v1.1.6's §7.1 AggregatedProof has no `#[repr(C)]` and an
+  `aggregation_system: u16`, matching `dot/pce/aggregate.rs`; §4.1 shows
+  the shipped eight-variant ProofType and the ProofTypeValue wrapper; §4.2
+  labels ProofMetadata as planned; the Key Files row names ProofType,
+  ProofTypeValue and the identifier enums; its Version History records the
+  correction. RFC-0854 v1.1.7's §7 cites RFC-0853 §1.1 for CryptoSuiteId
+  and its Version History records the correction. The architecture
+  document pins RFC-0854 v1.1.7 and RFC-0859 v1.1.6 at every record. The
+  research report's removal note carries no RFC version pin and does not
+  say it no longer cites the filename it names. `dot/pce/aggregate.rs`
+  cites RFC-0859 §7.1, `dot/pce/registry.rs` and the guide cite RFC-0859
+  §5.2, the guide's proof_type.rs row also cites §3.2, and
+  `dps/recursive.rs`'s register doc and eviction comment match the
+  first-seen-wins eviction implementation.
+documents:
+  - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+  - rfcs/draft/networking/0854-deterministic-proof-substrate.md
+  - docs/architecture/octo-network-architecture.md
+  - docs/research/octo-sync-database-adapter-trait.md
+  - docs/07-developers/networking-implementation-guide.md
+  - crates/octo-network/src/dot/pce/aggregate.rs
+  - crates/octo-network/src/dot/pce/registry.rs
+  - crates/octo-network/src/dps/recursive.rs
+sweep_method: >
+  Read the Round 5 lens report, re-checked each finding against the
+  shipped PCE/DPS source (aggregate.rs, proof_type.rs, registry.rs,
+  recursive.rs), RFC-0853's headings and the RFC-0859 section numbering,
+  fixed every live site, formatted the changed Markdown, ran the document
+  lint battery, and ran the Rust format/test/clippy gates.
+objects_touched:
+  - RFC-0859 proof type and aggregation snippets, version 1.1.6
+  - RFC-0854 CryptoSuiteId cite, version 1.1.7
+  - architecture Round 5 version pins
+  - research report removal note
+  - PCE/DPS source section cites and aggregation registry comment
+  - guide PCE section cites
+sweep:
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    asserts: v1.1.6's §7.1 AggregatedProof is the shipped u16/aggregation_system shape with no repr(C), §4.1 shows the eight-variant ProofType plus ProofTypeValue, §4.2 marks ProofMetadata as planned, the proof_type.rs Key Files row matches the shipped types, and the Version History records the correction.
+    method: Read dot/pce/aggregate.rs and dot/pce/proof_type.rs, edited the affected blocks and row, added the 1.1.6 Version History row; ran Prettier and the document lints.
+    object: RFC-0859 proof type and aggregation snippets, version 1.1.6
+    status: changed
+  - site: rfcs/draft/networking/0854-deterministic-proof-substrate.md
+    asserts: v1.1.7's §7 CryptoSuiteId reference cites RFC-0853 §1.1 and the Version History records the citation correction.
+    method: Read RFC-0853 §1.1's headings, edited the sentence and added the 1.1.7 row; ran Prettier and the document lints.
+    object: RFC-0854 CryptoSuiteId cite, version 1.1.7
+    status: changed
+  - site: docs/architecture/octo-network-architecture.md
+    asserts: RFC-0854 v1.1.7 and RFC-0859 v1.1.6 are pinned in the Mermaid node, Module Summary, pins prose and section headers.
+    method: Updated every pin site; ran lint-version-pins, lint-version-record-consistency, lint-markdown-tables and Prettier.
+    object: architecture Round 5 version pins
+    status: changed
+  - site: docs/research/octo-sync-database-adapter-trait.md
+    asserts: The removal note carries no RFC version pin and says the report no longer carries a trait_def.rs path instead of denying citation while naming the file.
+    method: Rewrote the removal note sentence; ran Prettier and the document lints.
+    object: research report removal note
+    status: changed
+  - site: crates/octo-network/src/dot/pce/aggregate.rs
+    asserts: The AggregatedProof doc comment cites RFC-0859 §7.1, where the struct is defined.
+    method: Corrected the section cite; ran cargo fmt, the octo-network unit tests and clippy.
+    object: PCE/DPS source section cites and aggregation registry comment
+    status: changed
+  - site: crates/octo-network/src/dot/pce/registry.rs
+    asserts: The Verifier Registry module doc cites RFC-0859 §5.2 rather than the execution-class section §5.3.
+    method: Corrected the section cite; ran cargo fmt, the octo-network unit tests and clippy.
+    object: PCE/DPS source section cites and aggregation registry comment
+    status: changed
+  - site: crates/octo-network/src/dps/recursive.rs
+    asserts: AggregationRegistry::register documents that at capacity the smallest key is evicted and the new entry is inserted returning Ok(true), matching the code.
+    method: Rewrote the method doc comment and the inline eviction comment; ran cargo fmt, the octo-network unit tests and clippy.
+    object: PCE/DPS source section cites and aggregation registry comment
+    status: changed
+  - site: docs/07-developers/networking-implementation-guide.md
+    asserts: The registry.rs tree row cites RFC-0859 §5.2 and the proof_type.rs row cites §3.1, §3.2 and §4.1.
+    method: Corrected the two tree comments; ran Prettier and lint-doc-paths.
+    object: guide PCE section cites
+    status: changed
+divergence:
+  answer: 'no'
+  evidence: The fixes correct prose, struct snippets, section citations, version pins and source comments against the shipped code and RFC facts; no wire format, encoding, verification rule or behaviour changes, so two implementations reach the same outcome.

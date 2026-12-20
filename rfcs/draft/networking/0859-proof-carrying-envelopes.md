@@ -1,7 +1,7 @@
 ---
 title: "RFC-0859: Proof-Carrying Envelopes (PCE)"
 status: Draft
-version: 1.1.5
+version: 1.1.6
 created: 2026-05-25
 updated: 2026-12-20
 authors:
@@ -333,6 +333,7 @@ struct ProofSystemCapabilities {
 
 ```rust
 /// The semantic type of proof attached to an envelope.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u16)]
 enum ProofType {
     /// AI inference execution proof (RFC-0630)
@@ -347,21 +348,31 @@ enum ProofType {
     ValidatorAttestation = 0x0005,
     /// Aggregated recursive proof (RFC-0650)
     AggregatedProof = 0x0006,
-    /// Privacy-preserving membership proof
+    /// Membership proof
     MembershipProof = 0x0007,
     /// State transition proof
     StateTransitionProof = 0x0008,
-    /// Custom proof type (registered)
+    // 0x0009-0xFFFE: Reserved for future proof types
+    // 0xFFFF: Custom proof type (use ProofTypeValue::Custom)
+}
+
+/// Proof type with support for custom types beyond the standard range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum ProofTypeValue {
+    /// Standard proof type from the enum
+    Standard(ProofType),
+    /// Custom proof type with application-defined identifier
     Custom(u16),
 }
 ```
 
 #### 4.2 Proof Type Metadata
 
+`ProofMetadata` is a planned struct (Phase 1 task 1.3) and is not yet shipped.
+
 ```rust
 /// Metadata attached to every proof for routing and verification.
 #[derive(Clone, Debug)]
-#[repr(C)]
 struct ProofMetadata {
     /// The semantic proof type
     proof_type: ProofType,
@@ -540,14 +551,13 @@ Multiple proofs across multiple envelopes MAY be aggregated into a single recurs
 ```rust
 /// An aggregated proof combining multiple envelope proofs.
 #[derive(Clone, Debug)]
-#[repr(C)]
 struct AggregatedProof {
-    /// The inner proofs being aggregated
+    /// Commitments to the inner proofs being aggregated
     inner_proof_commitments: Vec<[u8; 32]>,
     /// The aggregated proof blob
     aggregated_blob: Vec<u8>,
-    /// The aggregation proof system
-    aggregation_system: ProofSystemId,
+    /// The aggregation proof system (ProofSystemId identifier)
+    aggregation_system: u16,
     /// The aggregated public input root
     aggregated_public_input_root: [u8; 32],
     /// Number of proofs aggregated
@@ -935,17 +945,17 @@ Expected:
 
 ## Key Files to Modify
 
-| File                                            | Change                                      |
-| ----------------------------------------------- | ------------------------------------------- |
-| `crates/octo-network/src/dot/pce/mod.rs`        | PCE module root                             |
-| `crates/octo-network/src/dot/pce/envelope.rs`   | ProofCarryingEnvelope struct                |
-| `crates/octo-network/src/dot/pce/proof_type.rs` | ProofType and ProofMetadata                 |
-| `crates/octo-network/src/dot/pce/registry.rs`   | Verifier registry                           |
-| `crates/octo-network/src/dot/pce/attachment.rs` | Proof type registry and attachment protocol |
-| `crates/octo-network/src/dot/pce/error.rs`      | PCE error types                             |
-| `crates/octo-network/src/dot/pce/verify.rs`     | Deterministic verification pipeline         |
-| `crates/octo-network/src/dot/pce/aggregate.rs`  | Recursive aggregation                       |
-| `crates/octo-network/src/dot/pce/policy.rs`     | Mission proof policies                      |
+| File                                            | Change                                                           |
+| ----------------------------------------------- | ---------------------------------------------------------------- |
+| `crates/octo-network/src/dot/pce/mod.rs`        | PCE module root                                                  |
+| `crates/octo-network/src/dot/pce/envelope.rs`   | ProofCarryingEnvelope struct                                     |
+| `crates/octo-network/src/dot/pce/proof_type.rs` | ProofType, ProofTypeValue and proof system / circuit model enums |
+| `crates/octo-network/src/dot/pce/registry.rs`   | Verifier registry                                                |
+| `crates/octo-network/src/dot/pce/attachment.rs` | Proof type registry and attachment protocol                      |
+| `crates/octo-network/src/dot/pce/error.rs`      | PCE error types                                                  |
+| `crates/octo-network/src/dot/pce/verify.rs`     | Deterministic verification pipeline                              |
+| `crates/octo-network/src/dot/pce/aggregate.rs`  | Recursive aggregation                                            |
+| `crates/octo-network/src/dot/pce/policy.rs`     | Mission proof policies                                           |
 
 ## Future Work
 
@@ -994,6 +1004,7 @@ Without aggregation, N proofs require N verifications. With recursive aggregatio
 | 1.1.3   | 2026-12-20 | **Round 2 adversarial review fix.** §10's error enum is brought up to the shipped eight-variant `PceError` (`InvalidSignature(String)`, `CommitmentMismatch`, `UnsupportedSystem(u16)`, `MalformedProof(String)`, `InputMismatch`, `AggregationError { reason: String }`, `ProofBlobTooLarge { actual, limit }`, `NoVerifierWired(u16)`), so it no longer contradicts the `NoVerifierWired` and `MalformedProof("empty proof_blob")` refusals cited by §5.2 and RFC-0854. **No wire format or verification rule changed**                                                                                 |
 | 1.1.4   | 2026-12-20 | **Round 3 adversarial review fix.** §3.2's `ProofCircuitModel` variant is renamed `ZkVm = 0x0004` to match the shipped `dot/pce/proof_type.rs` and RFC-0854 §2. **No wire format or verification rule changed**                                                                                                                                                                                                                                                                                                                                                                                           |
 | 1.1.5   | 2026-12-20 | **Round 4 adversarial review fixes.** §8.1's `MissionProofPolicy` fields use the shipped `Vec<u16>` and `u16` shapes, and §2's `ProofCarryingEnvelope` snippet drops the non-existent `#[repr(C)]`, matching `dot/pce/policy.rs` and `dot/pce/envelope.rs`. **No wire format or verification rule changed**                                                                                                                                                                                                                                                                                               |
+| 1.1.6   | 2026-12-20 | **Round 5 adversarial review fixes.** §7.1's `AggregatedProof` matches the shipped `dot/pce/aggregate.rs` shape (`u16` aggregation system, no `#[repr(C)]`), §4.1 shows the shipped eight-variant `ProofType` and its `ProofTypeValue` wrapper, §4.2 labels `ProofMetadata` as planned, and the Key Files row names the types `proof_type.rs` actually carries. **No wire format or verification rule changed**                                                                                                                                                                                           |
 
 ## Related RFCs
 

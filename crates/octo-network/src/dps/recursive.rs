@@ -275,10 +275,11 @@ impl AggregationRegistry {
         }
     }
 
-    /// Register an aggregation. Returns Ok(true) if first-seen (canonical),
-    /// Ok(false) if duplicate, Err if at capacity.
+    /// Register an aggregation. Returns Ok(true) if first-seen (canonical)
+    /// and Ok(false) if duplicate.
     ///
     /// First-seen-wins: the first aggregation for a given root is canonical.
+    /// At capacity the smallest key is evicted before the new entry is inserted.
     pub fn register(
         &mut self,
         aggregation_root: [u8; 32],
@@ -289,7 +290,7 @@ impl AggregationRegistry {
         }
 
         if self.seen.len() >= self.max_entries {
-            // Evict oldest entry (smallest key in BTreeMap)
+            // Evict the smallest key to bound the map
             if let Some(key) = self.seen.keys().next().copied() {
                 self.seen.remove(&key);
             }

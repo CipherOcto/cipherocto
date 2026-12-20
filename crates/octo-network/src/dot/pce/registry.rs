@@ -1,4 +1,4 @@
-//! Verifier Registry — deterministic proof verifier lookup (RFC-0859 §5.3)
+//! Verifier Registry — deterministic proof verifier lookup (RFC-0859 §5.2)
 
 use crate::dot::pce::proof_type::ProofSystemId;
 use std::collections::BTreeMap;

@@ -1,7 +1,7 @@
 ---
 title: "RFC-0854: Deterministic Proof Substrate (DPS)"
 status: Draft
-version: 1.1.6
+version: 1.1.7
 created: 2026-05-25
 updated: 2026-12-20
 authors:
@@ -366,7 +366,7 @@ struct MissionProofRequirement {
 
 **Backend Capability Advertisement:** Nodes advertise supported backends via GDP capability bitmask (RFC-0851 §5). Bit positions: STWO=0x0100, RiscZero=0x0200, SP1=0x0400, Winterfell=0x0800, Halo2=0x1000, Groth16=0x2000, PLONK=0x4000, Cairo=0x8000.
 
-**CryptoSuiteId Reference:** The `hash_id` field in `ProofSuiteId` uses values from `CryptoSuiteId` defined in RFC-0853 Section 3 (e.g., 0x0001=SHA-256, 0x0002=BLAKE3-256).
+**CryptoSuiteId Reference:** The `hash_id` field in `ProofSuiteId` uses values from `CryptoSuiteId` defined in RFC-0853 §1.1 (e.g., 0x0001=SHA-256, 0x0002=BLAKE3-256).
 
 ### 8. Verification Key Management
 
@@ -794,6 +794,7 @@ A single global proof system forces all missions to accept the same tradeoffs. M
 | 1.1.4   | 2026-12-20 | **Round 2 adversarial review fixes.** The error-path witness vector states the non-empty `private_inputs` precondition needed to reach the `"empty public inputs"` refusal, the round-trip vector sets the non-zero `public_input_root` before calling `validate()`, and the backend-interoperability bullet lists the allocated `ProofSystemId` values instead of the non-identifier "zkVM". **No wire format, proof suite identifier or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 1.1.5   | 2026-12-20 | **Round 3 adversarial review fixes.** §9 now documents the shipped `AggregationMethod`, `AggregationRole`, `AggregatedProof` and `RecursiveAggregator` types that §1's interface list names, and §1's list says "includes" and covers `ProofExecutionClass`, `ProofCircuitModel`, `AggregationMethod`, `AggregationRole` and `AggregationRegistry` as well. **No wire format, proof suite identifier or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | 1.1.6   | 2026-12-20 | **Round 4 adversarial review fixes.** §9 documents the shipped `AggregationRegistry` fields and first-seen-wins API, and §3's `ProofSuiteId` snippet drops the non-existent `#[repr(C)]` and adds the shipped `Hash` derive. **No wire format, proof suite identifier or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 1.1.7   | 2026-12-20 | **Round 5 adversarial review fix.** §7's `CryptoSuiteId` reference now cites RFC-0853 §1.1, where the struct is defined, instead of RFC-0853 Section 3. **No wire format, proof suite identifier or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 ## Related RFCs
 

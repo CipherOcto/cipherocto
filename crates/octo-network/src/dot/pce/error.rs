@@ -2,7 +2,7 @@
 
 use thiserror::Error;
 
-/// PCE Error Enum — 7 variants
+/// PCE Error Enum — eight variants
 #[derive(Error, Debug)]
 pub enum PceError {
     #[error("Proof signature verification failed: {0}")]

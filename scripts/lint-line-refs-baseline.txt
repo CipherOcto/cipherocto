@@ -39,9 +39,6 @@ crates/octo-ident-storage/Cargo.toml:72	missions/archived/completed/the-revocati
 crates/octo-ident/src/lib.rs:324-352	rfcs/accepted/networking/0874-did-forms-are-told-apart-by-shape.md:295
 crates/octo-ident/src/lib.rs:324-352	rfcs/accepted/networking/0874-did-forms-are-told-apart-by-shape.md:925
 crates/octo-network/src/dot/adapters/registry.rs:37-278	docs/research/multi-home-carrier-integration.md:702
-crates/octo-network/src/dps/trait_def.rs:15	docs/research/octo-sync-database-adapter-trait.md:21
-crates/octo-network/src/dps/trait_def.rs:15	docs/research/octo-sync-database-adapter-trait.md:35
-crates/octo-network/src/dps/trait_def.rs:15	docs/research/octo-sync-database-adapter-trait.md:496
 crates/octo-network/src/sync/mod.rs:217	missions/archived/completed/the-revocation-row-channel-has-no-composition-root.md:98
 crates/octo-wallet/src/capability/macaroon.rs:433	missions/claimed/0957-d-wire-resolver-update.md:116
 crates/octo-wallet/src/capability/wire.rs:84-86	docs/research/2026-08-01-dual-mode-workflow-gap-research.md:161

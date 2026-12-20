@@ -1,7 +1,7 @@
 ---
 title: "RFC-0859: Proof-Carrying Envelopes (PCE)"
 status: Draft
-version: 1.1.3
+version: 1.1.4
 created: 2026-05-25
 updated: 2026-12-20
 authors:
@@ -283,7 +283,7 @@ enum ProofCircuitModel {
     /// PLONKish (customizable gate constraints)
     PLONKISH = 0x0003,
     /// zkVM (virtual machine execution trace)
-    zkVM = 0x0004,
+    ZkVm = 0x0004,
     /// Recursive composition of inner proofs
     Recursive = 0x0005,
     // 0x0006-0xFFFF: Reserved for future circuit models
@@ -993,6 +993,7 @@ Without aggregation, N proofs require N verifications. With recursive aggregatio
 | 1.1.1   | 2026-12-20 | **Amendment — the verification interface and Key Files match the shipped PCE module.** The `DeterministicProofSystem` trait was removed from RFC-0854 and from the tree; §RFC-0854 Integration now cites the proof-suite identifiers and `ProofCarryingEnvelope` and records the shipped `PceError::NoVerifierWired` refusal at the verifier step. §5.2 records the shipped pipeline's status, and Key Files lists the nine `dot/pce/` files that exist instead of the seven `dot/pce/backends/*` paths that do not. **No wire format or verification rule changed** — this is a documentation correction |
 | 1.1.2   | 2026-12-20 | **Round 1 adversarial review fix.** The four §Related Use Cases links now resolve — they said `../../docs/use-cases/…`, which from `rfcs/draft/networking/` resolves to the nonexistent `rfcs/docs/use-cases/…`, and now say `../../../docs/use-cases/…`. **No wire format or verification rule changed**                                                                                                                                                                                                                                                                                                 |
 | 1.1.3   | 2026-12-20 | **Round 2 adversarial review fix.** §10's error enum is brought up to the shipped eight-variant `PceError` (`InvalidSignature(String)`, `CommitmentMismatch`, `UnsupportedSystem(u16)`, `MalformedProof(String)`, `InputMismatch`, `AggregationError { reason: String }`, `ProofBlobTooLarge { actual, limit }`, `NoVerifierWired(u16)`), so it no longer contradicts the `NoVerifierWired` and `MalformedProof("empty proof_blob")` refusals cited by §5.2 and RFC-0854. **No wire format or verification rule changed**                                                                                 |
+| 1.1.4   | 2026-12-20 | **Round 3 adversarial review fix.** §3.2's `ProofCircuitModel` variant is renamed `ZkVm = 0x0004` to match the shipped `dot/pce/proof_type.rs` and RFC-0854 §2. **No wire format or verification rule changed**                                                                                                                                                                                                                                                                                                                                                                                           |
 
 ## Related RFCs
 

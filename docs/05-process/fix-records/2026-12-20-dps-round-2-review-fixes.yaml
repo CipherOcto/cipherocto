@@ -17,7 +17,7 @@ acceptance: >
   and states RFC-0854 defines no submission. The architecture document pins
   RFC-0854 v1.1.4 and RFC-0859 v1.1.3 at every record and §7.1 lists the
   eight allocated ProofSystemId values. The research report lists four
-  existing traits and no trait_def.rs path. pce/proof_type.rs calls the
+  existing traits and no path to trait_def.rs in its inventory. pce/proof_type.rs calls the
   identifiers allocated proof systems rather than backends. The prior fix
   record accurately describes its own link-baseline line refresh and its
   ProofError scope (including the hidden RFC-0200 occurrence); the Round 1
@@ -67,7 +67,7 @@ sweep:
     object: architecture identifiers table and Round 2 pins
     status: changed
   - site: docs/research/octo-sync-database-adapter-trait.md
-    asserts: The report inventories four existing traits, no longer cites DeterministicProofSystem or trait_def.rs, updates the counts to 4/4 and 2/4, and notes the removal at the top.
+    asserts: The report inventories four existing traits, its inventory no longer cites DeterministicProofSystem or a trait_def.rs path, it updates the counts to 4/4 and 2/4, and its top removal note names the removed trait and trait_def.rs.
     method: Updated the inventory, counts, sync-trait sentence, cross-references and added the removal note; ran Prettier and lint-markdown-links.
     object: research report stale trait inventory
     status: changed

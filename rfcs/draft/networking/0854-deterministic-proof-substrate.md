@@ -1,7 +1,7 @@
 ---
 title: "RFC-0854: Deterministic Proof Substrate (DPS)"
 status: Draft
-version: 1.1.4
+version: 1.1.5
 created: 2026-05-25
 updated: 2026-12-20
 authors:
@@ -117,13 +117,14 @@ Without DPS:
 
 DPS does not define a proof-system backend trait. The proof-system abstraction that earlier drafts named `DeterministicProofSystem` was removed together with its STARK and PLONK stubs, because the stubs answered "valid" for arbitrary proof bytes and the tree already carries a real STWO verifier at `crates/zk-vendor/stwo-sys`. A real backend belongs on that existing STWO path, not on a resurrected trait.
 
-The shipped interface consists of the following types:
+The shipped interface includes the following types:
 
 - `ProofSystemId`, `ProofSuiteId` and `ProofSuite` — §3
+- `ProofExecutionClass` and `ProofCircuitModel` — §2
 - `ProofCarryingEnvelope` — §4
 - `Witness` and `WitnessInput` — §6
 - `VerifierRegistry` and `VerifierEntry` — §7
-- `RecursiveAggregator` and `AggregatedProof` — §9
+- `AggregationMethod`, `AggregationRole`, `AggregatedProof`, `RecursiveAggregator` and `AggregationRegistry` — §9
 - `DpsError` — the error type shared by those modules
 
 **DpsError Enum:**
@@ -381,6 +382,44 @@ struct MissionProofRequirement {
 ### 9. Recursive Aggregation
 
 DPS integrates with RFC-0650 (Proof Aggregation Protocol) for recursive proof compression.
+
+**Shipped aggregation types:**
+
+```rust
+#[repr(u16)]
+enum AggregationMethod {
+    BinaryTree = 0x0001,
+    Accumulation = 0x0002,
+    Folding = 0x0003,
+}
+
+#[repr(u16)]
+enum AggregationRole {
+    Worker = 0x0001,
+    Collector = 0x0002,
+    Aggregator = 0x0003,
+    Verifier = 0x0004,
+}
+
+struct AggregatedProof {
+    aggregation_system: ProofSystemId,
+    method: AggregationMethod,
+    proof_count: u32,
+    aggregation_root: [u8; 32],              // Merkle root of constituent proof commitments
+    aggregated_blob: Vec<u8>,
+    aggregated_public_input_root: [u8; 32],
+    depth: u32,                              // 0 = leaf proofs
+}
+
+struct RecursiveAggregator {
+    leaves: Vec<[u8; 32]>,                   // constituent proof commitments
+    aggregation_system: ProofSystemId,
+    method: AggregationMethod,
+    max_depth: u32,                          // default DEFAULT_MAX_AGGREGATION_DEPTH = 10
+}
+```
+
+`AggregatedProof::verify(expected_blob_commitment)` checks the BLAKE3-256 commitment over `aggregated_blob`, and `compute_aggregation_commitment(left, right)` is BLAKE3-256 over the two child commitments. `AggregationRegistry` is the deterministic aggregator registry.
 
 **RFC-0650 Actor Model:**
 
@@ -745,6 +784,7 @@ A single global proof system forces all missions to accept the same tradeoffs. M
 | 1.1.2   | 2026-12-20 | **Amendment — the removed proof-system trait and stubs are no longer described as present, and the body matches the shipped DPS surface.** `DeterministicProofSystem` and its STARK and PLONK backend stubs were removed from `crates/octo-network/src/dps/` — the stubs returned `Ok(true)` for arbitrary proof bytes and the real STWO verifier is at `crates/zk-vendor/stwo-sys` — and the RFC's `ProofError` block is replaced by the shipped `DpsError`. §1 now states DPS defines no backend trait and documents the shipped `DpsError`; §2, §3 and §6–§9 cite the shipped types (`ProofCircuitModel`, `ProofSystemId`, `Witness`/`WitnessInput`, `VerifierEntry`, PCE verification flow); test vectors use `DpsError` and the shipped `PceError::NoVerifierWired` refusal; Key Files lists the files that exist. **No wire format, proof suite identifier or verification rule changed** — the RFC now describes what the code contains |
 | 1.1.3   | 2026-12-20 | **Round 1 adversarial review fixes.** The removal history now names only the STARK and PLONK stubs and records that `ProofError` was an RFC-level declaration replaced by `DpsError`, not a source symbol removed from the crate; §3 defines the shipped `ProofSuite` record; §4's parent-commitment comment cites §9 (recursive aggregation); the error-path test vectors state the shipped `PceError::UnsupportedSystem`, `PceError::MalformedProof("empty proof_blob")` and `DpsError` size-limit/witness refusals instead of uncalled `DpsError` variants. **No wire format, proof suite identifier or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                         |
 | 1.1.4   | 2026-12-20 | **Round 2 adversarial review fixes.** The error-path witness vector states the non-empty `private_inputs` precondition needed to reach the `"empty public inputs"` refusal, the round-trip vector sets the non-zero `public_input_root` before calling `validate()`, and the backend-interoperability bullet lists the allocated `ProofSystemId` values instead of the non-identifier "zkVM". **No wire format, proof suite identifier or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| 1.1.5   | 2026-12-20 | **Round 3 adversarial review fixes.** §9 now documents the shipped `AggregationMethod`, `AggregationRole`, `AggregatedProof` and `RecursiveAggregator` types that §1's interface list names, and §1's list says "includes" and covers `ProofExecutionClass`, `ProofCircuitModel`, `AggregationMethod`, `AggregationRole` and `AggregationRegistry` as well. **No wire format, proof suite identifier or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 
 ## Related RFCs
 

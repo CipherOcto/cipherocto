@@ -1,0 +1,96 @@
+id: 2026-12-20-dps-round-3-review-fixes
+kind: editorial
+object: >
+  The findings of the Round 3 adversarial review lens on commit
+  6885e2cd4: RFC-0854 §1's interface list naming aggregation types that §9
+  did not define, RFC-0859 §3.2's stale `zkVM` variant name, the
+  architecture Round 3 version pins, the live research report's `Witness`
+  description and stale path:line citations, the PCE error doc comment
+  variant count, and the Round 1 and Round 2 fix records' own claims.
+acceptance: >
+  RFC-0854 v1.1.5's §1 interface list says "includes" and names
+  `ProofExecutionClass`, `ProofCircuitModel`, `AggregationMethod`,
+  `AggregationRole`, `AggregationRegistry`, `RecursiveAggregator` and
+  `AggregatedProof`; §9 documents the shipped `AggregationMethod`,
+  `AggregationRole`, `AggregatedProof` and `RecursiveAggregator` shapes
+  and the `verify`, `compute_aggregation_commitment` and
+  `AggregationRegistry` behaviour from `dps/recursive.rs`; its Version
+  History records the correction. RFC-0859 v1.1.4's §3.2 names the
+  `ZkVm = 0x0004` variant matching `dot/pce/proof_type.rs` and RFC-0854
+  §2. The architecture document pins RFC-0854 v1.1.5 and RFC-0859 v1.1.4
+  in the Mermaid node, Module Summary, pins prose and section headers. The
+  research report describes `Witness` as canonical serialization and
+  validation and its path:line citations resolve to the current trait
+  definitions. `dot/pce/error.rs` calls `PceError` eight variants, matching
+  the enum. The Round 2 record says the research report's inventory has no
+  path to `trait_def.rs` while its removal note names it, and the Round 1
+  record attributes only the link baseline to that commit. The line-ref
+  baseline no longer carries the three stale `trait_def.rs:15` entries.
+documents:
+  - rfcs/draft/networking/0854-deterministic-proof-substrate.md
+  - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+  - docs/architecture/octo-network-architecture.md
+  - docs/research/octo-sync-database-adapter-trait.md
+  - crates/octo-network/src/dot/pce/error.rs
+  - docs/05-process/fix-records/2026-12-20-dps-round-1-review-fixes.yaml
+  - docs/05-process/fix-records/2026-12-20-dps-round-2-review-fixes.yaml
+  - scripts/lint-line-refs-baseline.txt
+sweep_method: >
+  Read the Round 3 lens report, re-checked its findings against the shipped
+  DPS/PCE source (recursive.rs, proof_type.rs, witness.rs, pce/error.rs)
+  and the current trait line numbers, fixed every live site, formatted the
+  changed Markdown, refreshed the line-ref baseline, ran the document lint
+  battery, and ran the Rust format/test/clippy gates.
+objects_touched:
+  - RFC-0854 aggregation types and version 1.1.5
+  - RFC-0859 ZkVm variant and version 1.1.4
+  - architecture Round 3 version pins
+  - research report Witness wording and line citations
+  - PCE error doc comment
+  - Round 2 fix record wording correction
+  - Round 1 fix record sweep_method correction
+  - line-ref baseline refresh
+sweep:
+  - site: rfcs/draft/networking/0854-deterministic-proof-substrate.md
+    asserts: v1.1.5's §1 list says "includes" and names ProofExecutionClass, ProofCircuitModel, AggregationMethod, AggregationRole, AggregationRegistry, RecursiveAggregator and AggregatedProof, and §9 defines the shipped AggregationMethod, AggregationRole, AggregatedProof and RecursiveAggregator shapes with the verify, compute_aggregation_commitment and AggregationRegistry behaviour.
+    method: Read dps/recursive.rs, added the shipped aggregation-type block and the §1 bullets, added the 1.1.5 Version History row; ran Prettier and the document lints.
+    object: RFC-0854 aggregation types and version 1.1.5
+    status: changed
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    asserts: §3.2's ProofCircuitModel variant is ZkVm = 0x0004 matching dot/pce/proof_type.rs and RFC-0854 §2, the frontmatter version is 1.1.4, and the Version History records the rename.
+    method: Renamed the variant, bumped the version and added the 1.1.4 row; ran Prettier and the document lints.
+    object: RFC-0859 ZkVm variant and version 1.1.4
+    status: changed
+  - site: docs/architecture/octo-network-architecture.md
+    asserts: RFC-0854 v1.1.5 and RFC-0859 v1.1.4 are pinned in the Mermaid node, Module Summary, pins prose and section headers.
+    method: Updated every pin site; ran lint-version-pins, lint-version-record-consistency, lint-markdown-tables and Prettier.
+    object: architecture Round 3 version pins
+    status: changed
+  - site: docs/research/octo-sync-database-adapter-trait.md
+    asserts: The Witness row describes canonical serialization and validation, and the PlatformAdapter, CoordinatorAdmin and BINDHook citations name lines 172, 559 and 441 of the current files.
+    method: Reworded the Witness row and updated every path:line citation to the current trait definition lines; ran Prettier and lint-line-refs.
+    object: research report Witness wording and line citations
+    status: changed
+  - site: crates/octo-network/src/dot/pce/error.rs
+    asserts: The PceError doc comment states eight variants, matching the eight-variant enum.
+    method: Corrected the doc comment count; ran cargo fmt, the octo-network unit tests and clippy.
+    object: PCE error doc comment
+    status: changed
+  - site: docs/05-process/fix-records/2026-12-20-dps-round-2-review-fixes.yaml
+    asserts: The acceptance and the research-report sweep site say the report's inventory has no path to trait_def.rs while its top removal note names DeterministicProofSystem and trait_def.rs.
+    method: Edited the acceptance sentence and the sweep-site assertion; ran fix-protocol.py check.
+    object: Round 2 fix record wording correction
+    status: changed
+  - site: docs/05-process/fix-records/2026-12-20-dps-round-1-review-fixes.yaml
+    asserts: The sweep_method attributes the link-baseline regeneration to that commit and records that the type-ref baseline was refreshed in 0a80a9f69.
+    method: Edited the sweep_method sentence; ran fix-protocol.py check.
+    object: Round 1 fix record sweep_method correction
+    status: changed
+  - site: scripts/lint-line-refs-baseline.txt
+    asserts: The three stale crates/octo-network/src/dps/trait_def.rs:15 entries are retired and the remaining 79 unresolved citations stay baselined.
+    method: Ran lint-line-refs.py --write-baseline, then re-ran lint-line-refs to confirm 79 baselined, zero stale, no new findings.
+    object: line-ref baseline refresh
+    status: changed
+divergence:
+  answer: 'no'
+  evidence: The fixes correct prose, type listings, version pins, citations, a doc comment and fix-record claims against the shipped code and RFC facts; no wire format, encoding, verification rule or behaviour changes, so two implementations reach the same outcome.

@@ -1,7 +1,7 @@
 ---
 title: "RFC-0859: Proof-Carrying Envelopes (PCE)"
 status: Draft
-version: 1.1.2
+version: 1.1.3
 created: 2026-05-25
 updated: 2026-12-20
 authors:
@@ -657,20 +657,23 @@ struct ProofSubmissionIntent {
 ### 10. Error Types
 
 ```rust
-#[repr(u16)]
 enum PceError {
     /// Proof signature verification failed
-    InvalidSignature = 0x0001,
+    InvalidSignature(String),
     /// proof_commitment does not match proof_blob
-    CommitmentMismatch = 0x0002,
+    CommitmentMismatch,
     /// Unsupported proof_system_id
-    UnsupportedSystem = 0x0003,
+    UnsupportedSystem(u16),
     /// Proof blob failed parsing or structure validation
-    MalformedProof = 0x0004,
+    MalformedProof(String),
     /// public_inputs do not match proof
-    InputMismatch = 0x0005,
+    InputMismatch,
     /// Aggregation failure
-    AggregationError { reason: String } = 0x0006,
+    AggregationError { reason: String },
+    /// Proof blob exceeds maximum size
+    ProofBlobTooLarge { actual: usize, limit: usize },
+    /// The proof system is known but no verifier is wired for it
+    NoVerifierWired(u16),
 }
 ```
 
@@ -989,6 +992,7 @@ Without aggregation, N proofs require N verifications. With recursive aggregatio
 | 1.1.0   | 2026-05-26 | Adversarial review fixes: canonical proof boundary, RFC-0008 execution classes, verification latency, DOM integration, deterministic numerics                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | 1.1.1   | 2026-12-20 | **Amendment — the verification interface and Key Files match the shipped PCE module.** The `DeterministicProofSystem` trait was removed from RFC-0854 and from the tree; §RFC-0854 Integration now cites the proof-suite identifiers and `ProofCarryingEnvelope` and records the shipped `PceError::NoVerifierWired` refusal at the verifier step. §5.2 records the shipped pipeline's status, and Key Files lists the nine `dot/pce/` files that exist instead of the seven `dot/pce/backends/*` paths that do not. **No wire format or verification rule changed** — this is a documentation correction |
 | 1.1.2   | 2026-12-20 | **Round 1 adversarial review fix.** The four §Related Use Cases links now resolve — they said `../../docs/use-cases/…`, which from `rfcs/draft/networking/` resolves to the nonexistent `rfcs/docs/use-cases/…`, and now say `../../../docs/use-cases/…`. **No wire format or verification rule changed**                                                                                                                                                                                                                                                                                                 |
+| 1.1.3   | 2026-12-20 | **Round 2 adversarial review fix.** §10's error enum is brought up to the shipped eight-variant `PceError` (`InvalidSignature(String)`, `CommitmentMismatch`, `UnsupportedSystem(u16)`, `MalformedProof(String)`, `InputMismatch`, `AggregationError { reason: String }`, `ProofBlobTooLarge { actual, limit }`, `NoVerifierWired(u16)`), so it no longer contradicts the `NoVerifierWired` and `MalformedProof("empty proof_blob")` refusals cited by §5.2 and RFC-0854. **No wire format or verification rule changed**                                                                                 |
 
 ## Related RFCs
 

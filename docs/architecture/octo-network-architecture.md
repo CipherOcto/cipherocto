@@ -137,12 +137,12 @@ graph TD
     GDP[GDP<br/>RFC-0851<br/>v1.1.4]
     DGP[DGP<br/>RFC-0852<br/>v1.0.1]
     OCrypt[OCrypt<br/>RFC-0853<br/>v1.7.0]
-    DPS[DPS<br/>RFC-0854<br/>v1.1.3]
+    DPS[DPS<br/>RFC-0854<br/>v1.1.4]
     MON[MON<br/>RFC-0855<br/>v1.3.0]
     DRS[DRS<br/>RFC-0856<br/>v1.5.1]
     DOM[DOM<br/>RFC-0857<br/>v1.2.1]
     ORR[ORR<br/>RFC-0858<br/>v1.115.0]
-    PCE[PCE<br/>RFC-0859<br/>v1.1.2]
+    PCE[PCE<br/>RFC-0859<br/>v1.1.3]
     PoRelay[PoRelay<br/>RFC-0860<br/>v1.5.0]
 
     GDP --> DOT
@@ -189,8 +189,8 @@ graph TD
 | **OCrypt**  | 0853 | v1.7.0   | 10    | Encryption: session handshake, onion layers, mission keys                                                                                                                                  |
 | **GDP**     | 0851 | v1.1.4   | 11    | Gateway discovery: advertisements, heartbeat, anti-sybil                                                                                                                                   |
 | **PoRelay** | 0860 | v1.5.0   | 13    | Proof-of-relay: bandwidth, uptime, availability, scoring                                                                                                                                   |
-| **DPS**     | 0854 | v1.1.3   | 7     | Proof substrate: suite IDs, proof-carrying envelopes, verifier registry, recursive aggregation                                                                                             |
-| **PCE**     | 0859 | v1.1.2   | 9     | Proof-carrying envelopes: proof attachment, verification pipeline, aggregation                                                                                                             |
+| **DPS**     | 0854 | v1.1.4   | 7     | Proof substrate: suite IDs, proof-carrying envelopes, verifier registry, recursive aggregation                                                                                             |
+| **PCE**     | 0859 | v1.1.3   | 9     | Proof-carrying envelopes: proof attachment, verification pipeline, aggregation                                                                                                             |
 | **MON**     | 0855 | v1.3.0   | 34    | Mission networks: lifecycle, membership, topology, governance                                                                                                                              |
 | **DRS**     | 0856 | v1.5.1   | 8     | Route selection: trust scoring, multi-path, domain routing                                                                                                                                 |
 | **DOM**     | 0857 | v1.2.1   | 9     | Overlay mempool: intents, admission, ordering, eviction                                                                                                                                    |
@@ -217,8 +217,8 @@ graph TD
 > RFC-0850, RFC-0853, RFC-0855 and RFC-0856 and left these four standing).
 >
 > **The pins read**: RFC-0850 **v2.2.0**, RFC-0851 **v1.1.4**, RFC-0852 **v1.0.1**,
-> RFC-0853 **v1.7.0**, RFC-0854 **v1.1.3**, RFC-0855 **v1.3.0**, RFC-0856 **v1.5.1**,
-> RFC-0857 **v1.2.1**, RFC-0858 **v1.115.0**, RFC-0859 **v1.1.2** and RFC-0860 **v1.5.0**. **The three places that record them — the
+> RFC-0853 **v1.7.0**, RFC-0854 **v1.1.4**, RFC-0855 **v1.3.0**, RFC-0856 **v1.5.1**,
+> RFC-0857 **v1.2.1**, RFC-0858 **v1.115.0**, RFC-0859 **v1.1.3** and RFC-0860 **v1.5.0**. **The three places that record them — the
 > Mermaid module table, the Module Summary table and the per-section headings — now
 > agree**, and `scripts/lint-version-record-consistency.py` is the check that keeps them
 > agreeing.
@@ -431,17 +431,22 @@ pub struct MissionKeyHierarchy {
 
 ## 7. DPS — Deterministic Proof Substrate
 
-**RFC:** 0854 | **Version:** v1.1.3 | **Files:** 7
+**RFC:** 0854 | **Version:** v1.1.4 | **Files:** 7
 
 ### 7.1 Proof System Identifiers
 
-These are reserved proof-system identifiers, not shipped DPS backends — no proof-system backend lives in `crates/octo-network/src/dps/`.
+These are the allocated proof-system identifiers; none has a shipped DPS backend — no proof-system backend lives in `crates/octo-network/src/dps/`.
 
-| Identifier | Status   | Description                                                               |
-| ---------- | -------- | ------------------------------------------------------------------------- |
-| STARK      | Reserved | Scalable transparent arguments                                            |
-| PLONK      | Reserved | Permutations over Lagrange-bases for Oecumenical Noninteractive arguments |
-| Recursive  | Reserved | Recursive proof aggregation                                               |
+| Identifier | ID     | Status                       |
+| ---------- | ------ | ---------------------------- |
+| STWO       | 0x0001 | allocated, no verifier wired |
+| RiscZero   | 0x0002 | allocated, no verifier wired |
+| SP1        | 0x0003 | allocated, no verifier wired |
+| Winterfell | 0x0004 | allocated, no verifier wired |
+| Halo2      | 0x0005 | allocated, no verifier wired |
+| Groth16    | 0x0006 | allocated, no verifier wired |
+| PLONK      | 0x0007 | allocated, no verifier wired |
+| Cairo      | 0x0008 | allocated, no verifier wired |
 
 ### 7.2 Proof Types
 
@@ -603,7 +608,7 @@ RFC-0858 explicitly does **not** provide.
 
 ## 12. PCE — Proof-Carrying Envelopes
 
-**RFC:** 0859 | **Version:** v1.1.2 | **Files:** 9
+**RFC:** 0859 | **Version:** v1.1.3 | **Files:** 9
 
 ### 12.1 Proof-Carrying Envelope
 

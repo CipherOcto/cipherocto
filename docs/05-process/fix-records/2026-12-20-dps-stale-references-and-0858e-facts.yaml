@@ -1,17 +1,21 @@
 id: 2026-12-20-dps-stale-references-and-0858e-facts
 kind: editorial
 object: >
-  The live claims that named the removed DPS `DeterministicProofSystem` trait,
-  `ProofError` and `dps/backends/*` files (RFC-0854, the networking implementation
-  guide, RFC-0859, RFC-0862, octo-sync doc comments and DPS source module docs),
-  the architecture document's RFC-0854/0859 pins and DPS file count, and mission
-  0858e's stale ORR facts (carrier threshold, wire version, F7 proof-submission
-  attribution and RFC-0859 dependency).
+  The live claims that named the removed DPS source surfaces — the
+  `DeterministicProofSystem` trait, `trait_def.rs` and `dps/backends/*` — and
+  the RFC-0854 `ProofError` declaration later replaced by `DpsError` (RFC-0854,
+  the networking implementation guide, RFC-0859, RFC-0862, octo-sync doc
+  comments and DPS source module docs), the architecture document's RFC-0854/0859
+  pins and DPS file count, and mission 0858e's stale ORR facts (carrier
+  threshold, wire version, F7 proof-submission attribution and RFC-0859
+  dependency).
 acceptance: >
   No live document, mission or source comment names `DeterministicProofSystem`,
-  `trait_def.rs` or `dot/pce/backends/*` as existing; `ProofError` remains only
-  in accepted RFC-0008's illustrative code block (recorded in the type-ref
-  baseline) and in historical records; RFC-0854
+  `trait_def.rs` or `dot/pce/backends/*` as existing; the removed DPS
+  `ProofError` name remains only as removal history in RFC-0854 and historical
+  records, while the bare identifier also appears in accepted RFC-0008's
+  illustrative code block (recorded in the type-ref baseline) and inside a Rust
+  block of Draft RFC-0200 that the type-ref linter does not scan; RFC-0854
   v1.1.2 describes the shipped DPS surface (no backend trait, `DpsError`,
   `Witness`/`WitnessInput`, `VerifierEntry`, the `PceError::NoVerifierWired`
   refusal) and records the removal in its Version History; RFC-0859 v1.1.1 and
@@ -129,8 +133,8 @@ sweep:
     object: network architecture version pins and DPS record
     status: changed
   - site: scripts/lint-markdown-links-baseline.txt
-    asserts: The four resolved broken-link entries are retired and no new broken link is baselined.
-    method: Ran lint-markdown-links.py --write-baseline, then re-ran the lint to confirm zero stale entries and no new findings.
+    asserts: This commit refreshed the line numbers of the four 0859 broken-link entries (1006-1009 to 1005-1008) without fixing the links, and baselined no new broken link. Their retirement is recorded in 2026-12-20-dps-round-1-review-fixes after the 47d6ee14e link repair.
+    method: Ran lint-markdown-links.py --write-baseline after the 0859 line shift, then re-ran the lint to confirm zero stale entries and no new findings.
     object: link and RFC type-ref baselines
     status: changed
   - site: scripts/lint-rfc-type-refs-baseline.txt

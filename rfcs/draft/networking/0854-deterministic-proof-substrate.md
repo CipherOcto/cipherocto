@@ -1,7 +1,7 @@
 ---
 title: "RFC-0854: Deterministic Proof Substrate (DPS)"
 status: Draft
-version: 1.1.3
+version: 1.1.4
 created: 2026-05-25
 updated: 2026-12-20
 authors:
@@ -508,7 +508,7 @@ DPS extends RFC-0843's consensus layer with proof-carrying capabilities:
 DPS identifies multiple proof systems through `ProofSystemId` and `ProofSuiteId`; it does not define a backend trait:
 
 - STARK (STWO) — the real verifier exists at `crates/zk-vendor/stwo-sys` and is not yet wired behind the PCE verification pipeline
-- PLONK, Halo2 and zkVM — reserved identifiers with no verifier wired in the PCE pipeline (RFC-0859 §5)
+- PLONK, Halo2, RiscZero, SP1, Winterfell, Groth16 and Cairo — allocated identifiers with no verifier wired in the PCE pipeline (RFC-0859 §5)
 
 Proof-system selection is per-mission, allowing different privacy/cost tradeoffs.
 
@@ -560,6 +560,7 @@ Input:
   proof_blob = [valid STWO proof bytes]
 
 Execution:
+  0. set public_input_root = Merkle(public_inputs) (a non-zero root, per §4 step 3)
   1. compute proof_commitment = BLAKE3-256(proof_blob)
   2. ProofCarryingEnvelope::verify_commitment() → Ok
   3. ProofCarryingEnvelope::validate() → Ok
@@ -599,10 +600,14 @@ Expected:
 
 ```text
 Input:
-  public_inputs = {}  // empty
+  input_id = [0x00; 32]
+  private_inputs = [0x01]  // non-empty, so the public-inputs check is reached
+  public_inputs = []       // empty
+  version = 1
 
 Expected:
-  DpsError::WitnessGenerationFailed { reason: "empty public inputs" }
+  WitnessInput::new(input_id, private_inputs, public_inputs).validate()
+    == Err(DpsError::WitnessGenerationFailed { reason: "empty public inputs" })
 ```
 
 ## Economic Analysis
@@ -739,6 +744,7 @@ A single global proof system forces all missions to accept the same tradeoffs. M
 | 1.1.1   | 2026-11-25 | **Amendment — the three `§Related Use Cases` links now resolve.** They said `../../docs/use-cases/…`, which from `rfcs/draft/networking/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist. All three target files exist, at `docs/use-cases/`. The same repair was made in RFC-0850, RFC-0853, RFC-0855 and RFC-0856 by the ORR review's round 74, and this document was left standing because it was not amended then. **No protocol rule, message, field or wire format changed** — this is a documentation correction                                                                                                                                                                                                                                                                                                                                                                                                 |
 | 1.1.2   | 2026-12-20 | **Amendment — the removed proof-system trait and stubs are no longer described as present, and the body matches the shipped DPS surface.** `DeterministicProofSystem` and its STARK and PLONK backend stubs were removed from `crates/octo-network/src/dps/` — the stubs returned `Ok(true)` for arbitrary proof bytes and the real STWO verifier is at `crates/zk-vendor/stwo-sys` — and the RFC's `ProofError` block is replaced by the shipped `DpsError`. §1 now states DPS defines no backend trait and documents the shipped `DpsError`; §2, §3 and §6–§9 cite the shipped types (`ProofCircuitModel`, `ProofSystemId`, `Witness`/`WitnessInput`, `VerifierEntry`, PCE verification flow); test vectors use `DpsError` and the shipped `PceError::NoVerifierWired` refusal; Key Files lists the files that exist. **No wire format, proof suite identifier or verification rule changed** — the RFC now describes what the code contains |
 | 1.1.3   | 2026-12-20 | **Round 1 adversarial review fixes.** The removal history now names only the STARK and PLONK stubs and records that `ProofError` was an RFC-level declaration replaced by `DpsError`, not a source symbol removed from the crate; §3 defines the shipped `ProofSuite` record; §4's parent-commitment comment cites §9 (recursive aggregation); the error-path test vectors state the shipped `PceError::UnsupportedSystem`, `PceError::MalformedProof("empty proof_blob")` and `DpsError` size-limit/witness refusals instead of uncalled `DpsError` variants. **No wire format, proof suite identifier or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                         |
+| 1.1.4   | 2026-12-20 | **Round 2 adversarial review fixes.** The error-path witness vector states the non-empty `private_inputs` precondition needed to reach the `"empty public inputs"` refusal, the round-trip vector sets the non-zero `public_input_root` before calling `validate()`, and the backend-interoperability bullet lists the allocated `ProofSystemId` values instead of the non-identifier "zkVM". **No wire format, proof suite identifier or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
 ## Related RFCs
 

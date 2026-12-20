@@ -50,7 +50,7 @@ objects_touched:
   - link baseline refresh
 sweep:
   - site: rfcs/draft/networking/0854-deterministic-proof-substrate.md
-    asserts: v1.1.3 corrects the removal history (STARK and PLONK stubs only; ProofError replaced by DpsError), adds the shipped ProofSuite form to §3, cites §9 in §4, and replaces the error-path vectors with the shipped PceError and DpsError refusals.
+    asserts: v1.1.3 corrects the removal history (STARK and PLONK stubs only; ProofError replaced by DpsError), adds the shipped ProofSuite form to §3, cites §9 in §4, rewrites the "step 5" verifier wording to name the verifier step, and replaces the error-path vectors with the shipped PceError and DpsError refusals.
     method: Rewrote the affected sentences and blocks from envelope.rs/verify.rs/error.rs/witness.rs; added the 1.1.3 Version History row and corrected the 1.1.2 row; ran Prettier and the document lints.
     object: RFC-0854 version 1.1.3 corrections
     status: changed
@@ -85,8 +85,8 @@ sweep:
     object: guide and DPS source citations
     status: changed
   - site: docs/05-process/fix-records/2026-12-20-dps-stale-references-and-0858e-facts.yaml
-    asserts: The acceptance qualifies the RFC-0008 ProofError residue and the type-ref baseline assertion states that DfpValue retired and RFC-0008's ProofError was baselined; the link-baseline assertion now matches the refreshed baseline.
-    method: Edited the acceptance text and the type-ref sweep site; ran fix-protocol.py check.
+    asserts: The acceptance qualifies the ProofError residue and the type-ref baseline assertion states that DfpValue retired and RFC-0008's ProofError was baselined; record 1's link-baseline site now describes its own commit's line-number refresh, and the retirement is recorded here.
+    method: Edited the acceptance text, the type-ref sweep site and record 1's link site; ran fix-protocol.py check.
     object: prior fix record baseline correction
     status: changed
   - site: scripts/lint-markdown-links-baseline.txt

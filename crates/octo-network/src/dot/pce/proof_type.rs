@@ -1,6 +1,6 @@
 //! Proof system and circuit model enums (RFC-0859 §3.1, §4.1)
 
-/// Proof system identifier — 8 backends (RFC-0859 §3.1)
+/// Proof system identifier — 8 allocated proof systems (RFC-0859 §3.1)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u16)]
 pub enum ProofSystemId {

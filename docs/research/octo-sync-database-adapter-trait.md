@@ -3,7 +3,9 @@
 **Status:** Draft (awaiting adversarial review)
 **Date:** 2026-06-21
 **Author:** @cipherocto (research)
-**Trigger:** Phase 2 of `docs/research/stoolap-dep-on-cipherocto-circular-avoidance.md` recommends defining a `DatabaseSyncAdapter` trait as the in-process integration boundary between the Stoolap fork and the cipherocto sync engine.
+
+> **Updated 2026-12-20:** the `DeterministicProofSystem` trait this report inventoried was removed from `crates/octo-network/src/dps/` (RFC-0854 v1.1.2), so the inventory below lists the four existing traits and no longer cites `trait_def.rs`.
+> **Trigger:** Phase 2 of `docs/research/stoolap-dep-on-cipherocto-circular-avoidance.md` recommends defining a `DatabaseSyncAdapter` trait as the in-process integration boundary between the Stoolap fork and the cipherocto sync engine.
 
 ## 1. Problem Statement
 
@@ -18,27 +20,25 @@ This research doc designs the trait precisely, informed by:
 - The existing `PlatformAdapter` trait (RFC-0850 §8.2) at `crates/octo-network/src/dot/adapters/mod.rs:75`
 - The existing `CoordinatorAdmin` trait (RFC-0850 §8 extension) at `crates/octo-network/src/dot/adapters/coordinator_admin.rs:429`
 - The existing `Witness` trait (RFC-0854 §6, DPS) at `crates/octo-network/src/dps/witness.rs:9`
-- The existing `DeterministicProofSystem` trait (RFC-0854 / DPS) at `crates/octo-network/src/dps/trait_def.rs:15`
 - The `octo-network` BINDHook trait (RFC-0850p-c, in the "Cross-platform adapter hook" sub-section) at `crates/octo-network/src/dot/witness.rs:396`
 - The RFC-0862 wire protocol and the 0862-base / 0862a–0862i missions
 - The `octo-determin` leaf workspace pattern (the existing template for sharing cipherocto crates with the stoolap fork)
 
 ## 2. Existing Trait-Pattern Inventory
 
-Cipherocto has **5 existing adapter-style traits**, all using the same `Send + Sync` shape but differing on `async`:
+Cipherocto has **4 existing adapter-style traits**, all using the same `Send + Sync` shape but differing on `async`:
 
-| Trait                      | File                                                            | `async_trait`?         | Default impl for optional methods?                         | Use case                                 |
-| -------------------------- | --------------------------------------------------------------- | ---------------------- | ---------------------------------------------------------- | ---------------------------------------- |
-| `PlatformAdapter`          | `crates/octo-network/src/dot/adapters/mod.rs:75`                | yes (`#[async_trait]`) | yes (`upload_media`/`download_media` return `Unreachable`) | DOT envelope transport per platform      |
-| `CoordinatorAdmin`         | `crates/octo-network/src/dot/adapters/coordinator_admin.rs:429` | yes (`#[async_trait]`) | yes (every method returns `Unimplemented`)                 | Group management per platform            |
-| `Witness`                  | `crates/octo-network/src/dps/witness.rs:9`                      | no (sync)              | n/a                                                        | Witness signing for DPS proof generation |
-| `DeterministicProofSystem` | `crates/octo-network/src/dps/trait_def.rs:15`                   | no (sync)              | n/a                                                        | DPS proof system (STWO, etc.)            |
-| `BINDHook`                 | `crates/octo-network/src/dot/witness.rs:396`                    | no (sync)              | n/a                                                        | Hook for BIND/UNBIND events              |
+| Trait              | File                                                            | `async_trait`?         | Default impl for optional methods?                         | Use case                                 |
+| ------------------ | --------------------------------------------------------------- | ---------------------- | ---------------------------------------------------------- | ---------------------------------------- |
+| `PlatformAdapter`  | `crates/octo-network/src/dot/adapters/mod.rs:75`                | yes (`#[async_trait]`) | yes (`upload_media`/`download_media` return `Unreachable`) | DOT envelope transport per platform      |
+| `CoordinatorAdmin` | `crates/octo-network/src/dot/adapters/coordinator_admin.rs:429` | yes (`#[async_trait]`) | yes (every method returns `Unimplemented`)                 | Group management per platform            |
+| `Witness`          | `crates/octo-network/src/dps/witness.rs:9`                      | no (sync)              | n/a                                                        | Witness signing for DPS proof generation |
+| `BINDHook`         | `crates/octo-network/src/dot/witness.rs:396`                    | no (sync)              | n/a                                                        | Hook for BIND/UNBIND events              |
 
 **Three observations from this inventory:**
 
-1. **4 of 5 traits have `Send + Sync` on the trait itself** (`PlatformAdapter`, `CoordinatorAdmin`, `Witness`, `BINDHook`); the 5th (`DeterministicProofSystem`) places `Send + Sync` on its associated types (`type Proof: Clone + Send + Sync;` etc.) rather than on the trait itself. The cipherocto convention is `Send + Sync`; DatabaseSyncAdapter MUST follow it on the trait itself.
-2. **2 of 5 are async (`PlatformAdapter`, `CoordinatorAdmin`); 3 of 5 are sync.** The async ones are the "transport" / "I/O-bound" traits; the sync ones are the "compute" / "state" traits. DatabaseSyncAdapter falls on the I/O-bound side (DB reads/writes), so it could go either way.
+1. **All 4 traits have `Send + Sync` on the trait itself** (`PlatformAdapter`, `CoordinatorAdmin`, `Witness`, `BINDHook`). The cipherocto convention is `Send + Sync`; DatabaseSyncAdapter MUST follow it on the trait itself.
+2. **2 of 4 are async (`PlatformAdapter`, `CoordinatorAdmin`); 2 of 4 are sync.** The async ones are the "transport" / "I/O-bound" traits; the sync ones are the "compute" / "state" traits. DatabaseSyncAdapter falls on the I/O-bound side (DB reads/writes), so it could go either way.
 3. **All traits that have optional methods use a default `Unimplemented` (or equivalent) return.** This is the cipherocto convention for "the trait surface is wider than any one implementer needs to support". DatabaseSyncAdapter does NOT need optional methods (every implementer must support all of them — you can't have a database that can't read WAL), so the `Unimplemented` default is unnecessary here.
 
 ## 3. What the Sync Protocol Actually Needs
@@ -121,7 +121,7 @@ use crate::types::{Lsn, MissionId, NodeId, TableId, SegmentIndex};
 /// The `+ 'static` bound is added to allow the trait object to be stored in
 /// `Box<dyn DatabaseSyncAdapter + 'static>` and to satisfy `'static` requirements
 /// of the cipherocto async runtime (e.g. `tokio::task::spawn_blocking`).
-/// None of the 5 existing cipherocto adapter traits have this bound; it is
+/// None of the 4 existing cipherocto adapter traits have this bound; it is
 /// a new addition justified by the trait-object storage pattern, not a
 /// pre-existing convention. The Stoolap implementer wraps `MVCCEngine` in
 /// `Arc<parking_lot::Mutex<MVCCEngine>>` to satisfy the bounds.
@@ -245,7 +245,7 @@ pub trait DatabaseSyncAdapter: Send + Sync + 'static {
 
 By keeping the trait **sync**, the cipherocto sync engine's `octo-network-bridge` (the cipherocto-side wrapper) can call `tokio::task::spawn_blocking(move || adapter.read_wal_range(...))` once, at the boundary. Implementations stay simple and `std`-only.
 
-This matches the existing convention: `Witness`, `DeterministicProofSystem`, and `BINDHook` (all compute/state traits, not transport) are sync.
+This matches the existing convention: `Witness` and `BINDHook` (all compute/state traits, not transport) are sync.
 
 ### 4.3 Error model
 
@@ -487,13 +487,12 @@ Each step is a separate PR. The trait itself (step 2a) is the smallest possible 
 - RFC-0850 §8 ext — `CoordinatorAdmin` trait (the `default = Unimplemented` pattern). **(Accepted)**
 - RFC-0852 — DGP envelope types. **(Draft)**
 - RFC-0853 — OCrypt `MissionKeyHierarchy` (where `mission_id()` comes from). **(Draft)**
-- RFC-0854 — DPS `Witness` + `DeterministicProofSystem` traits (sync-trait pattern). **(Draft)**
+- RFC-0854 — DPS `Witness` trait (sync-trait pattern). **(Draft)**
 - RFC-0862 — the wire protocol that motivates the trait. **(Accepted)**
 - RFC-0863 (proposed) — the future RFC that will formalize this trait.
 - `docs/research/stoolap-dep-on-cipherocto-circular-avoidance.md` — the Phase 1 research that this Phase 2 builds on. **(Draft)**
 - `crates/octo-network/src/dot/adapters/mod.rs:75` — `PlatformAdapter` trait (the sync/async convention).
 - `crates/octo-network/src/dot/adapters/coordinator_admin.rs:429` — `CoordinatorAdmin` trait (the `default = Unimplemented` convention).
-- `crates/octo-network/src/dps/trait_def.rs:15` — `DeterministicProofSystem` trait (the sync-trait-without-default-implementations convention).
 - `missions/archived/0862-base-stoolap-data-sync-core.md` — the base mission that this trait enables. **(Accepted)**
 - `missions/archived/0862a-wal-tail-streamer.md` — the writer-side engine that consumes the trait. **(Accepted)**
 - `docs/BLUEPRINT.md` — the canonical workflow that this research feeds.

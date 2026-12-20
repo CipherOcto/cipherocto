@@ -1,0 +1,91 @@
+id: 2026-12-20-dps-round-2-review-fixes
+kind: editorial
+object: >
+  The findings of the Round 2 adversarial review lenses on the batch
+  e5781e546..47d6ee14e: RFC-0854's witness and round-trip vector
+  preconditions and allocated-identifier wording, RFC-0859's §10 PceError
+  enum, the mission 0858e F7 label clarification, the architecture §7.1
+  identifier table and Round 2 version pins, the live research report's
+  stale DeterministicProofSystem inventory, the PCE proof_type comment,
+  and corrections to the two prior fix records' own claims.
+acceptance: >
+  RFC-0854 v1.1.4's witness vector states non-empty private_inputs and its
+  round-trip vector sets the non-zero public_input_root; its
+  backend-interoperability bullet lists allocated ProofSystemId values and
+  not "zkVM". RFC-0859 v1.1.3 §10 lists the shipped eight-variant PceError
+  with payload types. Mission 0858e's F7 cell preserves the RFC-0858 label
+  and states RFC-0854 defines no submission. The architecture document pins
+  RFC-0854 v1.1.4 and RFC-0859 v1.1.3 at every record and §7.1 lists the
+  eight allocated ProofSystemId values. The research report lists four
+  existing traits and no trait_def.rs path. pce/proof_type.rs calls the
+  identifiers allocated proof systems rather than backends. The prior fix
+  record accurately describes its own link-baseline line refresh and its
+  ProofError scope (including the hidden RFC-0200 occurrence); the Round 1
+  record records the link retirement and wording change.
+documents:
+  - rfcs/draft/networking/0854-deterministic-proof-substrate.md
+  - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+  - docs/architecture/octo-network-architecture.md
+  - missions/deferred/0858e-orr-protocol-features.md
+  - docs/research/octo-sync-database-adapter-trait.md
+  - crates/octo-network/src/dot/pce/proof_type.rs
+  - docs/05-process/fix-records/2026-12-20-dps-stale-references-and-0858e-facts.yaml
+  - docs/05-process/fix-records/2026-12-20-dps-round-1-review-fixes.yaml
+sweep_method: >
+  Read both Round 2 lens reports, re-checked each finding against the
+  shipped DPS/PCE source and the governing RFCs, fixed every live site,
+  corrected the prior fix records against their own diffs, ran Prettier,
+  the full document lint battery, and the Rust format/test/clippy gates.
+objects_touched:
+  - RFC-0854 Round 2 vectors and wording
+  - RFC-0859 PceError enum and version 1.1.3
+  - mission 0858e F7 label
+  - architecture identifiers table and Round 2 pins
+  - research report stale trait inventory
+  - PCE proof_type comment
+  - prior fix record corrections
+  - round-1 record correction
+sweep:
+  - site: rfcs/draft/networking/0854-deterministic-proof-substrate.md
+    asserts: v1.1.4 adds the non-empty private_inputs precondition to the witness vector, sets the non-zero public_input_root in the round-trip vector, and names the allocated ProofSystemId values instead of zkVM.
+    method: Rewrote the two vectors and the compatibility bullet; added the 1.1.4 Version History row; ran Prettier and the document lints.
+    object: RFC-0854 Round 2 vectors and wording
+    status: changed
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    asserts: §10 lists the shipped eight-variant PceError with payload types, the frontmatter version is 1.1.3, and the Version History records the correction.
+    method: Replaced the enum block from dot/pce/error.rs, bumped the version and appended the 1.1.3 row; ran Prettier and the document lints.
+    object: RFC-0859 PceError enum and version 1.1.3
+    status: changed
+  - site: missions/deferred/0858e-orr-protocol-features.md
+    asserts: The F7 cell quotes the RFC-0858 label and states RFC-0854 defines no submission, with RFC-0850/RFC-0859 named in the requirement column.
+    method: Annotated the F7 label in place; ran lint-mission-paths and Prettier.
+    object: mission 0858e F7 label
+    status: changed
+  - site: docs/architecture/octo-network-architecture.md
+    asserts: §7.1 lists the eight allocated ProofSystemId values as allocated with no verifier wired, and RFC-0854 v1.1.4 and RFC-0859 v1.1.3 are pinned in the Mermaid node, Module Summary, section headers and pins prose.
+    method: Replaced the §7.1 table and updated all pin sites; ran lint-version-pins, lint-version-record-consistency, lint-markdown-tables and Prettier.
+    object: architecture identifiers table and Round 2 pins
+    status: changed
+  - site: docs/research/octo-sync-database-adapter-trait.md
+    asserts: The report inventories four existing traits, no longer cites DeterministicProofSystem or trait_def.rs, updates the counts to 4/4 and 2/4, and notes the removal at the top.
+    method: Updated the inventory, counts, sync-trait sentence, cross-references and added the removal note; ran Prettier and lint-markdown-links.
+    object: research report stale trait inventory
+    status: changed
+  - site: crates/octo-network/src/dot/pce/proof_type.rs
+    asserts: The ProofSystemId doc calls the identifiers allocated proof systems rather than backends.
+    method: Reworded the doc comment; ran cargo fmt, the octo-network unit tests and clippy.
+    object: PCE proof_type comment
+    status: changed
+  - site: docs/05-process/fix-records/2026-12-20-dps-stale-references-and-0858e-facts.yaml
+    asserts: The object names only the removed source surfaces and separates the RFC-level ProofError replacement; the acceptance enumerates the RFC-0008 and hidden RFC-0200 ProofError occurrences; the link-baseline site describes its own commit's line-number refresh and points retirement at the Round 1 record.
+    method: Edited the object, acceptance and link-baseline sweep site; ran fix-protocol.py check.
+    object: prior fix record corrections
+    status: changed
+  - site: docs/05-process/fix-records/2026-12-20-dps-round-1-review-fixes.yaml
+    asserts: The RFC-0854 sweep names the verifier-step wording change and the prior-record site states that record 1's link site now describes its own commit while retirement is recorded in the Round 1 record.
+    method: Edited the two sweep sites; ran fix-protocol.py check.
+    object: round-1 record correction
+    status: changed
+divergence:
+  answer: 'no'
+  evidence: The fixes correct prose, error-type listings, vectors, pins, research inventory and fix-record claims against the shipped code and RFC facts; no wire format, encoding, verification rule or behaviour changes, so two implementations reach the same outcome.

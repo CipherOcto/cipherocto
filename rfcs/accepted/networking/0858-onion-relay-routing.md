@@ -14979,13 +14979,13 @@ subset, and until v1.37.0 nothing said so.
 v1.92.0, updated in v1.115.0). Each mission records what the RFC names, what the RFC leaves
 open, and the condition that lifts the deferral; **none of them is implemented work, and none
 may be built before the RFC specifies the item it carries.** F14 and F15 are **specified as of
-v1.115.0** and their mission is open for the implementation; the remaining items may not be
+v1.115.0** and their mission is claimed for the implementation; the remaining items may not be
 built before the RFC specifies them.
 
 | Mission                                                            | Items     | Why it is deferred / status                                                                                                                                                                                                                                                                                    |
 | ------------------------------------------------------------------ | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `missions/deferred/0858c-orr-hop-agreement-and-wire-amendments.md` | F9 to F13 | **Each changes the wire.** F9 changes the hop record, F11 the destination descriptor, F12 what the destination can distinguish, F13 the outer header, and F10 the length rule — and this RFC says of each that it needs **its own adversarial review**. The wire version is frozen at `0x0106` since v1.101.0. |
-| `missions/open/0858d-orr-directory-binding-and-cover-burst.md`     | F14, F15  | **Both items are specified** — F14 in §5.2.1 (both fields stay source-local, with the reason and the comparability consequence stated) and F15 in §2.5 and §6.2 (the `Burst` variant is removed). The mission is open for the implementation; neither item changes a wire byte.                                |
+| `missions/claimed/0858d-orr-directory-binding-and-cover-burst.md`  | F14, F15  | **Both items are specified** — F14 in §5.2.1 (both fields stay source-local, with the reason and the comparability consequence stated) and F15 in §2.5 and §6.2 (the `Burst` variant is removed). The mission is claimed for the implementation; neither item changes a wire byte.                             |
 | `missions/deferred/0858e-orr-protocol-features.md`                 | F1 to F8  | **Each is named here in one line and specified nowhere.** A feature built from a one-line description is a feature nobody reviewed.                                                                                                                                                                            |
 
 - F1: Threat-level-driven **selection** of a route's hop count. (Stated in v1.27.0: the item

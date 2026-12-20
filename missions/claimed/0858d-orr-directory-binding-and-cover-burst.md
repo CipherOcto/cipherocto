@@ -14,16 +14,17 @@ metadata:
 
 # Mission `0858d-orr-directory-binding-and-cover-burst`
 
-> **OPEN (2026-12-19) — the lift condition is met.**
+> **CLAIMED (2026-12-20) by @mmacedoeu.**
 >
 > RFC-0858 v1.115.0 specifies both items, and each item has been through its own adversarial
 > review — Round 101 for F14 and Round 102 for F15, recorded in RFC-0858. The mission moved
-> from `missions/deferred/` to `missions/open/` on 2026-12-19.
+> from `missions/deferred/` to `missions/open/` on 2026-12-19 and is claimed for the
+> implementation on 2026-12-20.
 
 ## Status
 
-Open (2026-12-19) — RFC-0858 v1.115.0 specifies F14 and F15; Rounds 101 (F14) and 102 (F15)
-are recorded in the RFC. Available to claim.
+Claimed (2026-12-20) by @mmacedoeu — RFC-0858 v1.115.0 specifies F14 and F15; Rounds 101
+(F14) and 102 (F15) are recorded in the RFC. Implementation in progress.
 
 ## RFC
 
@@ -131,11 +132,11 @@ defects and is the predecessor.
 
 ## Claimant
 
-_Unclaimed — this mission is open._
+@mmacedoeu (claimed 2026-12-20)
 
 ## Pull Request
 
-_None — this mission is open._
+_None — implementation in progress._
 
 ## Notes
 

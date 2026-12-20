@@ -92,7 +92,7 @@ already defines, and none of them changes the wire.
 
 **Nothing is unaccounted for.** The eight items this mission carries are F1 to F8, and each of
 RFC-0858's fifteen future-work items is carried by exactly one of the three missions `0858c`,
-`0858d` and `0858e` (two deferred and `0858d` open).
+`0858d` and `0858e` (two deferred and `0858d` claimed).
 
 ## Acceptance criteria
 

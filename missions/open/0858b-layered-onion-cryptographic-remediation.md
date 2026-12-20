@@ -81,8 +81,8 @@ Bluesky, BLE, LoRa and IRC — are unchanged, and the wire version stays `0x0105
 
 **The RFC's future work is now tracked in missions, and it is not this mission's work.** RFC-0858
 v1.92.0 names the three missions that carry its fifteen future-work items: `0858c` for F9 to F13,
-the five that change the wire (deferred), `0858d` for F14 and F15 (open since v1.115.0 specified
-both), and `0858e` for F1 to F8 (deferred). **None of the fifteen may be built before the RFC
+the five that change the wire (deferred), `0858d` for F14 and F15 (claimed 2026-12-20 after
+v1.115.0 specified both), and `0858e` for F1 to F8 (deferred). **None of the fifteen may be built before the RFC
 specifies it**; F14 and F15 were specified in v1.115.0, and the items the Type Coverage table
 above mentions by name — `Burst` (F15, now removed from `CoverPolicy` by mission `0858d`) and the
 relay-enforced domain (F13, still deferred) — carry that status.

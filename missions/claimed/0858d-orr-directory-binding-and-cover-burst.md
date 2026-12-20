@@ -24,7 +24,8 @@ metadata:
 ## Status
 
 Claimed (2026-12-20) by @mmacedoeu — RFC-0858 v1.115.0 specifies F14 and F15; Rounds 101
-(F14) and 102 (F15) are recorded in the RFC. Implementation in progress.
+(F14) and 102 (F15) are recorded in the RFC. Implementation complete on 2026-12-20; acceptance
+criteria below are satisfied and no pull request has been opened.
 
 ## RFC
 
@@ -72,27 +73,27 @@ future-work items is carried by exactly one of the three missions `0858c`, `0858
 
 ### F14 — transport vector provenance and range
 
-- [ ] `crates/octo-network/src/orr/route.rs` and any conversion from RFC-0851's `OverlayEndpoint`
+- [x] `crates/octo-network/src/orr/route.rs` and any conversion from RFC-0851's `OverlayEndpoint`
       reject an endpoint whose `bandwidth_class` exceeds 255 rather than truncating it, matching
       RFC-0851 §6 and RFC-0858 §5.2.1.
-- [ ] `domain_id` and `censorship_score` stay source-local opaque values, held stable for a
+- [x] `domain_id` and `censorship_score` stay source-local opaque values, held stable for a
       route's lifetime; no code path reads either from RFC-0851 or RFC-0856.
-- [ ] The doc comments in `route.rs` and `types.rs` state the source-local provenance and the
+- [x] The doc comments in `route.rs` and `types.rs` state the source-local provenance and the
       corrected rule that the two values travel encrypted in the instruction block (§2.7.3); no
       live comment repeats the withdrawn "neither value travels" claim.
-- [ ] The `transport_vector_root` encoding and `TransportVector` field widths are unchanged,
+- [x] The `transport_vector_root` encoding and `TransportVector` field widths are unchanged,
       and no wire byte changes.
 
 ### F15 — the burst variant removed
 
-- [ ] `CoverPolicy::Burst { sensitivity }` is removed from
+- [x] `CoverPolicy::Burst { sensitivity }` is removed from
       `crates/octo-network/src/orr/cover_traffic.rs`, including `validate`,
       `exceeds_overhead_target`, `cover_rate_for_policy`, the crate's re-exports, and the tests
       that construct it; no compatibility alias is added.
-- [ ] The module and function doc comments no longer describe a four-variant enum or say the
+- [x] The module and function doc comments no longer describe a four-variant enum or say the
       variant is carried to Future Work; the cover-rate formula and the three remaining variants
       are unchanged.
-- [ ] No wire byte or version byte changes; search the tree for live `CoverPolicy::Burst`
+- [x] No wire byte or version byte changes; search the tree for live `CoverPolicy::Burst`
       references and confirm only historical records and mission notes remain.
 
 ### The tranche
@@ -100,7 +101,7 @@ future-work items is carried by exactly one of the three missions `0858c`, `0858
 - [x] Each item has been through **its own adversarial review** under `docs/BLUEPRINT.md`
       §RFC Process, and the review record names the item it reviewed: RFC-0858 Round 101
       (F14) and Round 102 (F15).
-- [ ] **No byte on the wire changes.** The wire version stays `0x0106`, and RFC-0858
+- [x] **No byte on the wire changes.** The wire version stays `0x0106`, and RFC-0858
       §Compatibility v1.115.0 says so.
 
 ## Implementation Guide
@@ -136,7 +137,7 @@ defects and is the predecessor.
 
 ## Pull Request
 
-_None — implementation in progress._
+_None — implementation complete locally; no pull request opened._
 
 ## Notes
 
@@ -144,3 +145,8 @@ _None — implementation in progress._
   different from `0858c`, and it is why no migration entry is required.
 - **RFC-0858 v1.115.0 is the authority on each item**, and this record does not restate it
   beyond what the table above needs to be actionable.
+- **Implementation notes (2026-12-20).** F14 lands as
+  `transport_vector_from_overlay_endpoint` in `route.rs` with a `TransportVectorError` that
+  rejects `bandwidth_class` above 255, and as provenance/travel doc comments in `route.rs` and
+  `types.rs`. F15 deletes `CoverPolicy::Burst` and its arms and tests in `cover_traffic.rs`;
+  no compatibility alias is added and `PROTOCOL_VERSION` remains `0x0106`.

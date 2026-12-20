@@ -976,13 +976,30 @@ pub struct OnionHop {
 pub struct TransportVector {
     /// Transport type (per RFC-0850 platform types)
     pub transport_type: u16,
-    /// Broadcast domain for this hop (BLAKE3-256 hash, 32 bytes)
+    /// Broadcast domain for this hop (BLAKE3-256 hash, 32 bytes).
+    ///
+    /// **Source-local and opaque** (§5.2.1): RFC-0851 publishes no per-hop
+    /// `domain_id`, so no code path reads it from the directory. The source
+    /// MUST hold it stable for the route's lifetime. The value itself travels
+    /// encrypted in the next-hop instruction block (§2.7.3), where the hop
+    /// checks it against the `transport_vector_root` in its own record.
     pub domain_id: [u8; 32],
     /// Priority within transport class
     pub priority: u16,
-    /// Bandwidth class (0-255)
+    /// Bandwidth class, 0 to 255 inclusive (RFC-0851 §6).
+    ///
+    /// A source that reads RFC-0851's `u16` advertisement MUST reject a
+    /// value above 255 rather than truncating it (§5.2.1); see
+    /// [`super::route::transport_vector_from_overlay_endpoint`].
     pub bandwidth_class: u8,
-    /// Censorship resistance score (0-255)
+    /// Censorship resistance score (0-255).
+    ///
+    /// **Source-local and opaque** (§5.2.1): neither RFC-0851 nor RFC-0860
+    /// publishes a censorship score, so no code path reads it from the
+    /// directory. The source MUST hold it stable for the route's lifetime.
+    /// The value itself travels encrypted in the next-hop instruction block
+    /// (§2.7.3), where the hop checks it against the `transport_vector_root`
+    /// in its own record.
     pub censorship_score: u8,
 }
 

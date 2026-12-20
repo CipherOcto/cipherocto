@@ -41,12 +41,15 @@ use crate::orr::session;
 
 /// CoverPolicy — cover traffic generation policy (RFC-0858 §2.5).
 ///
-/// The four variants are §2.5's, and §6.2's table maps each onto the two
+/// The three variants are §2.5's, and §6.2's table maps each onto the two
 /// knobs of the cover-rate formula: `Constant { min_rate }` sets
 /// `MIN_COVER_RATE` and zeroes `COVER_RATIO`; `Proportional { ratio }` sets
-/// `COVER_RATIO` and zeroes `MIN_COVER_RATE`; `Burst { sensitivity }` sets
-/// both to zero, because §6.3 specifies no burst model and no detection
-/// threshold; and `Disabled` emits nothing at all.
+/// `COVER_RATIO` and zeroes `MIN_COVER_RATE`; and `Disabled` emits nothing
+/// at all. The former `Burst { sensitivity }` variant was removed in
+/// RFC-0858 v1.115.0 (F15 resolved by removal): a burst model is a timing
+/// model, and a burst detector that fires on an adversary's traffic is
+/// itself a side channel (§6.2, §6.3). An implementation that defines a
+/// fourth variant is not conforming to this revision.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
 pub enum CoverPolicy {
@@ -70,17 +73,6 @@ pub enum CoverPolicy {
         /// `COVER_RATIO`: the multiple of the live rate to cover, in basis
         /// points.
         ratio: u16,
-    },
-    /// Burst matching: cover traffic during detected bursts.
-    ///
-    /// §2.5 defines **no** behaviour for this variant, and §6.3 specifies no
-    /// burst model and no detection threshold, so it produces **no** cover
-    /// traffic in this revision and `sensitivity` carries **no defined
-    /// meaning**. It is carried to §Future Work as F15; an implementation
-    /// MUST NOT invent one.
-    Burst {
-        /// No defined meaning in this revision (F15).
-        sensitivity: u8,
     },
     /// Disabled: no cover traffic (testing only).
     Disabled,
@@ -126,7 +118,7 @@ impl CoverPolicy {
                 // 10 * min > 3 * (live + min), i.e. 7 * min > 3 * live.
                 (*min_rate as u64).saturating_mul(7) > (live_traffic_rate as u64).saturating_mul(3)
             }
-            CoverPolicy::Burst { .. } | CoverPolicy::Disabled => false,
+            CoverPolicy::Disabled => false,
         }
     }
 }
@@ -214,12 +206,10 @@ impl std::error::Error for CoverPolicyError {}
 /// | ------------------------ | ---------------- | ------------- | ----------------------------- |
 /// | `Constant { min_rate }`  | `min_rate`       | 0             | A fixed floor; the proportional term is ignored |
 /// | `Proportional { ratio }` | 0                | `ratio`       | A multiple of the live rate, with no floor |
-/// | `Burst { sensitivity }`  | 0                | 0             | **No cover traffic in this revision** (F15) |
 /// | `Disabled`               | —                | —             | No cover traffic at all |
 ///
-/// `Burst` has **no** defined behaviour: §6.3 specifies no burst model and
-/// no detection threshold, and `sensitivity` carries no defined meaning
-/// until §Future Work's F15 specifies it. A source MUST NOT invent one.
+/// The former `Burst` variant was removed in RFC-0858 v1.115.0 (F15
+/// resolved by removal), and the table has three variants in this revision.
 pub fn cover_rate(live_traffic_rate: u32, min_rate: u32, cover_ratio: u16) -> u32 {
     // The product is computed in 64 bits and the result is **saturated**,
     // not truncated: `live_traffic_rate * cover_ratio / 10000` can exceed
@@ -234,15 +224,12 @@ pub fn cover_rate(live_traffic_rate: u32, min_rate: u32, cover_ratio: u16) -> u3
 
 /// The cover rate a domain's policy selects, given its live message rate.
 ///
-/// The `Burst` variant yields **zero**: this revision specifies no burst
-/// model, so there is no burst traffic to emit.
+/// A `Disabled` policy yields **zero**.
 pub fn cover_rate_for_policy(policy: &CoverPolicy, live_traffic_rate: u32) -> u32 {
     use CoverPolicy;
     match policy {
         CoverPolicy::Constant { min_rate } => cover_rate(live_traffic_rate, *min_rate, 0),
         CoverPolicy::Proportional { ratio } => cover_rate(live_traffic_rate, 0, *ratio),
-        // No burst model exists in this revision (F15).
-        CoverPolicy::Burst { .. } => 0,
         CoverPolicy::Disabled => 0,
     }
 }
@@ -407,12 +394,6 @@ mod tests {
     }
 
     #[test]
-    fn the_burst_variant_emits_nothing() {
-        let policy = CoverPolicy::Burst { sensitivity: 5 };
-        assert_eq!(cover_rate_for_policy(&policy, 100), 0);
-    }
-
-    #[test]
     fn the_disabled_variant_emits_nothing() {
         let policy = CoverPolicy::Disabled;
         assert_eq!(cover_rate_for_policy(&policy, 100), 0);
@@ -496,7 +477,6 @@ mod tests {
         );
         // The other variants carry no out-of-range value.
         assert!(CoverPolicy::Proportional { ratio: 0 }.validate().is_ok());
-        assert!(CoverPolicy::Burst { sensitivity: 9 }.validate().is_ok());
         assert!(CoverPolicy::Disabled.validate().is_ok());
     }
 
@@ -528,8 +508,7 @@ mod tests {
         // An idle source emits cover at 100% of its envelopes.
         let idle = CoverPolicy::Constant { min_rate: 1 };
         assert!(idle.exceeds_overhead_target(0));
-        // The variants that emit nothing never exceed the target.
-        assert!(!CoverPolicy::Burst { sensitivity: 3 }.exceeds_overhead_target(0));
+        // The variant that emits nothing never exceeds the target.
         assert!(!CoverPolicy::Disabled.exceeds_overhead_target(0));
     }
 }

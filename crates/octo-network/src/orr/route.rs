@@ -7,6 +7,17 @@
 //! provenance (§5.2.1). The builder below implements that ranking; it does
 //! not deliver a censorship-resistance property, and it does not claim one.
 //!
+//! **What is source-local on the transport vector.** RFC-0851 and RFC-0860
+//! publish no source for `domain_id` or `censorship_score`, so both are
+//! opaque source-local values (§5.2.1) that a source MUST hold stable for a
+//! route's lifetime. The provenance is source-local, not the bytes: the
+//! values travel encrypted in the hop's next-hop instruction block (§2.7.3),
+//! where the hop checks them against the `transport_vector_root` in its own
+//! hop record (§3.2 step 12). The `bandwidth_class` field comes from
+//! RFC-0851 §6's `u16` `OverlayEndpoint.bandwidth_class`, which is a 0-to-255
+//! quantity; [`transport_vector_from_overlay_endpoint`] rejects a value above
+//! 255 rather than truncating it.
+//!
 //! **What rotation is.** §9 gives five rotation triggers and six
 //! requirements. Rotation is **not** a traffic-analysis defence: the RFC does
 //! not claim that rotating a route prevents long-term traffic analysis, and
@@ -46,10 +57,71 @@ use std::collections::BTreeSet;
 
 use crate::dot::domain::PlatformType;
 use crate::dot::envelope::ENVELOPE_WIRE_LEN;
+use crate::gdp::OverlayEndpoint;
 
 use super::types::{
     TransportVector, MAX_HOP_COUNT, MIN_HOP_COUNT, ONION_FIXED_OVERHEAD, ONION_PER_HOP_OVERHEAD,
 };
+
+/// An `OverlayEndpoint` that cannot be read into a transport vector.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransportVectorError {
+    /// `bandwidth_class` is above 255, the largest value RFC-0851 §6 permits.
+    ///
+    /// A source MUST reject the endpoint rather than truncating the value,
+    /// because truncating would compute a `transport_vector_root` that no
+    /// longer matches the directory's advertisement.
+    BandwidthClassOutOfRange {
+        /// The offending value.
+        bandwidth_class: u16,
+    },
+}
+
+impl std::fmt::Display for TransportVectorError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TransportVectorError::BandwidthClassOutOfRange { bandwidth_class } => write!(
+                f,
+                "bandwidth_class {bandwidth_class} is outside the range 0 to 255"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for TransportVectorError {}
+
+/// Build a source-local [`TransportVector`] from an RFC-0851 `OverlayEndpoint`.
+///
+/// `transport_type` and `priority` are taken from the endpoint as-is, and
+/// `bandwidth_class` is taken from RFC-0851 §6's `u16` field. RFC-0851 §6
+/// defines that field as a value in the range 0 to 255 inclusive and requires
+/// a reader to **reject, not truncate**, an advertisement above 255, so a
+/// `bandwidth_class` above 255 returns
+/// [`TransportVectorError::BandwidthClassOutOfRange`] instead of being
+/// truncated to `u8`.
+///
+/// `domain_id` and `censorship_score` are **caller-supplied source-local
+/// values**, not fields of the endpoint: RFC-0851 and RFC-0860 publish no
+/// source for either (§5.2.1). The caller MUST hold both stable for the
+/// route's lifetime.
+pub fn transport_vector_from_overlay_endpoint(
+    endpoint: &OverlayEndpoint,
+    domain_id: [u8; 32],
+    censorship_score: u8,
+) -> Result<TransportVector, TransportVectorError> {
+    let bandwidth_class = u8::try_from(endpoint.bandwidth_class).map_err(|_| {
+        TransportVectorError::BandwidthClassOutOfRange {
+            bandwidth_class: endpoint.bandwidth_class,
+        }
+    })?;
+    Ok(TransportVector {
+        transport_type: endpoint.transport_type,
+        domain_id,
+        priority: endpoint.priority,
+        bandwidth_class,
+        censorship_score,
+    })
+}
 
 /// The DOT envelope's overhead in bytes: the serialised RFC-0850
 /// `DeterministicEnvelope` without its payload.
@@ -577,6 +649,39 @@ mod tests {
             priority: 10,
             bandwidth_class: bandwidth,
             censorship_score: censorship,
+        }
+    }
+
+    fn make_endpoint(bandwidth_class: u16) -> OverlayEndpoint {
+        OverlayEndpoint {
+            transport_type: 0x0001,
+            endpoint_hash: [0xBB; 32],
+            priority: 7,
+            bandwidth_class,
+            flags: 0,
+        }
+    }
+
+    #[test]
+    fn the_overlay_endpoint_conversion_copies_its_fields_and_source_local_values() {
+        let vector =
+            transport_vector_from_overlay_endpoint(&make_endpoint(255), [0xCC; 32], 42).unwrap();
+        assert_eq!(vector.transport_type, 0x0001);
+        assert_eq!(vector.priority, 7);
+        assert_eq!(vector.bandwidth_class, 255);
+        assert_eq!(vector.domain_id, [0xCC; 32]);
+        assert_eq!(vector.censorship_score, 42);
+    }
+
+    #[test]
+    fn a_bandwidth_class_above_255_is_rejected_not_truncated() {
+        for too_high in [256u16, 65_535] {
+            assert_eq!(
+                transport_vector_from_overlay_endpoint(&make_endpoint(too_high), [0; 32], 0),
+                Err(TransportVectorError::BandwidthClassOutOfRange {
+                    bandwidth_class: too_high,
+                })
+            );
         }
     }
 

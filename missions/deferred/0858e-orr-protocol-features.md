@@ -10,6 +10,7 @@ metadata:
     - RFC-0858
     - RFC-0850
     - RFC-0854
+    - RFC-0859
 ---
 
 # Mission `0858e-orr-protocol-features`
@@ -57,14 +58,14 @@ the amendment is reviewed adversarially under `docs/BLUEPRINT.md` §RFC Process.
 | F4   | Integration with LoRa/Bluetooth for physical-layer privacy.                                                                                                                                                                                                                                                                                                                    | **See the dependency below — both carriers are excluded from onion routes today.**                                                                                                                                               |
 | F5   | GPU-accelerated onion construction for high-throughput gateways.                                                                                                                                                                                                                                                                                                               | The construction's API, and what "accelerated" means for the crate's dependency set.                                                                                                                                             |
 | F6   | Zero-knowledge relay proofs (prove forwarding). The goal the item used to name — prove forwarding **without revealing hop index** — was wrong: the hop index is **already public**, a cleartext field of the hop record, and section 2.3 states that the relay's position is public by construction. There is nothing to conceal, and a proof here would prove **forwarding**. | The proof system, and the statement of what it proves. A proof that also **concealed** the hop index would change the hop record's layout and therefore the wire version — which this item, unlike F9 through F13, does not say. |
-| F7   | Onion-wrapped ZK proof submission (RFC-0854 integration).                                                                                                                                                                                                                                                                                                                      | The wrapping, and what RFC-0854's proof submission carries inside it.                                                                                                                                                            |
+| F7   | Onion-wrapped ZK proof submission (RFC-0854 integration).                                                                                                                                                                                                                                                                                                                      | The wrapping, and what the proof submission carries inside it. RFC-0850 owns `MessageType::ProofSubmission = 0x000A`; RFC-0859 defines `ProofCarryingEnvelope` and `ProofSubmissionIntent`; RFC-0854 defines no submission.      |
 | F8   | Adaptive cover traffic based on observed network conditions.                                                                                                                                                                                                                                                                                                                   | What is observed, and what the adaptation may change.                                                                                                                                                                            |
 
 ### F4's second blocker — the carriers are excluded
 
 **This is the one item in the tranche that cannot be built by an RFC-0858 amendment alone.**
 RFC-0858's carrier-ceiling rule excludes **five** carriers from onion routes at every permitted
-hop count, because each is below the **1342-byte** threshold at the minimum route of two hops:
+hop count, because each is below the **1686-byte** threshold at the minimum route of two hops:
 **Twitter** (~206 bytes), **Bluesky** (~221), **BLE** (244), **LoRa** (256) and **IRC** (512).
 **Two of those five are the carriers F4 names.** An onion envelope cannot be carried over BLE or
 LoRa today, so "integration with LoRa/Bluetooth" has no carrier to integrate with.
@@ -102,7 +103,7 @@ RFC-0858's fifteen future-work items is carried by exactly one of the three miss
       reviewed adversarially under `docs/BLUEPRINT.md` §RFC Process.
 - [ ] Each specification states **what the feature is**, **what it costs**, and **what it must
       not be mistaken for** — the three things a one-line name does not carry.
-- [ ] **No byte on the wire changes.** The wire version stays `0x0105`, and the §Compatibility
+- [ ] **No byte on the wire changes.** The wire version stays `0x0106`, and the §Compatibility
       entry says so.
 
 ### F1 — the hop count rule
@@ -171,7 +172,7 @@ _None — this mission is deferred._
 
 ## Notes
 
-- **The wire version is `0x0105`** and does not move for this tranche, unless F4 or F6 turns out
+- **The wire version is `0x0106`** and does not move for this tranche, unless F4 or F6 turns out
   to need it, in which case the item moves to mission `0858c` and the wire version moves with it.
 - **The RFC's own §Future Work is the authority on each item**, and this record does not restate
   it beyond what the table above needs to be actionable.

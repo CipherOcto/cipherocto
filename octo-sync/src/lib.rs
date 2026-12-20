@@ -46,7 +46,7 @@
 //! # Why sync (not async)?
 //!
 //! The cipherocto convention is `Send + Sync` on the trait itself. Compute/state traits
-//! (`Witness`, `DeterministicProofSystem`, `BINDHook`) are sync; transport traits
+//! (`Witness`, `BINDHook`) are sync; transport traits
 //! (`PlatformAdapter`, `CoordinatorAdmin`) are async. Database operations are local
 //! disk I/O, not network I/O — they sit on the compute/state side. The cipherocto
 //! async runtime (`tokio`) wraps every trait call at the boundary via

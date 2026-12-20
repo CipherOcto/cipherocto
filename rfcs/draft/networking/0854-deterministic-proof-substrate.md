@@ -1,9 +1,9 @@
 ---
 title: "RFC-0854: Deterministic Proof Substrate (DPS)"
 status: Draft
-version: 1.1.1
+version: 1.1.2
 created: 2026-05-25
-updated: 2026-11-25
+updated: 2026-12-20
 authors:
   - CipherOcto Core Team
 related:
@@ -31,19 +31,20 @@ Draft
 
 ## Summary
 
-The Deterministic Proof Substrate (DPS) defines a proof system abstraction layer for CipherOcto overlays, enabling multiple proving backends (STWO/STARK, PLONK, Halo2, RISC0, zkVM) under a unified deterministic interface.
+The Deterministic Proof Substrate (DPS) defines the proof-suite identification, proof-carrying envelope, verifier-registry, recursive-aggregation and witness shapes that overlay proof attachments share. Proof-system identifiers are extensible (STWO/STARK, RiscZero, SP1, Winterfell, Halo2, Groth16, PLONK, Cairo), but **no proof-system backend or backend trait lives in DPS**: the real STWO verifier is at `crates/zk-vendor/stwo-sys`, and the proof-carrying-envelope verification pipeline refuses at its verifier step until one is wired (RFC-0859 §5).
 
 The key design principle: **Consensus depends ONLY on deterministic proof verification semantics — NEVER on prover implementation details.**
 
 DPS provides:
 
-- Abstract proof interface (DeterministicProofSystem trait)
-- Multi-backend support (STARK, PLONK, Halo2, RISC0, zkVM)
+- Proof-suite identification (`ProofSystemId`, `ProofSuiteId`, `ProofSuite`)
+- Deterministic proof-carrying envelopes (`ProofCarryingEnvelope`)
+- Verifier registry (`VerifierRegistry`, `VerifierEntry`)
+- Recursive proof aggregation (`RecursiveAggregator`, `AggregatedProof`)
+- Deterministic witness shapes (`Witness`, `WitnessInput`)
 - Deterministic verification boundaries
-- Recursive proof aggregation
 - Mission-scoped verifier selection
-- Proof-carrying envelope integration
-- Cryptographic agility for proof systems
+- Cryptographic agility for proof systems through extensible suite identifiers
 
 DPS is the "libp2p for ZK proofs" within CipherOcto — a universal proof substrate.
 
@@ -63,15 +64,15 @@ DPS is the "libp2p for ZK proofs" within CipherOcto — a universal proof substr
 
 ## Design Goals
 
-| Goal | Target | Metric |
-|------|--------|--------|
-| G1: Backend Agnostic | 5+ proof systems | STARK, PLONK, Halo2, RISC0, zkVM |
-| G2: Deterministic Verification | 100% identical results | Cross-implementation consistency |
-| G3: Recursive Aggregation | 1000:1 compression | Proofs per aggregated proof |
-| G4: Verification Speed | <10ms per proof | Single proof verification |
-| G5: Proof Compactness | <10KB per proof | Serialized proof size |
-| G6: Cryptographic Agility | Algorithm migration | Backend swap without protocol change |
-| G7: Mission Scoping | Per-mission verifier | Different proofs for different missions |
+| Goal                           | Target                 | Metric                                  |
+| ------------------------------ | ---------------------- | --------------------------------------- |
+| G1: Backend Agnostic           | 5+ proof systems       | STARK, PLONK, Halo2, RISC0, zkVM        |
+| G2: Deterministic Verification | 100% identical results | Cross-implementation consistency        |
+| G3: Recursive Aggregation      | 1000:1 compression     | Proofs per aggregated proof             |
+| G4: Verification Speed         | <10ms per proof        | Single proof verification               |
+| G5: Proof Compactness          | <10KB per proof        | Serialized proof size                   |
+| G6: Cryptographic Agility      | Algorithm migration    | Backend swap without protocol change    |
+| G7: Mission Scoping            | Per-mission verifier   | Different proofs for different missions |
 
 ## Motivation
 
@@ -88,15 +89,15 @@ CipherOcto's architecture already assumes:
 
 STARK systems (especially StarkWare STWO) are highly aligned:
 
-| CipherOcto Property | STARK Compatibility |
-|-------------------|-------------------|
-| Deterministic execution | Excellent |
-| Merkle-heavy state | Native |
-| Replay-safe proofs | Native |
-| Hash-oriented pipelines | Native |
-| Massive distributed computation | Excellent |
-| Parallel proving | Excellent |
-| AI/vector computation | Very promising |
+| CipherOcto Property             | STARK Compatibility |
+| ------------------------------- | ------------------- |
+| Deterministic execution         | Excellent           |
+| Merkle-heavy state              | Native              |
+| Replay-safe proofs              | Native              |
+| Hash-oriented pipelines         | Native              |
+| Massive distributed computation | Excellent           |
+| Parallel proving                | Excellent           |
+| AI/vector computation           | Very promising      |
 
 However, binding to one proving system is strategically dangerous. DPS provides the abstraction layer.
 
@@ -114,56 +115,37 @@ Without DPS:
 
 ### 1. Deterministic Proof Interface (DPI)
 
-```rust
-trait DeterministicProofSystem {
-    type Proof;
-    type VerificationKey;
-    type PublicInputs;
-    type Witness;
+DPS does not define a proof-system backend trait. The proof-system abstraction that earlier drafts named `DeterministicProofSystem` was removed together with its STARK, PLONK and Halo2 stubs, because the stubs answered "valid" for arbitrary proof bytes and the tree already carries a real STWO verifier at `crates/zk-vendor/stwo-sys`. A real backend belongs on that existing STWO path, not on a resurrected trait.
 
-    /// Generate a proof given witness data, trace commitment, and public inputs.
-    /// witness: computation trace, intermediate values, randomness seed
-    /// trace_commitment: Merkle root of the computation trace
-    /// public_inputs: inputs visible to verifier
-    fn prove(
-        witness: &Self::Witness,
-        trace_commitment: [u8; 32],
-        public_inputs: Self::PublicInputs,
-    ) -> Result<Self::Proof, ProofError>;
+The shipped interface consists of the following types:
 
-    /// Verify a proof — MUST be deterministic across all implementations
-    fn verify(
-        vk: &Self::VerificationKey,
-        public_inputs: &Self::PublicInputs,
-        proof: &Self::Proof,
-    ) -> Result<bool, ProofError>;
+- `ProofSystemId`, `ProofSuiteId` and `ProofSuite` — §3
+- `ProofCarryingEnvelope` — §4
+- `Witness` and `WitnessInput` — §6
+- `VerifierRegistry` and `VerifierEntry` — §7
+- `RecursiveAggregator` and `AggregatedProof` — §9
+- `DpsError` — the error type shared by those modules
 
-    /// Compute proof commitment (hash of proof for Merkle trees)
-    fn proof_commitment(proof: &Self::Proof) -> [u8; 32];
-
-    /// Return the circuit model for this proof system
-    fn circuit_model() -> ProofCircuitModel;
-}
-```
-
-**ProofError Enum:**
+**DpsError Enum:**
 
 ```rust
-enum ProofError {
-    /// Witness data is invalid or incomplete
-    InvalidWitness { reason: &'static str },
-    /// Trace commitment does not match witness
-    TraceMismatch { expected: [u8; 32], computed: [u8; 32] },
-    /// Proof generation failed (backend-specific)
-    ProofGenerationFailed { backend: &'static str, detail: &'static str },
-    /// Verification failed — proof is invalid
-    VerificationFailed,
-    /// Verification key is invalid
-    InvalidVerificationKey,
-    /// Unsupported proof system
-    UnsupportedProofSystem { suite_id: ProofSuiteId },
-    /// Consensus boundary violation
-    ConsensusBoundaryViolation { operation: &'static str },
+enum DpsError {
+    InvalidSignature { proof_system: u16 },
+    CommitmentMismatch { expected: [u8; 32], actual: [u8; 32] },
+    UnsupportedSystem { system_id: u16 },
+    MalformedProof { reason: &'static str },
+    InputMismatch,
+    AggregationError { reason: &'static str },
+    WitnessGenerationFailed { reason: &'static str },
+    VerificationTimeout { elapsed_ms: u64, limit_ms: u64 },
+    RegistryEntryNotFound { system_id: u16 },
+    InvalidCircuitModel { expected: &'static str, actual: &'static str },
+    TraceMismatch { expected: [u8; 32], actual: [u8; 32] },
+    ProofGenerationFailed { reason: &'static str },
+    VerificationFailed { reason: &'static str },
+    InvalidVerificationKey { reason: &'static str },
+    ConsensusBoundaryViolation { reason: &'static str },
+    UnsupportedBackend { system_id: u16 },
 }
 ```
 
@@ -174,22 +156,22 @@ enum ProofError {
 enum ProofExecutionClass {
     /// Class A: Protocol Deterministic — consensus-critical
     /// Proof verification MUST be deterministic across all implementations
-    ClassA,
+    ClassA = 0x0001,
     /// Class B: Deterministic Off-Chain — deterministic but not consensus-ordered
     /// Proof generation with deterministic witness (DQA/DFP inputs)
-    ClassB,
+    ClassB = 0x0002,
     /// Class C: Probabilistic — non-deterministic
     /// Proof generation with OS randomness, hardware acceleration
-    ClassC,
+    ClassC = 0x0003,
 }
 
 /// Backend execution model (circuit type)
 enum ProofCircuitModel {
-    AIR,        // Algebraic Intermediate Representation (STARKs)
-    R1CS,       // Rank-1 Constraint Systems (SNARKs)
-    PLONKISH,   // PLONK-style circuits
-    zkVM,       // Zero-knowledge virtual machine
-    Recursive,  // Recursive composition
+    AIR = 0x0001,        // Algebraic Intermediate Representation (STARKs)
+    R1CS = 0x0002,       // Rank-1 Constraint Systems (SNARKs)
+    PLONKISH = 0x0003,   // PLONK-style circuits
+    ZkVm = 0x0004,       // Zero-knowledge virtual machine
+    Recursive = 0x0005,  // Recursive composition
 }
 
 /// RFC-0008 execution class mapping for DPS operations
@@ -212,7 +194,7 @@ enum ProofCircuitModel {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(C)]
 struct ProofSuiteId {
-    proof_system: u16,      // STARK=1, PLONK=2, Halo2=3, RISC0=4, SP1=5
+    proof_system: u16,      // ProofSystemId (0x0001-0x0008, see registry below)
     field_id: u16,          // Field identifier (see registry below)
     hash_id: u16,           // Hash function used in proof (see CryptoSuiteId)
     recursion_scheme: u16,  // Recursion strategy (see registry below)
@@ -221,35 +203,35 @@ struct ProofSuiteId {
 
 **Proof System Registry (aligned with RFC-0859 ProofSystemId):**
 
-| ID | Backend | Notes |
-|----|---------|-------|
+| ID     | Backend      | Notes                                       |
+| ------ | ------------ | ------------------------------------------- |
 | 0x0001 | STWO (STARK) | Transparent, no trusted setup, Cairo traces |
-| 0x0002 | RiscZero | RISC-V zkVM, STARK-based |
-| 0x0003 | SP1 | RISC-V zkVM, PLONK-based |
-| 0x0004 | Winterfell | STARK backend, Rust-native |
-| 0x0005 | Halo2 | No trusted setup, recursive composition |
-| 0x0006 | Groth16 | Succinct SNARK, trusted setup |
-| 0x0007 | PLONK | Succinct proofs, universal setup |
-| 0x0008 | Cairo | STARK-based, Cairo traces |
+| 0x0002 | RiscZero     | RISC-V zkVM, STARK-based                    |
+| 0x0003 | SP1          | RISC-V zkVM, PLONK-based                    |
+| 0x0004 | Winterfell   | STARK backend, Rust-native                  |
+| 0x0005 | Halo2        | No trusted setup, recursive composition     |
+| 0x0006 | Groth16      | Succinct SNARK, trusted setup               |
+| 0x0007 | PLONK        | Succinct proofs, universal setup            |
+| 0x0008 | Cairo        | STARK-based, Cairo traces                   |
 
 **Recursion Scheme Registry:**
 
-| ID | Scheme | Notes |
-|----|--------|-------|
-| 0x0000 | None | No recursion |
-| 0x0001 | Binary tree | RFC-0650 binary aggregation |
-| 0x0002 | Accumulation | Halo2 accumulation scheme |
-| 0x0003 | Folding | Nova/Nova-style folding |
+| ID     | Scheme       | Notes                       |
+| ------ | ------------ | --------------------------- |
+| 0x0000 | None         | No recursion                |
+| 0x0001 | Binary tree  | RFC-0650 binary aggregation |
+| 0x0002 | Accumulation | Halo2 accumulation scheme   |
+| 0x0003 | Folding      | Nova/Nova-style folding     |
 
 **Field ID Registry:**
 
-| ID | Field | Notes |
-|----|-------|-------|
-| 0x0001 | BN254 | Ethereum-compatible |
-| 0x0002 | BLS12-381 | Standard pairing curve |
-| 0x0003 | Goldilocks | STWO-native, 64-bit |
+| ID     | Field      | Notes                  |
+| ------ | ---------- | ---------------------- |
+| 0x0001 | BN254      | Ethereum-compatible    |
+| 0x0002 | BLS12-381  | Standard pairing curve |
+| 0x0003 | Goldilocks | STWO-native, 64-bit    |
 
-**Backend Registration:** New backends are registered by assigning a new `proof_system` ID (0x0009-0xFFFF). Implementations MUST support at least STARK (0x0001). Other backends are optional per mission configuration.
+**Proof System Registration:** New proof systems are registered by assigning a new `proof_system` ID (0x0009-0xFFFF). No proof-system backend lives in `crates/octo-network/src/dps/`: the identifiers in the registry above are the allocation set. The real STWO verifier is at `crates/zk-vendor/stwo-sys`, and the proof-carrying-envelope pipeline refuses at its verifier step until a verifier is wired behind it (RFC-0859 §5).
 
 ### 4. Proof-Carrying Envelopes (RFC-0859 integration)
 
@@ -266,6 +248,7 @@ struct ProofCarryingEnvelope {
 ```
 
 **Construction algorithm:**
+
 1. Serialize proof via RFC-0126 DCS → `proof_blob`
 2. Compute `proof_commitment = BLAKE3-256(proof_blob)`
 3. Compute `public_input_root = Merkle root of canonicalized public inputs`
@@ -273,10 +256,11 @@ struct ProofCarryingEnvelope {
 5. For recursive aggregation: set `parent_proof_commitment` to the parent's `proof_commitment`
 
 **Verification flow (RFC-0859):**
+
 1. Look up `proof_system_id` in ProofSystemId registry
 2. Load verification key for the identified backend
 3. Deserialize `proof_blob` via RFC-0126
-4. Call `DeterministicProofSystem::verify(vk, public_inputs, proof)`
+4. Perform backend-specific verification — the shipped pipeline has no verifier wired, so `verify_pce` returns `PceError::NoVerifierWired` at this step (RFC-0859 §5)
 5. For recursive proofs: verify parent proof commitment chain
 
 This enables: verifiable AI inference, mission correctness proofs, validator proofs, distributed execution attestations, privacy-preserving coordination.
@@ -293,34 +277,34 @@ Small numeric divergence (`0.30000000001` vs `0.29999999998`) can completely inv
 
 **DQA properties and AIR benefits:**
 
-| DQA Property | AIR Benefit |
-|-------------|-------------|
-| Integer core | Native field arithmetic |
-| Fixed scale | Constraint simplification |
-| Canonicalization | Stable witness generation |
-| Deterministic rounding | Reproducible traces |
-| Bounded ranges | Lower proving cost |
+| DQA Property           | AIR Benefit               |
+| ---------------------- | ------------------------- |
+| Integer core           | Native field arithmetic   |
+| Fixed scale            | Constraint simplification |
+| Canonicalization       | Stable witness generation |
+| Deterministic rounding | Reproducible traces       |
+| Bounded ranges         | Lower proving cost        |
 
-**WitnessGenerator trait:**
+**Witness trait:**
 
 ```rust
-trait WitnessGenerator {
-    type Input;
-    type Witness;
+trait Witness: Send + Sync {
+    /// Serialize the witness to canonical bytes.
+    fn to_canonical_bytes(&self) -> Vec<u8>;
 
-    /// Generate a deterministic witness from DQA/DFP inputs.
-    /// MUST use RFC-0105 DQA arithmetic for all numeric operations.
-    /// MUST use RFC-0104 DFP for any floating-point conversion.
-    /// MUST produce identical witness given identical inputs across all implementations.
-    fn generate(
-        input: &Self::Input,
-        trace_commitment: &[u8; 32],
-    ) -> Result<Self::Witness, ProofError>;
+    /// Validate witness consistency before proving.
+    fn validate(&self) -> Result<(), DpsError>;
+}
 
-    /// Convert floating-point values to field elements deterministically
-    fn fp_to_field_element(value: DfpValue, field_prime: &[u8; 32]) -> [u8; 32];
+struct WitnessInput {
+    pub input_id: [u8; 32],
+    pub private_inputs: Vec<u8>,
+    pub public_inputs: Vec<u8>,
+    pub version: u32,
 }
 ```
+
+`WitnessInput` serializes `input_id`, length-prefixed `private_inputs`, length-prefixed `public_inputs` and `version` in that order; its `validate` method refuses empty private or public inputs with `DpsError::WitnessGenerationFailed`. **Witness generation MUST use RFC-0105 DQA arithmetic for all numeric operations, MUST use RFC-0104 DFP for any floating-point conversion, and MUST produce identical witnesses given identical inputs across all implementations.**
 
 **DQA/DFP → Witness integration:**
 
@@ -336,13 +320,13 @@ trait WitnessGenerator {
 
 Different missions MAY require different proof systems:
 
-| Mission Type | Proof System |
-|-------------|-------------|
-| AI inference | STARK |
-| Financial privacy | PLONK |
-| Embedded edge devices | zkVM |
-| Massive aggregation | Recursive STARK |
-| Browser verification | SNARK |
+| Mission Type          | Proof System    |
+| --------------------- | --------------- |
+| AI inference          | STARK           |
+| Financial privacy     | PLONK           |
+| Embedded edge devices | zkVM            |
+| Massive aggregation   | Recursive STARK |
+| Browser verification  | SNARK           |
 
 CipherOcto supports all under one deterministic substrate.
 
@@ -354,7 +338,8 @@ struct VerifierRegistry {
 }
 
 struct VerifierEntry {
-    proof_suite: ProofSuiteId,
+    suite_id: ProofSuiteId,
+    proof_suite: ProofSuite,
     verification_key: Vec<u8>,
     registered_at: u64,
     expires_at: Option<u64>,
@@ -377,7 +362,7 @@ struct MissionProofRequirement {
 
 ### 8. Verification Key Management
 
-**VK Generation:** Each backend generates VKs during setup. STARK backends derive VKs transparently from circuit description. SNARK/PLONK backends require trusted setup ceremony.
+**VK Generation:** A verifier backend generates its VKs during setup: STARK verifiers derive VKs transparently from the circuit description, while SNARK/PLONK verifiers require a trusted setup ceremony. No verifier backend is wired in DPS today; the STWO verifier lives at `crates/zk-vendor/stwo-sys`.
 
 **VK Distribution:** VKs are distributed via GDP (RFC-0851) as part of gateway capability advertisement. VKs are committed in Merkle trees under `capabilities_root`.
 
@@ -391,12 +376,12 @@ DPS integrates with RFC-0650 (Proof Aggregation Protocol) for recursive proof co
 
 **RFC-0650 Actor Model:**
 
-| Actor | Role | Token |
-|-------|------|-------|
-| Worker | Produces individual proofs | OCTO-A (compute) |
-| Collector | Gathers proofs from workers | OCTO-B (bandwidth) |
-| Aggregator | Builds recursive aggregation tree | OCTO-A (compute) |
-| Verifier | Validates aggregated proofs | OCTO-N (node ops) |
+| Actor      | Role                              | Token              |
+| ---------- | --------------------------------- | ------------------ |
+| Worker     | Produces individual proofs        | OCTO-A (compute)   |
+| Collector  | Gathers proofs from workers       | OCTO-B (bandwidth) |
+| Aggregator | Builds recursive aggregation tree | OCTO-A (compute)   |
+| Verifier   | Validates aggregated proofs       | OCTO-N (node ops)  |
 
 **Aggregation Tree (Binary Recursion per RFC-0650):**
 
@@ -418,7 +403,7 @@ If two aggregators produce competing aggregated proofs for the same set of child
 
 **RFC-0630 (Proof-of-Inference) integration:**
 
-DPS generalizes RFC-0630's proof model. RFC-0630 defines Proof Structure as `(model_id, input_hash, output_hash, stark_proof)` — this maps to DPS's `DeterministicProofSystem` trait with `PublicInputs = (model_id, input_hash, output_hash)` and `Proof = stark_proof`. RFC-0630's verification modes (full, sampling, optimistic) are mission-scoped policies configured per `ProofSuiteId`.
+DPS generalizes RFC-0630's proof model. RFC-0630 defines Proof Structure as `(model_id, input_hash, output_hash, stark_proof)` — this maps to a DPS proof-carrying envelope (§4) whose `public_input_root` commits to `(model_id, input_hash, output_hash)` and whose opaque `proof_blob` carries the STARK proof. RFC-0630's verification modes (full, sampling, optimistic) are mission-scoped policies configured per `ProofSuiteId`.
 
 ### 10. Integration with OCrypt
 
@@ -436,67 +421,69 @@ DOT / DGP Networking
 
 ## Performance Targets
 
-| Metric | Target |
-|--------|--------|
-| Proof verification (single) | <10ms |
-| Proof generation | <1s (hardware-dependent) |
-| Recursive aggregation | <100ms per level |
-| Aggregated proof verification | <10ms (O(1)) |
-| Proof size (STARK) | <50KB |
-| Proof size (aggregated) | <10KB |
+| Metric                        | Target                   |
+| ----------------------------- | ------------------------ |
+| Proof verification (single)   | <10ms                    |
+| Proof generation              | <1s (hardware-dependent) |
+| Recursive aggregation         | <100ms per level         |
+| Aggregated proof verification | <10ms (O(1))             |
+| Proof size (STARK)            | <50KB                    |
+| Proof size (aggregated)       | <10KB                    |
 
 ## Security Considerations
 
-| Threat | Impact | Mitigation |
-|--------|--------|------------|
-| Invalid proof acceptance | Critical | Deterministic verification |
-| Prover side-channel | Medium | Proof boundary isolation |
-| Witness manipulation | High | DQA/DFP deterministic numerics |
-| Backend compromise | High | Cryptographic agility (swap backend) |
-| Proof replay | High | Epoch + nonce in proof, replay cache per mission |
-| Malformed proof DoS | High | Size limits, sandboxed verification, timeout |
-| VK compromise | Critical | Rotation via Mission 0853a, dual-verification window |
-| Proof malleability | Medium | Proof commitment = BLAKE3-256(canonical_proof_bytes) |
+| Threat                   | Impact   | Mitigation                                           |
+| ------------------------ | -------- | ---------------------------------------------------- |
+| Invalid proof acceptance | Critical | Deterministic verification                           |
+| Prover side-channel      | Medium   | Proof boundary isolation                             |
+| Witness manipulation     | High     | DQA/DFP deterministic numerics                       |
+| Backend compromise       | High     | Cryptographic agility (swap backend)                 |
+| Proof replay             | High     | Epoch + nonce in proof, replay cache per mission     |
+| Malformed proof DoS      | High     | Size limits, sandboxed verification, timeout         |
+| VK compromise            | Critical | Rotation via Mission 0853a, dual-verification window |
+| Proof malleability       | Medium   | Proof commitment = BLAKE3-256(canonical_proof_bytes) |
 
 ## Implementation Phases
 
-### Phase 1: Core Abstraction (Months 1-3)
-- DeterministicProofSystem trait
-- ProofSuiteId
-- ProofExecutionClass and ProofCircuitModel enums
-- STARK backend integration (STWO or RiscZero)
+### Phase 1: Core Types (Months 1-3)
+
+- `ProofSystemId`, `ProofSuiteId`, `ProofSuite` and `DpsError`
+- `ProofExecutionClass` and `ProofCircuitModel` enums
+- Proof-carrying envelope commitment validation
+- Wiring the real STWO verifier (`crates/zk-vendor/stwo-sys`) behind the PCE verification pipeline (RFC-0859 §5)
 
 ### Phase 2: Witness Generation and Verifier Registry (Months 3-6)
-- WitnessGenerator trait implementation
+
+- `Witness` trait and `WitnessInput` implementation
 - DQA/DFP witness integration (RFC-0104/0105)
 - Mission-scoped verifier registry
-- ProofError handling
-- Backend registration mechanism
+- `DpsError` handling
+- Proof system registration mechanism
 
 ### Phase 3: Recursive Aggregation (Months 6-9)
+
 - Multi-level aggregation pipeline
 - O(1) aggregated verification
 - Regional and global aggregation
 
-### Phase 4: Multi-Backend and Agility (Months 9-12)
-- PLONK backend
-- Halo2 backend
-- zkVM backend
-- Backend negotiation protocol
+### Phase 4: Multi-Verifier and Agility (Months 9-12)
+
+- Verifier wiring on the real STWO path for PLONK, Halo2 and zkVM (not a new DPS backend trait)
+- Verifier negotiation protocol
 - Post-quantum readiness
 
 ## Adversarial Review
 
-| Threat | Impact | Mitigation | Verification |
-|--------|--------|------------|--------------|
-| Proof forgery | Critical | Deterministic verification with canonical verifier | Invalid proof rejection test |
-| Invalid verifier key | Critical | Verification key commitment in Merkle tree | Key validation test |
-| Replay of old proofs | High | Proof freshness via logical timestamp + mission_id | Replay detection test |
-| Consensus isolation violation | Critical | Canonical proof boundary — consensus depends only on verification result | Boundary enforcement test |
-| Prover DoS | Medium | Rate limiting + economic friction (OCTO-A stake) | Rate limit test |
-| Recursive aggregation manipulation | High | Deterministic aggregation order + Merkle commitment | Aggregation consistency test |
-| Backend compromise | High | Cryptographic agility — swap to alternate backend | Backend migration test |
-| Witness manipulation | High | DQA/DFP deterministic witness generation | Witness determinism test |
+| Threat                             | Impact   | Mitigation                                                               | Verification                 |
+| ---------------------------------- | -------- | ------------------------------------------------------------------------ | ---------------------------- |
+| Proof forgery                      | Critical | Deterministic verification with canonical verifier                       | Invalid proof rejection test |
+| Invalid verifier key               | Critical | Verification key commitment in Merkle tree                               | Key validation test          |
+| Replay of old proofs               | High     | Proof freshness via logical timestamp + mission_id                       | Replay detection test        |
+| Consensus isolation violation      | Critical | Canonical proof boundary — consensus depends only on verification result | Boundary enforcement test    |
+| Prover DoS                         | Medium   | Rate limiting + economic friction (OCTO-A stake)                         | Rate limit test              |
+| Recursive aggregation manipulation | High     | Deterministic aggregation order + Merkle commitment                      | Aggregation consistency test |
+| Backend compromise                 | High     | Cryptographic agility — swap to alternate backend                        | Backend migration test       |
+| Witness manipulation               | High     | DQA/DFP deterministic witness generation                                 | Witness determinism test     |
 
 ## Compatibility
 
@@ -510,14 +497,12 @@ DPS extends RFC-0843's consensus layer with proof-carrying capabilities:
 
 ### Backend Interoperability
 
-DPS supports multiple proof system backends through the `DeterministicProofSystem` trait:
+DPS identifies multiple proof systems through `ProofSystemId` and `ProofSuiteId`; it does not define a backend trait:
 
-- STARK (STWO/RISC0) — transparent, no trusted setup, post-quantum
-- PLONK — succinct proofs, universal setup
-- Halo2 — no trusted setup, recursive composition
-- zkVM — general-purpose verifiable computation
+- STARK (STWO) — the real verifier exists at `crates/zk-vendor/stwo-sys` and is not yet wired behind the PCE verification pipeline
+- PLONK, Halo2 and zkVM — reserved identifiers with no verifier wired in the PCE pipeline (RFC-0859 §5)
 
-Backend selection is per-mission, allowing different privacy/cost tradeoffs.
+Proof-system selection is per-mission, allowing different privacy/cost tradeoffs.
 
 ### Forward Compatibility
 
@@ -528,58 +513,60 @@ Backend selection is per-mission, allowing different privacy/cost tradeoffs.
 
 ## Test Vectors
 
-### Proof Generation (STARK Backend)
+### Proof Generation (STWO/STARK Suite)
 
 ```text
 Input:
   trace_commitment = BLAKE3-256("test_execution_trace")
   public_inputs = { mission_id: [0x01; 32], result_hash: BLAKE3-256("result") }
-  proof_suite = ProofSuiteId { proof_system: 1 (STARK), field_id: 1, hash_id: 1, recursion_scheme: 0 }
+  proof_suite = ProofSuiteId { proof_system: 0x0001 (STWO/STARK), field_id: 1, hash_id: 1, recursion_scheme: 0 }
 
 Expected:
-  proof_blob = [valid STARK proof bytes]
+  proof_blob = [valid STWO proof bytes]
   proof_commitment = BLAKE3-256(proof_blob)
-  verification_result = true when verified with matching vk
+  verification_result = true when verified with matching vk (once a verifier is wired)
 ```
 
 ### Proof Verification (Deterministic)
 
 ```text
 Input:
-  vk = [verification key for STARK suite]
   public_inputs = { mission_id: [0x01; 32], result_hash: BLAKE3-256("result") }
   proof = [proof from generation vector above]
+  vk = [verification key for the STWO suite]
 
-Expected:
-  verify(vk, public_inputs, proof) == Ok(true)
-  verify(vk, public_inputs, tampered_proof) == Ok(false)
-  verify(wrong_vk, public_inputs, proof) == Ok(false)
+Expected (shipped PCE pipeline — no verifier wired):
+  verify_pce(pce, public_inputs) == Err(PceError::NoVerifierWired(0x0001))
+Once a verifier is wired behind step 5:
+  verify(vk, public_inputs, proof) == Valid
+  verify(vk, public_inputs, tampered_proof) == Invalid
+  verify(wrong_vk, public_inputs, proof) == Invalid
 ```
 
-### DPI Trait Execution
+### Proof-Carrying Envelope Round Trip
 
 ```text
 Input:
-  trait implementation = STARK backend
   trace_commitment = [0x02; 32]
   public_inputs = { computation: "2 + 2 = 4" }
+  proof_blob = [valid STWO proof bytes]
 
 Execution:
-  1. prove(trace_commitment, public_inputs) → proof
-  2. proof_commitment(proof) → commitment (32 bytes)
-  3. verify(vk, public_inputs, proof) → true
+  1. compute proof_commitment = BLAKE3-256(proof_blob)
+  2. ProofCarryingEnvelope::verify_commitment() → Ok
+  3. ProofCarryingEnvelope::validate() → Ok
 
-All three steps MUST produce identical output across all implementations.
+Both checks MUST produce identical output across all implementations.
 ```
 
 ### Error Path Test Vectors
 
 ```text
 Input:
-  proof_blob = [0x00; 10]  // malformed: too short for any backend
+  proof_blob = []  // malformed: empty proof blob
 
 Expected:
-  ProofError::ProofGenerationFailed { backend: "any", detail: "proof_blob too short" }
+  DpsError::MalformedProof { reason: "empty proof_blob" }
 ```
 
 ```text
@@ -587,7 +574,7 @@ Input:
   proof_system_id = 0xFFFF  // unknown proof system
 
 Expected:
-  ProofError::UnsupportedProofSystem { suite_id: ProofSuiteId { proof_system: 0xFFFF, ... } }
+  DpsError::UnsupportedSystem { system_id: 0xFFFF }
 ```
 
 ```text
@@ -595,19 +582,19 @@ Input:
   public_inputs = {}  // empty
 
 Expected:
-  ProofError::InvalidWitness { reason: "public_inputs cannot be empty" }
+  DpsError::WitnessGenerationFailed { reason: "empty public inputs" }
 ```
 
 ## Economic Analysis
 
 ### Token Integration
 
-| Activity | Token | Rationale |
-|----------|-------|-----------|
+| Activity                 | Token  | Rationale                            |
+| ------------------------ | ------ | ------------------------------------ |
 | Proof generation compute | OCTO-A | GPU/ASIC-intensive proving workloads |
-| Verifier node operation | OCTO-N | Running verification infrastructure |
-| Proof orchestration | OCTO-O | Coordinating multi-proof missions |
-| Aggregation rewards | OCTO-A | Recursive aggregation compute |
+| Verifier node operation  | OCTO-N | Running verification infrastructure  |
+| Proof orchestration      | OCTO-O | Coordinating multi-proof missions    |
+| Aggregation rewards      | OCTO-A | Recursive aggregation compute        |
 
 ### Proof Economics
 
@@ -622,16 +609,16 @@ Proof generation costs scale with:
 cost = base_cost * constraint_multiplier * backend_premium
 ```
 
-| Backend | Relative Cost | Proof Size | Verification Speed |
-|---------|--------------|------------|-------------------|
-| STWO (STARK) | 1.0x | ~50KB | ~5ms |
-| RiscZero | 1.5x | ~100KB | ~10ms |
-| SP1 | 2.0x | ~50KB | ~8ms |
-| Winterfell | 1.2x | ~60KB | ~6ms |
-| Halo2 | 3.0x | ~1KB | ~3ms |
-| Groth16 | 4.0x | ~0.5KB | ~2ms |
-| PLONK | 2.5x | ~1KB | ~3ms |
-| Cairo | 1.0x | ~50KB | ~5ms |
+| Backend      | Relative Cost | Proof Size | Verification Speed |
+| ------------ | ------------- | ---------- | ------------------ |
+| STWO (STARK) | 1.0x          | ~50KB      | ~5ms               |
+| RiscZero     | 1.5x          | ~100KB     | ~10ms              |
+| SP1          | 2.0x          | ~50KB      | ~8ms               |
+| Winterfell   | 1.2x          | ~60KB      | ~6ms               |
+| Halo2        | 3.0x          | ~1KB       | ~3ms               |
+| Groth16      | 4.0x          | ~0.5KB     | ~2ms               |
+| PLONK        | 2.5x          | ~1KB       | ~3ms               |
+| Cairo        | 1.0x          | ~50KB      | ~5ms               |
 
 ### Aggregation Economics
 
@@ -645,12 +632,12 @@ At Level 3 (global), 1000 individual proofs compress to 1 aggregated proof with 
 
 ## Alternatives Considered
 
-| Approach | Pros | Cons | Decision |
-|----------|------|------|----------|
-| STARK-only (no abstraction) | Simple, proven | Locked to one system, no agility | Rejected — too risky |
-| ZK-rollup approach | Batch efficiency | Requires sequencer, centralization risk | Rejected — wrong model |
-| Optimistic verification | Low cost | Challenge period, latency | Rejected — not suitable for real-time |
-| No proof abstraction | No overhead | Cannot swap backends, no future-proofing | Rejected — strategic risk |
+| Approach                    | Pros             | Cons                                     | Decision                              |
+| --------------------------- | ---------------- | ---------------------------------------- | ------------------------------------- |
+| STARK-only (no abstraction) | Simple, proven   | Locked to one system, no agility         | Rejected — too risky                  |
+| ZK-rollup approach          | Batch efficiency | Requires sequencer, centralization risk  | Rejected — wrong model                |
+| Optimistic verification     | Low cost         | Challenge period, latency                | Rejected — not suitable for real-time |
+| No proof abstraction        | No overhead      | Cannot swap backends, no future-proofing | Rejected — strategic risk             |
 
 **Decision:** DPS provides a universal proof abstraction that enables backend agility while maintaining deterministic verification semantics.
 
@@ -665,7 +652,7 @@ Without abstraction:
 3. Different missions have different proof requirements — one size does not fit all
 4. Recursive aggregation requires tight coupling to specific backend
 
-DPS separates "what to prove" from "how to prove it" — the same deterministic interface works across all backends.
+DPS separates "what to prove" from "how to prove it" — `ProofSuiteId` identifies the proof system, and the proof-carrying envelope stays opaque to consensus.
 
 ### Why DQA/DFP for witness generation?
 
@@ -702,7 +689,7 @@ A single global proof system forces all missions to accept the same tradeoffs. M
 ## Future Work
 
 - F1: GPU-accelerated proof generation with STWO SIMD
-- F2: Formal verification of DeterministicProofSystem trait properties (determinism, completeness, soundness)
+- F2: Formal verification of the PCE verification pipeline properties (determinism, completeness, soundness)
 - F3: Proof market integration for decentralized proving (supply/demand pricing)
 - F4: Cross-chain proof verification bridges (Ethereum, Cosmos, Solana)
 - F5: Hardware accelerator support (FPGA, ASIC) for proving
@@ -712,26 +699,25 @@ A single global proof system forces all missions to accept the same tradeoffs. M
 
 ## Key Files to Modify
 
-| File | Change |
-|------|--------|
-| `crates/octo-network/src/dps/mod.rs` | DPS module root |
-| `crates/octo-network/src/dps/trait.rs` | DeterministicProofSystem |
-| `crates/octo-network/src/dps/suite.rs` | ProofSuiteId |
-| `crates/octo-network/src/dps/envelope.rs` | ProofCarryingEnvelope |
-| `crates/octo-network/src/dps/recursive.rs` | Recursive aggregation |
-| `crates/octo-network/src/dps/verifier.rs` | Verifier registry |
-| `crates/octo-network/src/dps/witness.rs` | Deterministic witness |
-| `crates/octo-network/src/dps/backends/stark.rs` | STARK backend |
-| `crates/octo-network/src/dps/backends/plonk.rs` | PLONK backend |
-| `crates/octo-network/src/dps/backends/halo2.rs` | Halo2 backend |
+| File                                       | Change                                                                                 |
+| ------------------------------------------ | -------------------------------------------------------------------------------------- |
+| `crates/octo-network/src/dps/mod.rs`       | DPS module root                                                                        |
+| `crates/octo-network/src/dps/error.rs`     | `DpsError`                                                                             |
+| `crates/octo-network/src/dps/suite.rs`     | `ProofSystemId`, `ProofSuiteId`, `ProofSuite`, circuit-model and execution-class enums |
+| `crates/octo-network/src/dps/envelope.rs`  | `ProofCarryingEnvelope`                                                                |
+| `crates/octo-network/src/dps/recursive.rs` | Recursive aggregation                                                                  |
+| `crates/octo-network/src/dps/verifier.rs`  | Verifier registry                                                                      |
+| `crates/octo-network/src/dps/witness.rs`   | `Witness` and `WitnessInput`                                                           |
+| `crates/zk-vendor/stwo-sys`                | Real STWO verifier (not wired behind PCE verification)                                 |
 
 ## Version History
 
-| Version | Date | Changes |
-|---------|------|---------|
-| 1.0.0 | 2026-05-25 | Initial draft |
-| 1.1.0 | 2026-05-27 | Round 1 adversarial review — 24 fixes (3C, 8H, 8M, 5L) |
-| 1.1.1 | 2026-11-25 | **Amendment — the three `§Related Use Cases` links now resolve.** They said `../../docs/use-cases/…`, which from `rfcs/draft/networking/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist. All three target files exist, at `docs/use-cases/`. The same repair was made in RFC-0850, RFC-0853, RFC-0855 and RFC-0856 by the ORR review's round 74, and this document was left standing because it was not amended then. **No protocol rule, message, field or wire format changed** — this is a documentation correction |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.0.0   | 2026-05-25 | Initial draft                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| 1.1.0   | 2026-05-27 | Round 1 adversarial review — 24 fixes (3C, 8H, 8M, 5L)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 1.1.1   | 2026-11-25 | **Amendment — the three `§Related Use Cases` links now resolve.** They said `../../docs/use-cases/…`, which from `rfcs/draft/networking/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist. All three target files exist, at `docs/use-cases/`. The same repair was made in RFC-0850, RFC-0853, RFC-0855 and RFC-0856 by the ORR review's round 74, and this document was left standing because it was not amended then. **No protocol rule, message, field or wire format changed** — this is a documentation correction                                                                                                                                                                                                                                                                                                                                   |
+| 1.1.2   | 2026-12-20 | **Amendment — the removed proof-system trait and stubs are no longer described as present, and the body matches the shipped DPS surface.** `DeterministicProofSystem`, `ProofError` and the STARK/PLONK/Halo2 backends were removed from `crates/octo-network/src/dps/` — the stubs returned `Ok(true)` for arbitrary proof bytes and the real STWO verifier is at `crates/zk-vendor/stwo-sys`. §1 now states DPS defines no backend trait and documents the shipped `DpsError`; §2, §3 and §6–§9 cite the shipped types (`ProofCircuitModel`, `ProofSystemId`, `Witness`/`WitnessInput`, `VerifierEntry`, PCE verification flow); test vectors use `DpsError` and the shipped `PceError::NoVerifierWired` refusal; Key Files lists the files that exist. **No wire format, proof suite identifier or verification rule changed** — the RFC now describes what the code contains |
 
 ## Related RFCs
 

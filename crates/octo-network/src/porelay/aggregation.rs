@@ -561,7 +561,7 @@ fn compute_children_root(sorted_commitments: &[[u8; 32]]) -> [u8; 32] {
 }
 
 /// Canonical byte layout for `AggregatedRelayProof.proof_blob` — encodes
-/// an `AggregatedProof` (RFC-0854 §8 / DPS `recursive.rs`) plus the
+/// an `AggregatedProof` (RFC-0854 §9 / DPS `recursive.rs`) plus the
 /// BLAKE3-256 `blob_commitment` for round-trip verification.
 ///
 /// Layout (mission 0860a1 AC #1 — DPS aggregation backend wiring):

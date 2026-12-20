@@ -1,9 +1,9 @@
 ---
 title: "RFC-0859: Proof-Carrying Envelopes (PCE)"
 status: Draft
-version: 1.1.0
+version: 1.1.1
 created: 2026-05-25
-updated: 2026-05-26
+updated: 2026-12-20
 authors:
   - CipherOcto Core Team
 related:
@@ -66,15 +66,15 @@ PCE transforms DOT envelopes from opaque message carriers into **cryptographical
 
 ## Design Goals
 
-| Goal | Target | Metric |
-|------|--------|--------|
-| G1: Proof Attachment | Any DOT envelope can carry a proof | 100% envelope compatibility |
-| G2: Deterministic Verification | Identical verify result across all nodes | 100% consensus consistency |
-| G3: Proof System Agnostic | Support 3+ proof backends | STARK, PLONK, Groth16 at minimum |
-| G4: Verification Latency | <100ms per proof | Measured on commodity hardware |
-| G5: Payload Efficiency | <50% overhead vs bare envelope | Proof size as fraction of envelope |
-| G6: Recursive Aggregation | Aggregate N proofs into 1 | O(1) verification for aggregated proofs |
-| G7: Privacy Preservation | Zero computation leakage | Only public inputs and verification result exposed |
+| Goal                           | Target                                   | Metric                                             |
+| ------------------------------ | ---------------------------------------- | -------------------------------------------------- |
+| G1: Proof Attachment           | Any DOT envelope can carry a proof       | 100% envelope compatibility                        |
+| G2: Deterministic Verification | Identical verify result across all nodes | 100% consensus consistency                         |
+| G3: Proof System Agnostic      | Support 3+ proof backends                | STARK, PLONK, Groth16 at minimum                   |
+| G4: Verification Latency       | <100ms per proof                         | Measured on commodity hardware                     |
+| G5: Payload Efficiency         | <50% overhead vs bare envelope           | Proof size as fraction of envelope                 |
+| G6: Recursive Aggregation      | Aggregate N proofs into 1                | O(1) verification for aggregated proofs            |
+| G7: Privacy Preservation       | Zero computation leakage                 | Only public inputs and verification result exposed |
 
 ## Motivation
 
@@ -93,14 +93,14 @@ Research confirms feasibility:
 
 The CipherOcto architecture is naturally aligned with ZK:
 
-| CipherOcto Property | ZK Compatibility |
-|---------------------|------------------|
+| CipherOcto Property     | ZK Compatibility                               |
+| ----------------------- | ---------------------------------------------- |
 | Deterministic execution | Excellent — witness generation is reproducible |
-| Merkle-heavy state | Native — hash-centric design |
-| Replay-safe envelopes | Native — canonical serialization |
-| Hash-oriented pipelines | Native — BLAKE3 everywhere |
-| Parallel proving | Excellent — independent envelope proofs |
-| Mission overlays | Excellent — scoped proof domains |
+| Merkle-heavy state      | Native — hash-centric design                   |
+| Replay-safe envelopes   | Native — canonical serialization               |
+| Hash-oriented pipelines | Native — BLAKE3 everywhere                     |
+| Parallel proving        | Excellent — independent envelope proofs        |
+| Mission overlays        | Excellent — scoped proof domains               |
 
 ### WHY? — Why This Matters
 
@@ -116,14 +116,14 @@ PCE enables **cryptographically attested overlay civilizations** where every com
 
 ### Relationship to Existing RFCs
 
-| RFC | Relationship |
-|-----|-------------|
-| RFC-0630 | PCE transports proof-of-inference attestations over DOT |
+| RFC      | Relationship                                                  |
+| -------- | ------------------------------------------------------------- |
+| RFC-0630 | PCE transports proof-of-inference attestations over DOT       |
 | RFC-0650 | PCE uses aggregation protocol for recursive proof composition |
-| RFC-0631 | PCE transports dataset integrity proofs |
-| RFC-0854 | PCE uses DPS as the proof system abstraction layer |
-| RFC-0850 | PCE extends DOT envelope format with proof attachment |
-| RFC-0853 | PCE uses OCrypt for proof encryption and signing |
+| RFC-0631 | PCE transports dataset integrity proofs                       |
+| RFC-0854 | PCE uses DPS as the proof system abstraction layer            |
+| RFC-0850 | PCE extends DOT envelope format with proof attachment         |
+| RFC-0853 | PCE uses OCrypt for proof encryption and signing              |
 
 ## Specification
 
@@ -317,16 +317,16 @@ struct ProofSystemCapabilities {
 
 **Default Capabilities Table:**
 
-| System | Proof Size | Verify Time | Trusted Setup | Recursive | Quantum-Resistant |
-|--------|-----------|-------------|---------------|-----------|-------------------|
-| STWO | ~50KB | ~10ms | No | Yes | Yes |
-| RiscZero | ~100KB | ~50ms | No | Yes | Yes |
-| SP1 | ~100KB | ~50ms | No | Yes | Yes |
-| Winterfell | ~50KB | ~10ms | No | Yes | Yes |
-| Halo2 | ~1KB | ~5ms | Universal | No | No |
-| Groth16 | ~256B | ~2ms | Per-circuit | No | No |
-| PLONK | ~1KB | ~5ms | Universal | Yes | No |
-| Cairo | ~50KB | ~10ms | No | Yes | Yes |
+| System     | Proof Size | Verify Time | Trusted Setup | Recursive | Quantum-Resistant |
+| ---------- | ---------- | ----------- | ------------- | --------- | ----------------- |
+| STWO       | ~50KB      | ~10ms       | No            | Yes       | Yes               |
+| RiscZero   | ~100KB     | ~50ms       | No            | Yes       | Yes               |
+| SP1        | ~100KB     | ~50ms       | No            | Yes       | Yes               |
+| Winterfell | ~50KB      | ~10ms       | No            | Yes       | Yes               |
+| Halo2      | ~1KB       | ~5ms        | Universal     | No        | No                |
+| Groth16    | ~256B      | ~2ms        | Per-circuit   | No        | No                |
+| PLONK      | ~1KB       | ~5ms        | Universal     | Yes       | No                |
+| Cairo      | ~50KB      | ~10ms       | No            | Yes       | Yes               |
 
 ### 4. Proof Types
 
@@ -407,6 +407,8 @@ enum VerificationResult {
 
 #### 5.2 Verification Algorithm
 
+**Shipped status (v1.1.1).** The pipeline in `crates/octo-network/src/dot/pce/verify.rs` implements the structural refusals and returns `PceError::NoVerifierWired` at its verifier step — no proof-system backend is wired, and the real STWO verifier is at `crates/zk-vendor/stwo-sys`. The algorithm below is the target once a verifier is wired.
+
 ```text
 function verify_proof_carrying_envelope(pce):
     // Step 1: Verify envelope signature (includes proof fields)
@@ -446,16 +448,16 @@ function verify_proof_carrying_envelope(pce):
 
 All PCE operations MUST be explicitly mapped to RFC-0008 execution classes:
 
-| Operation | Class | Rationale |
-|-----------|-------|-----------|
-| Proof generation | Class C | Probabilistic — depends on prover runtime, hardware, witness generation |
-| Proof blob serialization | Class C | May vary across prover implementations |
-| Proof commitment computation (BLAKE3-256) | Class A | Deterministic hash of proof blob |
-| Public input root computation (Merkle) | Class A | Deterministic Merkle root |
-| Proof verification | Class A | Deterministic verification algorithm |
-| Aggregated proof verification | Class A | O(1) deterministic verification |
-| Proof system selection | Class A | Deterministic lookup by proof_system_id |
-| Signature verification | Class A | Ed25519 deterministic verification |
+| Operation                                 | Class   | Rationale                                                               |
+| ----------------------------------------- | ------- | ----------------------------------------------------------------------- |
+| Proof generation                          | Class C | Probabilistic — depends on prover runtime, hardware, witness generation |
+| Proof blob serialization                  | Class C | May vary across prover implementations                                  |
+| Proof commitment computation (BLAKE3-256) | Class A | Deterministic hash of proof blob                                        |
+| Public input root computation (Merkle)    | Class A | Deterministic Merkle root                                               |
+| Proof verification                        | Class A | Deterministic verification algorithm                                    |
+| Aggregated proof verification             | Class A | O(1) deterministic verification                                         |
+| Proof system selection                    | Class A | Deterministic lookup by proof_system_id                                 |
+| Signature verification                    | Class A | Ed25519 deterministic verification                                      |
 
 **Critical invariant:** Proof generation is Class C (non-deterministic). Proof verification is Class A (deterministic). Consensus depends ONLY on verification results, never on generation details.
 
@@ -626,13 +628,13 @@ struct MissionProofPolicy {
 
 #### 8.2 Mission Proof Examples
 
-| Mission Type | Required Proofs | Proof System | Rationale |
-|-------------|-----------------|-------------|-----------|
-| AI Inference | InferenceProof | STWO/Cairo | Verifiable AI execution |
-| Financial Settlement | StateTransitionProof | Groth16/PLONK | Minimal proof size |
-| Data Integrity | DatasetIntegrityProof | STARK | No trusted setup |
-| Relay Audit | RelayProof | STWO | Efficient aggregation |
-| Governance | ValidatorAttestation | Any | Flexible |
+| Mission Type         | Required Proofs       | Proof System  | Rationale               |
+| -------------------- | --------------------- | ------------- | ----------------------- |
+| AI Inference         | InferenceProof        | STWO/Cairo    | Verifiable AI execution |
+| Financial Settlement | StateTransitionProof  | Groth16/PLONK | Minimal proof size      |
+| Data Integrity       | DatasetIntegrityProof | STARK         | No trusted setup        |
+| Relay Audit          | RelayProof            | STWO          | Efficient aggregation   |
+| Governance           | ValidatorAttestation  | Any           | Flexible                |
 
 ### 9. DOM Integration
 
@@ -676,13 +678,13 @@ enum PceError {
 
 PCE integrates with CipherOcto's multi-token economy:
 
-| Activity | Token | Rationale |
-|----------|-------|-----------|
-| Proof generation | OCTO-A | GPU compute for proving |
-| Proof verification | OCTO-N | Node operation for verification |
-| Proof relay | OCTO-B | Bandwidth for proof transport |
-| Proof aggregation | OCTO-O | Orchestration of recursive composition |
-| Proof archival | OCTO-S | Long-term proof storage |
+| Activity           | Token  | Rationale                              |
+| ------------------ | ------ | -------------------------------------- |
+| Proof generation   | OCTO-A | GPU compute for proving                |
+| Proof verification | OCTO-N | Node operation for verification        |
+| Proof relay        | OCTO-B | Bandwidth for proof transport          |
+| Proof aggregation  | OCTO-O | Orchestration of recursive composition |
+| Proof archival     | OCTO-S | Long-term proof storage                |
 
 **Proof Market Dynamics:**
 
@@ -692,28 +694,28 @@ PCE integrates with CipherOcto's multi-token economy:
 
 ## Performance Targets
 
-| Metric | Target | Measurement |
-|--------|--------|-------------|
-| Proof attachment overhead | <1ms | Time to wrap envelope with proof |
-| Proof verification (STARK) | <50ms | Single proof on commodity hardware |
-| Proof verification (SNARK) | <10ms | Single proof on commodity hardware |
-| Recursive aggregation | <500ms | Aggregate 100 proofs |
-| Aggregated verification | <50ms | O(1) regardless of count |
-| Proof size (STARK) | <100KB | Typical inference proof |
-| Proof size (SNARK) | <1KB | Groth16 proof |
-| Parallel verification throughput | >1000 proofs/s | 8-core commodity machine |
-| Envelope PCE overhead | <50% | Proof fields vs bare envelope |
+| Metric                           | Target         | Measurement                        |
+| -------------------------------- | -------------- | ---------------------------------- |
+| Proof attachment overhead        | <1ms           | Time to wrap envelope with proof   |
+| Proof verification (STARK)       | <50ms          | Single proof on commodity hardware |
+| Proof verification (SNARK)       | <10ms          | Single proof on commodity hardware |
+| Recursive aggregation            | <500ms         | Aggregate 100 proofs               |
+| Aggregated verification          | <50ms          | O(1) regardless of count           |
+| Proof size (STARK)               | <100KB         | Typical inference proof            |
+| Proof size (SNARK)               | <1KB           | Groth16 proof                      |
+| Parallel verification throughput | >1000 proofs/s | 8-core commodity machine           |
+| Envelope PCE overhead            | <50%           | Proof fields vs bare envelope      |
 
 **Maximum Verification Latency (per proof system):**
 
-| Proof System | Max Verification Latency | Rationale |
-|-------------|-------------------------|-----------|
-| STARK (STWO/Winterfell/Cairo) | <100ms | Must not block block production |
-| PLONK | <50ms | Succinct verification |
-| Halo2 | <80ms | PLONKish verification |
-| Groth16 | <20ms | Smallest proofs, fastest verify |
-| RISC Zero / SP1 (zkVM) | <200ms | Larger verification circuits |
-| Aggregated (RFC-0650) | <10ms | O(1) regardless of child count |
+| Proof System                  | Max Verification Latency | Rationale                       |
+| ----------------------------- | ------------------------ | ------------------------------- |
+| STARK (STWO/Winterfell/Cairo) | <100ms                   | Must not block block production |
+| PLONK                         | <50ms                    | Succinct verification           |
+| Halo2                         | <80ms                    | PLONKish verification           |
+| Groth16                       | <20ms                    | Smallest proofs, fastest verify |
+| RISC Zero / SP1 (zkVM)        | <200ms                   | Larger verification circuits    |
+| Aggregated (RFC-0650)         | <10ms                    | O(1) regardless of child count  |
 
 Exceeding these latencies triggers a performance degradation warning. Consensus nodes MUST reject proofs that exceed 2x the max latency to prevent verification DoS.
 
@@ -721,40 +723,40 @@ Exceeding these latencies triggers a performance degradation warning. Consensus 
 
 ### Consensus Attacks
 
-| Attack | Impact | Mitigation |
-|--------|--------|------------|
-| Proof forgery | Critical | Proof system cryptographic guarantees |
-| Verification bypass | Critical | Deterministic verification at every node |
+| Attack                       | Impact   | Mitigation                                               |
+| ---------------------------- | -------- | -------------------------------------------------------- |
+| Proof forgery                | Critical | Proof system cryptographic guarantees                    |
+| Verification bypass          | Critical | Deterministic verification at every node                 |
 | Consensus boundary violation | Critical | Strict separation: only verification result in consensus |
-| Public input manipulation | High | Merkle commitment to inputs |
+| Public input manipulation    | High     | Merkle commitment to inputs                              |
 
 ### Economic Exploits
 
-| Attack | Impact | Mitigation |
-|--------|--------|------------|
-| Proof spam | Medium | OCTO-A cost for proof generation |
-| Verification DoS | Medium | Rate limiting, proof size limits |
-| Free-riding on proofs | Low | Proof commitment prevents reuse without verification |
+| Attack                | Impact | Mitigation                                           |
+| --------------------- | ------ | ---------------------------------------------------- |
+| Proof spam            | Medium | OCTO-A cost for proof generation                     |
+| Verification DoS      | Medium | Rate limiting, proof size limits                     |
+| Free-riding on proofs | Low    | Proof commitment prevents reuse without verification |
 
 ### Privacy Attacks
 
-| Attack | Impact | Mitigation |
-|--------|--------|------------|
-| Computation inference from proof | Low | ZK property — proof reveals nothing beyond validity |
-| Input inference | Low | Only public_input_root is visible, not inputs |
-| Proof system fingerprinting | Low | Multiple supported backends |
+| Attack                           | Impact | Mitigation                                          |
+| -------------------------------- | ------ | --------------------------------------------------- |
+| Computation inference from proof | Low    | ZK property — proof reveals nothing beyond validity |
+| Input inference                  | Low    | Only public_input_root is visible, not inputs       |
+| Proof system fingerprinting      | Low    | Multiple supported backends                         |
 
 ## Adversarial Review
 
-| Threat | Impact | Mitigation | Verification |
-|--------|--------|------------|--------------|
-| Invalid proof acceptance | Critical | Cryptographic soundness of proof system | Fuzz testing with invalid proofs |
-| Valid proof rejection | High | Correct implementation of verification | Test vectors for each proof system |
-| Proof system downgrade attack | Medium | Mission policy enforcement | Policy compliance test |
-| Recursive proof manipulation | High | Inner proof commitment verification | Aggregation test vectors |
-| Consensus boundary breach | Critical | Code-level enforcement of separation | Static analysis + review |
-| Proof blob tampering | High | proof_commitment = BLAKE3-256(proof_blob) | Commitment verification test |
-| Cross-mission proof replay | Medium | mission_id scoping | Replay detection test |
+| Threat                        | Impact   | Mitigation                                | Verification                       |
+| ----------------------------- | -------- | ----------------------------------------- | ---------------------------------- |
+| Invalid proof acceptance      | Critical | Cryptographic soundness of proof system   | Fuzz testing with invalid proofs   |
+| Valid proof rejection         | High     | Correct implementation of verification    | Test vectors for each proof system |
+| Proof system downgrade attack | Medium   | Mission policy enforcement                | Policy compliance test             |
+| Recursive proof manipulation  | High     | Inner proof commitment verification       | Aggregation test vectors           |
+| Consensus boundary breach     | Critical | Code-level enforcement of separation      | Static analysis + review           |
+| Proof blob tampering          | High     | proof_commitment = BLAKE3-256(proof_blob) | Commitment verification test       |
+| Cross-mission proof replay    | Medium   | mission_id scoping                        | Replay detection test              |
 
 ## Economic Analysis
 
@@ -762,12 +764,12 @@ Exceeding these latencies triggers a performance degradation warning. Consensus 
 
 The proof generation market creates demand for specialized hardware:
 
-| Hardware | Proving Speed | Cost | Use Case |
-|----------|--------------|------|----------|
-| GPU (RTX 4090) | ~1s for STARK | $1,500 | General proving |
-| FPGA | ~100ms for STARK | $10,000 | High-throughput proving |
-| ASIC | ~10ms for STARK | $100,000+ | Enterprise proving |
-| CPU (AVX-512) | ~10s for STARK | $500 | Low-priority proofs |
+| Hardware       | Proving Speed    | Cost      | Use Case                |
+| -------------- | ---------------- | --------- | ----------------------- |
+| GPU (RTX 4090) | ~1s for STARK    | $1,500    | General proving         |
+| FPGA           | ~100ms for STARK | $10,000   | High-throughput proving |
+| ASIC           | ~10ms for STARK  | $100,000+ | Enterprise proving      |
+| CPU (AVX-512)  | ~10s for STARK   | $500      | Low-priority proofs     |
 
 ### Verification Economics
 
@@ -798,9 +800,10 @@ This asymmetry (expensive to prove, cheap to verify) is the fundamental economic
 
 PCE uses the Deterministic Proof Substrate as its proof system abstraction:
 
-- `DeterministicProofSystem` trait from RFC-0854 is the verification interface
-- Proof system registration uses RFC-0854's registry protocol
+- DPS supplies the proof-suite identifiers (`ProofSuiteId`, `ProofSystemId`) and `ProofCarryingEnvelope`; DPS defines no proof-system backend trait
+- Proof system identifiers align with RFC-0854's registry
 - Execution models align with RFC-0854's `ProofCircuitModel` enum
+- The shipped `verify_pce` returns `PceError::NoVerifierWired` at its verifier step until a verifier is wired (see §5.2)
 
 ## Test Vectors
 
@@ -847,13 +850,13 @@ Expected:
 
 ## Alternatives Considered
 
-| Approach | Pros | Cons | Decision |
-|----------|------|------|----------|
-| Inline verification (every hop) | Maximum trust | Impractical — too expensive | Rejected |
-| Off-chain proof channel | No envelope overhead | Loses transport integration | Rejected |
-| Single proof system (STWO only) | Simplest | Locks to one vendor | Rejected |
-| Proof as separate envelope | Compatible with bare DOT | Loses binding guarantee | Rejected |
-| Merkle inclusion proofs only | Lightweight | Not ZK — reveals data | Rejected |
+| Approach                        | Pros                     | Cons                        | Decision |
+| ------------------------------- | ------------------------ | --------------------------- | -------- |
+| Inline verification (every hop) | Maximum trust            | Impractical — too expensive | Rejected |
+| Off-chain proof channel         | No envelope overhead     | Loses transport integration | Rejected |
+| Single proof system (STWO only) | Simplest                 | Locks to one vendor         | Rejected |
+| Proof as separate envelope      | Compatible with bare DOT | Loses binding guarantee     | Rejected |
+| Merkle inclusion proofs only    | Lightweight              | Not ZK — reveals data       | Rejected |
 
 **Decision:** PCE attaches proofs to DOT envelopes, supporting multiple proof backends via the DPS abstraction layer.
 
@@ -863,17 +866,17 @@ Expected:
 
 **Goal:** PCE envelope format with STARK verification.
 
-| Task | Description | RFC Dependency |
-|------|-------------|----------------|
-| 1.1 | Implement `ProofCarryingEnvelope` struct | RFC-0850 |
-| 1.2 | Implement `ProofSystemId` and `ProofCircuitModel` enums | — |
-| 1.3 | Implement `ProofMetadata` struct | — |
-| 1.4 | Implement proof commitment computation (BLAKE3-256) | — |
-| 1.5 | Implement public input Merkle root computation | — |
-| 1.6 | Implement STWO backend integration | RFC-0854 |
-| 1.7 | Implement deterministic verification pipeline | — |
-| 1.8 | Extend PCE signature to cover proof fields | RFC-0853 |
-| 1.9 | Write unit tests for PCE construction and verification | — |
+| Task | Description                                             | RFC Dependency |
+| ---- | ------------------------------------------------------- | -------------- |
+| 1.1  | Implement `ProofCarryingEnvelope` struct                | RFC-0850       |
+| 1.2  | Implement `ProofSystemId` and `ProofCircuitModel` enums | —              |
+| 1.3  | Implement `ProofMetadata` struct                        | —              |
+| 1.4  | Implement proof commitment computation (BLAKE3-256)     | —              |
+| 1.5  | Implement public input Merkle root computation          | —              |
+| 1.6  | Implement STWO backend integration                      | RFC-0854       |
+| 1.7  | Implement deterministic verification pipeline           | —              |
+| 1.8  | Extend PCE signature to cover proof fields              | RFC-0853       |
+| 1.9  | Write unit tests for PCE construction and verification  | —              |
 
 **Deliverables:** PCE format, STWO verification, signature extension, tests.
 
@@ -881,16 +884,16 @@ Expected:
 
 **Goal:** Support for RISC Zero, SP1, Halo2, Groth16, PLONK.
 
-| Task | Description | RFC Dependency |
-|------|-------------|----------------|
-| 2.1 | Implement RISC Zero backend adapter | RFC-0854 |
-| 2.2 | Implement SP1 backend adapter | RFC-0854 |
-| 2.3 | Implement Halo2 backend adapter | RFC-0854 |
-| 2.4 | Implement Groth16 backend adapter | RFC-0854 |
-| 2.5 | Implement PLONK backend adapter | RFC-0854 |
-| 2.6 | Implement proof system capability registry | — |
-| 2.7 | Implement backend selection logic | — |
-| 2.8 | Write backend-specific test vectors | — |
+| Task | Description                                | RFC Dependency |
+| ---- | ------------------------------------------ | -------------- |
+| 2.1  | Implement RISC Zero backend adapter        | RFC-0854       |
+| 2.2  | Implement SP1 backend adapter              | RFC-0854       |
+| 2.3  | Implement Halo2 backend adapter            | RFC-0854       |
+| 2.4  | Implement Groth16 backend adapter          | RFC-0854       |
+| 2.5  | Implement PLONK backend adapter            | RFC-0854       |
+| 2.6  | Implement proof system capability registry | —              |
+| 2.7  | Implement backend selection logic          | —              |
+| 2.8  | Write backend-specific test vectors        | —              |
 
 **Deliverables:** 6 proof backends, capability registry, test vectors.
 
@@ -898,16 +901,16 @@ Expected:
 
 **Goal:** Recursive proof aggregation and mission-scoped proof policies.
 
-| Task | Description | RFC Dependency |
-|------|-------------|----------------|
-| 3.1 | Implement `AggregatedProof` struct | RFC-0650 |
-| 3.2 | Implement recursive proof aggregation | RFC-0650 |
-| 3.3 | Implement aggregated verification (O(1)) | RFC-0650 |
-| 3.4 | Implement `MissionProofPolicy` | RFC-0855 |
-| 3.5 | Implement mission proof policy enforcement | RFC-0855 |
-| 3.6 | Implement proof type routing | — |
-| 3.7 | Write aggregation test vectors | — |
-| 3.8 | Write mission policy compliance tests | — |
+| Task | Description                                | RFC Dependency |
+| ---- | ------------------------------------------ | -------------- |
+| 3.1  | Implement `AggregatedProof` struct         | RFC-0650       |
+| 3.2  | Implement recursive proof aggregation      | RFC-0650       |
+| 3.3  | Implement aggregated verification (O(1))   | RFC-0650       |
+| 3.4  | Implement `MissionProofPolicy`             | RFC-0855       |
+| 3.5  | Implement mission proof policy enforcement | RFC-0855       |
+| 3.6  | Implement proof type routing               | —              |
+| 3.7  | Write aggregation test vectors             | —              |
+| 3.8  | Write mission policy compliance tests      | —              |
 
 **Deliverables:** Aggregation, mission policies, compliance tests.
 
@@ -915,37 +918,32 @@ Expected:
 
 **Goal:** Proof market integration, parallel verification, production hardening.
 
-| Task | Description | RFC Dependency |
-|------|-------------|----------------|
-| 4.1 | Implement proof generation cost accounting (OCTO-A) | — |
-| 4.2 | Implement verification reward accounting (OCTO-N) | — |
-| 4.3 | Implement parallel verification pipeline | — |
-| 4.4 | Implement proof caching for repeated verification | — |
-| 4.5 | Implement proof compression for bandwidth optimization | — |
-| 4.6 | Write performance benchmarks | — |
-| 4.7 | Write adversarial test suite | — |
-| 4.8 | Production hardening and stress testing | — |
+| Task | Description                                            | RFC Dependency |
+| ---- | ------------------------------------------------------ | -------------- |
+| 4.1  | Implement proof generation cost accounting (OCTO-A)    | —              |
+| 4.2  | Implement verification reward accounting (OCTO-N)      | —              |
+| 4.3  | Implement parallel verification pipeline               | —              |
+| 4.4  | Implement proof caching for repeated verification      | —              |
+| 4.5  | Implement proof compression for bandwidth optimization | —              |
+| 4.6  | Write performance benchmarks                           | —              |
+| 4.7  | Write adversarial test suite                           | —              |
+| 4.8  | Production hardening and stress testing                | —              |
 
 **Deliverables:** Economics, parallel verification, benchmarks, adversarial tests.
 
 ## Key Files to Modify
 
-| File | Change |
-|------|--------|
-| `crates/octo-network/src/dot/pce/mod.rs` | PCE module root |
-| `crates/octo-network/src/dot/pce/envelope.rs` | ProofCarryingEnvelope struct |
-| `crates/octo-network/src/dot/pce/proof_type.rs` | ProofType and ProofMetadata |
-| `crates/octo-network/src/dot/pce/registry.rs` | Proof system registry |
-| `crates/octo-network/src/dot/pce/verify.rs` | Deterministic verification pipeline |
-| `crates/octo-network/src/dot/pce/aggregate.rs` | Recursive aggregation |
-| `crates/octo-network/src/dot/pce/policy.rs` | Mission proof policies |
-| `crates/octo-network/src/dot/pce/backends/mod.rs` | Backend trait |
-| `crates/octo-network/src/dot/pce/backends/stwo.rs` | STWO adapter |
-| `crates/octo-network/src/dot/pce/backends/risc_zero.rs` | RISC Zero adapter |
-| `crates/octo-network/src/dot/pce/backends/sp1.rs` | SP1 adapter |
-| `crates/octo-network/src/dot/pce/backends/halo2.rs` | Halo2 adapter |
-| `crates/octo-network/src/dot/pce/backends/groth16.rs` | Groth16 adapter |
-| `crates/octo-network/src/dot/pce/backends/plonk.rs` | PLONK adapter |
+| File                                            | Change                                      |
+| ----------------------------------------------- | ------------------------------------------- |
+| `crates/octo-network/src/dot/pce/mod.rs`        | PCE module root                             |
+| `crates/octo-network/src/dot/pce/envelope.rs`   | ProofCarryingEnvelope struct                |
+| `crates/octo-network/src/dot/pce/proof_type.rs` | ProofType and ProofMetadata                 |
+| `crates/octo-network/src/dot/pce/registry.rs`   | Verifier registry                           |
+| `crates/octo-network/src/dot/pce/attachment.rs` | Proof type registry and attachment protocol |
+| `crates/octo-network/src/dot/pce/error.rs`      | PCE error types                             |
+| `crates/octo-network/src/dot/pce/verify.rs`     | Deterministic verification pipeline         |
+| `crates/octo-network/src/dot/pce/aggregate.rs`  | Recursive aggregation                       |
+| `crates/octo-network/src/dot/pce/policy.rs`     | Mission proof policies                      |
 
 ## Future Work
 
@@ -985,10 +983,11 @@ Without aggregation, N proofs require N verifications. With recursive aggregatio
 
 ## Version History
 
-| Version | Date | Changes |
-|---------|------|---------|
-| 1.0.0 | 2026-05-25 | Initial draft — PCE format, proof systems, verification, aggregation, phases |
-| 1.1.0 | 2026-05-26 | Adversarial review fixes: canonical proof boundary, RFC-0008 execution classes, verification latency, DOM integration, deterministic numerics |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.0.0   | 2026-05-25 | Initial draft — PCE format, proof systems, verification, aggregation, phases                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 1.1.0   | 2026-05-26 | Adversarial review fixes: canonical proof boundary, RFC-0008 execution classes, verification latency, DOM integration, deterministic numerics                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 1.1.1   | 2026-12-20 | **Amendment — the verification interface and Key Files match the shipped PCE module.** The `DeterministicProofSystem` trait was removed from RFC-0854 and from the tree; §RFC-0854 Integration now cites the proof-suite identifiers and `ProofCarryingEnvelope` and records the shipped `PceError::NoVerifierWired` refusal at the verifier step. §5.2 records the shipped pipeline's status, and Key Files lists the nine `dot/pce/` files that exist instead of the seven `dot/pce/backends/*` paths that do not. **No wire format or verification rule changed** — this is a documentation correction |
 
 ## Related RFCs
 

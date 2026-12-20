@@ -9,8 +9,8 @@
 //! # Sync vs async
 //!
 //! This trait is **sync** (not `#[async_trait]`) per the cipherocto convention for
-//! compute/state traits ([`Witness`](https://docs.rs/octo-network), `DeterministicProofSystem`,
-//! `BINDHook` are also sync; `PlatformAdapter`, `CoordinatorAdmin` are async because they
+//! compute/state traits ([`Witness`](https://docs.rs/octo-network), `BINDHook` are also sync;
+//! `PlatformAdapter`, `CoordinatorAdmin` are async because they
 //! do network I/O). Database operations are local disk I/O; the cipherocto async runtime
 //! (`tokio`) wraps every trait call at the boundary via `tokio::task::spawn_blocking`.
 //!
@@ -20,7 +20,7 @@
 //! - `Send + Sync` — the cipherocto convention (see e.g. `PlatformAdapter: Send + Sync`).
 //! - `'static` — needed to store the trait object in `Box<dyn DatabaseSyncAdapter + 'static>`
 //!   and to satisfy the `'static` requirements of the cipherocto async runtime. None of the
-//!   5 existing cipherocto adapter traits have this bound; it is a new addition justified
+//!   4 existing cipherocto adapter traits have this bound; it is a new addition justified
 //!   by the trait-object storage pattern.
 //!
 //! # Error model

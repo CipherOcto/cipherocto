@@ -1,6 +1,6 @@
 //! Proof system identification and circuit model enums (RFC-0854 §3)
 
-/// Proof system identifiers — 8 supported backends.
+/// Proof system identifiers — 8 allocated proof systems.
 ///
 /// Matches RFC-0859 ProofSystemId exactly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -39,7 +39,7 @@ impl ProofSystemId {
     }
 }
 
-/// Circuit model classification (RFC-0854 §3.2).
+/// Circuit model classification (RFC-0854 §2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u16)]
 pub enum ProofCircuitModel {

@@ -145,7 +145,6 @@ DfpMul	rfcs/draft/storage/0201-expression-vm-gas-metering.md
 DfpNeg	rfcs/draft/storage/0201-expression-vm-gas-metering.md
 DfpSqrt	rfcs/draft/storage/0201-expression-vm-gas-metering.md
 DfpSub	rfcs/draft/storage/0201-expression-vm-gas-metering.md
-DfpValue	rfcs/draft/networking/0854-deterministic-proof-substrate.md
 DischargeSet	rfcs/accepted/economics/0957-a1-holder-registry.md
 DischargeSet	rfcs/accepted/economics/0969-dual-pipeline-authorization.md
 DischargeSet	rfcs/accepted/networking/0970-forwarding-hop-auth-envelope.md
@@ -321,6 +320,7 @@ PrometheusDict	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compati
 PrometheusValue	rfcs/accepted/economics/0917-dual-mode-query-router.md
 ProofAnnouncement	rfcs/draft/networking/0843-octo-network-protocol.md
 ProofEnvelope	rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md
+ProofError	rfcs/accepted/process/0008-deterministic-ai-execution-boundary.md
 ProofForgery	rfcs/accepted/proof-systems/0630-proof-of-inference-consensus.md
 ProofGenerator	rfcs/draft/agents/0416-self-verifying-ai-agents.md
 ProofOfInference	rfcs/accepted/proof-systems/0630-proof-of-inference-consensus.md

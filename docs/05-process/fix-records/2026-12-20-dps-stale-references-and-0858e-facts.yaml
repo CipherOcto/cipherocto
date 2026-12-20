@@ -1,0 +1,141 @@
+id: 2026-12-20-dps-stale-references-and-0858e-facts
+kind: editorial
+object: >
+  The live claims that named the removed DPS `DeterministicProofSystem` trait,
+  `ProofError` and `dps/backends/*` files (RFC-0854, the networking implementation
+  guide, RFC-0859, RFC-0862, octo-sync doc comments and DPS source module docs),
+  the architecture document's RFC-0854/0859 pins and DPS file count, and mission
+  0858e's stale ORR facts (carrier threshold, wire version, F7 proof-submission
+  attribution and RFC-0859 dependency).
+acceptance: >
+  No live document, mission or source comment names `DeterministicProofSystem`,
+  `ProofError`, `trait_def.rs` or `dot/pce/backends/*` as existing; RFC-0854
+  v1.1.2 describes the shipped DPS surface (no backend trait, `DpsError`,
+  `Witness`/`WitnessInput`, `VerifierEntry`, the `PceError::NoVerifierWired`
+  refusal) and records the removal in its Version History; RFC-0859 v1.1.1 and
+  its Key Files match the nine shipped `dot/pce/` files; RFC-0862 v1.20.2 cites
+  four existing sync/async traits and no removed one; octo-sync comments cite
+  four existing traits; DPS source comments cite the RFC sections that define
+  their items; architecture pins and DPS file count agree with the RFCs and the
+  tree; mission 0858e states the 1686-byte H=2 threshold, wire version 0x0106,
+  the RFC-0850/RFC-0859 proof-submission ownership and depends on RFC-0859.
+documents:
+  - rfcs/draft/networking/0854-deterministic-proof-substrate.md
+  - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+  - rfcs/accepted/networking/0862-stoolap-data-sync.md
+  - docs/07-developers/networking-implementation-guide.md
+  - docs/architecture/octo-network-architecture.md
+  - missions/deferred/0858e-orr-protocol-features.md
+  - octo-sync/src/adapter.rs
+  - octo-sync/src/lib.rs
+  - crates/octo-network/src/dps/error.rs
+  - crates/octo-network/src/dps/mod.rs
+  - crates/octo-network/src/dps/recursive.rs
+  - crates/octo-network/src/dps/suite.rs
+  - crates/octo-network/src/dps/verifier.rs
+  - crates/octo-network/src/porelay/aggregation.rs
+  - scripts/lint-markdown-links-baseline.txt
+  - scripts/lint-rfc-type-refs-baseline.txt
+sweep_method: >
+  Started from the prior survey's stale-reference list, verified the shipped DPS
+  surface against `crates/octo-network/src/dps/` and `crates/octo-network/src/dot/pce/verify.rs`,
+  grepped the whole live corpus for `DeterministicProofSystem`, `ProofError`,
+  `trait_def`, `dps/backends` and `dot/pce/backends`, corrected every live site,
+  left historical review/archived records as written, checked the 0858e facts
+  against RFC-0858, then ran Prettier, the document lint battery, the Rust
+  format/test/clippy gates, and refreshed the two baseline files whose entries
+  were resolved.
+objects_touched:
+  - RFC-0854 DPS body and version history
+  - RFC-0859 PCE amendment and key files
+  - RFC-0862 trait convention
+  - networking implementation guide DPS sections
+  - octo-sync trait doc comments
+  - DPS and porelay source doc comments and section citations
+  - mission 0858e stale facts and dependency
+  - network architecture version pins and DPS record
+  - link and RFC type-ref baselines
+sweep:
+  - site: rfcs/draft/networking/0854-deterministic-proof-substrate.md
+    asserts: DPS defines no backend trait; §1 documents DpsError, §2/§3/§6/§7/§9 cite shipped types and values, test vectors use DpsError and the shipped refusal, Future Work and Key Files no longer name removed items, and the Version History records v1.1.2.
+    method: Rewrote the stale sections from the shipped source; grepped the file for the removed names; ran Prettier and the RFC/document lints.
+    object: RFC-0854 DPS body and version history
+    status: changed
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    asserts: The RFC-0854 Integration cites proof-suite identifiers and ProofCarryingEnvelope, §5.2 records the NoVerifierWired refusal, Key Files lists the nine dot/pce files, and v1.1.1 records the correction.
+    method: Replaced the trait bullet and the seven nonexistent backend paths; added the shipped-status paragraph and Version History row; checked each listed path exists.
+    object: RFC-0859 PCE amendment and key files
+    status: changed
+  - site: rfcs/accepted/networking/0862-stoolap-data-sync.md
+    asserts: The sync/async trait sentence names only Witness and BINDHook as sync compute/state traits and counts four of four existing traits; the + 'static paragraph also counts four; v1.20.2 records the correction.
+    method: Removed the deleted trait from both sentences, corrected both counts, prepended the status note and appended the Version History row.
+    object: RFC-0862 trait convention
+    status: changed
+  - site: docs/07-developers/networking-implementation-guide.md
+    asserts: The module tree lists only the seven shipped DPS files, the DPS Error section shows DpsError, and the replaced trait section describes the Witness/VerifierEntry types and the NoVerifierWired refusal.
+    method: Rewrote the DPS tree, DPS Error block and DeterministicProofSystem section from the shipped source; grepped for removed names and nonexistent paths.
+    object: networking implementation guide DPS sections
+    status: changed
+  - site: octo-sync/src/adapter.rs
+    asserts: The sync/async and 'static commentary names only existing traits and counts four existing adapter traits.
+    method: Removed DeterministicProofSystem and corrected 5 to 4 in both sentences; ran cargo fmt and clippy over the workspace.
+    object: octo-sync trait doc comments
+    status: changed
+  - site: octo-sync/src/lib.rs
+    asserts: The sync/async trait list no longer names DeterministicProofSystem.
+    method: Removed the deleted trait; ran cargo fmt and clippy.
+    object: octo-sync trait doc comments
+    status: changed
+  - site: crates/octo-network/src/dps/error.rs
+    asserts: The module doc cites RFC-0854 §1, where DpsError is defined.
+    method: Corrected the section citation; ran octo-network tests and clippy.
+    object: DPS and porelay source doc comments and section citations
+    status: changed
+  - site: crates/octo-network/src/dps/mod.rs
+    asserts: The module doc calls the removed trait a Phase 2 item without citing a wrong numbered section.
+    method: Corrected the Phase citation; ran octo-network tests and clippy.
+    object: DPS and porelay source doc comments and section citations
+    status: changed
+  - site: crates/octo-network/src/dps/recursive.rs
+    asserts: Aggregation doc comments cite RFC-0854 §9, which defines recursive aggregation.
+    method: Corrected three section citations; ran octo-network tests and clippy.
+    object: DPS and porelay source doc comments and section citations
+    status: changed
+  - site: crates/octo-network/src/dps/suite.rs
+    asserts: The identifier header names allocated proof systems rather than supported backends, and ProofCircuitModel cites RFC-0854 §2.
+    method: Corrected the header and section citation; ran octo-network tests and clippy.
+    object: DPS and porelay source doc comments and section citations
+    status: changed
+  - site: crates/octo-network/src/dps/verifier.rs
+    asserts: VerifierRegistry cites RFC-0854 §7, where the verifier registry is defined.
+    method: Corrected the section citation; ran octo-network tests and clippy.
+    object: DPS and porelay source doc comments and section citations
+    status: changed
+  - site: crates/octo-network/src/porelay/aggregation.rs
+    asserts: AggregatedProof cites RFC-0854 §9 for the DPS aggregation layout.
+    method: Corrected the section citation; ran octo-network tests and clippy.
+    object: DPS and porelay source doc comments and section citations
+    status: changed
+  - site: missions/deferred/0858e-orr-protocol-features.md
+    asserts: The F4 threshold is 1686 bytes at H=2, the wire version is 0x0106 in both places, F7 names RFC-0850 ProofSubmission and RFC-0859 ProofCarryingEnvelope/ProofSubmissionIntent instead of a RFC-0854 submission, and depends_on includes RFC-0859.
+    method: Corrected the threshold, both wire-version mentions, the F7 requirement cell and the dependency list; ran lint-mission-paths and Prettier.
+    object: mission 0858e stale facts and dependency
+    status: changed
+  - site: docs/architecture/octo-network-architecture.md
+    asserts: RFC-0854 is pinned at v1.1.2 in the Mermaid node, summary table, section header and pins prose; RFC-0859 is pinned at v1.1.1 in the Mermaid node and section header; DPS lists 7 files and describes the shipped surface.
+    method: Updated the four RFC-0854 pin sites, two RFC-0859 pin sites, the DPS row description and the two DPS Files counts; ran lint-version-pins and lint-version-record-consistency.
+    object: network architecture version pins and DPS record
+    status: changed
+  - site: scripts/lint-markdown-links-baseline.txt
+    asserts: The four resolved broken-link entries are retired and no new broken link is baselined.
+    method: Ran lint-markdown-links.py --write-baseline, then re-ran the lint to confirm zero stale entries and no new findings.
+    object: link and RFC type-ref baselines
+    status: changed
+  - site: scripts/lint-rfc-type-refs-baseline.txt
+    asserts: The one resolved unresolved-type-reference entry is retired and no new reference is baselined.
+    method: Ran lint-rfc-type-refs.py --write-baseline, then re-ran the lint to confirm zero stale entries and no new findings.
+    object: link and RFC type-ref baselines
+    status: changed
+divergence:
+  answer: 'no'
+  evidence: The changes correct prose, citations, version records, mission facts and doc comments to match the shipped DPS/PCE code and RFC-0858; no protocol field, encoding, verification rule or behaviour changes, so two implementations reading the same tree reach the same outcome.

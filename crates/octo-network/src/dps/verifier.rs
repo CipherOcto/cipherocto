@@ -1,4 +1,4 @@
-//! VerifierRegistry — RFC-0854 §8
+//! VerifierRegistry — RFC-0854 §7
 //!
 //! BTreeMap-backed registry for deterministic iteration.
 //! Each entry holds a proof suite and verification key.

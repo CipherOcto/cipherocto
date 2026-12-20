@@ -1,4 +1,4 @@
-//! Recursive proof aggregation — RFC-0854 §8, RFC-0650
+//! Recursive proof aggregation — RFC-0854 §9, RFC-0650
 //!
 //! Binary tree aggregation of proofs with O(1) verification,
 //! first-seen-wins conflict resolution, and configurable depth limits.
@@ -12,7 +12,7 @@ use crate::dps::DpsError;
 /// Default maximum recursive aggregation depth.
 pub const DEFAULT_MAX_AGGREGATION_DEPTH: u32 = 10;
 
-/// Aggregation method identifiers (RFC-0854 §8).
+/// Aggregation method identifiers (RFC-0854 §9).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u16)]
 pub enum AggregationMethod {
@@ -65,7 +65,7 @@ impl AggregationRole {
 
 /// An aggregated proof combining multiple constituent proofs.
 ///
-/// RFC-0854 §8 / RFC-0859 §7.
+/// RFC-0854 §9 / RFC-0859 §7.
 #[derive(Debug, Clone)]
 pub struct AggregatedProof {
     /// Proof system used for aggregation

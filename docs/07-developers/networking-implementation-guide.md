@@ -106,17 +106,12 @@ crates/octo-network/src/
 │   ├── transport.rs               # DOT Transport Mode Selection (RFC-0850 §8.6, §9)
 │   └── witness.rs                 # Witness Validation Pipeline — RFC-0850p-c §8
 ├── dps/                           # RFC-0854: Deterministic Proof Substrate
-│   ├── backends/
-│   │   ├── mod.rs                 # Proof Backend Implementations (RFC-0854 §3, Phase 2)
-│   │   ├── plonk.rs               # PLONK Backend Implementation (RFC-0854 §3)
-│   │   └── stark.rs               # STARK (STWO) Backend Implementation (RFC-0854 §3)
 │   ├── envelope.rs                # ProofCarryingEnvelope — RFC-0854 §4 / RFC-0859 §3.1
-│   ├── error.rs                   # DpsError — error types for Deterministic Proof Substrate (RFC-0854 §10)
+│   ├── error.rs                   # DpsError — error types for Deterministic Proof Substrate (RFC-0854 §1)
 │   ├── mod.rs                     # Deterministic Proof Substrate (DPS) — RFC-0854
-│   ├── recursive.rs               # Recursive proof aggregation — RFC-0854 §8, RFC-0650
+│   ├── recursive.rs               # Recursive proof aggregation — RFC-0854 §9, RFC-0650
 │   ├── suite.rs                   # Proof system identification and circuit model enums (RFC-0854 §3)
-│   ├── trait_def.rs               # Deterministic Proof System trait (RFC-0854 §1)
-│   ├── verifier.rs                # VerifierRegistry — RFC-0854 §8
+│   ├── verifier.rs                # VerifierRegistry — RFC-0854 §7
 │   └── witness.rs                 # Witness types for proof generation (RFC-0854 §6)
 ├── drs/                           # RFC-0856: Deterministic Route Selection
 │   ├── cache.rs                   # Route cache with deterministic eviction (RFC-0856 Section 14)
@@ -338,34 +333,45 @@ pub enum CryptoError {
 }
 ```
 
-### Proof Error (RFC-0854)
+### DPS Error (RFC-0854)
 
 ```rust
 // crates/octo-network/src/dps/error.rs
-use thiserror::Error;
 
-#[derive(Debug, Error)]
-pub enum ProofError {
-    #[error("Invalid witness: {reason}")]
-    InvalidWitness { reason: &'static str },
-
-    #[error("Trace mismatch: expected {expected:?}, computed {computed:?}")]
-    TraceMismatch { expected: [u8; 32], computed: [u8; 32] },
-
-    #[error("Proof generation failed in backend {backend}: {detail}")]
-    ProofGenerationFailed { backend: &'static str, detail: &'static str },
-
-    #[error("Verification failed")]
-    VerificationFailed,
-
-    #[error("Invalid verification key")]
-    InvalidVerificationKey,
-
-    #[error("Unsupported proof system: {suite_id:?}")]
-    UnsupportedProofSystem { suite_id: crate::dps::suite::ProofSuiteId },
-
-    #[error("Consensus boundary violation: {operation}")]
-    ConsensusBoundaryViolation { operation: &'static str },
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DpsError {
+    /// Proof signature verification failed
+    InvalidSignature { proof_system: u16 },
+    /// proof_commitment does not match proof_blob
+    CommitmentMismatch { expected: [u8; 32], actual: [u8; 32] },
+    /// Unsupported proof_system_id
+    UnsupportedSystem { system_id: u16 },
+    /// Proof blob failed parsing or structure validation
+    MalformedProof { reason: &'static str },
+    /// public_inputs do not match proof
+    InputMismatch,
+    /// Aggregation failure
+    AggregationError { reason: &'static str },
+    /// Witness generation failed
+    WitnessGenerationFailed { reason: &'static str },
+    /// Verification timeout
+    VerificationTimeout { elapsed_ms: u64, limit_ms: u64 },
+    /// Registry entry not found
+    RegistryEntryNotFound { system_id: u16 },
+    /// Invalid circuit model for this proof system
+    InvalidCircuitModel { expected: &'static str, actual: &'static str },
+    /// Route trace does not match expected trace
+    TraceMismatch { expected: [u8; 32], actual: [u8; 32] },
+    /// Proof generation backend failed
+    ProofGenerationFailed { reason: &'static str },
+    /// Proof verification failed
+    VerificationFailed { reason: &'static str },
+    /// Verification key is invalid or malformed
+    InvalidVerificationKey { reason: &'static str },
+    /// Consensus boundary violation detected
+    ConsensusBoundaryViolation { reason: &'static str },
+    /// No backend registered for this proof system
+    UnsupportedBackend { system_id: u16 },
 }
 ```
 
@@ -676,43 +682,36 @@ pub struct CapabilityReport {
 }
 ```
 
-### DeterministicProofSystem (RFC-0854)
+### DPS Witness and Verifier Types (RFC-0854)
+
+DPS defines no proof-system backend trait; the removed `DeterministicProofSystem` stubs and backends are not part of the crate. The real STWO verifier is at `crates/zk-vendor/stwo-sys`, and `dot/pce/verify.rs` returns `PceError::NoVerifierWired` at its verifier step until one is wired.
 
 ```rust
-// crates/octo-network/src/dps/trait_def.rs
+// crates/octo-network/src/dps/witness.rs
 
-pub trait DeterministicProofSystem {
-    type Proof;
-    type VerificationKey;
-    type PublicInputs;
-    type Witness;
+pub trait Witness: Send + Sync {
+    /// Serialize the witness to canonical bytes.
+    fn to_canonical_bytes(&self) -> Vec<u8>;
 
-    /// Generate a proof given witness data, trace commitment, and public inputs.
-    fn prove(
-        witness: &Self::Witness,
-        trace_commitment: [u8; 32],
-        public_inputs: Self::PublicInputs,
-    ) -> Result<Self::Proof, crate::dps::error::ProofError>;
-
-    /// Verify a proof — MUST be deterministic across all implementations.
-    fn verify(
-        vk: &Self::VerificationKey,
-        public_inputs: &Self::PublicInputs,
-        proof: &Self::Proof,
-    ) -> Result<bool, crate::dps::error::ProofError>;
-
-    /// Compute proof commitment (hash of proof for Merkle trees).
-    fn proof_commitment(proof: &Self::Proof) -> [u8; 32];
-
-    /// Return the execution model for this proof system.
-    fn execution_model() -> ProofExecutionClass;
+    /// Validate witness consistency before proving.
+    fn validate(&self) -> Result<(), DpsError>;
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ProofExecutionClass {
-    ClassA,
-    ClassB,
-    ClassC,
+pub struct WitnessInput {
+    pub input_id: [u8; 32],
+    pub private_inputs: Vec<u8>,
+    pub public_inputs: Vec<u8>,
+    pub version: u32,
+}
+
+// crates/octo-network/src/dps/verifier.rs
+
+pub struct VerifierEntry {
+    pub suite_id: ProofSuiteId,
+    pub proof_suite: ProofSuite,
+    pub verification_key: Vec<u8>,
+    pub registered_at: u64,
+    pub expires_at: Option<u64>,
 }
 ```
 

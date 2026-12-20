@@ -1,4 +1,4 @@
-//! DpsError — error types for Deterministic Proof Substrate (RFC-0854 §10)
+//! DpsError — error types for Deterministic Proof Substrate (RFC-0854 §1)
 //!
 //! All variants include contextual fields for diagnostics.
 

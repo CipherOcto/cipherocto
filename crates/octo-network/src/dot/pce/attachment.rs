@@ -174,7 +174,7 @@ impl IntentProofAttachment {
 
 /// Validate that a proof type matches the expected type for an intent type.
 ///
-/// Maps intent types to their expected proof types per RFC-0859 §6.
+/// Maps intent types to their expected proof types; the mapping is shipped here and RFC-0859 §4.1 defines the proof types.
 pub fn validate_proof_type_for_intent(intent_type: u16, proof_type: u16) -> Result<(), PceError> {
     let expected = expected_proof_type(intent_type);
     if expected != proof_type {

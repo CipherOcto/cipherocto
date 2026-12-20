@@ -1,7 +1,7 @@
 ---
 title: "RFC-0859: Proof-Carrying Envelopes (PCE)"
 status: Draft
-version: 1.1.7
+version: 1.1.8
 created: 2026-05-25
 updated: 2026-12-20
 authors:
@@ -214,7 +214,7 @@ struct ProofCarryingEnvelope {
 3. Compute proof_commitment = BLAKE3-256(proof_blob)
 4. Compute public_input_root = Merkle(public_inputs)
 5. Wrap in ProofCarryingEnvelope with the DOT envelope
-6. Sign the PCE envelope (extends RFC-0850 signature over proof fields)
+6. Sign the PCE envelope (the preimage covers the envelope id and proof fields; see Signature Coverage)
 ```
 
 **Signature Coverage:**
@@ -519,7 +519,7 @@ Any DOT envelope MAY have a proof attached. The attachment process:
 2. Compute proof_commitment = BLAKE3-256(proof_blob)
 3. Compute public_input_root = Merkle(public_inputs)
 4. Create ProofCarryingEnvelope wrapping the DOT envelope
-5. Sign the PCE (signature covers envelope + proof fields)
+5. Sign the PCE (signature covers the envelope id and proof fields)
 6. Inject PCE into DOT transport
 ```
 
@@ -1005,6 +1005,7 @@ Without aggregation, N proofs require N verifications. With recursive aggregatio
 | 1.1.5   | 2026-12-20 | **Round 4 adversarial review fixes.** §8.1's `MissionProofPolicy` fields use the shipped `Vec<u16>` and `u16` shapes, and §2's `ProofCarryingEnvelope` snippet drops the non-existent `#[repr(C)]`, matching `dot/pce/policy.rs` and `dot/pce/envelope.rs`. **No wire format or verification rule changed**                                                                                                                                                                                                                                                                                               |
 | 1.1.6   | 2026-12-20 | **Round 5 adversarial review fixes.** §7.1's `AggregatedProof` matches the shipped `dot/pce/aggregate.rs` shape (`u16` aggregation system, no `#[repr(C)]`), §4.1 shows the shipped eight-variant `ProofType` and its `ProofTypeValue` wrapper, §4.2 labels `ProofMetadata` as planned, and the Key Files row names the types `proof_type.rs` actually carries. **No wire format or verification rule changed**                                                                                                                                                                                           |
 | 1.1.7   | 2026-12-20 | **Round 6 adversarial review fixes.** §2's signature-coverage preimage and Proof Attachment vector now match the shipped `to_signing_bytes` in `dot/pce/envelope.rs` (`envelope_id`, no `execution_model`, 32 zero bytes for a missing parent) and record the different `dps/envelope.rs` preimage. **No wire format or verification rule changed** — documentation correction only                                                                                                                                                                                                                       |
+| 1.1.8   | 2026-12-20 | **Round 7 adversarial review fixes.** §2's construction step and §6.1's attachment step now say the signing preimage covers the envelope id and proof fields rather than the full envelope, matching the shipped `to_signing_bytes`. **No wire format or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                                      |
 
 ## Related RFCs
 

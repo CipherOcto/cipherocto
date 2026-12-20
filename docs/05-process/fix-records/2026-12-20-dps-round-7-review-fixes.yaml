@@ -1,0 +1,48 @@
+id: 2026-12-20-dps-round-7-review-fixes
+kind: editorial
+object: >
+  The two residual LOW wording items the Round 6 verification lens found
+  on commit 9b80d1a46: `dot/pce/attachment.rs`'s
+  `validate_proof_type_for_intent` doc citing RFC-0859 §6 for the
+  intent-to-proof mapping, and RFC-0859 §2's construction step and §6.1's
+  attachment step describing the signature as covering the whole envelope
+  instead of the envelope id.
+acceptance: >
+  `dot/pce/attachment.rs` attributes the intent-to-proof mapping to the
+  shipped mapping and cites RFC-0859 §4.1 for the proof types. RFC-0859
+  v1.1.8's §2 construction step and §6.1 attachment step say the signing
+  preimage covers the envelope id and proof fields, matching the shipped
+  `to_signing_bytes`, and its Version History records the correction. The
+  architecture document pins RFC-0859 v1.1.8 at every record.
+documents:
+  - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+  - docs/architecture/octo-network-architecture.md
+  - crates/octo-network/src/dot/pce/attachment.rs
+  - docs/05-process/fix-records/2026-12-20-dps-round-7-review-fixes.yaml
+sweep_method: >
+  Read the Round 6 verification lens report, re-checked the two sites
+  against `dot/pce/attachment.rs` and the shipped `to_signing_bytes`,
+  edited the wording, formatted the changed Markdown and YAML, ran the
+  document lint battery, and ran the Rust format/test/clippy gates.
+objects_touched:
+  - attachment comment and RFC-0859 step wording, version 1.1.8
+  - architecture PCE version pin
+sweep:
+  - site: crates/octo-network/src/dot/pce/attachment.rs
+    asserts: The validate_proof_type_for_intent doc attributes the mapping to the shipped mapping and cites RFC-0859 §4.1 for the proof types.
+    method: Rewrote the doc comment; ran cargo fmt, the octo-network unit tests and clippy.
+    object: attachment comment and RFC-0859 step wording, version 1.1.8
+    status: changed
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    asserts: v1.1.8's §2 construction step and §6.1 attachment step say the signing preimage covers the envelope id and proof fields, and the Version History records the correction.
+    method: Edited the two steps and added the 1.1.8 row; ran Prettier and the document lints.
+    object: attachment comment and RFC-0859 step wording, version 1.1.8
+    status: changed
+  - site: docs/architecture/octo-network-architecture.md
+    asserts: RFC-0859 v1.1.8 is pinned in the Mermaid node, Module Summary, pins prose and section header.
+    method: Updated every PCE pin site; ran lint-version-pins, lint-version-record-consistency, lint-markdown-tables and Prettier.
+    object: architecture PCE version pin
+    status: changed
+divergence:
+  answer: "no"
+  evidence: The fixes correct two wording sites and a doc comment against the shipped code and RFC headings; no wire format, encoding, verification rule or behaviour changes, so two implementations reach the same outcome.

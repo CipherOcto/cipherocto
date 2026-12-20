@@ -9,7 +9,9 @@ object: >
   attribution and RFC-0859 dependency).
 acceptance: >
   No live document, mission or source comment names `DeterministicProofSystem`,
-  `ProofError`, `trait_def.rs` or `dot/pce/backends/*` as existing; RFC-0854
+  `trait_def.rs` or `dot/pce/backends/*` as existing; `ProofError` remains only
+  in accepted RFC-0008's illustrative code block (recorded in the type-ref
+  baseline) and in historical records; RFC-0854
   v1.1.2 describes the shipped DPS surface (no backend trait, `DpsError`,
   `Witness`/`WitnessInput`, `VerifierEntry`, the `PceError::NoVerifierWired`
   refusal) and records the removal in its Version History; RFC-0859 v1.1.1 and
@@ -132,8 +134,8 @@ sweep:
     object: link and RFC type-ref baselines
     status: changed
   - site: scripts/lint-rfc-type-refs-baseline.txt
-    asserts: The one resolved unresolved-type-reference entry is retired and no new reference is baselined.
-    method: Ran lint-rfc-type-refs.py --write-baseline, then re-ran the lint to confirm zero stale entries and no new findings.
+    asserts: The `DfpValue` entry is retired (no longer referenced after the §6 rewrite), and the newly unmasked `ProofError` reference in accepted RFC-0008 is baselined; no other entry changes.
+    method: Ran lint-rfc-type-refs.py --write-baseline, then re-ran the lint to confirm zero stale entries and no other new findings.
     object: link and RFC type-ref baselines
     status: changed
 divergence:

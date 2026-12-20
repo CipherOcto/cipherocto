@@ -5,8 +5,8 @@
 //!
 //! # No proof-system backends live here
 //!
-//! RFC-0854's Phase 2 called for concrete `DeterministicProofSystem`
-//! implementations for STARK (STWO) and PLONK. What landed was two stubs whose
+//! RFC-0854's earlier drafts called for a concrete `DeterministicProofSystem`
+//! trait and STARK (STWO) and PLONK backends. What landed was two stubs whose
 //! `prove` hashed its inputs into a zero-padded blob and whose `verify`
 //! returned `Ok(true)` for any proof of at least 32 bytes — so the round trip
 //! looked like a working proof system and answered "valid" for arbitrary

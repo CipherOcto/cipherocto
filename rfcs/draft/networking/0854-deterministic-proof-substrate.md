@@ -1,7 +1,7 @@
 ---
 title: "RFC-0854: Deterministic Proof Substrate (DPS)"
 status: Draft
-version: 1.1.2
+version: 1.1.3
 created: 2026-05-25
 updated: 2026-12-20
 authors:
@@ -115,7 +115,7 @@ Without DPS:
 
 ### 1. Deterministic Proof Interface (DPI)
 
-DPS does not define a proof-system backend trait. The proof-system abstraction that earlier drafts named `DeterministicProofSystem` was removed together with its STARK, PLONK and Halo2 stubs, because the stubs answered "valid" for arbitrary proof bytes and the tree already carries a real STWO verifier at `crates/zk-vendor/stwo-sys`. A real backend belongs on that existing STWO path, not on a resurrected trait.
+DPS does not define a proof-system backend trait. The proof-system abstraction that earlier drafts named `DeterministicProofSystem` was removed together with its STARK and PLONK stubs, because the stubs answered "valid" for arbitrary proof bytes and the tree already carries a real STWO verifier at `crates/zk-vendor/stwo-sys`. A real backend belongs on that existing STWO path, not on a resurrected trait.
 
 The shipped interface consists of the following types:
 
@@ -199,6 +199,14 @@ struct ProofSuiteId {
     hash_id: u16,           // Hash function used in proof (see CryptoSuiteId)
     recursion_scheme: u16,  // Recursion strategy (see registry below)
 }
+
+struct ProofSuite {
+    system_id: ProofSystemId,               // Unique backend identifier
+    circuit_model: ProofCircuitModel,       // Circuit model supported
+    execution_class: ProofExecutionClass,   // Execution class for this proof type
+    max_verification_latency_ms: u64,       // Maximum verification latency
+    aggregation_support: u8,                // AGG_NONE/AGG_RECURSIVE/AGG_PLONK_COMPOSE/AGG_STARK_FRI bitmask
+}
 ```
 
 **Proof System Registry (aligned with RFC-0859 ProofSystemId):**
@@ -243,7 +251,7 @@ struct ProofCarryingEnvelope {
     public_input_root: [u8; 32],        // Merkle root of public inputs
     proof_blob: Vec<u8>,                // Serialized proof (RFC-0126)
     execution_model: u16,               // ProofCircuitModel enum
-    parent_proof_commitment: Option<[u8; 32]>,  // For recursive aggregation (Section 8)
+    parent_proof_commitment: Option<[u8; 32]>,  // For recursive aggregation (Section 9)
 }
 ```
 
@@ -537,7 +545,7 @@ Input:
 
 Expected (shipped PCE pipeline — no verifier wired):
   verify_pce(pce, public_inputs) == Err(PceError::NoVerifierWired(0x0001))
-Once a verifier is wired behind step 5:
+Once a verifier is wired behind the verifier step:
   verify(vk, public_inputs, proof) == Valid
   verify(vk, public_inputs, tampered_proof) == Invalid
   verify(wrong_vk, public_inputs, proof) == Invalid
@@ -563,18 +571,30 @@ Both checks MUST produce identical output across all implementations.
 
 ```text
 Input:
-  proof_blob = []  // malformed: empty proof blob
+  proof_blob = [0x00; 1_048_577]  // one byte over MAX_PROOF_BLOB_SIZE
 
 Expected:
-  DpsError::MalformedProof { reason: "empty proof_blob" }
+  ProofCarryingEnvelope::new(...) == Err(DpsError::MalformedProof {
+      reason: "proof blob exceeds MAX_PROOF_BLOB_SIZE (1 MB)",
+  })
 ```
 
 ```text
 Input:
   proof_system_id = 0xFFFF  // unknown proof system
+  proof_blob = [] with self-consistent proof_commitment and public_input_root
 
 Expected:
-  DpsError::UnsupportedSystem { system_id: 0xFFFF }
+  verify_pce(pce, public_inputs) == Err(PceError::UnsupportedSystem(0xFFFF))
+```
+
+```text
+Input:
+  proof_system_id = 0x0001  // supported system
+  proof_blob = [] with self-consistent proof_commitment and public_input_root
+
+Expected:
+  verify_pce(pce, public_inputs) == Err(PceError::MalformedProof("empty proof_blob"))
 ```
 
 ```text
@@ -712,12 +732,13 @@ A single global proof system forces all missions to accept the same tradeoffs. M
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1.0.0   | 2026-05-25 | Initial draft                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| 1.1.0   | 2026-05-27 | Round 1 adversarial review — 24 fixes (3C, 8H, 8M, 5L)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| 1.1.1   | 2026-11-25 | **Amendment — the three `§Related Use Cases` links now resolve.** They said `../../docs/use-cases/…`, which from `rfcs/draft/networking/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist. All three target files exist, at `docs/use-cases/`. The same repair was made in RFC-0850, RFC-0853, RFC-0855 and RFC-0856 by the ORR review's round 74, and this document was left standing because it was not amended then. **No protocol rule, message, field or wire format changed** — this is a documentation correction                                                                                                                                                                                                                                                                                                                                   |
-| 1.1.2   | 2026-12-20 | **Amendment — the removed proof-system trait and stubs are no longer described as present, and the body matches the shipped DPS surface.** `DeterministicProofSystem`, `ProofError` and the STARK/PLONK/Halo2 backends were removed from `crates/octo-network/src/dps/` — the stubs returned `Ok(true)` for arbitrary proof bytes and the real STWO verifier is at `crates/zk-vendor/stwo-sys`. §1 now states DPS defines no backend trait and documents the shipped `DpsError`; §2, §3 and §6–§9 cite the shipped types (`ProofCircuitModel`, `ProofSystemId`, `Witness`/`WitnessInput`, `VerifierEntry`, PCE verification flow); test vectors use `DpsError` and the shipped `PceError::NoVerifierWired` refusal; Key Files lists the files that exist. **No wire format, proof suite identifier or verification rule changed** — the RFC now describes what the code contains |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.0.0   | 2026-05-25 | Initial draft                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 1.1.0   | 2026-05-27 | Round 1 adversarial review — 24 fixes (3C, 8H, 8M, 5L)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| 1.1.1   | 2026-11-25 | **Amendment — the three `§Related Use Cases` links now resolve.** They said `../../docs/use-cases/…`, which from `rfcs/draft/networking/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist. All three target files exist, at `docs/use-cases/`. The same repair was made in RFC-0850, RFC-0853, RFC-0855 and RFC-0856 by the ORR review's round 74, and this document was left standing because it was not amended then. **No protocol rule, message, field or wire format changed** — this is a documentation correction                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 1.1.2   | 2026-12-20 | **Amendment — the removed proof-system trait and stubs are no longer described as present, and the body matches the shipped DPS surface.** `DeterministicProofSystem` and its STARK and PLONK backend stubs were removed from `crates/octo-network/src/dps/` — the stubs returned `Ok(true)` for arbitrary proof bytes and the real STWO verifier is at `crates/zk-vendor/stwo-sys` — and the RFC's `ProofError` block is replaced by the shipped `DpsError`. §1 now states DPS defines no backend trait and documents the shipped `DpsError`; §2, §3 and §6–§9 cite the shipped types (`ProofCircuitModel`, `ProofSystemId`, `Witness`/`WitnessInput`, `VerifierEntry`, PCE verification flow); test vectors use `DpsError` and the shipped `PceError::NoVerifierWired` refusal; Key Files lists the files that exist. **No wire format, proof suite identifier or verification rule changed** — the RFC now describes what the code contains |
+| 1.1.3   | 2026-12-20 | **Round 1 adversarial review fixes.** The removal history now names only the STARK and PLONK stubs and records that `ProofError` was an RFC-level declaration replaced by `DpsError`, not a source symbol removed from the crate; §3 defines the shipped `ProofSuite` record; §4's parent-commitment comment cites §9 (recursive aggregation); the error-path test vectors state the shipped `PceError::UnsupportedSystem`, `PceError::MalformedProof("empty proof_blob")` and `DpsError` size-limit/witness refusals instead of uncalled `DpsError` variants. **No wire format, proof suite identifier or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                         |
 
 ## Related RFCs
 

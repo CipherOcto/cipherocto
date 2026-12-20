@@ -1,0 +1,99 @@
+id: 2026-12-20-dps-round-1-review-fixes
+kind: editorial
+object: >
+  The findings of the Round 1 adversarial review lenses on commit
+  0a80a9f69: the RFC-0854 removal history and error-path test vectors,
+  the ProofSuite form and §4 section cite, the implementation guide and
+  DPS source citations, the RFC-0859 Related Use Cases links and version
+  record, the RFC-0862 status banner markup and version record, the
+  architecture PCE record/pins/DPS backends table, and the prior fix
+  record's baseline assertions.
+acceptance: >
+  RFC-0854 v1.1.3 names only the STARK and PLONK stubs as removed, records
+  that ProofError was an RFC-level declaration replaced by DpsError, defines
+  the shipped ProofSuite record in §3, cites §9 for the parent commitment,
+  and its error-path vectors state the shipped PceError::UnsupportedSystem,
+  PceError::MalformedProof("empty proof_blob") and DpsError size-limit/witness
+  refusals. RFC-0859 v1.1.2's four Related Use Cases links resolve and its
+  Key Files lists nine existing files. RFC-0862 v1.20.3's status banner has
+  balanced bold markup. The architecture document records PCE in the Module
+  Summary and pins-read prose, pins RFC-0854 v1.1.3 and RFC-0859 v1.1.2 in
+  every record, counts PCE's nine files, shows the shipped seven-field
+  ProofCarryingEnvelope, and marks §7.1 as reserved identifiers rather than
+  shipped backends. The guide and DPS source cite §2–§3 for suite.rs and
+  dps/mod.rs no longer attributes the removed trait to Phase 2. The prior
+  fix record accurately records that DfpValue retired and the RFC-0008
+  ProofError reference was baselined; the link baseline has no 0859 entries.
+documents:
+  - rfcs/draft/networking/0854-deterministic-proof-substrate.md
+  - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+  - rfcs/accepted/networking/0862-stoolap-data-sync.md
+  - docs/07-developers/networking-implementation-guide.md
+  - docs/architecture/octo-network-architecture.md
+  - crates/octo-network/src/dps/mod.rs
+  - crates/octo-network/src/dps/suite.rs
+  - scripts/lint-markdown-links-baseline.txt
+  - docs/05-process/fix-records/2026-12-20-dps-stale-references-and-0858e-facts.yaml
+sweep_method: >
+  Read both Round 1 lens reports, re-checked each finding against the
+  shipped DPS/PCE source (envelope.rs, verify.rs, error.rs, witness.rs,
+  policy.rs) and against RFC-0858/RFC-0854/RFC-0859, fixed every live site,
+  regenerated the link and type-ref baselines, ran Prettier, all document
+  lints, and the Rust format/test/clippy gates.
+objects_touched:
+  - RFC-0854 version 1.1.3 corrections
+  - RFC-0859 links and version 1.1.2
+  - RFC-0862 banner markup and version 1.20.3
+  - architecture PCE record pins and DPS identifiers table
+  - guide and DPS source citations
+  - prior fix record baseline correction
+  - link baseline refresh
+sweep:
+  - site: rfcs/draft/networking/0854-deterministic-proof-substrate.md
+    asserts: v1.1.3 corrects the removal history (STARK and PLONK stubs only; ProofError replaced by DpsError), adds the shipped ProofSuite form to §3, cites §9 in §4, and replaces the error-path vectors with the shipped PceError and DpsError refusals.
+    method: Rewrote the affected sentences and blocks from envelope.rs/verify.rs/error.rs/witness.rs; added the 1.1.3 Version History row and corrected the 1.1.2 row; ran Prettier and the document lints.
+    object: RFC-0854 version 1.1.3 corrections
+    status: changed
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    asserts: The four Related Use Cases links use ../../../docs/use-cases/ and resolve, the frontmatter version is 1.1.2, and the Version History records the link repair.
+    method: Changed the four link targets, bumped the version and added the 1.1.2 row; ran Prettier, lint-markdown-links and lint-version-history-order.
+    object: RFC-0859 links and version 1.1.2
+    status: changed
+  - site: rfcs/accepted/networking/0862-stoolap-data-sync.md
+    asserts: The status banner has balanced bold markup, the version is v1.20.3, and the 1.20.3 row records the formatting fix without claiming any rule change.
+    method: Restored the opening bold marker before the v1.20.1 entry, prepended the v1.20.3 status sentence and appended the 1.20.3 Version History row; checked delimiter parity and ran lint_status_vh_sync.sh.
+    object: RFC-0862 banner markup and version 1.20.3
+    status: changed
+  - site: docs/architecture/octo-network-architecture.md
+    asserts: RFC-0854 is pinned at v1.1.3 and RFC-0859 at v1.1.2 in the Mermaid node, Module Summary, section header and pins prose; PCE lists 9 files; §7.1 calls the entries reserved identifiers; §12.1 shows the shipped seven-field ProofCarryingEnvelope.
+    method: Updated every pin site, added the PCE Module Summary row and pins-read entry, corrected PCE Files and §12.1 from dot/pce/envelope.rs, annotated §7.1; ran lint-version-pins, lint-version-record-consistency, lint-markdown-tables and Prettier.
+    object: architecture PCE record pins and DPS identifiers table
+    status: changed
+  - site: docs/07-developers/networking-implementation-guide.md
+    asserts: The suite.rs tree comment cites RFC-0854 §2–§3.
+    method: Updated the comment; ran Prettier and lint-doc-paths.
+    object: guide and DPS source citations
+    status: changed
+  - site: crates/octo-network/src/dps/mod.rs
+    asserts: The module doc attributes the removed DeterministicProofSystem trait and STARK/PLONK backends to earlier RFC-0854 drafts without a wrong phase number.
+    method: Rewrote the two doc lines; ran cargo fmt, the octo-network unit tests and clippy.
+    object: guide and DPS source citations
+    status: changed
+  - site: crates/octo-network/src/dps/suite.rs
+    asserts: The module doc cites RFC-0854 §2–§3 for the circuit-model and suite identifiers.
+    method: Updated the doc line; ran cargo fmt, the octo-network unit tests and clippy.
+    object: guide and DPS source citations
+    status: changed
+  - site: docs/05-process/fix-records/2026-12-20-dps-stale-references-and-0858e-facts.yaml
+    asserts: The acceptance qualifies the RFC-0008 ProofError residue and the type-ref baseline assertion states that DfpValue retired and RFC-0008's ProofError was baselined; the link-baseline assertion now matches the refreshed baseline.
+    method: Edited the acceptance text and the type-ref sweep site; ran fix-protocol.py check.
+    object: prior fix record baseline correction
+    status: changed
+  - site: scripts/lint-markdown-links-baseline.txt
+    asserts: The four 0859 entries are retired after the links were repaired and no new broken link is baselined.
+    method: Ran lint-markdown-links.py --write-baseline, then re-ran the lint to confirm 320 baselined, zero stale, no new findings.
+    object: link baseline refresh
+    status: changed
+divergence:
+  answer: 'no'
+  evidence: The fixes correct prose, links, citations, version records and doc comments against the shipped code and RFC facts; no wire format, encoding, verification rule or behaviour changes, so two implementations reach the same outcome.

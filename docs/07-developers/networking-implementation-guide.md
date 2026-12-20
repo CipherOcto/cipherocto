@@ -110,7 +110,7 @@ crates/octo-network/src/
 │   ├── error.rs                   # DpsError — error types for Deterministic Proof Substrate (RFC-0854 §1)
 │   ├── mod.rs                     # Deterministic Proof Substrate (DPS) — RFC-0854
 │   ├── recursive.rs               # Recursive proof aggregation — RFC-0854 §9, RFC-0650
-│   ├── suite.rs                   # Proof system identification and circuit model enums (RFC-0854 §3)
+│   ├── suite.rs                   # Proof system identification and circuit model enums (RFC-0854 §2–§3)
 │   ├── verifier.rs                # VerifierRegistry — RFC-0854 §7
 │   └── witness.rs                 # Witness types for proof generation (RFC-0854 §6)
 ├── drs/                           # RFC-0856: Deterministic Route Selection

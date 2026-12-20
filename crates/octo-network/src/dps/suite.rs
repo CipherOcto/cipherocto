@@ -1,4 +1,4 @@
-//! Proof system identification and circuit model enums (RFC-0854 §3)
+//! Proof system identification and circuit model enums (RFC-0854 §2–§3)
 
 /// Proof system identifiers — 8 allocated proof systems.
 ///

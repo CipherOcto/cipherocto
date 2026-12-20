@@ -137,12 +137,12 @@ graph TD
     GDP[GDP<br/>RFC-0851<br/>v1.1.4]
     DGP[DGP<br/>RFC-0852<br/>v1.0.1]
     OCrypt[OCrypt<br/>RFC-0853<br/>v1.7.0]
-    DPS[DPS<br/>RFC-0854<br/>v1.1.2]
+    DPS[DPS<br/>RFC-0854<br/>v1.1.3]
     MON[MON<br/>RFC-0855<br/>v1.3.0]
     DRS[DRS<br/>RFC-0856<br/>v1.5.1]
     DOM[DOM<br/>RFC-0857<br/>v1.2.1]
     ORR[ORR<br/>RFC-0858<br/>v1.115.0]
-    PCE[PCE<br/>RFC-0859<br/>v1.1.1]
+    PCE[PCE<br/>RFC-0859<br/>v1.1.2]
     PoRelay[PoRelay<br/>RFC-0860<br/>v1.5.0]
 
     GDP --> DOT
@@ -189,7 +189,8 @@ graph TD
 | **OCrypt**  | 0853 | v1.7.0   | 10    | Encryption: session handshake, onion layers, mission keys                                                                                                                                  |
 | **GDP**     | 0851 | v1.1.4   | 11    | Gateway discovery: advertisements, heartbeat, anti-sybil                                                                                                                                   |
 | **PoRelay** | 0860 | v1.5.0   | 13    | Proof-of-relay: bandwidth, uptime, availability, scoring                                                                                                                                   |
-| **DPS**     | 0854 | v1.1.2   | 7     | Proof substrate: suite IDs, proof-carrying envelopes, verifier registry, recursive aggregation                                                                                             |
+| **DPS**     | 0854 | v1.1.3   | 7     | Proof substrate: suite IDs, proof-carrying envelopes, verifier registry, recursive aggregation                                                                                             |
+| **PCE**     | 0859 | v1.1.2   | 9     | Proof-carrying envelopes: proof attachment, verification pipeline, aggregation                                                                                                             |
 | **MON**     | 0855 | v1.3.0   | 34    | Mission networks: lifecycle, membership, topology, governance                                                                                                                              |
 | **DRS**     | 0856 | v1.5.1   | 8     | Route selection: trust scoring, multi-path, domain routing                                                                                                                                 |
 | **DOM**     | 0857 | v1.2.1   | 9     | Overlay mempool: intents, admission, ordering, eviction                                                                                                                                    |
@@ -216,8 +217,8 @@ graph TD
 > RFC-0850, RFC-0853, RFC-0855 and RFC-0856 and left these four standing).
 >
 > **The pins read**: RFC-0850 **v2.2.0**, RFC-0851 **v1.1.4**, RFC-0852 **v1.0.1**,
-> RFC-0853 **v1.7.0**, RFC-0854 **v1.1.2**, RFC-0855 **v1.3.0**, RFC-0856 **v1.5.1**,
-> RFC-0857 **v1.2.1**, RFC-0858 **v1.115.0** and RFC-0860 **v1.5.0**. **The three places that record them — the
+> RFC-0853 **v1.7.0**, RFC-0854 **v1.1.3**, RFC-0855 **v1.3.0**, RFC-0856 **v1.5.1**,
+> RFC-0857 **v1.2.1**, RFC-0858 **v1.115.0**, RFC-0859 **v1.1.2** and RFC-0860 **v1.5.0**. **The three places that record them — the
 > Mermaid module table, the Module Summary table and the per-section headings — now
 > agree**, and `scripts/lint-version-record-consistency.py` is the check that keeps them
 > agreeing.
@@ -430,15 +431,17 @@ pub struct MissionKeyHierarchy {
 
 ## 7. DPS — Deterministic Proof Substrate
 
-**RFC:** 0854 | **Version:** v1.1.2 | **Files:** 7
+**RFC:** 0854 | **Version:** v1.1.3 | **Files:** 7
 
-### 7.1 Proof Backends
+### 7.1 Proof System Identifiers
 
-| Backend   | Status | Description                                                               |
-| --------- | ------ | ------------------------------------------------------------------------- |
-| STARK     | Spec'd | Scalable transparent arguments                                            |
-| PLONK     | Spec'd | Permutations over Lagrange-bases for Oecumenical Noninteractive arguments |
-| Recursive | Spec'd | Recursive proof aggregation                                               |
+These are reserved proof-system identifiers, not shipped DPS backends — no proof-system backend lives in `crates/octo-network/src/dps/`.
+
+| Identifier | Status   | Description                                                               |
+| ---------- | -------- | ------------------------------------------------------------------------- |
+| STARK      | Reserved | Scalable transparent arguments                                            |
+| PLONK      | Reserved | Permutations over Lagrange-bases for Oecumenical Noninteractive arguments |
+| Recursive  | Reserved | Recursive proof aggregation                                               |
 
 ### 7.2 Proof Types
 
@@ -600,18 +603,19 @@ RFC-0858 explicitly does **not** provide.
 
 ## 12. PCE — Proof-Carrying Envelopes
 
-**RFC:** 0859 | **Version:** v1.1.1 | **Files:** 7
+**RFC:** 0859 | **Version:** v1.1.2 | **Files:** 9
 
 ### 12.1 Proof-Carrying Envelope
 
 ```rust
 pub struct ProofCarryingEnvelope {
     pub envelope: DeterministicEnvelope,
-    pub proof_type: ProofType,
-    pub proof_system: ProofSystemId,
-    pub proof_data: Vec<u8>,
-    pub public_inputs: Vec<u8>,
-    pub verification_key: Vec<u8>,
+    pub proof_system_id: u16,
+    pub proof_commitment: [u8; 32],
+    pub public_input_root: [u8; 32],
+    pub proof_blob: Vec<u8>,
+    pub execution_model: u16,
+    pub parent_proof_commitment: Option<[u8; 32]>,
 }
 ```
 

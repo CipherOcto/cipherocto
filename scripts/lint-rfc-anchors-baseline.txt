@@ -456,8 +456,8 @@ envelope inspect	missions/archived/0011-h-s-a-envelope-inspector.md:66
 envelope inspect	missions/archived/0011-h-s-a-envelope-inspector.md:72
 error envelope	missions/open/the-anchor-linter-checks-that-a-section-exists-somewhere-not-in-the-rfc-it-cites.md:72
 error envelope (canonical	rfcs/accepted/process/0016-audit-receipt-api.md:176
-error handling's	missions/open/0858b-layered-onion-cryptographic-remediation.md:1158
-error handling's	missions/open/0858b-layered-onion-cryptographic-remediation.md:2209
+error handling's	missions/open/0858b-layered-onion-cryptographic-remediation.md:1157
+error handling's	missions/open/0858b-layered-onion-cryptographic-remediation.md:2208
 error handling's	rfcs/accepted/networking/0984-the-epoch-retention-policy-seam.md:1423
 error handling's	rfcs/accepted/networking/0985-the-configuration-carrier.md:2378
 event identity	missions/deferred/rfc-citations-in-rust-source-name-sections-that-do-not-exist.md:188
@@ -530,8 +530,8 @@ function selector	docs/research/2026-08-08-specialized-node-protocol-research.md
 fundamental concepts	docs/research/stoolap-data-sync-via-cipherocto-network.md:130
 future roles	rfcs/accepted/networking/0971-destination-node-role-consolidation.md:105
 future work"	missions/archived/completed/0871b-cross-node-forwarding.md:32
-future work's	missions/open/0858b-layered-onion-cryptographic-remediation.md:2492
-future work's f9	missions/open/0858b-layered-onion-cryptographic-remediation.md:299
+future work's	missions/open/0858b-layered-onion-cryptographic-remediation.md:2491
+future work's f9	missions/open/0858b-layered-onion-cryptographic-remediation.md:298
 fw6 layer c	rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md:288
 gossip heartbeat	rfcs/accepted/economics/0959-a1-market-delivery.md:955
 gossip heartbeat	rfcs/accepted/economics/0959-a1-market-delivery.md:985
@@ -774,7 +774,7 @@ numeric substrate	missions/deferred/the-section-cite-linter-never-reads-rust-sou
 octoid codec	missions/archived/completed/0011-d-M10-phase2-coordinator-domain-coordinator.md:117
 on-demand population	missions/deferred/rfc-citations-in-rust-source-name-sections-that-do-not-exist.md:189
 open/closed principle	missions/claimed/0010-f2-registry-namespacing.md:70
-operational requirements'	missions/open/0858b-layered-onion-cryptographic-remediation.md:1121
+operational requirements'	missions/open/0858b-layered-onion-cryptographic-remediation.md:1120
 operational rules	missions/archived/0862f-multi-peer-via-dgp.md:77
 operational states	missions/archived/0011-h-s-a-quota-router-node.md:46
 option<t> serialization	missions/archived/0126-dcs-core-types.md:46

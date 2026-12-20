@@ -14,18 +14,21 @@ metadata:
 
 # Mission `0858d-orr-directory-binding-and-cover-burst`
 
-> **CLAIMED (2026-12-20) by @mmacedoeu.**
+> **CLOSED (2026-12-20) — implemented and archived.**
 >
 > RFC-0858 v1.115.0 specifies both items, and each item has been through its own adversarial
 > review — Round 101 for F14 and Round 102 for F15, recorded in RFC-0858. The mission moved
-> from `missions/deferred/` to `missions/open/` on 2026-12-19 and is claimed for the
-> implementation on 2026-12-20.
+> from `missions/deferred/` to `missions/open/` on 2026-12-19, was claimed on 2026-12-20, and
+> is closed with the implementation landed in `ca2378109`.
 
 ## Status
 
-Claimed (2026-12-20) by @mmacedoeu — RFC-0858 v1.115.0 specifies F14 and F15; Rounds 101
-(F14) and 102 (F15) are recorded in the RFC. Implementation complete on 2026-12-20; acceptance
-criteria below are satisfied and no pull request has been opened.
+**Closed 2026-12-20.** Claimed (2026-12-20) by @mmacedoeu — RFC-0858 v1.115.0 specifies F14
+and F15; Rounds 101 (F14) and 102 (F15) are recorded in the RFC. Implementation landed in
+`ca2378109`; an adversarial code review found one LOW documentation mismatch in
+`crates/octo-network/src/gdp/overlay_endpoint.rs` (fixed: the field comment now states the
+RFC-0851 §6 0-to-255 range), with no CRITICAL/HIGH/MEDIUM finding. Acceptance criteria below
+are satisfied. Archived to `missions/archived/completed/`.
 
 ## RFC
 
@@ -133,11 +136,11 @@ defects and is the predecessor.
 
 ## Claimant
 
-@mmacedoeu (claimed 2026-12-20)
+@mmacedoeu (claimed 2026-12-20; closed 2026-12-20)
 
 ## Pull Request
 
-_None — implementation complete locally; no pull request opened._
+_None — implementation landed locally on `next` in `ca2378109`; no pull request opened._
 
 ## Notes
 

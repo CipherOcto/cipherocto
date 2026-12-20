@@ -12,7 +12,11 @@ pub struct OverlayEndpoint {
     pub endpoint_hash: [u8; 32],
     /// Lower = preferred
     pub priority: u16,
-    /// 0-65535
+    /// Bandwidth class, 0 to 255 inclusive (RFC-0851 §6).
+    ///
+    /// A value above 255 is invalid; a reader MUST reject it rather than
+    /// truncating it, as `orr::route::transport_vector_from_overlay_endpoint`
+    /// does.
     pub bandwidth_class: u16,
     /// Endpoint flags
     pub flags: u64,

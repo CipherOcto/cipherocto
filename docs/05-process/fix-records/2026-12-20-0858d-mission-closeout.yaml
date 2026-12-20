@@ -1,0 +1,51 @@
+id: 2026-12-20-0858d-mission-closeout
+kind: editorial
+object: Close mission 0858d after its F14 and F15 implementation landed, record the adversarial code review result, correct the OverlayEndpoint bandwidth_class doc comment, and update the live mission path and status references from claimed to archived/completed.
+acceptance: Mission 0858d is archived under missions/archived/completed with a closed banner and status naming the landed implementation commit and review result; the OverlayEndpoint bandwidth_class doc comment states the RFC-0851 §6 0-to-255 range and rejection rule; RFC-0858's future-work status table and the neighbouring missions describe 0858d as closed at the archived path; the acceptance criteria remain checked and the document gates accept the changes.
+documents:
+- missions/archived/completed/0858d-orr-directory-binding-and-cover-burst.md
+- crates/octo-network/src/gdp/overlay_endpoint.rs
+- rfcs/accepted/networking/0858-onion-relay-routing.md
+- missions/open/0858b-layered-onion-cryptographic-remediation.md
+- missions/deferred/0858c-orr-hop-agreement-and-wire-amendments.md
+- missions/deferred/0858e-orr-protocol-features.md
+sweep_method: Reviewed the adversarial code-review finding, grepped the workspace for the claimed mission path and for claimed status wording about 0858d, edited the mission banner/status/claimant/PR, fixed the stale OverlayEndpoint field comment, updated the RFC-0858 future-work table and neighbouring missions, and ran the document lints and Prettier.
+objects_touched:
+- mission 0858d archived close-out
+- overlay_endpoint bandwidth_class doc comment
+- RFC-0858 future-work status table
+- neighbouring mission 0858d status references
+sweep:
+- site: missions/archived/completed/0858d-orr-directory-binding-and-cover-burst.md
+  asserts: The mission is closed and archived with the implementation commit ca2378109, the adversarial review result, and all acceptance criteria checked.
+  method: Rewrote the banner, status, claimant and pull-request sections and moved the mission from missions/claimed to missions/archived/completed; ran lint-mission-paths and lint_frontmatter.
+  object: mission 0858d archived close-out
+  status: changed
+- site: crates/octo-network/src/gdp/overlay_endpoint.rs
+  asserts: The bandwidth_class field comment states the RFC-0851 §6 0-to-255 range and that values above 255 are rejected rather than truncated.
+  method: Replaced the stale 0-65535 comment with the range rule and rejection reference; ran the octo-network tests and clippy.
+  object: overlay_endpoint bandwidth_class doc comment
+  status: changed
+- site: rfcs/accepted/networking/0858-onion-relay-routing.md
+  asserts: The future-work status table names the archived 0858d path, says the two items are implemented and closed, and the surrounding status text no longer calls the mission open or claimed.
+  method: Updated the Future Work intro, table row and v1.115.0 status paragraph; ran lint-version-history-order, lint-version-pins and lint-rfc-anchors.
+  object: RFC-0858 future-work status table
+  status: changed
+- site: missions/open/0858b-layered-onion-cryptographic-remediation.md
+  asserts: The 0858d status reference reads closed 2026-12-20 with both items implemented.
+  method: Replaced the claimed wording; ran lint-mission-paths and Prettier.
+  object: neighbouring mission 0858d status references
+  status: changed
+- site: missions/deferred/0858c-orr-hop-agreement-and-wire-amendments.md
+  asserts: The 0858d status reference reads closed rather than claimed.
+  method: Replaced the claimed wording; ran lint-mission-paths and Prettier.
+  object: neighbouring mission 0858d status references
+  status: changed
+- site: missions/deferred/0858e-orr-protocol-features.md
+  asserts: The 0858d status reference reads closed rather than claimed.
+  method: Replaced the claimed wording; ran lint-mission-paths and Prettier.
+  object: neighbouring mission 0858d status references
+  status: changed
+divergence:
+  answer: 'no'
+  evidence: The change archives a closed mission, corrects a documentation comment and updates status/path references; no mechanism, encoding or refusal condition changes, so two readers reach the same conclusion from the landed implementation and the acceptance record.

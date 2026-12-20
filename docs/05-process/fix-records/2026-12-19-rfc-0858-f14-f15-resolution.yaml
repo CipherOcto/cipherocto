@@ -1,0 +1,321 @@
+id: 2026-12-19-rfc-0858-f14-f15-resolution
+kind: mechanism
+object: 'The F14 and F15 future-work items of RFC-0858, resolved in two separate adversarial reviews (Rounds 101 and 102): the transport vector fields domain_id and censorship_score remain source-local with the reason, travel claim and comparability consequence stated; the bandwidth_class range rule is stated once in RFC-0851 §6 and cited by RFC-0858; CoverPolicy::Burst { sensitivity } is removed with no compatibility alias; and mission 0858d moves from deferred to open with the decisions recorded.'
+acceptance: 'RFC-0858 v1.115.0 specifies both items and leaves the wire format unchanged: §5.2.1 fixes domain_id and censorship_score as opaque source-local values, states why no published source exists to bind them to, corrects the false claim that the values do not travel (they travel encrypted in the instruction block and the hop checks them against the root), explains why interoperability does not depend on their provenance, and states the comparability consequence binding would have introduced and that this revision does not introduce. The bandwidth_class range rule is stated exactly once, in RFC-0851 §6 (0 to 255 inclusive, reject rather than truncate), and RFC-0858 cites it without a second rule. §2.5 removes CoverPolicy::Burst { sensitivity } so three variants remain, §6.2 and §6.3 state the side channel a burst detector constitutes, and no live reference treats the variant as existing. Mission 0858d is under missions/open with its decisions, acceptance criteria and wire version 0x0106 updated; every live copy in the mission register and architecture pins agrees.'
+acceptance_test: 'Read both amended RFCs, the architecture document and the four affected missions; compared every live Burst/F14/F15 reference and every OverlayEndpoint/bandwidth_class citation against the policy text; re-ran the two review lenses, python3 scripts/lint-orr-review-record.py, the version-history/version-pin/status-sync/version-row-copies/version-record-consistency/frontmatter/markdown-links/line-refs/doc-paths/claim-sweeps/markdown-tables/rfc-type-refs lints, the shell lints and prettier --check; wrote and read the fix record through fix-protocol check, verify-quotes and self-test.'
+documents:
+- rfcs/accepted/networking/0858-onion-relay-routing.md
+- rfcs/accepted/networking/0851-gateway-discovery-protocol.md
+- docs/architecture/octo-network-architecture.md
+- missions/open/0858d-orr-directory-binding-and-cover-burst.md
+- missions/open/0858b-layered-onion-cryptographic-remediation.md
+- missions/deferred/0858c-orr-hop-agreement-and-wire-amendments.md
+- missions/deferred/0858e-orr-protocol-features.md
+- missions/open/0851-endpoint-hash-is-not-derived-from-the-domain.md
+cases:
+- id: f14-transport-vector-provenance
+  trigger: a source builds a TransportVector for a route hop, or a relay reads the five transport fields from its encrypted next-hop instruction block
+  rule: domain_id and censorship_score remain opaque source-local values, held stable for the lifetime of a route because no published source exists to bind them to and adding one would change RFC-0851's advertisement format; the values travel encrypted in the instruction block to the hop that uses them, which checks them against the transport_vector_root in its own hop record; interoperability depends on the root's encoding and presence, not on the field provenance; two sources' route ids stay non-comparable on the two unpublished fields
+  scope: applies to source-side route construction, route id/root derivation and relay step-12 verification; no field, width, encoding, preimage or key derivation changes and the wire version stays 0x0106
+  symbols:
+  - symbol: source-local provenance decision
+    kind: predicate
+    resolves_to: decision
+    resolution: F14 is resolved by keeping both fields source-local; the reason is that RFC-0851 and RFC-0860 publish no source for either field
+    authority: rfcs/accepted/networking/0858-onion-relay-routing.md
+    authority_quote: 'F14 is resolved in v1.115.0: the two unsourced fields remain source-local, and the reason is'
+  - symbol: instruction-block travel and root check
+    kind: predicate
+    resolves_to: reference
+    resolution: the two fields travel encrypted in the instruction block, and the hop checks them against the root at §3.2 step 12
+    authority: rfcs/accepted/networking/0858-onion-relay-routing.md
+    authority_quote: '§2.7.3) — the block the'
+  - symbol: transport vector root encoding
+    kind: construction
+    resolves_to: bytes
+    resolution: the five fields keep the fixed encoding over transport_type, domain_id, priority, bandwidth_class and censorship_score, so no root byte changes
+    authority: rfcs/accepted/networking/0858-onion-relay-routing.md
+    authority_quote: 'The encoding is therefore fixed by this document:'
+- id: f14-bandwidth-class-range
+  trigger: a source reads RFC-0851's OverlayEndpoint.bandwidth_class into the u8 TransportVector field
+  rule: bandwidth_class is a value in the range 0 to 255 inclusive carried in a u16 field; a gateway MUST NOT advertise a value above 255 and a reader or source MUST reject rather than truncate one; the rule is stated once in RFC-0851 §6 and RFC-0858 cites it without a second range rule
+  scope: applies to gateway advertisement and source consumption of the field; only the field's range is constrained, no field width, byte count or wire format changes
+  symbols:
+  - symbol: reject-not-truncate obligation
+    kind: predicate
+    resolves_to: decision
+    resolution: a value above 255 is rejected rather than truncated, because truncation would compute a transport vector root that no longer matches the directory value
+    authority: rfcs/accepted/networking/0851-gateway-discovery-protocol.md
+    authority_quote: 'one: a gateway MUST NOT advertise a `bandwidth_class` above 255, and a reader MUST reject — not'
+  - symbol: single range definition
+    kind: construction
+    resolves_to: value
+    resolution: RFC-0851 §6 is the single home of the 0 to 255 range in a u16 field, and RFC-0858 §5.2.1 cites it
+    authority: rfcs/accepted/networking/0851-gateway-discovery-protocol.md
+    authority_quote: 'definition of the field''s range, and RFC-0858 §5.2.1 cites it rather than defining a second'
+- id: f15-burst-removal
+  trigger: a source configures a CoverPolicy for a domain or computes cover_rate_for_policy
+  rule: CoverPolicy has three variants (Constant, Proportional, Disabled); Burst { sensitivity } is removed cleanly with no compatibility alias; a burst model is a timing model and a burst detector that fires on an adversary's traffic is itself a side channel; the cover-rate formula and the remaining variants are unchanged; CoverPolicy is source-local so no wire byte moves
+  scope: applies to source-side cover policy configuration and cover rate generation; no wire byte or version byte changes
+  symbols:
+  - symbol: side-channel rationale
+    kind: predicate
+    resolves_to: decision
+    resolution: a burst detector firing on adversary traffic is itself a side channel, so no burst model is specified and the variant is removed
+    authority: rfcs/accepted/networking/0858-onion-relay-routing.md
+    authority_quote: 'a detector that fires on observed traffic is itself a side channel: an adversary who can induce'
+  - symbol: three-variant enum
+    kind: predicate
+    resolves_to: value
+    resolution: CoverPolicy defines exactly Constant, Proportional and Disabled after the removal
+    authority: rfcs/accepted/networking/0858-onion-relay-routing.md
+    authority_quote: 'The enum has three variants in this'
+  - symbol: cover rate formula
+    kind: construction
+    resolves_to: value
+    resolution: cover_rate = max(MIN_COVER_RATE, live_traffic_rate * COVER_RATIO / 10000) is unchanged for the three remaining variants
+    authority: rfcs/accepted/networking/0858-onion-relay-routing.md
+    authority_quote: 'The `Proportional` variant MUST take the **maximum** of the two terms above'
+sweep_method: 'started from the Round 101 and Round 102 review findings, read the two amended RFCs section by section and the changed missions, then grepped the whole corpus for every live reference to Burst, sensitivity, bandwidth_class, domain_id, censorship_score, source-local, deferred mission paths and version pins; corrected each live copy, left historical review narratives and Version History rows as written, and updated the architecture pins and the shifted RFC-0851 line citation'
+closure:
+  universe: 'every repository location that states the F14 provenance, the bandwidth_class range, the CoverPolicy variant set, the cover-traffic timing rule, the mission 0858d register entry, the version pins of RFC-0851 and RFC-0858, or the line citation to RFC-0851 that the insertion shifted'
+  derivation: 'read the two reviewed specification documents and the mission register, grepped the corpus for the affected symbols and the old deferred path, compared version pins against frontmatter, and kept every file whose live text or recorded version changed in this revision'
+  result: '8 changed locations (two RFCs, the architecture document and five mission files) plus one removed old mission path recorded as a non-member'
+  count: 8
+  members:
+  - rfcs/accepted/networking/0858-onion-relay-routing.md
+  - rfcs/accepted/networking/0851-gateway-discovery-protocol.md
+  - docs/architecture/octo-network-architecture.md
+  - missions/open/0858d-orr-directory-binding-and-cover-burst.md
+  - missions/open/0858b-layered-onion-cryptographic-remediation.md
+  - missions/deferred/0858c-orr-hop-agreement-and-wire-amendments.md
+  - missions/deferred/0858e-orr-protocol-features.md
+  - missions/open/0851-endpoint-hash-is-not-derived-from-the-domain.md
+  derivation_output:
+  - rfcs/accepted/networking/0858-onion-relay-routing.md
+  - rfcs/accepted/networking/0851-gateway-discovery-protocol.md
+  - docs/architecture/octo-network-architecture.md
+  - missions/open/0858d-orr-directory-binding-and-cover-burst.md
+  - missions/open/0858b-layered-onion-cryptographic-remediation.md
+  - missions/deferred/0858c-orr-hop-agreement-and-wire-amendments.md
+  - missions/deferred/0858e-orr-protocol-features.md
+  - missions/open/0851-endpoint-hash-is-not-derived-from-the-domain.md
+  - missions/deferred/0858d-orr-directory-binding-and-cover-burst.md
+  non_members:
+  - location: missions/deferred/0858d-orr-directory-binding-and-cover-burst.md
+    reason: 'the old mission path was removed by the deferred-to-open move; its content is the member at missions/open/0858d-orr-directory-binding-and-cover-burst.md and no file remains at the old path'
+  layers:
+  - layer: source implementations that construct routes, transport vectors and cover policies
+    binds: the provenance, range and policy rules reach them through the transport vector, cover policy and instruction-block sections
+    shared_mechanism: rfcs/accepted/networking/0858-onion-relay-routing.md §5.2.1
+  - layer: gateway directory implementations that publish OverlayEndpoint
+    binds: the field range rule reaches them through the transport advertisement section
+    shared_mechanism: rfcs/accepted/networking/0851-gateway-discovery-protocol.md §6
+falsification:
+- case: f14-transport-vector-provenance
+  check: read the amended §5.2, §5.2.1, §2.7.2, §2.7.3 and §3.2 step 12, and ran both adversarial review lenses
+  witness: Round 101 reviewed the provenance decision against RFC-0851's published fields and RFC-0860's RelayScore components; the text was checked against the instruction block carrying the five fields and the relay's step-12 root check
+  outcome: restoring the withdrawn "neither value travels" claim contradicts §2.7.3 and §3.2 step 12; binding the fields without a published source would require changing RFC-0851's advertisement format
+- case: f14-bandwidth-class-range
+  check: compared RFC-0851 §6, RFC-0858 §5.2.1 and the shipped OverlayEndpoint type
+  witness: RFC-0851 §6 states the range and rejection rule; RFC-0858 §5.2.1 cites it; the shipped directory type still carries bandwidth_class as u16 and the source must reject values above 255 rather than truncate them
+  outcome: deleting the range rule leaves a source free to truncate a value above 255 and compute a root that does not match the advertised endpoint
+- case: f15-burst-removal
+  check: read §2.5, §6.2, §6.3 and the class mapping, searched for live Burst references, and ran the F15 adversarial review lens
+  witness: Round 102 reviewed the removal and the side-channel rationale; the enum snippet has three variants, the §6.2 table has three rows, and only historical records still mention the former variant
+  outcome: re-adding Burst restores a variant whose sensitivity has no defined meaning, and defining a burst behaviour contradicts §6.3's no-timing-model statement
+objects_touched:
+- RFC-0858 transport vector provenance
+- RFC-0851 bandwidth_class range
+- RFC-0858 CoverPolicy variants
+- RFC-0858 cover traffic rate and timing
+- version and compatibility records
+- mission register and cross-mission references
+- bandwidth_class citation line reference
+- document version pins
+claims:
+- claim: F14 keeps domain_id and censorship_score source-local because no published source exists to bind them to
+  document: rfcs/accepted/networking/0858-onion-relay-routing.md
+  authority: rfcs/accepted/networking/0858-onion-relay-routing.md
+  authority_quote: 'F14 is resolved in v1.115.0: the two unsourced fields remain source-local, and the reason is'
+  document_quote: 'RFC-0851 §4''s `GatewayAdvertisement` and §6''s `OverlayEndpoint` publish `transport_type`, `endpoint_hash`, `priority`, `bandwidth_class` and'
+  measurement: read RFC-0851 §4 and §6, RFC-0860 §4 RelayScore and RFC-0858 §5.2.1
+- claim: the bandwidth_class range rule is stated once in RFC-0851 §6 and RFC-0858 cites it
+  document: rfcs/accepted/networking/0858-onion-relay-routing.md
+  authority: rfcs/accepted/networking/0851-gateway-discovery-protocol.md
+  authority_quote: 'definition of the field''s range, and RFC-0858 §5.2.1 cites it rather than defining a second'
+  document_quote: 'The `bandwidth_class` range rule is stated once, in RFC-0851 §6, and both RFCs cite that one rule.'
+  measurement: compared the two RFCs' rule text and checked no second range rule remains in RFC-0858
+- claim: CoverPolicy has three variants after the removal and the side-channel rationale is stated
+  document: rfcs/accepted/networking/0858-onion-relay-routing.md
+  authority: rfcs/accepted/networking/0858-onion-relay-routing.md
+  authority_quote: 'on an adversary''s traffic is itself a side channel (§6.2). The enum has three variants in this'
+  document_quote: 'The enum has three variants in this'
+  measurement: read §2.5, §6.2 and §6.3 and searched the document for live Burst references
+- claim: mission 0858d is open and records the two decisions and the unchanged wire version
+  document: missions/open/0858d-orr-directory-binding-and-cover-burst.md
+  authority: rfcs/accepted/networking/0858-onion-relay-routing.md
+  authority_quote: 'The wire version stays `0x0106`. Mission `0858d-orr-directory-binding-and-cover-burst` moves'
+  document_quote: 'RFC-0858 v1.115.0 specifies both items, and each item has been through its own adversarial'
+  measurement: listed missions/open and missions/deferred and compared the mission's status, item table and acceptance criteria with RFC-0858 v1.115.0
+surface_added:
+- surface: 'RFC-0858 §5.2.1 provenance rule: domain_id and censorship_score stay source-local and stable for a route lifetime, and no peer derives or compares them from the directory'
+  purpose: 'fixes what the transport vector root is a function of and prevents a source from treating an unpublished field as directory-derived'
+  kind: must
+  party: every source that constructs a route transport vector and every relay that verifies one
+  party_holds: the transport vector fields, the encrypted instruction block and the committed transport_vector_root
+  party_holds_object: RFC-0858 transport vector provenance
+  bypass_attempted: 'tried treating the two fields as directory-published or as not travelling; RFC-0851 publishes neither field and §2.7.3 carries both in the instruction block, where the hop checks them against the root'
+- surface: 'RFC-0851 §6 bandwidth_class range rule and RFC-0858 §5.2.1 citation: 0 to 255 inclusive, reject rather than truncate'
+  purpose: 'closes the u16/u8 width conflict with one normative range and one rejection obligation'
+  kind: must
+  party: every gateway that advertises an OverlayEndpoint and every source that reads one into a transport vector
+  party_holds: the OverlayEndpoint advertisement and the u8 transport vector field
+  party_holds_object: RFC-0851 bandwidth_class range
+  bypass_attempted: 'tried advertising or reading a bandwidth_class above 255 and truncating it to u8; the range rule rejects the value rather than truncating it, so no truncated root is computed'
+- surface: 'RFC-0858 §2.5 removal of CoverPolicy::Burst { sensitivity } with three variants remaining'
+  purpose: 'removes a policy variant whose only field had no defined meaning and prevents a burst detector from becoming a timing side channel'
+  kind: other
+  bypass_attempted: 'tried adding or retaining the former variant; §2.5 and §6.2 state that an implementation defining a fourth variant is not conforming and no compatibility alias is permitted'
+conflicts_checked:
+- rule: RFC-0851 §4 and §6 transport advertisement fields
+  verdict: compatible
+  note: RFC-0851 publishes no per-hop domain_id or censorship score, and its §6 now states the bandwidth_class range rule RFC-0858 cites
+  counterexample: 'tried binding domain_id or censorship_score to an OverlayEndpoint field; neither exists in RFC-0851 §6, and the only domain_id is a DGP gossip-scope field, so the source-local decision stands'
+- rule: RFC-0858 §2.7.3 instruction block and §3.2 step 12 root check
+  verdict: compatible
+  note: the instruction block carries all five transport fields and the hop hashes them to the transport_vector_root, so the corrected travel claim matches the procedures
+  counterexample: 'tried keeping the withdrawn "neither value travels" sentence; §2.7.3 puts both fields in the block the hop decrypts and §3.2 step 12 checks them, so the sentence was false'
+- rule: RFC-0858 §6.3 no timing model
+  verdict: compatible
+  note: removing Burst avoids specifying a burst detection window that would contradict the stated absence of a timing model
+  counterexample: 'tried defining a burst window; §6.3 states the RFC specifies no timing model, jitter or scheduling discipline, so a burst detector would contradict it'
+- rule: RFC-0008 execution classes
+  verdict: compatible
+  note: the cover traffic rate remains Class C, route commitment and relay verdict remain Class A, and the executed class mapping rows now note the removal
+  counterexample: 'tried classifying a burst detector as a new operation; no timing model is specified, so there is no operation to classify and the existing rows are unchanged apart from the removal note'
+divergence:
+  answer: 'no'
+  evidence: 'the provenance decision, range rule and variant set each resolve to one normative statement (RFC-0858 §5.2.1, RFC-0851 §6 and RFC-0858 §2.5); the transport vector root encoding and cover-rate formula are unchanged, no wire byte changes, and the two adversarial lenses reproduced the same readings'
+out_of_scope:
+- site: crates/octo-network/src/orr/cover_traffic.rs Burst variant
+  reason: 'the shipped code still defines CoverPolicy::Burst and its arms and tests; this is implementation work carried by the now-open mission 0858d, not part of the RFC amendment'
+- site: docs/plans/2026-12-06-the-node-path-the-spend-ledger-and-the-onion-route-v3.md 0858d deferred notes
+  reason: 'gitignored scratchpad; its historical statements about 0858d being deferred are not live documentation and are left untouched'
+- site: missions/open/0858b-layered-onion-cryptographic-remediation.md line 585-only historical record
+  reason: 'the round record and earlier Version History rows that describe the four-variant enum are historical and remain as written; only the live mission prose was updated'
+defect_class: 'a specification leaves future-work provenance and a policy variant unstated, and copies of the old rules survive in the mission register and cross-references after the decision is made'
+class_sweep:
+- site: rfcs/accepted/networking/0858-onion-relay-routing.md §5.2 and §5.2.1
+  method: compared the provenance, travel and range claims against RFC-0851 and RFC-0860 and against §2.7.3 and §3.2 step 12
+  finding: 'fixed: source-local decision, reason, travel correction, interoperability argument, comparability consequence and single range citation stated'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: rfcs/accepted/networking/0858-onion-relay-routing.md §2.5, §6.2 and §6.3
+  method: searched the section for the burst variant and checked every mapping table and list against the enum
+  finding: 'fixed: Burst variant removed with three variants left, side-channel rationale stated, mapping table reduced to three rows'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: rfcs/accepted/networking/0851-gateway-discovery-protocol.md §6
+  method: read the OverlayEndpoint block and its comments against RFC-0858 §5.2.1
+  finding: 'fixed: §6 states the 0 to 255 inclusive range in a u16 field and reject-not-truncate rule, and RFC-0858 cites it'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: rfcs/accepted/networking/0858-onion-relay-routing.md §Future Work, §Compatibility and Version History
+  method: checked every live copy of F14/F15, the mission table, the compatibility entry and the version row
+  finding: 'fixed: F14/F15 marked resolved with the decisions, mission table points to missions/open, compatibility entry added, version 1.115.0 recorded'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: missions/open/0858d-orr-directory-binding-and-cover-burst.md
+  method: read the moved mission against RFC-0858 v1.115.0 and checked the old path no longer exists
+  finding: 'fixed: deferred banner and stale decisions replaced by open status, both decisions recorded, acceptance criteria restated, wire version corrected to 0x0106'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: missions/open/0858b-layered-onion-cryptographic-remediation.md and missions/deferred/0858c-orr-hop-agreement-and-wire-amendments.md and missions/deferred/0858e-orr-protocol-features.md
+  method: searched for live Burst/deferred-mission statements and compared them with RFC-0858 v1.115.0
+  finding: 'fixed: 0858b Burst statements note the removal and the open mission, and the three-deferred-missions wording becomes two deferred and one open'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: docs/architecture/octo-network-architecture.md
+  method: compared every RFC-0851 and RFC-0858 pin with frontmatter
+  finding: 'fixed: six pin records and the pins-read prose updated to RFC-0851 v1.1.4 and RFC-0858 v1.115.0'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+- site: missions/open/0851-endpoint-hash-is-not-derived-from-the-domain.md
+  method: ran lint-line-refs and recomputed the cited RFC-0851 lines after the §6 insertion shifted them by seven
+  finding: 'fixed: citation updated from lines 458 and 463 to 465 and 470'
+  class: Substantive
+  disposition: not_an_instance
+  disposition_note: the site is a member corrected in this round
+sweep:
+- site: rfcs/accepted/networking/0858-onion-relay-routing.md §2.5, §5.2, §5.2.1, §6.2, §6.3, §7.1, Execution Class Mapping, class reconciliation, §Future Work, §Compatibility, Status, Round 101/102 records and Version History
+  object: RFC-0858 transport vector provenance
+  asserts: 'F14 is decided source-local with the reason, the corrected travel claim, the interoperability argument and the comparability consequence; OverlayEndpoint cites RFC-0851 §6; the bandwidth_class range is stated once in RFC-0851 §6 and cited here; F15 is resolved by removing Burst with the side-channel rationale; historical reviews are unchanged'
+  rule_subject: transport vector provenance and bandwidth_class range
+  qualifiers_present: 'yes'
+  method: read each section and compared it with RFC-0851 §4/§6, RFC-0860 §4, §2.7.2, §2.7.3 and §3.2 step 12
+  status: changed
+  note: ''
+- site: rfcs/accepted/networking/0858-onion-relay-routing.md §2.5, §6.2, §6.3, Execution Class Mapping, class reconciliation, §Future Work, §Compatibility and Version History
+  object: RFC-0858 CoverPolicy variants
+  asserts: CoverPolicy has three variants, Burst is removed with no compatibility alias, the side-channel rationale and no-wire-change rule are stated, and mission 0858d carries the implementation
+  rule_subject: CoverPolicy variant set
+  qualifiers_present: 'yes'
+  method: searched the RFC for every live Burst/sensitivity reference and checked the enum, mapping table and class rows
+  status: changed
+  note: ''
+- site: rfcs/accepted/networking/0858-onion-relay-routing.md §6.2 and §6.3
+  object: RFC-0858 cover traffic rate and timing
+  asserts: the cover rate formula and the remaining three variants are unchanged, and no timing model or burst model is added
+  rule_subject: cover traffic rate and timing
+  qualifiers_present: 'yes'
+  method: read the cover-rate formula and the no-timing-model statements against §2.5 and §7.1
+  status: changed
+  note: ''
+- site: rfcs/accepted/networking/0851-gateway-discovery-protocol.md §6, Status and Version History
+  object: RFC-0851 bandwidth_class range
+  asserts: bandwidth_class is 0 to 255 inclusive in a u16 field, advertised values above 255 are rejected not truncated, and RFC-0858 cites this rule; version 1.1.4 records the amendment
+  rule_subject: bandwidth_class range and rejection
+  qualifiers_present: 'yes'
+  method: read §6 and the Version History row and cross-checked RFC-0858 §5.2.1
+  status: changed
+  note: ''
+- site: docs/architecture/octo-network-architecture.md Mermaid, Module Summary, pins-read prose and section headers
+  object: document version pins
+  asserts: every RFC-0851 pin is v1.1.4 and every RFC-0858 pin is v1.115.0, matching the RFC frontmatter
+  rule_subject: architecture version pins
+  qualifiers_present: 'yes'
+  method: read the pins and compared them with both RFC frontmatter versions and ran lint-version-pins
+  status: changed
+  note: ''
+- site: missions/open/0858d-orr-directory-binding-and-cover-burst.md and missions/open/0858b-layered-onion-cryptographic-remediation.md and missions/deferred/0858c-orr-hop-agreement-and-wire-amendments.md and missions/deferred/0858e-orr-protocol-features.md
+  object: mission register and cross-mission references
+  asserts: 'mission 0858d is open at missions/open with the F14/F15 decisions, the wire version 0x0106 and updated acceptance criteria; the neighbouring missions no longer call 0858d deferred or describe Burst as live'
+  rule_subject: mission status and future-work references
+  qualifiers_present: 'yes'
+  method: listed missions/open and missions/deferred, read each affected mission sentence and ran lint-mission-paths
+  status: changed
+  note: ''
+- site: missions/open/0851-endpoint-hash-is-not-derived-from-the-domain.md
+  object: bandwidth_class citation line reference
+  asserts: the cited RFC-0851 quote and retention-rule lines are 465 and 470 after the §6 insertion
+  rule_subject: line-number citation to RFC-0851
+  qualifiers_present: 'yes'
+  method: ran lint-line-refs and recomputed the cited line numbers
+  status: changed
+  note: ''
+- site: rfcs/accepted/networking/0858-onion-relay-routing.md §Compatibility, Status and Version History and rfcs/accepted/networking/0851-gateway-discovery-protocol.md Status and Version History
+  object: version and compatibility records
+  asserts: RFC-0858 v1.115.0 and RFC-0851 v1.1.4 are recorded, the no-wire-change entry states 0x0106, and no cross-RFC version pin appears in RFC-0858's version row
+  rule_subject: version and compatibility records
+  qualifiers_present: 'yes'
+  method: read the Status blocks, Compatibility entry and Version History rows and ran lint-version-history-order and lint_status_vh_sync
+  status: changed
+  note: ''

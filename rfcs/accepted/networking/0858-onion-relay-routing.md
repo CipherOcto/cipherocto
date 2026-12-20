@@ -1,7 +1,7 @@
 ---
 title: "RFC-0858: Onion Relay Routing (ORR)"
 status: Accepted
-version: 1.114.0
+version: 1.115.0
 created: 2026-05-25
 updated: 2026-12-19
 authors:
@@ -100,6 +100,17 @@ a capture and eviction pressure against a 65536-entry cache — which is tracked
 higher bar than minting one envelope to kill a route permanently. **This amendment changes no
 envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant.
 The wire version stays `0x0105`.**
+
+**v1.115.0 (2026-12-19) resolves F14 and F15, each through its own adversarial review
+(rounds 101 and 102), and no wire byte moves.** F14 is resolved by fixing the provenance of the
+transport vector's two unsourced fields — `domain_id` and `censorship_score` remain
+source-local, and §5.2.1 states the reason, corrects the earlier claim that the values do not
+travel, and records the comparability consequence the alternative would have introduced. F15 is
+resolved by **removing** `CoverPolicy::Burst { sensitivity }`, because a burst model is a timing
+model and a burst detector that fires on an adversary's traffic is itself a side channel. The
+`bandwidth_class` range rule is stated once, in RFC-0851 §6, and both RFCs cite that one rule.
+The wire version stays `0x0106`. Mission `0858d-orr-directory-binding-and-cover-burst` moves
+from deferred to open and carries the implementation.
 
 ## Authors
 
@@ -1017,12 +1028,18 @@ enum CoverPolicy {
     /// Proportional: cover traffic as ratio of live traffic (basis points, 10000 = 1.0x;
     /// the field is a u16, so the representable range is 0 to 65535)
     Proportional { ratio: u16 },
-    /// Burst matching: cover traffic during detected bursts
-    Burst { sensitivity: u8 },
     /// Disabled: no cover traffic (testing only)
     Disabled,
 }
 ```
+
+**`Burst { sensitivity }` is removed in v1.115.0 (F15 resolved by removal).** A burst model is
+a **timing** model, which §6.3 says this RFC does not specify, and a burst detector that fires
+on an adversary's traffic is itself a side channel (§6.2). The enum has three variants in this
+revision, and an implementation that defines a fourth variant is not conforming. `CoverPolicy` is source-local
+configuration that travels nowhere on the wire, so removing the variant changes no wire byte and
+no version byte moves; this tree is pre-production, so there is no compatibility alias and the
+variant is deleted cleanly.
 
 #### 2.6 Route Commitment
 
@@ -3030,7 +3047,10 @@ struct TransportVector {
     /// vector it committed to. Two sources that chose different `domain_id`s
     /// for the same hop would compute different transport vector roots — and
     /// therefore different route ids and different keys — which is why the
-    /// field is carried in the vector rather than recomputed.
+    /// field is carried in the vector rather than recomputed. **F14 is resolved
+    /// in v1.115.0**: the field remains source-local, the reason is stated in
+    /// §5.2.1, and the value travels encrypted in the hop's instruction block
+    /// (§2.7.3) to the hop that uses it — its provenance is what is source-local.
     ///
     /// (Stated in v1.6.0: v1.4.9's comment called the field an "opaque,
     /// published" value "that the source obtains from the gateway directory",
@@ -3040,9 +3060,14 @@ struct TransportVector {
     domain_id: [u8; 32],
     /// Priority within transport class
     priority: u16,
-    /// Bandwidth class (0-255)
+    /// Bandwidth class (0-255; the range rule is stated once in RFC-0851 §6
+    /// and cited in §5.2.1)
     bandwidth_class: u8,
-    /// Censorship resistance score (0-255)
+    /// Censorship resistance score (0-255). **F14 is resolved in v1.115.0**: the
+    /// field is opaque and source-local, no published source exists to bind it
+    /// to, and §5.2.1 states the reason. The value travels encrypted in the
+    /// hop's instruction block (§2.7.3) to the hop that uses it; its
+    /// provenance is what is source-local.
     censorship_score: u8,
 }
 ```
@@ -3050,20 +3075,21 @@ struct TransportVector {
 #### 5.2.1 Where this RFC's `TransportVector` comes from (stated in v1.4.7)
 
 **This is not RFC-0851's `OverlayEndpoint`, and it is not RFC-0856's `TransportVector`.**
-RFC-0851 §4 defines `{ transport_type: u16, endpoint_hash: [u8; 32], priority: u16,
-bandwidth_class: u16, flags: u64 }` and RFC-0856 §5.2 defines the five-field vector above.
+RFC-0851 §6 defines `OverlayEndpoint` with `{ transport_type: u16, endpoint_hash: [u8; 32],
+priority: u16, bandwidth_class: u16, flags: u64 }`, §4's `GatewayAdvertisement` carries the
+endpoint list, and RFC-0856 §5.2 defines the five-field vector above.
 Neither is the struct §5.2 pins, and the differences are **not cosmetic**: they change the
 bytes the `transport_vector_root` is computed over, and therefore the hop leaf, the layered
 route root, the route id and **every derived key** (§2.6, §2.7.2). v1.4.6 named the type
 divergence but did not say where the struct comes from, so an implementer had to guess.
 
-| §5.2's field       | Type       | Source                                                                                           |
-| ------------------ | ---------- | ------------------------------------------------------------------------------------------------ |
-| `transport_type`   | `u16`      | RFC-0851 §4's `OverlayEndpoint.transport_type`, as-is                                            |
-| `priority`         | `u16`      | RFC-0851 §4's `OverlayEndpoint.priority`, as-is ("lower = preferred")                            |
-| `bandwidth_class`  | `u8`       | RFC-0851 §4's `OverlayEndpoint.bandwidth_class`, which is a **`u16`** there — see the rule below |
-| `domain_id`        | `[u8; 32]` | **Source-local** — see below                                                                     |
-| `censorship_score` | `u8`       | **Source-local** — see below                                                                     |
+| §5.2's field       | Type       | Source                                                                                                         |
+| ------------------ | ---------- | -------------------------------------------------------------------------------------------------------------- |
+| `transport_type`   | `u16`      | RFC-0851 §6's `OverlayEndpoint.transport_type`, as-is (carried by §4's `GatewayAdvertisement`)                 |
+| `priority`         | `u16`      | RFC-0851 §6's `OverlayEndpoint.priority`, as-is ("lower = preferred")                                          |
+| `bandwidth_class`  | `u8`       | RFC-0851 §6's `OverlayEndpoint.bandwidth_class` — the range rule is stated once in RFC-0851 §6 and cited below |
+| `domain_id`        | `[u8; 32]` | **Source-local** — provenance fixed in v1.115.0 (F14 resolved); see below                                      |
+| `censorship_score` | `u8`       | **Source-local** — provenance fixed in v1.115.0 (F14 resolved); see below                                      |
 
 (Restated in v1.6.0: v1.4.9's §5.2 field comment called `domain_id` an "opaque, **published**"
 value "that the source obtains from the gateway directory (RFC-0851)", while this table calls
@@ -3072,30 +3098,69 @@ build. **This table is right**: RFC-0851 publishes no per-hop `domain_id` and no
 score, so this RFC fixes no provenance for either, and both are opaque source-local values.
 §5.2's comment has been corrected to match.)
 
-**The `bandwidth_class` width conflict is a rule, not a remark.** RFC-0851 types the field as
-a `u16` and documents its range as 0 to 255. RFC-0858's `u8` is therefore the same quantity
-**only while it is ≤ 255**, and the source MUST **reject** an endpoint whose
-`bandwidth_class` exceeds 255 rather than truncate it, because truncating it would compute a
-root that no longer matches the directory's value.
+**The `bandwidth_class` range rule is stated once, in RFC-0851 §6, and the two RFCs agree on
+it.** RFC-0851 §6 defines `bandwidth_class` as a value in the range 0 to 255 inclusive, carried
+in a `u16` field, and makes a value above 255 invalid: a gateway MUST NOT advertise one and a
+reader MUST reject — not truncate — an advertisement whose value exceeds 255. This RFC reads
+that same 0-255 quantity as its `u8` field and states no second rule: **RFC-0851 §6's rejection
+rule governs a source that reads an `OverlayEndpoint` into this struct** — it rejects rather
+than truncates, because truncating would compute a root that no longer matches the
+directory's value.
 
-**The two source-local fields, and why that is safe.** RFC-0851 publishes **no** per-hop
-`domain_id` (its one mention of the name is a DGP gossip-scope field, not a transport-vector
-field), and neither RFC-0851 nor RFC-0860's `RelayScore` publishes a **censorship score** at
-all. This RFC therefore **fixes no provenance for them**: they are **opaque, source-local
-values**, and the source MUST hold each one **stable for the lifetime of a route** so that the
+**F14 is resolved in v1.115.0: the two unsourced fields remain source-local, and the reason is
+stated.** This is now a decision, not a deferral, and §Future Work records F14 as resolved.
+
+**The decision is not to bind either field to gateway-directory data, and the reason is that no
+published source exists to bind them to.** RFC-0851 §4's `GatewayAdvertisement` and §6's
+`OverlayEndpoint` publish `transport_type`, `endpoint_hash`, `priority`, `bandwidth_class` and
+`flags`; they publish no per-hop `domain_id` (the only `domain_id` in RFC-0851 is a DGP
+gossip-scope field), and neither RFC-0851 nor RFC-0860 publishes a censorship score — RFC-0860
+§4's `RelayScore` has five components (forwarding, availability, bandwidth, uptime and
+diversity), none of which is a censorship score. Adding a field to RFC-0851's advertisement
+would change the directory's wire format and is not this revision's change and not this RFC's
+to make. Binding the two fields to a value that does not exist would be worse than leaving them
+source-local: the source would have to invent the "published" value, which is the current
+situation with an extra claim. Both fields are therefore **opaque, source-local values**, and
+the source MUST hold each one **stable for the lifetime of a route** so that the
 `transport_vector_root` it publishes stays the root of the vector it committed to.
 
-**That the provenance is source-local does not break interoperability, and the reason is
-§2.1's, not an accident.** The `transport_vector_root` is **on the wire**, in the hop record;
-the relay recomputes its own `hop_leaf` from **that** field and its own gateway id (§3.2
-step 13), so no peer ever needs to know how the root was computed. The route id is unique
-per source and per route instance (§2.1's `route_nonce`), and **nothing in this RFC requires
-two nodes to agree on a route id**. Two sources that choose different `domain_id`s or
-censorship scores therefore produce different route ids for the same relay set — which is
-already true of them for the `route_nonce`, and which changes nothing on the wire, because
-neither value travels and neither is checked by anyone but the source that chose it. **A
-future revision may want to bind these two fields to directory data; that is carried to
-§Future Work as F14, and it is a change of the source's inputs, not of the wire.**
+**What is source-local is the provenance, not the bytes (corrected in v1.115.0).** An earlier
+revision of this subsection said that neither value "travels" and that neither is "checked by
+anyone but the source that chose it". Both clauses were false. The source places the same five
+transport fields in the hop's encrypted next-hop instruction block (§2.7.3) — the block the
+source seals to the hop that forwards over that transport — so `domain_id` and
+`censorship_score` **do** travel, encrypted, to the hop that uses them; that hop reads them at
+§3.2 step 12 and MUST check that they hash to the `transport_vector_root` in its own hop
+record. What travels is the value; what is source-local is its **provenance** — no node can
+derive either value from the directory, and no peer compares two sources' values.
+
+**Why the source-local provenance does not break interoperability.** Interoperability depends on
+the root's encoding and its presence, both fixed by §2.7.2, and not on where the field values
+come from. The `transport_vector_root` is on the wire in the hop record and is authenticated by
+the hop MAC (§3.1 step 2k); the relay recomputes its own `hop_leaf` from that field and its own
+gateway id (§3.2 step 13) and checks inclusion in `layered_route_root` (§2.6). The step-12
+check is an internal-consistency check between the instruction block's five fields and the
+record's root, both produced by the source; the relay never recomputes the root from a
+canonical published value, because none exists. Two sources that choose different `domain_id`s
+or censorship scores therefore produce different roots, and therefore different route ids and
+keys, for the same relay set — which is permitted because the route id is unique per source and
+per route instance (§2.1's `route_nonce`) and **nothing in this RFC requires two nodes to agree
+on a route id**. Since the two fields sit inside the pinned root, changing their provenance
+would change every root, hop leaf, route id and derived key for a given hop list, which is why
+the choice is fixed here rather than left open.
+
+**The comparability consequence of binding, and why this revision does not introduce it.**
+Binding the fields to published directory data would have made a hop's transport vector root a
+deterministic function of published data; `layered_route_root` for a given ordered relay list
+would then be recomputable by anyone from the directory, and two sources' route ids would
+become comparable on their published inputs even though their `route_nonce`s still differ.
+This revision deliberately does not introduce that property: the root stays a function of the
+source's own choices for the two unpublished fields, so no party can recompute a root from the
+directory alone and no two sources are forced to agree on it. A relay can still compare the
+root it verified with another envelope's root, and it can still verify its own hop's fields
+against its own root; what it cannot do is treat either field as a directory-derived property
+of the gateway. **The comparability question F14 raised has been considered and answered by not
+binding.**
 
 #### 5.3 Fallback Transports
 
@@ -3239,12 +3304,20 @@ envelope would have been rejected.
 - **Constant rate:** Minimum cover envelopes per time period
 - **Proportional rate:** Cover traffic proportional to the source's own live message **rate**
   (not its volume — the quantity is a rate in messages per second)
-- **Burst matching:** **not in this revision.** §6.3 specifies no burst model and no detection
-  threshold, and the table below — which maps each `CoverPolicy` variant onto its two
-  knobs — gives `Burst { sensitivity }` **no cover traffic at all** in this revision, with
-  `sensitivity` carrying no defined meaning. It is carried to
-  §Future Work as F15. (Corrected in v1.9.0: v1.8.0's list offered burst matching as a
-  supported mechanism, which its own mapping table further down this section denies.)
+
+**Burst matching is removed in v1.115.0 (F15 resolved by removal).** `CoverPolicy` has no
+`Burst` variant in this revision. A burst model is a **timing** model — it needs a definition
+of a burst, a detection window over the source's live traffic and an emission rule — and
+§6.3 specifies no timing model, no jitter and no scheduling discipline. More importantly, a
+detector that fires on observed traffic is itself a side channel: an adversary who can induce
+traffic bursts can probe whether the detector fires, can force cover traffic and its cost,
+and can learn the policy's `sensitivity` from the response. The RFC therefore does not define
+a burst model, and it removes the variant rather than carry a policy whose only field has no
+meaning. Because `CoverPolicy` is source-local configuration and travels nowhere on the wire,
+no wire byte and no version byte changes; this tree is pre-production, so there is no
+compatibility alias and the variant is deleted cleanly. (Corrected in v1.9.0: v1.8.0's list
+offered burst matching as a supported mechanism, which its own mapping table further down
+this section denied; and in v1.115.0 the variant itself is removed.)
 
 ```text
 cover_rate = max(
@@ -3296,12 +3369,15 @@ rates. They are:
 `CoverPolicy` variants (§2.5) and mapped **none** of them onto the formula above, so the
 variants were inputs to nothing. The mapping is now:
 
-| `CoverPolicy` variant    | `MIN_COVER_RATE` | `COVER_RATIO` | Effect                                                                                                                                                                                                                                        |
-| ------------------------ | ---------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Constant { min_rate }`  | `min_rate`       | 0             | A fixed floor; the proportional term is ignored                                                                                                                                                                                               |
-| `Proportional { ratio }` | 0                | `ratio`       | A multiple of the live rate, with no floor                                                                                                                                                                                                    |
-| `Burst { sensitivity }`  | 0                | 0             | **No cover traffic in this revision** — §6.3 specifies no burst model and no detection threshold, so the variant has no defined behaviour here. It is carried to §Future Work as F15, and `sensitivity` has **no defined meaning** until then |
-| `Disabled`               | —                | —             | No cover traffic at all; the source MUST NOT emit cover envelopes                                                                                                                                                                             |
+| `CoverPolicy` variant    | `MIN_COVER_RATE` | `COVER_RATIO` | Effect                                                            |
+| ------------------------ | ---------------- | ------------- | ----------------------------------------------------------------- |
+| `Constant { min_rate }`  | `min_rate`       | 0             | A fixed floor; the proportional term is ignored                   |
+| `Proportional { ratio }` | 0                | `ratio`       | A multiple of the live rate, with no floor                        |
+| `Disabled`               | —                | —             | No cover traffic at all; the source MUST NOT emit cover envelopes |
+
+`CoverPolicy::Burst { sensitivity }` is **removed in v1.115.0** (F15 resolved by removal); the
+table has three variants, and an implementation that defines a fourth variant is not
+conforming to this revision.
 
 The `Proportional` variant MUST take the **maximum** of the two terms above, so a domain that
 configures `Proportional` with no floor emits no cover traffic while idle. **The cover rate is
@@ -3331,7 +3407,9 @@ which it cannot. The list that is actually implemented is:
 The properties that are **not** delivered, and are stated rather than promised:
 
 - **Same timing patterns** — §6.2 specifies a rate, not a timing model. There is no jitter,
-  no scheduling discipline and no burst model in this RFC.
+  no scheduling discipline and no burst model in this RFC; the `Burst` cover-policy variant is
+  **removed** in v1.115.0 rather than given a model, because a burst detector that fires on an
+  adversary's traffic is itself a side channel (§6.2, F15 resolved).
 - **Same size distribution** — there is no padding and no size bucketing, so nothing matches a
   live envelope's **distribution**. (Corrected in v1.78.0: this bullet said a cover envelope's
   length is "a function of its own payload", which contradicts the rule **three bullets above**
@@ -4167,7 +4245,7 @@ envelope; it is not innocuous as a denial-of-service vector.
 | Encryption/decryption                         | Class B | **Corrected in v1.15.0** — this row said **Class A**, contradicting §4.1's "The AEAD operations (ChaCha20-Poly1305) and the X25519 agreements are **Class B**". The two are the same operation, and RFC-0008's classes are consensus-criticality classes, so the disagreement decided whether a node's divergence over the AEAD was a consensus fault. §4.1's prose is the governing statement: the protocol is **Class A for its decisions and Class B for its cryptography**. The rationale is **not** "deterministic given same keys/nonces" — that criterion does not discriminate, since the session-key and nonce derivations are equally deterministic and are Class A |
 | Hop MAC computation                           | Class A | A keyed BLAKE3 MAC over the byte-exact preimage of §3.1 step 2k. It is deterministic by construction, and it is the check that makes the relay's verdict reproducible (§3.2 step 10). **This row is added in v1.37.0**: the mapping had no row for the MAC, although §Determinism Requirements names it among the Class A derivations ("route id, tree, keys, nonces, MAC") and RFC-0008 requires **every** operation to be classified                                                                                                                                                                                                                                        |
 | Relay verdict — the replay and gateway checks | Class A | The replay-key membership test and the gateway-id check are a comparison and a set membership, with no clock and no IO (§3.2 steps 5 and 6, §10.2). The high-water mark comparison this row once named was removed in v1.98.0. **Added in v1.37.0**, for the same reason: these are operations of the protocol and RFC-0008's rule is that "every RFC must carry the mapping"                                                                                                                                                                                                                                                                                                 |
-| Cover traffic **rate**                        | Class C | The cover **rate** is a configured value (Class C, non-consensus). **There is no cover-traffic _timing_ model in this RFC** — no jitter, no scheduling discipline, no burst model (§6.3) — so there is nothing to classify (corrected in v1.9.0; v1.8.0 classified a "cover traffic timing" that does not exist)                                                                                                                                                                                                                                                                                                                                                              |
+| Cover traffic **rate**                        | Class C | The cover **rate** is a configured value (Class C, non-consensus). **There is no cover-traffic _timing_ model in this RFC** — no jitter, no scheduling discipline, no burst model (§6.3), and `CoverPolicy::Burst` is removed in v1.115.0 — so there is nothing to classify (corrected in v1.9.0; v1.8.0 classified a "cover traffic timing" that does not exist)                                                                                                                                                                                                                                                                                                             |
 | Transport selection                           | Class B | Deterministic given the transport's configuration, and the transport's own view of its availability is what the source relies on. **Not** "configurable timeouts" (corrected in v1.9.0): §8 forbids transport timing as a dependency of route construction, and RFC-0008's Class B test is determinism plus proof, not a timeout                                                                                                                                                                                                                                                                                                                                              |
 
 ## Roles and Authorities
@@ -14013,6 +14091,17 @@ implementation must change did not list it.
 - **The transport vector's named carrier is honoured.** An envelope MUST NOT be forwarded over
   a carrier the layer's transport vector does not name.
 
+### v1.115.0 is not a wire change, and F14 and F15 are resolved
+
+**Added in v1.115.0.** v1.115.0 resolves F14 and F15 — the provenance of the transport vector's
+two source-local fields, and the removal of `CoverPolicy::Burst { sensitivity }` — after two
+separate adversarial reviews (rounds 101 and 102). **No envelope field, byte count, size, offset,
+key derivation, identifier, reason name or error variant changes, and the wire version stays
+`0x0106`.** No migration entry is required: `CoverPolicy` is source-local configuration that
+travels nowhere on the wire, and the transport vector's five fields keep their encoding
+(§2.7.2). RFC-0851 §6 gains the single statement of the `bandwidth_class` range rule and both
+RFCs cite it; that constrains an existing field's range and changes no byte.
+
 ### Forward Compatibility
 
 - Hop count is variable (future routes can be longer/shorter)
@@ -14841,7 +14930,7 @@ transport vector does not name.
 | `crates/octo-network/src/orr/session.rs`          | The KDF: one `ocrypt:onion:v2:*` family, the separated MAC key, and a keyed MAC — the current unkeyed `BLAKE3("orr:hop_mac:v1" ‖ session_key ‖ …)` is not conformant. **Its two function doc comments must be corrected as well (added in v1.66.0)**: `derive_hop_session_key` claims "(aligned with RFC-0858 §4.1)" while using the forbidden `"orr:hop_session:v1"` salt and an info string with **no `message_id`** — §4.1 forbids the `"orr:*"` domains by name and puts the `message_id` in every info string; and `derive_hop_nonce` claims "Per-route key isolation per RFC-0858 §4.2" on the same forbidden `"orr:hop_nonce:v1"` salt                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `crates/octo-network/src/orr/types.rs`            | `OnionRoute`, `OnionHop` (delete `encrypted_payload_fragment`; `encrypted_next_hop` is 128 bytes, and its doc comment at `types.rs:75` mislabels the contents as "96 plaintext + 16 MAC + 16 padding" — the first 96 bytes are **ciphertext**, not plaintext), the outer-header and destination-descriptor types of §2.7, `RouteCommitment` (the `layered_route_root` and the transport binding), `TransportVector`. **The four route-flag constants must go too (added in v1.63.0)**: `ROUTE_FLAG_MISSION_SCOPED`, `ROUTE_FLAG_COVER`, `ROUTE_FLAG_HIGH_LATENCY` and `ROUTE_FLAG_STEALTH` are outside this RFC — §2.5's `flags` field is **RESERVED and MUST be always zero** in this revision, §2.1's preimage excludes it from the wire, and the shipped test sets `ROUTE_FLAG_COVER \| ROUTE_FLAG_HIGH_LATENCY`, which is the residue round 25 called "a bitmask with no bits". **Three more doc claims must go with them (added in v1.66.0)**: (1) `CoverEnvelope`'s comment — "cover flag is encrypted in the innermost layer, visible only to the destination" and "Cover envelopes MUST be indistinguishable from real envelopes at every relay" — the **cover flag** this RFC never specified (the round-10 finding recorded in F12) and an **indistinguishability** claim §6.3 denies; (2) `OnionRoute::derive_route_id`'s documented formula, which is **not** §2.1's preimage — it carries no `"ocrypt:onion:v2:route_id"` label, no `layered_route_root` and no `route_nonce`, so it does not commit to the middle hops; (3) `RouteCommitment`'s documented formula, `BLAKE3-256(relay_hash \|\| transport_hash \|\| diversity_hash \|\| epoch)`, which omits §2.6's label and its `layered_route_root`. **And the struct itself must match §2.2 and §2.1 (added in v1.68.0)**: `OnionHop` derives `Serialize` and `Deserialize` and annotates `encrypted_next_hop` with `serde_bytes`, while §2.2 says the struct **MUST NOT** be serialised field-by-field — its field order is not the wire order, and §2.7.2 is the only place that order is defined; the derive must go, `inclusion_path` must be **added** (the wire record's 96 bytes at offset 98), and `OnionRoute` must **gain** the `route_nonce` it lacks (§2.1's tenth field, in the preimage and on the wire at offset 132)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `crates/octo-network/src/orr/route.rs`            | Carrier selection: the carrier-ceiling filter and the `MAX_PLAINTEXT` computation of §2.7.7; route rotation must re-key and re-publish the route commitment. **Its module doc comment must be corrected too (added in v1.63.0)**: the shipped header says each hop "can use a different transport carrier to **maximize censorship resistance**" and that "Routes rotate periodically to **prevent long-term traffic analysis**", and neither is what the protocol does — §8's diversity objective **ranks** candidate routes and nothing **requires** diversity (G3, G7), `censorship_score` is **source-local** with no published provenance (§5.2.1), and §9's five rotation triggers do not prevent traffic analysis (§What This Protocol Does Not Do, item 3). **Two more of its doc comments must be corrected with it (added in v1.66.0)**: `RouteRotator` repeats the traffic-analysis claim — "RFC-0858 §9: Routes rotate periodically to **prevent long-term traffic analysis**" — and `verify_identity_preservation` cites a MUST that does not exist — "RFC-0858 §9: The same peer_id MUST persist across route changes", while §9 contains no `peer_id` and requires a rotation to yield a **new route id** and a complete re-key                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| `crates/octo-network/src/orr/cover_traffic.rs`    | Cover traffic must be an onion of the same shape, not a bare payload; the replay helper must use the §10.2 replay key. **Its `ORR_EXECUTION_CLASS_TABLE` must also be corrected** — the row-by-row reconciliation is in **§The shipped class table, reconciled**, below this table (stated in v1.37.0) — and it maps "Onion construction" to Class C, where §RFC-0008 Execution Class Mapping makes the AEAD operations — the onion's construction — **Class B** (§4.1, and the mapping's own "Encryption/decryption — Class B" row), and it maps "Cover traffic generation" to Class C, where this RFC classifies the cover **rate** as Class C and states that there is no cover-traffic timing model to classify. **Its module doc comment must be corrected too (added in v1.63.0)**: the shipped header claims "Cover traffic is **indistinguishable from real relay traffic to prevent traffic analysis attacks**", and §6.3 says the opposite — there is no timing model, no volume equality and no jitter, the cover traffic is a rate, and it **does not hide the presence of real traffic** (§What This Protocol Does Not Do, item 3). The same header also says the replay protection uses "a BTreeSet of **(route_id, sequence)** pairs", where §10.2's replay defence is the **replay key** and the high-water mark. **And the generator's own doc comment and label (added in v1.66.0)**: `generate_cover_payload` claims it "Produce[s] a payload … **computationally indistinguishable from real encrypted relay traffic**", and it keys its XOF with the domain label `"orr:cover_traffic:v1"`, which §4.1 **forbids by name**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `crates/octo-network/src/orr/cover_traffic.rs`    | Cover traffic must be an onion of the same shape, not a bare payload; the replay helper must use the §10.2 replay key. **Its `ORR_EXECUTION_CLASS_TABLE` must also be corrected** — the row-by-row reconciliation is in **§The shipped class table, reconciled**, below this table (stated in v1.37.0) — and it maps "Onion construction" to Class C, where §RFC-0008 Execution Class Mapping makes the AEAD operations — the onion's construction — **Class B** (§4.1, and the mapping's own "Encryption/decryption — Class B" row), and it maps "Cover traffic generation" to Class C, where this RFC classifies the cover **rate** as Class C and states that there is no cover-traffic timing model to classify. **Its module doc comment must be corrected too (added in v1.63.0)**: the shipped header claims "Cover traffic is **indistinguishable from real relay traffic to prevent traffic analysis attacks**", and §6.3 says the opposite — there is no timing model, no volume equality and no jitter, the cover traffic is a rate, and it **does not hide the presence of real traffic** (§What This Protocol Does Not Do, item 3). The same header also says the replay protection uses "a BTreeSet of **(route_id, sequence)** pairs", where §10.2's replay defence is the **replay key** and the high-water mark. **And the generator's own doc comment and label (added in v1.66.0)**: `generate_cover_payload` claims it "Produce[s] a payload … **computationally indistinguishable from real encrypted relay traffic**", and it keys its XOF with the domain label `"orr:cover_traffic:v1"`, which §4.1 **forbids by name** **And F15 is resolved by removal (v1.115.0)**: delete `CoverPolicy::Burst`, its `validate` / `exceeds_overhead_target` / `cover_rate_for_policy` arms and the tests that construct it, and correct the doc comments that call the enum four-variant (mission `0858d` carries the change).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `crates/octo-network/src/orr/error.rs`            | Add the **thirteen** variants §2.4 defines and the code does not have: `UnsupportedProtocolVersion` and `MessageIdCollision` (since v1.3.0), `Oversize`, `MalformedEnvelope`, `CommitmentFailure`, `InvalidSharedSecret`, `DescriptorFailure` and `HighWaterStateLost` (since v1.4.7 — the last of these is **retained in the enum but unreachable by construction**, because v1.98.0 removed the relay-side high-water mark whose loss it reported), `GatewayIdMismatch`, `InstructionDecryptionFailed`, `InvalidInstructionBlock` and `TransportVectorMismatch` (since v1.12.0), and `DestinationDecryptionFailed` (since v1.13.0) — and wire them to the drop paths. **Corrected in v1.15.0**: this row said "the two v1.3.0 variants", which was the state at v1.3.0 and named five where thirteen are missing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `crates/octo-network/src/orr/mod.rs`              | Module root: export the wire-format types and the version constant `0x0105` — **and correct the module's own doc comment**: the shipped header claims the protocol provides "**forward secrecy**", and it does not: §3.3's hop agreement is **ephemeral-static**, so there is **no forward secrecy** against a relay's key compromise and none at the destination (§Security Considerations). The header must instead state what the protocol provides — the payload's confidentiality against the relays on the path, and **not** traffic-analysis resistance (added in v1.63.0)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `crates/octo-network/src/ocrypt/onion.rs`         | **Remove.** A dead, incompatible parallel onion implementation with zero call sites, using the forbidden `"ocrypt:onion:v1"` / `"ocrypt:onion:nonce:v1"` domains and a 32-byte HKDF output buffer truncated to a 12-byte nonce (the nonce width is right; the **domain labels** are not). It is the source of the "two different protocols" finding                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -14870,7 +14959,7 @@ nothing else, so a reader had no row-by-row reconciliation to work from. Here it
 | -------------------------- | --------- | ------------------------------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | "Onion construction"       | Class C   | **Encryption/decryption**             | **Class B**             | The shipped operation is the **onion's** construction — the layered AEAD — and this RFC classes the AEAD operations as **Class B** (§4.1: "The AEAD operations (ChaCha20-Poly1305) and the X25519 agreements are **Class B**"). It is **not** route construction: route construction is route **selection** (§8, RFC-0856), and the shipped class table does not carry it. (Corrected in v1.82.0: this row mapped the shipped row onto "**Route construction**", **Class A**, and the file table below told the code to change it to Class A — which would have classed an AEAD operation as consensus-critical, against this RFC's own mapping row "Encryption/decryption \| Class B" and against the row's own warning that "deterministic given same keys/nonces" is not the criterion that discriminates) a Class A operation |
 | "Onion verification"       | Class A   | **Relay verdict** (§3.2 steps 2 to 5) | **Class A**             | Correct as it stands: the checks are comparisons and a version read, with no clock and no IO                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| "Cover traffic generation" | Class C   | **Cover traffic rate**                | **nothing to classify** | This RFC has no cover-traffic **timing** model — no jitter, no scheduling discipline, no burst model (§6.3) — so there is nothing to classify; the **rate** is Class C and is already covered by the rate row                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| "Cover traffic generation" | Class C   | **Cover traffic rate**                | **nothing to classify** | This RFC has no cover-traffic **timing** model — no jitter, no scheduling discipline, no burst model (§6.3), and `CoverPolicy::Burst` is removed in v1.115.0 — so there is nothing to classify; the **rate** is Class C and is already covered by the rate row                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | "Replay check"             | Class A   | **Relay verdict** (§3.2 step 6)       | **Class A**             | Correct as it stands: the replay-key membership test against the relay's replay cache (the high-water mark comparison was removed in v1.98.0)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | "Session key derivation"   | Class A   | **Session key derivation**            | **Class A**             | Correct as it stands: a pure function of the shared secret and the labelled info (§4.1)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | "Hop MAC computation"      | Class A   | **Hop MAC computation**               | **Class A**             | Correct as it stands, and this RFC's mapping now has a row for it (v1.37.0)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
@@ -14886,15 +14975,17 @@ subset, and until v1.37.0 nothing said so.
 
 ## Future Work
 
-**The fifteen items below are carried by three deferred missions** (added in v1.92.0). Each
-mission records what the RFC names, what the RFC leaves open, and the condition that lifts the
-deferral; **none of them is implemented work, and none may be built before the RFC specifies
-the item it carries.**
+**The fifteen items below are carried by three missions — two deferred and one open** (added in
+v1.92.0, updated in v1.115.0). Each mission records what the RFC names, what the RFC leaves
+open, and the condition that lifts the deferral; **none of them is implemented work, and none
+may be built before the RFC specifies the item it carries.** F14 and F15 are **specified as of
+v1.115.0** and their mission is open for the implementation; the remaining items may not be
+built before the RFC specifies them.
 
-| Mission                                                            | Items     | Why it is deferred                                                                                                                                                                                                                                                                                             |
+| Mission                                                            | Items     | Why it is deferred / status                                                                                                                                                                                                                                                                                    |
 | ------------------------------------------------------------------ | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `missions/deferred/0858c-orr-hop-agreement-and-wire-amendments.md` | F9 to F13 | **Each changes the wire.** F9 changes the hop record, F11 the destination descriptor, F12 what the destination can distinguish, F13 the outer header, and F10 the length rule — and this RFC says of each that it needs **its own adversarial review**. The wire version is frozen at `0x0106` since v1.101.0. |
-| `missions/deferred/0858d-orr-directory-binding-and-cover-burst.md` | F14, F15  | **F14 needs its own adversarial review**, because binding the transport vector's fields to directory data would make two sources' route ids comparable in a way they currently are not.                                                                                                                        |
+| `missions/open/0858d-orr-directory-binding-and-cover-burst.md`     | F14, F15  | **Both items are specified** — F14 in §5.2.1 (both fields stay source-local, with the reason and the comparability consequence stated) and F15 in §2.5 and §6.2 (the `Burst` variant is removed). The mission is open for the implementation; neither item changes a wire byte.                                |
 | `missions/deferred/0858e-orr-protocol-features.md`                 | F1 to F8  | **Each is named here in one line and specified nowhere.** A feature built from a one-line description is a feature nobody reviewed.                                                                                                                                                                            |
 
 - F1: Threat-level-driven **selection** of a route's hop count. (Stated in v1.27.0: the item
@@ -14963,25 +15054,34 @@ the item it carries.**
   and a domain identifier on the wire is itself an unlinkability cost, because a relay that
   can read it can group a source's envelopes by domain. That trade-off needs its own
   adversarial review and a wire-version bump.
-- **F14: Binding the transport vector's `domain_id` and `censorship_score` to directory data**
-  (added in v1.4.7, after the round-12 cross-RFC interface pass found that two of the five
-  fields the pinned `transport_vector_root` is computed over have **no published source** in
-  RFC-0851 or RFC-0860, and that a third — `bandwidth_class` — has a `u16`/`u8` width
-  conflict with RFC-0851). v1.4.7 states the provenance that exists, fixes the width rule, and
-  declares the two fields source-local on the grounds that nothing off the wire depends on
-  them. Binding them to the gateway directory would make the root — and therefore the route
-  id — a function of published data rather than of the source's own choices, which is a
-  stronger and more auditable property. It changes the source's inputs, not the wire, but it
-  would need its own adversarial review because it would make two sources' route ids
-  comparable in a way they currently are not.
-- **F15: A burst model for cover traffic** (added in v1.4.7, after the round-12 operator
-  lens found that §2.5's `CoverPolicy::Burst { sensitivity }` has **no defined behaviour**:
-  §6.3 states in terms that this RFC specifies no burst model and no detection threshold, so
-  the variant's `sensitivity` field has no meaning. v1.4.7 states that the variant selects
-  **no cover traffic in this revision**, which is the honest answer, and a burst model — what
-  counts as a burst, over what window, and what `sensitivity` scales — would need its own
-  review, because a burst detector that fires on an adversary's traffic is itself a
-  side channel.
+- **F14: Binding the transport vector's `domain_id` and `censorship_score` to directory data —
+  RESOLVED in v1.115.0, by keeping both fields source-local.** (added in v1.4.7, after the
+  round-12 cross-RFC interface pass found that two of the five fields the pinned
+  `transport_vector_root` is computed over have **no published source** in RFC-0851 or
+  RFC-0860, and that a third — `bandwidth_class` — has a `u16`/`u8` width conflict with
+  RFC-0851.) v1.4.7 stated the provenance that existed, fixed the width rule and declared the
+  two fields source-local. **v1.115.0 settles the item as a decision**, after its own
+  adversarial review (round 101): no published source exists to bind either field to (§5.2.1
+  names RFC-0851's published fields, the absence of a per-hop `domain_id`, and RFC-0860 §4's
+  five `RelayScore` components, none a censorship score), and adding one would change RFC-0851's
+  advertisement format. §5.2.1 states why the source-local provenance does not break
+  interoperability, corrects the false claim that the values do not travel (they travel
+  encrypted in the instruction block, §2.7.3), and states the comparability consequence that
+  binding would have introduced — `layered_route_root` for a given relay list recomputable by
+  anyone from the directory, and two sources' route ids comparable on published inputs — which
+  this revision deliberately does not introduce. **The width rule is stated once, in RFC-0851
+  §6**, and both RFCs cite it. No wire byte changes.
+- **F15: A burst model for cover traffic — RESOLVED in v1.115.0, by removing
+  `CoverPolicy::Burst { sensitivity }`.** (added in v1.4.7, after the round-12 operator lens
+  found that §2.5's `CoverPolicy::Burst { sensitivity }` had **no defined behaviour**: §6.3
+  stated in terms that this RFC specifies no burst model and no detection threshold, so the
+  variant's `sensitivity` field had no meaning.) **v1.115.0 does not define a burst model; it
+  removes the variant**, after its own adversarial review (round 102). A burst model is a timing
+  model, which §6.3 says this RFC does not specify, and — the side channel this item named — a
+  burst detector that fires on an adversary's traffic is itself a side channel: an adversary who
+  can induce bursts can probe the detector, force cover traffic and its cost, and learn
+  `sensitivity`. `CoverPolicy` now has three variants (`Constant`, `Proportional`, `Disabled`);
+  §2.5 and §6.2 state the removal, and no wire byte changes because the policy is source-local.
 
 - **F16: A source-authenticated high-water mark — CLOSED in v1.98.0, by removal.** (added in
   v1.94.0, after the round-99 pass found that the keyed `message_id` does **not** close mark
@@ -15404,6 +15504,7 @@ Global anonymity sets are vulnerable to intersection attacks. Mission-scoped dom
 | 1.112.0 | 2026-12-07 | **Epoch 0 is reserved, so the series starts at 1 — and both sources this RFC specified were non-conforming.** Two Layer B types make epoch zero unrepresentable, and one of them encodes a substrate rule in it: `SeatBinding` refuses a zero epoch because "the advertisement rule is that an advertisement is admissible only when the writer is real, which the substrate expresses as `epoch != 0`", and `nullifier_checked` refuses it because an uninitialised epoch would otherwise produce a value indistinguishable from a real one. `NetworkEpochSource` computed `now / epoch_length_ms` and `ChainEpochSource` computed `finalized_height / blocks_per_epoch`, and **at genesis both yield 0** — so a source handed its consumer a value the consumer is built to read as _unset_, and an unreal writer could be advertised. Both now number the first epoch 1 and neither can report 0. **This corrects a premise this RFC stated**: v1.108.0's section says `0` "is a valid epoch at genesis", which is false. §2.1's rule is unchanged and better grounded — defaulting to `0` produces a value a consumer reads as unset, which is worse than a route that is merely invalid on arrival — and the v1.108.0 section is left as written because it records what that revision said. A source MUST also **refuse rather than wrap** when its computed epoch would exceed `u64::MAX`, which is reachable for a height-derived source and not a time-derived one: one block per epoch is admissible at a one-hour block time and a reorg depth of 0, so a height of `u64::MAX` yields `u64::MAX + 1`, and a wrapped epoch would be a small number. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 | 1.113.0 | 2026-12-18 | **The family table's scope is settled as RFC-0858's own labelled derivations, and the `ocrypt:nonce:v1` prohibition is scoped to ORR.** RFC-0858 §4.1 stated its obligation twice with different scope, and RFC-0853 §10 stated a third; RFC-0979 Q1 measured thirteen extract-and-expand labels outside the table. §4.1 now states one scope: every derivation in this RFC that carries a label uses a label from this table and no other, and the table is not a tree-wide registry of the RFC-0853 §1.1 primitive. Other modules own their labels and no row is required for the thirteen. The v1.2.0/v1.9.0 prohibition on `ocrypt:onion:v1` and `ocrypt:nonce:v1` is stated to bind ORR only, so `octo-network::ocrypt`'s use of `ocrypt:nonce:v1` is outside it. No derivation, label, vector or wire byte changed. |
 | 1.114.0 | 2026-12-19 | **The RFC-0860 worked-example composite is corrected from 1188 to 1188750.** RFC-0860's composite is `raw_score * stake_multiplier / 1000`; its worked example composites to `792500 * 1500 / 1000 = 1188750`, not 1188. This revision updates the `min_trust_score` row and every prose and round-record copy of the figure. **No rule, field or wire format changed** — this is a numeric correction |
+| 1.115.0 | 2026-12-19 | **F14 and F15 are resolved, each through its own adversarial review (rounds 101 and 102), and neither moves a wire byte.** F14 stays source-local — no published source exists to bind `domain_id` or `censorship_score` to, and adding one would change RFC-0851's advertisement format — and §5.2.1 now states that decision, corrects the false "neither value travels" claim (both travel encrypted in the instruction block, §2.7.3, and the hop checks them against the root at §3.2 step 12), and records the comparability consequence binding would have introduced. The `bandwidth_class` range rule is stated once in RFC-0851 §6 and cited here; RFC-0851 is amended to state it and both RFCs cite it. F15 is resolved by removing `CoverPolicy::Burst { sensitivity }` — a burst detector that fires on an adversary's traffic is itself a side channel, and §6.3 specifies no timing model — so §2.5, §6.2 and §6.3 are updated and the variant is deleted cleanly with no compatibility alias. Section-level copies (§5.2, §5.2.1, §6.2, §6.3, class mapping, §Compatibility) are updated with it. **No envelope field, byte count, size, offset, key derivation, identifier, reason name or error variant changes, and the wire version stays `0x0106`.** |
 
 ## Related RFCs
 
@@ -16438,3 +16539,61 @@ approach `u64::MAX`; a branch that cannot be reached is not a gate.
 
 **No envelope field, byte count, size, offset, key derivation, identifier,
 reason name or error variant changes, and the wire version stays `0x0106`.**
+
+## Round 101 — F14: the transport vector's provenance and the `bandwidth_class` rule
+
+**Round 101 (2026-12-19) reviewed F14 alone**, under `docs/BLUEPRINT.md` §RFC Process, as the
+item requires. **Findings: 1 MEDIUM and 4 LOW, all closed in v1.115.0; no substantive finding
+remains.**
+
+- **The MEDIUM** was a false claim made by the first draft of the amendment: it stated that
+  mission `0858d` had moved from `missions/deferred/` to `missions/open/` and named the open
+  path while the mission file was still under `deferred/` with its pre-decision status. The
+  mission has been rewritten and moved to `missions/open/0858d-orr-directory-binding-and-cover-burst.md`,
+  with its acceptance criteria restated for the decisions the RFC now makes.
+- **The LOW notes, all closed**: the provenance table cited `RFC-0851 §4` for `OverlayEndpoint`
+  fields, which §6 defines (the table and the subsection intro now cite §6, and §4 for the
+  `GatewayAdvertisement` that carries the endpoint list); the reject-not-truncate rule was
+  restated in §5.2.1 as well as stated in RFC-0851 §6 (it now cites RFC-0851 §6's rule and
+  states no second one); the Version History row carried a cross-RFC version pin (`RFC-0851
+rises to v1.1.4`), removed under the RFC Referencing rule; and mission `0858b` carried a
+  stale live statement that `Burst` "produces no cover traffic", now updated with the v1.115.0
+  removal.
+
+**What the review found sound.** §5.2.1 decides that `domain_id` and `censorship_score` stay
+source-local and gives the reason (RFC-0851 publishes no per-hop `domain_id`; neither RFC-0851
+nor RFC-0860 §4's five `RelayScore` components publishes a censorship score; adding one would
+change RFC-0851's advertisement format). It corrects the old false "neither value travels /
+neither is checked by anyone but the source" sentence against §2.7.3's instruction block and
+§3.2 step 12's root check, states why the source-local provenance does not break
+interoperability (§2.6's hop leaf, §3.2 step 13's inclusion check and §2.1's per-instance
+`route_nonce`), and states the comparability consequence binding would have introduced and
+that this revision deliberately does not introduce. The `bandwidth_class` range rule is stated
+once in RFC-0851 §6 (0 to 255 inclusive; reject rather than truncate), and RFC-0858 §5.2.1
+cites it. RFC-0851 is amended to v1.1.4; no field, size, wire format, preimage or key
+derivation changes and the wire version stays `0x0106`.
+
+## Round 102 — F15: the cover-policy burst variant removed
+
+**Round 102 (2026-12-19) reviewed F15 alone**, under `docs/BLUEPRINT.md` §RFC Process, as the
+item requires. **Findings: no CRITICAL, HIGH or MEDIUM; 4 LOW notes, all closed in v1.115.0.**
+
+- **The LOW notes, all closed**: the §Future Work mission-table column still read "Why it is
+  deferred" over a row for the now-open mission (renamed "Why it is deferred / status" with the
+  intro updated); the removal note stood as a bullet under "The source generates cover traffic
+  based on:" (now a paragraph after the two remaining mechanisms); "an encoding that carries a
+  fourth" / "a source that encounters a fourth variant" was loose for a source-local type (now
+  "an implementation that defines a fourth variant is not conforming" in both places); and the
+  §Key Files to Modify `cover_traffic.rs` row did not order the variant's deletion (it now
+  does, and the mission carries it).
+
+**What the review found sound.** `CoverPolicy` has exactly three variants in §2.5 (`Constant`,
+`Proportional`, `Disabled`), the §6.2 mapping table has three rows, and the cover-rate formula
+and the remaining variants are unchanged. The side-channel statement is present and reasoned:
+a burst model is a timing model (§6.3 specifies no timing model), and a burst detector that
+fires on an adversary's traffic is itself a side channel, because an adversary who can induce
+traffic bursts can probe the detector, force cover traffic and its cost, and learn
+`sensitivity`. `CoverPolicy` is source-local configuration that travels nowhere on the wire, so
+the variant is removed cleanly with no compatibility alias, no wire byte changes and no version
+byte moves. Historical review records and Version History rows that describe the former
+four-variant enum are left as written.

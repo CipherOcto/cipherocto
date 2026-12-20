@@ -1,7 +1,7 @@
 ---
 title: "RFC-0851: Gateway Discovery Protocol (GDP)"
 status: Accepted
-version: 1.1.3
+version: 1.1.4
 created: 2026-05-25
 updated: 2026-12-19
 authors:
@@ -17,7 +17,7 @@ related:
 
 ## Status
 
-Accepted (2026-06-17) — Ratified v1.1.3 (2026-12-19)
+Accepted (2026-06-17) — v1.1.4 amendment (2026-12-19): the `OverlayEndpoint.bandwidth_class` range rule is stated normatively and RFC-0858 §5.2.1 cites it.
 
 ## Authors
 
@@ -232,10 +232,17 @@ struct OverlayEndpoint {
     transport_type: u16,        // Per RFC-0850 platform types
     endpoint_hash: [u8; 32],    // BLAKE3-256 of platform endpoint ID
     priority: u16,              // Lower = preferred
-    bandwidth_class: u16,       // 0-255
+    bandwidth_class: u16,       // 0-255; the range rule is stated below
     flags: u64,
 }
 ```
+
+**The `bandwidth_class` range rule, stated once (added in v1.1.4).** `bandwidth_class` is a
+value in the range **0 to 255 inclusive**, carried in a `u16` field. This is the single
+definition of the field's range, and RFC-0858 §5.2.1 cites it rather than defining a second
+one: a gateway MUST NOT advertise a `bandwidth_class` above 255, and a reader MUST reject — not
+truncate — an advertisement whose value exceeds 255, including when RFC-0858's `TransportVector`
+narrows the same quantity to `u8`. A value above 255 is invalid, not a wider class.
 
 ### 7. Route Vector
 
@@ -873,6 +880,7 @@ Deterministic eviction by (trust, utility, age) ensures convergence.
 | 1.1.1   | 2026-11-25 | **Amendment — the three `§Related Use Cases` links now resolve.** They said `../../docs/use-cases/…`, which from `rfcs/accepted/networking/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist. All three target files exist, at `docs/use-cases/`. The same repair was made in RFC-0850, RFC-0853, RFC-0855 and RFC-0856 by the ORR review's round 74, and this document was left standing because it was not amended then. **No protocol rule, message, field or wire format changed** — this is a documentation correction                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | 1.1.2   | 2026-11-26 | **Ratification — the amendment RFC-0858's adversarial review loop made to this RFC is ratified.** The ratified revision is **v1.1.1** (the three §Related Use Cases links now resolve: they said `../../docs/use-cases/…`, which from `rfcs/accepted/networking/` resolves to a directory that does not exist). **Ratified by @mmacedoeu on 2026-11-26**, on the same day RFC-0858 was Accepted. **Nothing changes in this revision**: no rule, field, size or wire format — v1.1.1 corrected three link paths, and this revision records the ratification of that correction                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | 1.1.3   | 2026-12-19 | **Amendment — stale RFC-0860 references and the trust-score scale are corrected.** §11.4 and §12 cited RFC-0860 §2.2 for `RelayScore` and `GatewayHeartbeat`, but RFC-0860 §4 defines `RelayScore` and §3.2 defines `GatewayHeartbeat`; §11 cited §6 for anti-sybil where RFC-0860 §7 defines it. The cache-eviction `trust_score` is now defined as RFC-0860's `RelayScore.composite` normalized to the 0-1000 basis the formula consumes (`min(composite * 1000 / 9500000, 1000)`; `composite = raw_score * stake_multiplier / 1000`, `raw_score` at most 950000, `stake_multiplier` at most 10000) instead of the stale 0-1000 composite claim; the §12 heartbeat processing rule now states RFC-0860 §3.2 accepted-set membership replay instead of rejecting out-of-order heartbeats, and M-GDP-4 cites RFC-0860 Section 8 for economic integration. **No field, size or wire format changed** — the §12 heartbeat processing rule is aligned to RFC-0860 §3.2 accepted-set membership (a rule correction), and the remaining changes are reference and scale corrections |
+| 1.1.4   | 2026-12-19 | **Amendment — the `OverlayEndpoint.bandwidth_class` range rule is stated once and RFC-0858 §5.2.1 cites it.** §6 now states that `bandwidth_class` is a value in the range 0 to 255 inclusive carried in a `u16` field, that a gateway MUST NOT advertise a value above 255, and that a reader MUST reject — not truncate — an advertisement whose value exceeds 255, including when RFC-0858's `TransportVector` narrows the same quantity to `u8`. **No field, size or wire format changed** — this constrains the range of an existing field and settles the `u16`/`u8` width question RFC-0858 §5.2.1 raised                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 
 ## Related RFCs
 

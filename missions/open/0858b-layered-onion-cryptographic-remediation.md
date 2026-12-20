@@ -80,11 +80,12 @@ annotated with the same correction. **The BLE ceiling and the five excluded carr
 Bluesky, BLE, LoRa and IRC — are unchanged, and the wire version stays `0x0105`.**
 
 **The RFC's future work is now tracked in missions, and it is not this mission's work.** RFC-0858
-v1.92.0 names the three deferred missions that carry its fifteen future-work items:
-`0858c` for F9 to F13, the five that change the wire, `0858d` for F14 and F15, and `0858e` for
-F1 to F8. **None of the fifteen may be built before the RFC specifies it**, and the two items the
-Type Coverage table above mentions by name — `Burst` (F15) and the relay-enforced domain (F13) —
-are among them.
+v1.92.0 names the three missions that carry its fifteen future-work items: `0858c` for F9 to F13,
+the five that change the wire (deferred), `0858d` for F14 and F15 (open since v1.115.0 specified
+both), and `0858e` for F1 to F8 (deferred). **None of the fifteen may be built before the RFC
+specifies it**; F14 and F15 were specified in v1.115.0, and the items the Type Coverage table
+above mentions by name — `Burst` (F15, now removed from `CoverPolicy` by mission `0858d`) and the
+relay-enforced domain (F13, still deferred) — carry that status.
 
 ## RFC
 
@@ -582,8 +583,9 @@ suite is green: **66** tests, 0 failures.
 **What is deliberately NOT done.** The wire version stays `0x0105`: no format change landed
 here, and the destination layer's presence is a §2.7 format that the RFC's own §Compatibility
 already accounts for. The cover traffic's **timing** has no model in this RFC (§6.3), so
-there is nothing to implement beyond the rate. `Burst { sensitivity }` produces **no** cover
-traffic, because §2.5 defines no behaviour for it and F15 carries it. And the mission's own
+there is nothing to implement beyond the rate. `Burst { sensitivity }` produced **no** cover
+traffic while it existed, because §2.5 defined no behaviour for it; RFC-0858 v1.115.0 resolved
+F15 by removing the variant, and mission `0858d` carries that removal. And the mission's own
 **source-authentication gap** is **not** closed here: it is a descriptor format change, and
 it is F11.
 
@@ -3009,35 +3011,35 @@ Every type the accepted RFC defines, and the work that implements it. The RFC's 
 `version:` is the authority on the revision; the section numbers are the ones that revision
 carries.
 
-| RFC type                                                | RFC section               | Implemented by                                                                                                             |
-| ------------------------------------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Outer header — 8 fields, 172 bytes                      | §2.7.1                    | This mission, Phase 2 — `orr/types.rs`, `orr/onion.rs`                                                                     |
-| Hop record — 354 bytes, with the inclusion path         | §2.7.2                    | This mission, Phase 2 — `orr/types.rs`                                                                                     |
-| Next-hop instruction block — 96 bytes                   | §2.7.3                    | This mission, Phase 2 — `orr/onion.rs`                                                                                     |
-| Destination layer descriptor (`DestinationLayer`)       | §2.7.4                    | This mission, Phase 2 — `orr/onion.rs`                                                                                     |
-| Envelope assembly and sizes                             | §2.7.5                    | This mission, Phase 2 — `orr/onion.rs`                                                                                     |
-| Protocol version and the version gate                   | §2.7.6                    | This mission, Phase 2 — `orr/error.rs`                                                                                     |
-| Carrier ceiling, the oversize rule, fragmentation       | §2.7.7                    | This mission, Phase 2 — `MAX_PLAINTEXT`, the source-side filter                                                            |
-| `OrrError` — 23 variants                                | §2.4                      | This mission, Phase 2 — `orr/error.rs`                                                                                     |
-| `CoverPolicy` — `Disabled`, `Proportional`, `Burst`     | §2.5                      | This mission, Phase 2 — `orr/cover_traffic.rs`; `Burst` has **no** defined behaviour and is carried to §Future Work as F15 |
-| `OnionDomain`                                           | §7                        | This mission, Phase 2 — `orr/types.rs`; the relay-enforced domain is §Future Work as F13                                   |
-| `TransportVector` — 5 fields                            | §5.2, §5.2.1              | This mission, Phase 2 — `orr/route.rs`                                                                                     |
-| Session key, nonce and MAC-key derivation (one family)  | §4.1, §4.2                | This mission, Phase 2 — `orr/session.rs`                                                                                   |
-| The keyed `message_id` and the source's counter         | §10.1                     | This mission, Phase 2 — `orr/session.rs` and the durable counter store                                                     |
-| Replay cache, high-water mark, duplicate set            | §10.2                     | This mission, Phase 2 — `orr/session.rs`, wired into `peel_layer`                                                          |
-| The reason-name registry — 18 names on 17 variants      | §Operational Requirements | This mission, Phase 2 — `orr/error.rs`'s doc comments, one name per variant                                                |
-| Route id and the layered route root (the Merkle tree)   | §2.1, §2.6                | This mission, Phase 2 — `orr/types.rs`                                                                                     |
-| `OnionHop` — the in-memory hop type                     | §2.2                      | This mission, Phase 2 — `orr/types.rs`                                                                                     |
-| Route construction via DRS, and the hop-list validation | §8, §2.1                  | This mission, Phase 2 — `orr/route.rs`                                                                                     |
-| Multi-transport onion paths                             | §5                        | Mission `0858a` (archived, implemented) and this mission's Phase 2                                                         |
-| Route rotation                                          | §9                        | Mission `0858a` (archived, implemented)                                                                                    |
-| The published test vectors — 15 of them                 | §Test Vectors             | This mission, Phase 3 — executable, one per corrected rule                                                                 |
+| RFC type                                                | RFC section               | Implemented by                                                                                                            |
+| ------------------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Outer header — 8 fields, 172 bytes                      | §2.7.1                    | This mission, Phase 2 — `orr/types.rs`, `orr/onion.rs`                                                                    |
+| Hop record — 354 bytes, with the inclusion path         | §2.7.2                    | This mission, Phase 2 — `orr/types.rs`                                                                                    |
+| Next-hop instruction block — 96 bytes                   | §2.7.3                    | This mission, Phase 2 — `orr/onion.rs`                                                                                    |
+| Destination layer descriptor (`DestinationLayer`)       | §2.7.4                    | This mission, Phase 2 — `orr/onion.rs`                                                                                    |
+| Envelope assembly and sizes                             | §2.7.5                    | This mission, Phase 2 — `orr/onion.rs`                                                                                    |
+| Protocol version and the version gate                   | §2.7.6                    | This mission, Phase 2 — `orr/error.rs`                                                                                    |
+| Carrier ceiling, the oversize rule, fragmentation       | §2.7.7                    | This mission, Phase 2 — `MAX_PLAINTEXT`, the source-side filter                                                           |
+| `OrrError` — 23 variants                                | §2.4                      | This mission, Phase 2 — `orr/error.rs`                                                                                    |
+| `CoverPolicy` — `Disabled`, `Proportional`, `Burst`     | §2.5                      | This mission, Phase 2 — `orr/cover_traffic.rs`; RFC-0858 v1.115.0 removed `Burst` and mission `0858d` carries the removal |
+| `OnionDomain`                                           | §7                        | This mission, Phase 2 — `orr/types.rs`; the relay-enforced domain is §Future Work as F13                                  |
+| `TransportVector` — 5 fields                            | §5.2, §5.2.1              | This mission, Phase 2 — `orr/route.rs`                                                                                    |
+| Session key, nonce and MAC-key derivation (one family)  | §4.1, §4.2                | This mission, Phase 2 — `orr/session.rs`                                                                                  |
+| The keyed `message_id` and the source's counter         | §10.1                     | This mission, Phase 2 — `orr/session.rs` and the durable counter store                                                    |
+| Replay cache, high-water mark, duplicate set            | §10.2                     | This mission, Phase 2 — `orr/session.rs`, wired into `peel_layer`                                                         |
+| The reason-name registry — 18 names on 17 variants      | §Operational Requirements | This mission, Phase 2 — `orr/error.rs`'s doc comments, one name per variant                                               |
+| Route id and the layered route root (the Merkle tree)   | §2.1, §2.6                | This mission, Phase 2 — `orr/types.rs`                                                                                    |
+| `OnionHop` — the in-memory hop type                     | §2.2                      | This mission, Phase 2 — `orr/types.rs`                                                                                    |
+| Route construction via DRS, and the hop-list validation | §8, §2.1                  | This mission, Phase 2 — `orr/route.rs`                                                                                    |
+| Multi-transport onion paths                             | §5                        | Mission `0858a` (archived, implemented) and this mission's Phase 2                                                        |
+| Route rotation                                          | §9                        | Mission `0858a` (archived, implemented)                                                                                   |
+| The published test vectors — 15 of them                 | §Test Vectors             | This mission, Phase 3 — executable, one per corrected rule                                                                |
 
 **Nothing is unaccounted for, and nothing is deferred to a mission that does not exist.** The
-two entries that carry a §Future Work reference carry it because the RFC's own text does:
-`Burst` and the relay-enforced domain are specified as _not_ specified in this revision, and
-their remedies are F15 and F13. **They are not this mission's work**, and no mission claims
-them.
+two entries that carried a §Future Work reference were `Burst` and the relay-enforced domain.
+RFC-0858 v1.115.0 resolved F15 by removing `Burst`, carried by mission `0858d`; the
+relay-enforced domain remains F13, carried by mission `0858c`. **They are not this mission's
+work.**
 
 ### Implementation Guide
 

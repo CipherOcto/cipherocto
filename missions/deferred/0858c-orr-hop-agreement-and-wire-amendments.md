@@ -81,7 +81,8 @@ and each change lands in the RFC first.
 | The published test vectors — §Test Vectors     | all five   | Recomputed against the final wire format                                                     |
 
 **Nothing is unaccounted for.** Each of RFC-0858's fifteen future-work items is carried by
-exactly one of the three deferred missions, and none of the other ten is carried by this one.
+exactly one of the three missions `0858c`, `0858d` and `0858e` (this one, plus the now-open
+`0858d` and the deferred `0858e`), and none of the other ten is carried by this one.
 
 ## Acceptance criteria
 

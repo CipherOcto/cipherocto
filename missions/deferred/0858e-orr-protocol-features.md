@@ -91,7 +91,8 @@ already defines, and none of them changes the wire.
 | The route commitment — §2.6                        | none       | No item in this tranche touches it                                |
 
 **Nothing is unaccounted for.** The eight items this mission carries are F1 to F8, and each of
-RFC-0858's fifteen future-work items is carried by exactly one of the three deferred missions.
+RFC-0858's fifteen future-work items is carried by exactly one of the three missions `0858c`,
+`0858d` and `0858e` (two deferred and `0858d` open).
 
 ## Acceptance criteria
 

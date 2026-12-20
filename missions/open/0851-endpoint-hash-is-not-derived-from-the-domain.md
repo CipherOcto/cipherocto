@@ -28,8 +28,8 @@ a domain's hash:
 
 > whose `endpoint_hash` was derived from that domain's `BroadcastDomainId`
 
-`rfcs/accepted/networking/0851-gateway-discovery-protocol.md:458`, with the
-retention rule at `:463`:
+`rfcs/accepted/networking/0851-gateway-discovery-protocol.md:465`, with the
+retention rule at `:470`:
 
 ```rust
 entry.endpoints.retain(|ep| ep.endpoint_hash != domain_hash(domain));
@@ -78,7 +78,7 @@ The value as implemented cannot serve as a lookup key and hides nothing, which
 is the measured basis for rejecting one of the candidate addressing schemes. That
 rejection stands on its own — this mission does not reopen it.
 
-What this mission records is the *other* direction: the RFC already specifies a
+What this mission records is the _other_ direction: the RFC already specifies a
 per-domain derivation, and the code does something else. Deriving `endpoint_hash`
 from `BroadcastDomainId.domain_hash` — which is
 `BLAKE3-256(normalized_platform_id)` with a platform-type prefix

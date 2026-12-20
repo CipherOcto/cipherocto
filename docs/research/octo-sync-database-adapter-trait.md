@@ -28,12 +28,12 @@ This research doc designs the trait precisely, informed by:
 
 Cipherocto has **4 existing adapter-style traits**, all using the same `Send + Sync` shape but differing on `async`:
 
-| Trait              | File                                                            | `async_trait`?         | Default impl for optional methods?                         | Use case                                                                |
-| ------------------ | --------------------------------------------------------------- | ---------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `PlatformAdapter`  | `crates/octo-network/src/dot/adapters/mod.rs:172`               | yes (`#[async_trait]`) | yes (`upload_media`/`download_media` return `Unreachable`) | DOT envelope transport per platform                                     |
-| `CoordinatorAdmin` | `crates/octo-network/src/dot/adapters/coordinator_admin.rs:559` | yes (`#[async_trait]`) | yes (every method returns `Unimplemented`)                 | Group management per platform                                           |
-| `Witness`          | `crates/octo-network/src/dps/witness.rs:9`                      | no (sync)              | n/a                                                        | Witness canonical serialization and validation for DPS proof generation |
-| `BINDHook`         | `crates/octo-network/src/dot/witness.rs:441`                    | no (sync)              | n/a                                                        | Hook for BIND/UNBIND events                                             |
+| Trait              | File                                                            | `async_trait`?         | Default impl for optional methods?                                                          | Use case                                                                |
+| ------------------ | --------------------------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `PlatformAdapter`  | `crates/octo-network/src/dot/adapters/mod.rs:172`               | yes (`#[async_trait]`) | yes (`upload_media`/`download_media` return `Unreachable`)                                  | DOT envelope transport per platform                                     |
+| `CoordinatorAdmin` | `crates/octo-network/src/dot/adapters/coordinator_admin.rs:559` | yes (`#[async_trait]`) | yes (actions return `Unimplemented`; `admin_capabilities` defaults to the all-false report) | Group management per platform                                           |
+| `Witness`          | `crates/octo-network/src/dps/witness.rs:9`                      | no (sync)              | n/a                                                                                         | Witness canonical serialization and validation for DPS proof generation |
+| `BINDHook`         | `crates/octo-network/src/dot/witness.rs:441`                    | no (sync)              | n/a                                                                                         | Hook for BIND/UNBIND events                                             |
 
 **Three observations from this inventory:**
 
@@ -465,7 +465,7 @@ Each step is a separate PR. The trait itself (step 2a) is the smallest possible 
 
 ## 10. Open Questions
 
-1. **Should the trait be `pub trait` or `pub sealed`?** The current 5 cipherocto traits are all `pub trait`. A sealed trait would prevent downstream extensions but improve compile times. For now: `pub trait` (matches the convention); revisit if extension becomes an issue.
+1. **Should the trait be `pub trait` or `pub sealed`?** The current 4 existing adapter traits are all `pub trait`. A sealed trait would prevent downstream extensions but improve compile times. For now: `pub trait` (matches the convention); revisit if extension becomes an issue.
 
 2. **Should `set_paused` have a default no-op implementation, or should all implementers be required to support it?** Current proposal: default no-op (allows simpler databases). The cipherocto sync engine reads the per-peer pause state from the `octo-network` side, not from the database.
 

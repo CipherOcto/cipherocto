@@ -1,4 +1,4 @@
-//! ProofCarryingEnvelope — RFC-0854 §4 / RFC-0859 §3.1
+//! ProofCarryingEnvelope — RFC-0854 §4 / RFC-0859 §2
 //!
 //! Wraps a DOT envelope with proof data. 7 fields, consensus-critical.
 
@@ -11,7 +11,7 @@ pub const MAX_PROOF_BLOB_SIZE: usize = 1_048_576;
 
 /// Proof-carrying envelope — wraps a DOT envelope with proof attachment.
 ///
-/// RFC-0859 §3.1: 7 fields.
+/// RFC-0859 §2: 7 fields.
 #[derive(Debug, Clone)]
 pub struct ProofCarryingEnvelope {
     /// The underlying deterministic envelope

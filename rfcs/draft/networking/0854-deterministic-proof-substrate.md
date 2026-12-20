@@ -1,7 +1,7 @@
 ---
 title: "RFC-0854: Deterministic Proof Substrate (DPS)"
 status: Draft
-version: 1.1.5
+version: 1.1.6
 created: 2026-05-25
 updated: 2026-12-20
 authors:
@@ -192,8 +192,7 @@ enum ProofCircuitModel {
 ### 3. Proof Suite Identification
 
 ```rust
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct ProofSuiteId {
     proof_system: u16,      // ProofSystemId (0x0001-0x0008, see registry below)
     field_id: u16,          // Field identifier (see registry below)
@@ -419,7 +418,16 @@ struct RecursiveAggregator {
 }
 ```
 
-`AggregatedProof::verify(expected_blob_commitment)` checks the BLAKE3-256 commitment over `aggregated_blob`, and `compute_aggregation_commitment(left, right)` is BLAKE3-256 over the two child commitments. `AggregationRegistry` is the deterministic aggregator registry.
+`AggregatedProof::verify(expected_blob_commitment)` checks the BLAKE3-256 commitment over `aggregated_blob`, and `compute_aggregation_commitment(left, right)` is BLAKE3-256 over the two child commitments.
+
+```rust
+struct AggregationRegistry {
+    seen: BTreeMap<[u8; 32], [u8; 32]>,  // aggregation_root -> first-seen commitment
+    max_entries: usize,
+}
+```
+
+`AggregationRegistry::new(max_entries)` registers aggregations first-seen-wins: `register(aggregation_root, commitment)` returns `Ok(false)` for a duplicate and, at capacity, evicts the smallest key (the first `BTreeMap` key) before inserting; `is_canonical(root)`, `get_commitment(root)`, `len()` and `is_empty()` read the registry.
 
 **RFC-0650 Actor Model:**
 
@@ -785,6 +793,7 @@ A single global proof system forces all missions to accept the same tradeoffs. M
 | 1.1.3   | 2026-12-20 | **Round 1 adversarial review fixes.** The removal history now names only the STARK and PLONK stubs and records that `ProofError` was an RFC-level declaration replaced by `DpsError`, not a source symbol removed from the crate; §3 defines the shipped `ProofSuite` record; §4's parent-commitment comment cites §9 (recursive aggregation); the error-path test vectors state the shipped `PceError::UnsupportedSystem`, `PceError::MalformedProof("empty proof_blob")` and `DpsError` size-limit/witness refusals instead of uncalled `DpsError` variants. **No wire format, proof suite identifier or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                         |
 | 1.1.4   | 2026-12-20 | **Round 2 adversarial review fixes.** The error-path witness vector states the non-empty `private_inputs` precondition needed to reach the `"empty public inputs"` refusal, the round-trip vector sets the non-zero `public_input_root` before calling `validate()`, and the backend-interoperability bullet lists the allocated `ProofSystemId` values instead of the non-identifier "zkVM". **No wire format, proof suite identifier or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 1.1.5   | 2026-12-20 | **Round 3 adversarial review fixes.** §9 now documents the shipped `AggregationMethod`, `AggregationRole`, `AggregatedProof` and `RecursiveAggregator` types that §1's interface list names, and §1's list says "includes" and covers `ProofExecutionClass`, `ProofCircuitModel`, `AggregationMethod`, `AggregationRole` and `AggregationRegistry` as well. **No wire format, proof suite identifier or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 1.1.6   | 2026-12-20 | **Round 4 adversarial review fixes.** §9 documents the shipped `AggregationRegistry` fields and first-seen-wins API, and §3's `ProofSuiteId` snippet drops the non-existent `#[repr(C)]` and adds the shipped `Hash` derive. **No wire format, proof suite identifier or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 ## Related RFCs
 

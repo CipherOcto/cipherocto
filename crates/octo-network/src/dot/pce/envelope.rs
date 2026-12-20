@@ -1,4 +1,4 @@
-//! Proof-Carrying Envelope (RFC-0859 §3.1)
+//! Proof-Carrying Envelope (RFC-0859 §2)
 
 use crate::dot::envelope::DeterministicEnvelope;
 #[cfg(test)]
@@ -6,7 +6,7 @@ use crate::dot::pce::proof_type::ProofSystemId;
 
 /// Proof-Carrying Envelope — wraps a DOT envelope with a zero-knowledge proof.
 ///
-/// Fields match RFC-0859 §3.1 (7 fields):
+/// Fields match RFC-0859 §2 (7 fields):
 /// 1. envelope — the underlying DOT envelope
 /// 2. proof_system_id — which proof backend (ProofSystemId)
 /// 3. proof_commitment — BLAKE3-256(proof_blob)

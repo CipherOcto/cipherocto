@@ -72,7 +72,7 @@ crates/octo-network/src/
 │   ├── pce/
 │   │   ├── aggregate.rs           # Recursive Proof Aggregation (RFC-0859 §7)
 │   │   ├── attachment.rs          # Proof Type Registry and Attachment Protocol (RFC-0859 §4, §6)
-│   │   ├── envelope.rs            # Proof-Carrying Envelope (RFC-0859 §3.1)
+│   │   ├── envelope.rs            # Proof-Carrying Envelope (RFC-0859 §2)
 │   │   ├── error.rs               # PCE Error Types (RFC-0859 §10)
 │   │   ├── mod.rs                 # Proof-Carrying Envelopes (PCE) — RFC-0859
 │   │   ├── policy.rs              # Mission Proof Policy (RFC-0859 §8)
@@ -106,7 +106,7 @@ crates/octo-network/src/
 │   ├── transport.rs               # DOT Transport Mode Selection (RFC-0850 §8.6, §9)
 │   └── witness.rs                 # Witness Validation Pipeline — RFC-0850p-c §8
 ├── dps/                           # RFC-0854: Deterministic Proof Substrate
-│   ├── envelope.rs                # ProofCarryingEnvelope — RFC-0854 §4 / RFC-0859 §3.1
+│   ├── envelope.rs                # ProofCarryingEnvelope — RFC-0854 §4 / RFC-0859 §2
 │   ├── error.rs                   # DpsError — error types for Deterministic Proof Substrate (RFC-0854 §1)
 │   ├── mod.rs                     # Deterministic Proof Substrate (DPS) — RFC-0854
 │   ├── recursive.rs               # Recursive proof aggregation — RFC-0854 §9, RFC-0650

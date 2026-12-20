@@ -1,0 +1,85 @@
+id: 2026-12-20-dps-round-4-review-fixes
+kind: editorial
+object: >
+  The findings of the Round 4 adversarial review lens on commit
+  1c6fc2c8f: the architecture §12.2 MissionProofPolicy shape contradicting
+  the shipped pce/policy.rs, the live research report's stale five-trait
+  count after the DeterministicProofSystem removal, and the adjacent
+  LOW items in the same live files (envelope section citations, the
+  `#[repr(C)]` snippets, RFC-0859 §8.1 policy field types and the
+  AggregationRegistry documentation in RFC-0854 §9).
+acceptance: >
+  Architecture §12.2's MissionProofPolicy fields match the shipped
+  pce/policy.rs (`Vec<u16>` required proof types and allowed proof
+  systems, `u16` minimum security level). The research report's open
+  question says four existing adapter traits and its CoordinatorAdmin row
+  notes the all-false `admin_capabilities` default. Every ProofCarrying
+  Envelope comment in the shipped PCE/DPS source and the implementation
+  guide cites RFC-0859 §2 rather than §3.1. RFC-0854 v1.1.6's §3
+  ProofSuiteId snippet drops `#[repr(C)]` and derives `Hash`, its §9
+  documents the shipped AggregationRegistry fields and first-seen-wins
+  API, and its Version History records the correction. RFC-0859 v1.1.5's
+  §2 envelope snippet drops `#[repr(C)]`, its §8.1 MissionProofPolicy
+  fields use the shipped `Vec<u16>` / `u16` shapes, and its Version
+  History records the correction. The architecture document pins
+  RFC-0854 v1.1.6 and RFC-0859 v1.1.5 at every record.
+documents:
+  - rfcs/draft/networking/0854-deterministic-proof-substrate.md
+  - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+  - docs/architecture/octo-network-architecture.md
+  - docs/research/octo-sync-database-adapter-trait.md
+  - docs/07-developers/networking-implementation-guide.md
+  - crates/octo-network/src/dot/pce/envelope.rs
+  - crates/octo-network/src/dps/envelope.rs
+sweep_method: >
+  Read the Round 4 lens report, re-checked each finding against the
+  shipped PCE/DPS source (policy.rs, envelope.rs, suite.rs, recursive.rs)
+  and the RFC section numbering, fixed every live site, formatted the
+  changed Markdown, ran the document lint battery, and ran the Rust
+  format/test/clippy gates.
+objects_touched:
+  - RFC-0854 aggregation registry and suite snippet, version 1.1.6
+  - RFC-0859 envelope and policy snippets, version 1.1.5
+  - architecture policy shape and Round 4 version pins
+  - research report trait count and CoordinatorAdmin row
+  - PCE and DPS envelope section citations
+  - guide envelope section citations
+sweep:
+  - site: rfcs/draft/networking/0854-deterministic-proof-substrate.md
+    asserts: v1.1.6's §3 ProofSuiteId snippet derives Hash with no repr(C), its §9 documents the shipped AggregationRegistry fields and first-seen-wins API, and its Version History records the correction.
+    method: Read dps/suite.rs and dps/recursive.rs, edited the two Rust blocks and added the 1.1.6 row; ran Prettier and the document lints.
+    object: RFC-0854 aggregation registry and suite snippet, version 1.1.6
+    status: changed
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    asserts: v1.1.5's §2 ProofCarryingEnvelope snippet has no repr(C), its §8.1 MissionProofPolicy uses Vec<u16> and u16 fields, and its Version History records the correction.
+    method: Read dot/pce/envelope.rs and dot/pce/policy.rs, edited the two Rust blocks and added the 1.1.5 row; ran Prettier and the document lints.
+    object: RFC-0859 envelope and policy snippets, version 1.1.5
+    status: changed
+  - site: docs/architecture/octo-network-architecture.md
+    asserts: §12.2 shows the shipped MissionProofPolicy field types, and RFC-0854 v1.1.6 and RFC-0859 v1.1.5 are pinned in the Mermaid node, Module Summary, pins prose and section headers.
+    method: Replaced the §12.2 struct block and updated all pin sites; ran lint-version-pins, lint-version-record-consistency, lint-markdown-tables and Prettier.
+    object: architecture policy shape and Round 4 version pins
+    status: changed
+  - site: docs/research/octo-sync-database-adapter-trait.md
+    asserts: The open question says the current 4 existing adapter traits are all pub trait, and the CoordinatorAdmin row notes the all-false admin_capabilities default.
+    method: Edited the open-question sentence and the inventory row; ran Prettier and the document lints.
+    object: research report trait count and CoordinatorAdmin row
+    status: changed
+  - site: crates/octo-network/src/dot/pce/envelope.rs
+    asserts: The module and struct docs cite RFC-0859 §2 for the Proof-Carrying Envelope and its seven fields.
+    method: Corrected the two section citations; ran cargo fmt, the octo-network unit tests and clippy.
+    object: PCE and DPS envelope section citations
+    status: changed
+  - site: crates/octo-network/src/dps/envelope.rs
+    asserts: The module and struct docs cite RFC-0859 §2 for the Proof-Carrying Envelope and its seven fields.
+    method: Corrected the two section citations; ran cargo fmt, the octo-network unit tests and clippy.
+    object: PCE and DPS envelope section citations
+    status: changed
+  - site: docs/07-developers/networking-implementation-guide.md
+    asserts: Both the pce and dps envelope.rs tree entries cite RFC-0859 §2.
+    method: Corrected the two tree comments; ran Prettier and lint-doc-paths.
+    object: guide envelope section citations
+    status: changed
+divergence:
+  answer: 'no'
+  evidence: The fixes correct prose, struct snippets, section citations, version pins and fix-record-adjacent counts against the shipped code and RFC facts; no wire format, encoding, verification rule or behaviour changes, so two implementations reach the same outcome.

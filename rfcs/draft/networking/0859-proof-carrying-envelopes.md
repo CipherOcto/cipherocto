@@ -1,7 +1,7 @@
 ---
 title: "RFC-0859: Proof-Carrying Envelopes (PCE)"
 status: Draft
-version: 1.1.4
+version: 1.1.5
 created: 2026-05-25
 updated: 2026-12-20
 authors:
@@ -182,7 +182,6 @@ flowchart TB
 ///
 /// Determinism requirement: ALL fields use canonical serialization (RFC-0126).
 #[derive(Clone, Debug)]
-#[repr(C)]
 struct ProofCarryingEnvelope {
     /// The underlying DOT envelope (RFC-0850)
     envelope: DeterministicEnvelope,
@@ -613,10 +612,10 @@ Each Mission Overlay Network (RFC-0855) MAY define its own proof requirements:
 struct MissionProofPolicy {
     /// Mission identifier
     mission_id: [u8; 32],
-    /// Required proof types for this mission
-    required_proof_types: Vec<ProofType>,
-    /// Allowed proof systems
-    allowed_proof_systems: Vec<ProofSystemId>,
+    /// Required proof types for this mission (ProofType identifiers)
+    required_proof_types: Vec<u16>,
+    /// Allowed proof systems (ProofSystemId identifiers)
+    allowed_proof_systems: Vec<u16>,
     /// Minimum security level (proof size in bits)
     min_security_level: u16,
     /// Whether recursive aggregation is required
@@ -994,6 +993,7 @@ Without aggregation, N proofs require N verifications. With recursive aggregatio
 | 1.1.2   | 2026-12-20 | **Round 1 adversarial review fix.** The four §Related Use Cases links now resolve — they said `../../docs/use-cases/…`, which from `rfcs/draft/networking/` resolves to the nonexistent `rfcs/docs/use-cases/…`, and now say `../../../docs/use-cases/…`. **No wire format or verification rule changed**                                                                                                                                                                                                                                                                                                 |
 | 1.1.3   | 2026-12-20 | **Round 2 adversarial review fix.** §10's error enum is brought up to the shipped eight-variant `PceError` (`InvalidSignature(String)`, `CommitmentMismatch`, `UnsupportedSystem(u16)`, `MalformedProof(String)`, `InputMismatch`, `AggregationError { reason: String }`, `ProofBlobTooLarge { actual, limit }`, `NoVerifierWired(u16)`), so it no longer contradicts the `NoVerifierWired` and `MalformedProof("empty proof_blob")` refusals cited by §5.2 and RFC-0854. **No wire format or verification rule changed**                                                                                 |
 | 1.1.4   | 2026-12-20 | **Round 3 adversarial review fix.** §3.2's `ProofCircuitModel` variant is renamed `ZkVm = 0x0004` to match the shipped `dot/pce/proof_type.rs` and RFC-0854 §2. **No wire format or verification rule changed**                                                                                                                                                                                                                                                                                                                                                                                           |
+| 1.1.5   | 2026-12-20 | **Round 4 adversarial review fixes.** §8.1's `MissionProofPolicy` fields use the shipped `Vec<u16>` and `u16` shapes, and §2's `ProofCarryingEnvelope` snippet drops the non-existent `#[repr(C)]`, matching `dot/pce/policy.rs` and `dot/pce/envelope.rs`. **No wire format or verification rule changed**                                                                                                                                                                                                                                                                                               |
 
 ## Related RFCs
 

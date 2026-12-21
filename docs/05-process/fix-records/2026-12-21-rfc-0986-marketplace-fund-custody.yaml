@@ -113,7 +113,7 @@ cases:
 
   - id: partial-dispute
     trigger: a dispute is resolved Partial with explicit buyer_refund_micro_octo_w and seller_amount_micro_octo_w
-    rule: the two parts must each be non-negative and at most the held amount, and must sum to the held amount exactly; the seller part is one TransferApplied, the receipt is consumed and the buyer part is the released remainder
+    rule: the two parts must each be scale-0 and strictly positive and at most the held amount, and must sum to the held amount exactly; the seller part is one TransferApplied, the receipt is consumed and the buyer part is the released remainder
     scope: applies to every Partial resolution; an out-of-range component is refused with SplitComponentInvalid and a non-conserving split with SplitDoesNotConserve
     symbols:
       - symbol: split conservation
@@ -125,21 +125,21 @@ cases:
       - symbol: split component bounds
         kind: predicate
         resolves_to: value
-        resolution: each component must be non-negative and at most amount_micro_octo_w, refused with SplitComponentInvalid otherwise
+        resolution: each component must be scale-0 and strictly positive and at most amount_micro_octo_w, refused with SplitComponentInvalid otherwise
         authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
-        authority_quote: "`buyer_refund_micro_octo_w` and `seller_amount_micro_octo_w` MUST each be non-negative and MUST NOT exceed `amount_micro_octo_w`. A negative or out-of-range component is refused with `SplitComponentInvalid`."
+        authority_quote: "`buyer_refund_micro_octo_w` and `seller_amount_micro_octo_w` MUST each be scale-0 and strictly positive (`> 0`) and MUST NOT exceed `amount_micro_octo_w`. A negative, zero, non-scale-0 or out-of-range component is refused with `SplitComponentInvalid`."
 
   - id: refused-split-component
-    trigger: a Partial resolution receives a buyer refund or seller amount that is negative or exceeds the held amount
+    trigger: a Partial resolution receives a buyer refund or seller amount that is negative, zero, non-scale-0, or exceeds the held amount
     rule: the resolution is refused with SplitComponentInvalid before any transfer or hold release
     scope: applies to every Partial resolution
     symbols:
       - symbol: split component refusal
         kind: predicate
         resolves_to: decision
-        resolution: negative or out-of-range split component is refused with SplitComponentInvalid
+        resolution: negative, zero, non-scale-0 or out-of-range split component is refused with SplitComponentInvalid
         authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
-        authority_quote: "A negative or out-of-range component is refused with `SplitComponentInvalid`."
+        authority_quote: "A negative, zero, non-scale-0 or out-of-range component is refused with `SplitComponentInvalid`."
 
   - id: refused-invalid-amount
     trigger: purchase creation receives a non-scale-0 amount, a zero or negative amount, or an amount above the policy cap
@@ -205,7 +205,7 @@ cases:
         resolves_to: decision
         resolution: stay Frozen until governance replacement; never auto-release, auto-refund or auto-slash
         authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
-        authority_quote: "If the recorded authority is unavailable, an authorized governance event may replace it for that purchase. Until it does, the purchase remains `Frozen`; no automatic release, refund or slash occurs."
+        authority_quote: "At or after it, a resolution attempted with no replacement appended is refused `AuthorityUnavailable`; the purchase stays `Frozen` and no automatic release, refund or slash occurs."
 
   - id: deterministic-close
     trigger: two nodes with different wall clocks reach the audit-window or evidence-window boundary
@@ -238,16 +238,22 @@ cases:
         authority_quote: "Every terminal resolution consumes the settlement receipt and records `settlement_ref` once in the replay index, including `Valid` with no `TransferApplied`."
 
   - id: refused-reservation-transition
-    trigger: a purchase transition would execute a reservation transition the reconciled canonical machine does not permit
-    rule: the operation is refused with TransitionNotAllowed until the reservation-machine reconciliation lands
-    scope: applies to every purchase transition whose intended reservation effect is not permitted by the canonical machine
+    trigger: a purchase transition would execute a reservation transition while check 5 is closed or would execute a transition the reconciled canonical machine does not permit
+    rule: while check 5 is closed the operation is refused with SettlementPreconditionFailed and no state changes; after reconciliation lands an unpermitted transition is refused with TransitionNotAllowed
+    scope: applies to every purchase transition whose side effect requires a reservation transition
     symbols:
+      - symbol: closed check 5 gate
+        kind: predicate
+        resolves_to: decision
+        resolution: while check 5 is closed, every operation requiring a reservation transition is refused with SettlementPreconditionFailed before any state change
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "**While check 5 is closed** — no reconciled canonical machine exists — every operation whose side effect requires a reservation transition (hold creation, hold release, hold refund and reservation `Released`) is refused with `SettlementPreconditionFailed` before any state change, and no reservation transition executes."
       - symbol: reservation transition refusal
         kind: predicate
         resolves_to: decision
-        resolution: refuse an operation whose intended reservation effect the canonical machine does not permit with TransitionNotAllowed
+        resolution: after reconciliation lands, a purchase or reservation transition the canonical machine does not permit is refused with TransitionNotAllowed
         authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
-        authority_quote: "an operation whose intended reservation effect the canonical machine does not permit is refused with `TransitionNotAllowed`"
+        authority_quote: "Once the reconciliation lands, that mapping table is normative and a purchase or reservation transition the canonical machine does not permit is refused with `TransitionNotAllowed`."
 
   - id: correction
     trigger: an applied transfer is found to be wrong and an authorized correction is ordered
@@ -299,17 +305,23 @@ objects_touched:
 
 closure:
   universe: >
-    Every level-3 heading of RFC-0986 (all sections, not only Specification)
-    plus every other document location changed by this commit.
+    Every level-2 and level-3 heading of RFC-0986 at the v0.1.0 commit plus every
+    other document location changed by this commit. The 27 level-2 template
+    sections are derivation outputs accounted for in non_members.
   derivation: >
-    Enumerate every level-3 Markdown heading of the new RFC with a heading
-    scanner, then add the enclosing section or metadata block of every hunk
-    reported by git diff in the deferred mission, the test file and the RFC
+    Enumerate every level-2 and level-3 Markdown heading of the new RFC with a
+    heading scanner, then add the enclosing section or metadata block of every
+    hunk reported by git diff in the deferred mission, the test file and the RFC
     index. Each location is written as its file path plus its section label.
     This derivation describes the search and does not name any member.
   result: >
-    The derivation yielded 28 locations: 19 level-3 headings of the new RFC and
-    9 changed record locations across the mission, test file and RFC index.
+    The derivation yielded 55 locations at the v0.1.0 commit: 27 level-2 headings
+    and 19 level-3 headings of the new RFC, plus 9 changed record locations across
+    the mission, test file and RFC index. The 27 level-2 headings are
+    non_members; the other 28 are members. The v0.1.0 heading set is the
+    population of this record because the record describes the v0.1.0 commit;
+    the level-3 heading ### Token Economics Reference added by round 1 is
+    enumerated by 2026-12-21-rfc-0986-round-1-review-fixes.yaml.
   members:
     - "rfcs/draft/economics/0986-marketplace-fund-custody.md §What the tree has today"
     - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Why a separate custody boundary"
@@ -341,6 +353,33 @@ closure:
     - "rfcs/README.md §Economics (RFC-0900-0999)"
   count: 28
   derivation_output:
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Status"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Authors"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Maintainers"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Summary"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Dependencies"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Design Goals"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Motivation"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Roles and Authorities"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Specification"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Performance Targets"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Implicit Assumptions Audit"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Security Considerations"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Adversarial Review"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Adversary Analysis"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Economic Analysis"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Compatibility"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Test Vectors"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Alternatives Considered"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Implementation Phases"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Key Files to Modify"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Future Work"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Rationale"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Version History"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Related RFCs"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Related Use Cases"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §References"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Open Questions"
     - "rfcs/draft/economics/0986-marketplace-fund-custody.md §What the tree has today"
     - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Why a separate custody boundary"
     - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Role/Authority Coverage Table"
@@ -369,7 +408,61 @@ closure:
     - "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md §Cross-references"
     - "crates/quota-router-core/tests/marketplace_e2e.rs module header"
     - "rfcs/README.md §Economics (RFC-0900-0999)"
-  non_members: []
+  non_members:
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Status"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Authors"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Maintainers"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Summary"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Dependencies"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Design Goals"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Motivation"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Roles and Authorities"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Specification"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Performance Targets"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Implicit Assumptions Audit"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Security Considerations"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Adversarial Review"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Adversary Analysis"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Economic Analysis"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Compatibility"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Test Vectors"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Alternatives Considered"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Implementation Phases"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Key Files to Modify"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Future Work"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Rationale"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Version History"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Related RFCs"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Related Use Cases"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §References"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
+    - location: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Open Questions"
+      reason: "level-2 parent template section; its level-3 children are members and its required presence/order is checked by the template and version lints"
   layers_note: >
     RFC-0986 is a Draft specification and no custody orchestrator
     implementation exists in the tree, so this record binds no landed
@@ -587,7 +680,7 @@ claims:
     authority: docs/BLUEPRINT.md
     authority_quote: "**A mission that creates or changes normative surface REQUIRES an Accepted RFC**"
     document_quote: "Deferred — pending RFC-0986 acceptance. Not actioned here."
-    measurement: "Read the mission status and the RFC status header; RFC-0986 is Draft (v0.1.0)."
+    measurement: "Read the mission status and the RFC status header; RFC-0986 status is Draft."
   - claim: "The mission points at RFC-0986 Open Questions instead of a duplicate list."
     document: missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md
     authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
@@ -615,7 +708,7 @@ falsification:
   - case: refused-authority
     check: "Read RFC-0986 §Data Structures, §Lifecycle Requirements and §Authority against missing and mismatched authority."
     witness: "Creation refuses a missing authority; resolution refuses a mismatched authority id or policy version; a later unavailable authority leaves the purchase Frozen."
-    outcome: "Specification-level witness; §Test Vectors TV-0986-9 requires an implementation test once the RFC is accepted."
+    outcome: "Specification-level witness; §Test Vectors TV-0986-9 and TV-0986-28 require implementation tests once the RFC is accepted."
   - case: refused-unauthorized-actor
     check: "Read the transition authorization table in RFC-0986 §Lifecycle Requirements against a caller holding none of the listed roles."
     witness: "The table names the authorized party for each transition and the paragraph after it refuses any other caller with UnauthorizedActor."
@@ -634,11 +727,11 @@ falsification:
     outcome: "Specification-level witness; TV-0986-6 requires the implementation test."
   - case: refused-split-component
     check: "Read RFC-0986 §Data Structures split component rules and §Error Handling against a negative component or a component above the held amount."
-    witness: "Both components must be non-negative and at most amount_micro_octo_w; a violation is refused with SplitComponentInvalid before any transfer or hold release."
+    witness: "Both components must be scale-0 and strictly positive and at most amount_micro_octo_w; a violation is refused with SplitComponentInvalid before any transfer or hold release."
     outcome: "Specification-level witness; TV-0986-12 requires the implementation test."
   - case: refused-reservation-transition
     check: "Read RFC-0986 §Lifecycle Requirements and §Settlement Preconditions check 5 against a purchase transition whose intended reservation effect the canonical reservation machine does not permit."
-    witness: "Until the accepted-text reconciliation lands, the operation is refused with TransitionNotAllowed and the purchase record carries only its own state and outcome."
+    witness: "While the accepted-text reconciliation is closed, the operation is refused with SettlementPreconditionFailed before any state change; after it lands, an unpermitted transition is refused with TransitionNotAllowed and the purchase record carries its own state and outcome."
     outcome: "Specification-level witness; no implementation exists to delete a check from yet."
   - case: settlement-precondition-refusal
     check: "Read RFC-0986 §Settlement Preconditions against each failing precondition."
@@ -708,7 +801,7 @@ surface_added:
   - surface: "Partial split conservation and component bounds"
     purpose: "ensure a partial resolution cannot create or destroy value"
     kind: precondition
-    bypass_attempted: "Tried a split that rounds, omits part of the held amount, or supplies a negative or above-held component; the rule requires buyer_refund_micro_octo_w plus seller_amount_micro_octo_w to equal amount_micro_octo_w exactly (SplitDoesNotConserve) and each component non-negative and at most the held amount (SplitComponentInvalid)."
+    bypass_attempted: "Tried a split that rounds, omits part of the held amount, or supplies a negative, zero, non-scale-0 or above-held component; the rule requires buyer_refund_micro_octo_w plus seller_amount_micro_octo_w to equal amount_micro_octo_w exactly (SplitDoesNotConserve) and each component scale-0, strictly positive and at most the held amount (SplitComponentInvalid)."
   - surface: "Every terminal resolution consumes the settlement receipt"
     purpose: "prevent a receipt from being released after a Valid refund that appends no transfer"
     kind: precondition
@@ -716,7 +809,7 @@ surface_added:
   - surface: "Reservation-machine reconciliation gate"
     purpose: "prevent the purchase lifecycle from executing an unpermitted reservation transition while the accepted reservation texts disagree"
     kind: precondition
-    bypass_attempted: "Tried to execute a purchase transition as a reservation transition before reconciling RFC-0014, RFC-0960 and the landed enum; §Settlement Preconditions check 5 requires the reconciliation and refuses an unpermitted intended reservation effect with TransitionNotAllowed until it lands."
+    bypass_attempted: "Tried to execute a purchase transition as a reservation transition before reconciling RFC-0014, RFC-0960 and the landed enum; §Settlement Preconditions check 5 is closed and refuses any operation whose side effect requires a reservation transition with SettlementPreconditionFailed before any state change, and after reconciliation refuses an unpermitted transition with TransitionNotAllowed."
   - surface: "Authority recorded at purchase creation"
     purpose: "prevent an unresolvable or mismatched authority from controlling held value"
     kind: must
@@ -997,7 +1090,7 @@ conflicts_checked:
     counterexample: "Tried to collapse a Valid dispute into one transfer from the buyer hold to the seller; the new state machine requires hold release with no TransferApplied plus a separate stake slash, so the collapse is refused by the outcome table."
   - rule: "RFC-0960 §4 defines the audit-window reservation transition chain and records state transitions as ReservationUpdated events in transfer_events, while RFC-0014 permits only Auditable to Frozen, treats Frozen as terminal, omits zero-window Settled to Released, and the landed transfer_events schema has no event_type column."
     verdict: compatible
-    counterexample: "Tried to make the purchase transition table execute Settled to Frozen or Frozen to Released as direct reservation transitions before any reconciliation; the RFC makes PurchaseState a separate marketplace record, requires §Settlement Preconditions check 5 to reconcile the accepted texts and store reservation transitions, refuses an unpermitted intended reservation effect with TransitionNotAllowed until that lands, and writes no TransferApplied from a reservation transition."
+    counterexample: "Tried to make the purchase transition table execute Settled to Frozen or Frozen to Released as direct reservation transitions before any reconciliation; the RFC makes PurchaseState a separate marketplace record, requires §Settlement Preconditions check 5 to reconcile the accepted texts and store reservation transitions, is closed and refuses any operation requiring a reservation transition with SettlementPreconditionFailed while reconciliation is unresolved, refuses an unpermitted transition with TransitionNotAllowed after it lands, and writes no TransferApplied from a reservation transition."
   - rule: "RFC-0959 §Algorithms requires a consumed-receipt replay check."
     verdict: compatible
     counterexample: "Tried to consume the receipt only on the release path so a Valid refund with no TransferApplied left settlement_ref reusable; the RFC requires every terminal resolution, including Valid, to record settlement_ref once in the persistent replay index and mark the receipt consumed, and §Settlement Preconditions check 2 refuses an in-memory or unconfigured store."

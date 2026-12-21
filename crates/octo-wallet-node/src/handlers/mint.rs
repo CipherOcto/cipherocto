@@ -78,8 +78,9 @@ pub struct MintRequest {
     pub holder_did: String,
     /// 32-byte capability root secret (random nonce per mint).
     pub capability: [u8; 32],
-    /// Optional initial PaymentCaveat (RFC-0965 reserved discriminator
-    /// `0x1A`, mission 0957-phase2b). When present, the handler
+    /// Optional initial PaymentCaveat (RFC-0965 §1.2; no allocated
+    /// discriminator byte — `0x1A` is `Caveat::RevocationAuthority`;
+    /// mission 0957-phase2b). When present, the handler
     /// appends it as the first caveat in the macaroon chain via
     /// `CapabilityToken::mint(..., &[Caveat::Payment(p)])`. When
     /// `None`, the minted token has no initial caveats (caveats

@@ -15,7 +15,8 @@
 //! owns:
 //!
 //! 1. The `PaidQueryCaveat` data type — `(caveat_name, budget, model)`
-//!    caveat composition per RFC-0965 reserved discriminator 0x1A.
+//!    caveat composition (RFC-0965 §1.2 allocates no discriminator byte;
+//!    `0x1A` is `Caveat::RevocationAuthority`).
 //! 2. The `verify_paid_query` primitive — verifies a `MacaroonId` is
 //!    associated with a caveat whose `budget >= query_cost` and
 //!    returns a `PaidQueryDecision` (proceed / reject / partial).
@@ -111,7 +112,7 @@ pub use octo_protocol::payload_kind::PAID_QUERY_VERIFY;
 /// additive change) so the paid-query envelope wire form is back to
 /// borsh per `octo-cap-macaroon` substrate alignment. See
 /// `determin/src/dqa.rs` for the encoding details.
-/// Paid-query caveat (RFC-0965 reserved discriminator 0x1A).
+/// Paid-query caveat (RFC-0965 §1.2; no allocated discriminator byte).
 ///
 /// **Mission 0957-phase2b:** migrated to the macaroon substrate
 /// (`octo_cap_macaroon::PaymentCaveat`); this re-export preserves
@@ -290,8 +291,8 @@ impl RateLimitBudget {
 ///
 /// - `macaroon_id` — `MacaroonId` of the capability token being
 ///   verified (16 bytes, RFC-0957 §Wire Format).
-/// - `caveat` — the `PaidQueryCaveat` being asserted (RFC-0965
-///   reserved discriminator 0x1A).
+/// - `caveat` — the `PaidQueryCaveat` being asserted (RFC-0965 §1.2;
+///   no allocated discriminator byte).
 /// - `query_cost` — proposed query cost in Dqa.
 /// - `query_model` — proposed model identifier; must match
 ///   `caveat.model` (unless caveat model is `""` wildcard).

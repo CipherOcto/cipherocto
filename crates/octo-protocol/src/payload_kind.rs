@@ -935,13 +935,17 @@ pub(crate) const __DEF_LINE_CAPABILITY_ISSUE: u32 = line!();
 
 /// Capability revoke (RFC-0871 §Roles and Authorities, mission 0871d).
 ///
-/// Takes the 32-byte `cap_root_hash` — the key `HolderRegistry` is indexed by —
-/// and marks the record revoked in the node's registry per RFC-0957-A1
-/// §HolderRecord State Machine. The response says whether this registry held
-/// the capability; a capability it never held is not reported as revoked.
+/// The request is a signed revocation record naming the 32-byte `cap_root_hash`
+/// (`HolderRegistry`'s primary key) and the revoker's canonical DID, public key
+/// and signature (RFC-0977 Amendment 2). The registry marks the record revoked
+/// per RFC-0957-A1 §HolderRecord State Machine, and the response says whether
+/// this registry held the capability; a capability it never held is not reported
+/// as revoked.
 ///
-/// Request-level authorization for revocation is **unspecified** and remains
-/// open. See `missions/deferred/0969-a1-revocation-authorization.md`.
+/// The registry checks the revoker's authority before writing (RFC-0957-A2 Rule
+/// R8): the holder branch (R1) is evaluated, while the issuer (R2) and delegate
+/// (R3) branches are refused per R4a until mission
+/// `r2-and-r3-need-an-issuer-column-and-caveat-evaluation.md` lands.
 ///
 /// UUID: `0x0009:0005:0000:0000:0000:0000:0000:0002`
 pub const CAPABILITY_REVOKE: PayloadKindId = PayloadKindId([
@@ -1005,8 +1009,8 @@ pub fn is_capability_payload_kind(kind: &PayloadKindId) -> bool {
 // introduces `0x0006` for the paid-query caveat bridge.
 //
 // Mission 0871e AC exposes ONLY `PAID_QUERY_VERIFY` — a query verifier
-// that takes a macaroon token + a `PaidQueryCaveat` (RFC-0965 reserved
-// range 0x1A) and returns whether the query is authorized + the
+// that takes a macaroon token + a `PaidQueryCaveat` (RFC-0965 §1.2; no
+// allocated discriminator byte) and returns whether the query is authorized + the
 // rate-limit budget. The full RFC-0871 §Implementation Phases Phase 5
 // surface (`PAID_QUERY_RECEIPT`, `PAID_QUERY_REFRESH`, etc.) lands in
 // follow-on missions once the `RouterAnnouncePayload::pricing_policy`

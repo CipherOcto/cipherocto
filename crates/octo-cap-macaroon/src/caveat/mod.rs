@@ -230,8 +230,9 @@ pub enum Caveat {
     #[serde(rename = "sharded")]
     Sharded { shard_id: u32 },
 
-    /// Payment caveat (RFC-0965 §1 Caveat type enumeration; 0x1A-0xCF
-    /// reserved range at v2.1 §4 Discriminator; mission 0957-phase2b).
+    /// Payment caveat (RFC-0965 §1 Caveat type enumeration; no allocated
+    /// discriminator byte — `0x1A` is `RevocationAuthority`; mission
+    /// 0957-phase2b).
     /// Bounds holder spend against `budget`
     /// over queries against `model`. Subsumes monotonic narrowing
     /// (child budget ≤ parent budget, child expiry ≤ parent expiry,
@@ -263,12 +264,12 @@ pub enum Caveat {
     /// 64-hex string while the input form demands a 32-element array, so the
     /// arm would reject the hex it produces.
     ///
-    /// **The envelope discriminator is deliberately NOT settled here.** A2's
-    /// R10 allocates `0x1A`, but `payment.rs` already claims `0x1A` for
-    /// `PaymentCaveat`, so the allocation is blocked pending a maintainer
-    /// ruling. This crate's canonical form emits **string** type tags and no
-    /// discriminator byte, so the arm is independent of that decision — see
-    /// mission `the-delegate-caveat-and-its-discriminator-are-not-written`.
+    /// **The discriminator is `0x1A`.** RFC-0957-A2's R10 allocates it to this
+    /// variant, and RFC-0965's discriminator table records it (the earlier
+    /// `payment.rs` claim to `0x1A` was an inference from RFC-0871 Phase 5's
+    /// range and is corrected there). This crate's canonical form emits
+    /// **string** type tags and no discriminator byte, so the arm stays
+    /// independent of the envelope table.
     #[serde(rename = "revocation_authority")]
     RevocationAuthority {
         #[serde(with = "crate::hex_id_32")]

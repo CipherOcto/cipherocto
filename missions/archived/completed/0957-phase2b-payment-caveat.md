@@ -1,6 +1,10 @@
 # 0957-phase2b — PaymentCaveat migration + dispatcher decode
 
 **Status:** LANDED 2026-08-13 (commit 5cda2eb7). Drift-closed via audit 2026-08-13.
+**Corrected 2026-12-21:** the `0x1A` discriminator attributed to `Payment` in the
+Scope below was never allocated to it. RFC-0957-A2 R10 allocates `0x1A` to
+`Caveat::RevocationAuthority`, and `Payment` has no allocated discriminator byte
+(RFC-0965 §1.2). The 2026-08-13 scope text is kept as history.
 **Substrate:** RFC-0871 §Implementation Phases Phase 5 + RFC-0957 §Algorithms + RFC-0965 §3 caveats
 **Closes:** 0871e deferred items #1 (caveat migration) + #2 (dispatcher-level decode) + #6 (macaroon HMAC verification + PaymentCaveat chain verify) + #7 (WALLET_MINT_CAPABILITY handler accepting PaymentCaveat mint requests)
 

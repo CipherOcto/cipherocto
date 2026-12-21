@@ -1,6 +1,7 @@
 //! Payment caveat — single-element budget composition for paid queries
-//! (RFC-0965 §1 Caveat type enumeration; 0x1A-0xCF reserved range at
-//! v2.1 §4 Discriminator; mission 0957-phase2b).
+//! (RFC-0965 §1 Caveat type enumeration; RFC-0965 §1.2 allocates no
+//! discriminator byte to this variant — `0x1A` is `RevocationAuthority`;
+//! mission 0957-phase2b).
 //!
 //! Moved from `crates/octo-paid-query/src/lib.rs` as part of mission
 //! 0957-phase2b — the caveat data type is a macaroon substrate

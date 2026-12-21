@@ -1,0 +1,94 @@
+id: 2026-12-21-0969-a1-stale-revocation-authorization
+kind: editorial
+object: Correct the stale documents that describe revocation authorization as unspecified or pending an RFC, close and archive mission 0969-a1-revocation-authorization, and correct the PaymentCaveat 0x1A references to match RFC-0957-A2 and RFC-0965.
+acceptance: Every live source comment, claimed-mission status line and archived mission states what applies to it — the revocation sources and missions state the RFC-0957-A2 authority rule (R1 evaluated, R2/R3 refused per R4a, R8 checked at the writer) and point at the open r2-and-r3 mission, while the PaymentCaveat sources state that no discriminator byte is allocated and 0x1A belongs to RevocationAuthority; no document outside this record names the removed deferred path or asserts that revocation authorization is unspecified; the archived mission states the closure and keeps the 2026-10-12 gap as history.
+documents:
+  - missions/archived/completed/0969-a1-revocation-authorization.md
+  - crates/octo-capability-issuer-node/src/lib.rs
+  - crates/octo-protocol/src/payload_kind.rs
+  - crates/octo-cap-macaroon/src/caveat/mod.rs
+  - crates/octo-cap-macaroon/src/caveat/payment.rs
+  - crates/octo-paid-query/src/lib.rs
+  - crates/octo-wallet-node/src/handlers/mint.rs
+  - missions/claimed/0871d-capability-issuer-node.md
+  - missions/claimed/0871e-paid-query-caveat.md
+  - missions/archived/completed/0957-phase2b-payment-caveat.md
+  - scripts/lint-mission-paths-baseline.txt
+sweep_method: Grepped the workspace for 0969-a1, RevocationCaveat, authorization-is-unspecified wording, and every 0x1A mention in crates/ and missions/, excluding the gitignored plans and reviews scratchpads; moved the deferred mission to missions/archived/completed and rewrote its status while keeping the 2026-10-12 gap as history; rewrote every live source comment assigning 0x1A or the reserved range to PaymentCaveat; annotated the two claimed missions; refreshed lint-mission-paths baseline; ran Prettier and the document lints.
+objects_touched:
+  - mission 0969-a1 archived close-out
+  - issuer-node authorization-model docs
+  - CAPABILITY_REVOKE payload-kind docs
+  - paid-query payload-kind docs
+  - RevocationAuthority caveat docs
+  - PaymentCaveat module header docs
+  - paid-query 0x1A caveat docs
+  - wallet-node mint-caveat docs
+  - claimed 0871d revocation status lines
+  - claimed 0871e payment 0x1A status lines
+  - archived 0957-phase2b payment allocation annotation
+  - mission-paths lint baseline
+sweep:
+  - site: missions/archived/completed/0969-a1-revocation-authorization.md
+    asserts: The mission is closed on 2026-12-21 as superseded by RFC-0957-A2, records the R1/R2/R3/R4a/R8 rule and 0x1A allocation, and keeps the 2026-10-12 gap as history with the remaining work pointed at the open r2-and-r3 mission.
+    method: Rewrote the frontmatter description, status and history sections and moved the file from missions/deferred to missions/archived/completed; ran Prettier, lint-mission-paths and lint_frontmatter.
+    object: mission 0969-a1 archived close-out
+    status: changed
+  - site: crates/octo-capability-issuer-node/src/lib.rs
+    asserts: CAPABILITY_REVOKE carries a signed revocation record and the registry checks authority before writing; R1 is evaluated and R2/R3 are refused per R4a, pointing at RFC-0957-A2 and the open r2-and-r3 mission.
+    method: Replaced the stale Authorization model block; ran cargo fmt --check and the octo-capability-issuer-node tests and clippy.
+    object: issuer-node authorization-model docs
+    status: changed
+  - site: crates/octo-protocol/src/payload_kind.rs
+    asserts: CAPABILITY_REVOKE's request is a signed revocation record; the registry checks authority at the writer per Rule R8 with R1 evaluated and R2/R3 refused per R4a.
+    method: Replaced the stale unspecified-authorization paragraph; ran cargo fmt --check and the octo-protocol tests and clippy.
+    object: CAPABILITY_REVOKE payload-kind docs
+    status: changed
+  - site: crates/octo-protocol/src/payload_kind.rs
+    asserts: The paid-query verifier comment states PaidQueryCaveat carries no allocated discriminator byte per RFC-0965 §1.2.
+    method: Replaced the reserved-range-0x1A comment; ran cargo fmt --check and the octo-protocol tests and clippy.
+    object: paid-query payload-kind docs
+    status: changed
+  - site: crates/octo-cap-macaroon/src/caveat/mod.rs
+    asserts: RevocationAuthority's discriminator is 0x1A per RFC-0957-A2 R10, recorded in RFC-0965's table, the earlier payment.rs claim is corrected there, and Payment carries no allocated byte.
+    method: Replaced the stale not-settled paragraph citing the archived mission slug and the Payment variant's reserved-range comment; ran cargo fmt --check and the octo-cap-macaroon tests and clippy.
+    object: RevocationAuthority caveat docs
+    status: changed
+  - site: crates/octo-cap-macaroon/src/caveat/payment.rs
+    asserts: Payment has no allocated discriminator byte; 0x1A is RevocationAuthority, and the module header matches the corrected body.
+    method: Replaced the stale module-header range and discriminator citation with the §1.2 no-byte allocation; ran cargo fmt --check and the octo-cap-macaroon tests and clippy.
+    object: PaymentCaveat module header docs
+    status: changed
+  - site: crates/octo-wallet-node/src/handlers/mint.rs
+    asserts: The optional initial PaymentCaveat carries no allocated discriminator byte, and 0x1A belongs to Caveat::RevocationAuthority.
+    method: Replaced the stale reserved-discriminator-0x1A field comment; ran cargo fmt --check and the octo-wallet-node tests and clippy.
+    object: wallet-node mint-caveat docs
+    status: changed
+  - site: crates/octo-paid-query/src/lib.rs
+    asserts: PaidQueryCaveat carries no allocated discriminator byte per RFC-0965 §1.2, and 0x1A belongs to Caveat::RevocationAuthority.
+    method: Replaced the three reserved-discriminator-0x1A phrasings; ran cargo fmt --check and the octo-paid-query tests and clippy.
+    object: paid-query 0x1A caveat docs
+    status: changed
+  - site: missions/claimed/0871d-capability-issuer-node.md
+    asserts: Revocation authorization is specified by RFC-0957-A2, the handler carries a signed RevokeRequest checked at the writer, R2/R3 stay refused pending the open r2-and-r3 mission, revocation monotonicity is enforced by the registry, the stale 0x1A and revocation-caveat rows describe the current state, and the status/summary lines carry dated correction notes.
+    method: Edited the eight stale status, table, monotonicity, dependency, disclosure, history and note lines in place and updated the deferred path to the archived mission; ran lint-mission-paths and Prettier.
+    object: claimed 0871d revocation status lines
+    status: changed
+  - site: missions/claimed/0871e-paid-query-caveat.md
+    asserts: PaymentCaveat has no allocated discriminator byte; 0x1A is RevocationAuthority per RFC-0957-A2 R10; and the stale RevocationCaveat parenthetical names the later RevocationAuthority variant.
+    method: Edited the seven 0x1A and RevocationCaveat lines in place; ran lint-mission-paths and Prettier.
+    object: claimed 0871e payment 0x1A status lines
+    status: changed
+  - site: missions/archived/completed/0957-phase2b-payment-caveat.md
+    asserts: The archived record notes that the 0x1A attribution was corrected — RFC-0957-A2 R10 allocates 0x1A to RevocationAuthority and Payment has no allocated byte — while keeping the 2026-08-13 scope text as history.
+    method: Added a dated correction note beside the Status line; ran Prettier and lint-mission-paths.
+    object: archived 0957-phase2b payment allocation annotation
+    status: changed
+  - site: scripts/lint-mission-paths-baseline.txt
+    asserts: The baseline no longer carries entries for the removed missions/deferred/0969-a1-revocation-authorization.md path, reflects the shifted archived 0957-phase2b line, and matches the current mission-path findings.
+    method: Ran python3 scripts/lint-mission-paths.py --write-baseline and re-ran the lint to confirm no new dead paths.
+    object: mission-paths lint baseline
+    status: changed
+divergence:
+  answer: "no"
+  evidence: The change corrects document and doc-comment prose and moves a mission file; no mechanism, encoding, authority rule or refusal condition changes, and any two readers of RFC-0957-A2 and the tree reach the same stated rule.

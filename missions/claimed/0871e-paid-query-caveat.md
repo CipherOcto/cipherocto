@@ -12,7 +12,7 @@ RFC-0957 (Economics): Capability Token Format
 
 **BLUEPRINT gate note:** All substrate RFCs Accepted. Mission 0871e implements Phase 5 of RFC-0871 §Implementation Phases. No new RFC required — caveat type fits within RFC-0965 reserved range + capability composition pattern.
 
-This mission adds the `PaymentCaveat` caveat type (RFC-0965 reserved range 0x1A–0xCF per RFC-0871 §Implementation Phases Phase 5), the pricing policy extension to `RouterAnnouncePayload`, and the wallet authorization flow that ties them together. Pre-paid capacity subscription model that drains over time, implemented via RFC-0957 caveat composition over the `NodeEnvelope`.
+This mission adds the `PaymentCaveat` caveat type (RFC-0965 reserved range per RFC-0871 §Implementation Phases Phase 5; no byte was allocated — `0x1A` is `Caveat::RevocationAuthority` per RFC-0957-A2 R10), the pricing policy extension to `RouterAnnouncePayload`, and the wallet authorization flow that ties them together. Pre-paid capacity subscription model that drains over time, implemented via RFC-0957 caveat composition over the `NodeEnvelope`.
 
 ## Summary
 
@@ -23,7 +23,7 @@ Implement paid query via caveat composition. Three components: (1) `PaymentCavea
 ### Top-level: Caveat type
 
 - [x] **Bridge only (MVP):** `PaidQueryCaveat` lives in the new `crates/octo-paid-query/src/lib.rs` (Layer E extension crate), NOT inside `octo-cap-macaroon`. Shape: `(caveat_name: "paid-query/v1", budget: MicroOCTO_W, model: String, expires_at_unix_ms: u64)`.
-- [ ] **Deferred (follow-on):** Migration of `PaidQueryCaveat` into `crates/octo-cap-macaroon/src/caveat/payment.rs` with discriminator 0x1A + `Caveat::verify` + `Caveat::attenuate` impls lands in mission 0957 Phase 2 follow-on (per mission file "Phase 4 extraction recommended"). Phase 5 MVP stands up the bridge crate so the caveat has a home before the per-extension migration completes.
+- [ ] **Deferred (follow-on):** Migration of `PaidQueryCaveat` into `crates/octo-cap-macaroon/src/caveat/payment.rs` with its caveat variant (no allocated discriminator byte; RFC-0965 §1.2) + `Caveat::verify` + `Caveat::attenuate` impls lands in mission 0957 Phase 2 follow-on (per mission file "Phase 4 extraction recommended"). Phase 5 MVP stands up the bridge crate so the caveat has a home before the per-extension migration completes.
 - [ ] **Deferred (follow-on):** Caveat decoder in `octo-protocol::EnvelopeDispatcher::verify` recognizes `PaymentCaveat` discriminator. The dispatcher-level decode is not needed in Phase 5 MVP because the wallet handler decodes `PaidQueryRequest` directly via `borsh::from_slice` (no central enum — per `docs/architecture/design-principles.md` §"Extension over enumeration").
 
 ### Top-level: Pricing policy
@@ -83,7 +83,7 @@ Per BLUEPRINT §Mission template. RFC-0871 §Implementation Phases Phase 5 + RFC
 
 | RFC Type / Section                                      | Implemented By                                                                                                     |
 | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `PaymentCaveat` (RFC-0965 reserved discriminator 0x1A)  | This mission — `crates/octo-cap-macaroon/src/caveat/payment.rs`                                                    |
+| `PaymentCaveat` (RFC-0965 §1.2; no allocated byte)      | This mission — `crates/octo-cap-macaroon/src/caveat/payment.rs`                                                    |
 | `PricingPolicy` extension                               | This mission — `crates/quota-router-core/src/router_announce.rs` (amends existing `RouterAnnouncePayload`)         |
 | `drain_payment` atomic primitive                        | This mission — `crates/quota-router-core/src/payment/drain.rs`                                                     |
 | `PaymentReceipt` event                                  | This mission — RFC-0959 §Specification (receipt fields per RFC-0959 Data Structures)                               |
@@ -130,7 +130,7 @@ Per BLUEPRINT §Mission template. RFC-0871 §Implementation Phases Phase 5 + RFC
 ## Implementation Guide
 
 - NEW file: `crates/octo-cap-macaroon/src/caveat/payment.rs` — `PaymentCaveat` struct + Caveat trait impl
-- AMEND: `crates/octo-cap-macaroon/src/caveat/mod.rs` — register `PaymentCaveat` in `CAVEAT_REGISTRY` with discriminator 0x1A
+- AMEND: `crates/octo-cap-macaroon/src/caveat/mod.rs` — register `PaymentCaveat` in `CAVEAT_REGISTRY` (no allocated discriminator byte; RFC-0965 §1.2)
 - AMEND: `crates/quota-router-core/src/router_announce.rs` — add `pricing_policy` field with `#[serde(default)]` for backward compat
 - NEW file: `crates/quota-router-core/src/payment/drain.rs` — `drain_payment` per RFC-0862 atomic transaction
 - AMEND: `crates/quota-router-core/src/proxy.rs::handle_request` — post-authenticate payment verification
@@ -191,7 +191,7 @@ Per RFC-0871 §Implementation Phases Phase 5 + RFC-0957 §Algorithms (caveat ver
 
 | Surface            | Phase 5 MVP                                                                   | Full Phase 5 (follow-on missions)                                                                                                                                                         |
 | ------------------ | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Caveat home        | New `crates/octo-paid-query/` Layer E extension crate                         | Migration into `octo-cap-macaroon::caveat::payment` with discriminator 0x1A + `Caveat::verify`/`attenuate`                                                                                |
+| Caveat home        | New `crates/octo-paid-query/` Layer E extension crate                         | Migration into `octo-cap-macaroon::caveat::payment` (no allocated discriminator byte) + `Caveat::verify`/`attenuate`                                                                      |
 | Verification       | `verify_paid_query` (read-only; takes a `MacaroonId` and a `PaidQueryCaveat`) | Full macaroon HMAC + `PaymentCaveat` chain verification per RFC-0957 §Algorithms                                                                                                          |
 | Rate-limit storage | `RateLimitBudget` in-memory (`std::sync::Mutex<HashMap>`)                     | `HolderRegistry`-backed ledger per RFC-0862 atomic transaction substrate (cross-process)                                                                                                  |
 | Handler            | `WALLET_PAID_QUERY_VERIFY` on the existing `WalletNode` (read-only delegator) | Dedicated `paid-query-node` specialized node (Layer C) per RFC-0871 §Layer C specialized-node pattern                                                                                     |
@@ -204,14 +204,14 @@ Per RFC-0871 §Implementation Phases Phase 5 + RFC-0957 §Algorithms (caveat ver
 
 Per `docs/architecture/design-principles.md` §"Extension over enumeration" + "User extensibility": the paid-query bridge is the smallest atomic increment that (a) allocates the `PAID_QUERY_VERIFY` payload kind namespace, (b) proves the per-extension crate shape, and (c) wires a verifier primitive the holder can call before a quota-router follow-on ships. Deferring the full `PaymentCaveat` chain migration + atomic drain to follow-on missions keeps each commit a single atomic review unit (per `docs/architecture/design-principles.md` §"Discipline at first call site pays off"). The full surface lands in two follow-on missions:
 
-1. **Mission 0957 Phase 2 follow-on** — migrate `PaidQueryCaveat` into `octo-cap-macaroon::caveat::payment` with discriminator 0x1A + `Caveat::verify`/`attenuate` impls per RFC-0957 §Algorithms. Update `octo-paid-query` to depend on the migrated caveat.
+1. **Mission 0957 Phase 2 follow-on** — migrate `PaidQueryCaveat` into `octo-cap-macaroon::caveat::payment` with its caveat variant (no allocated discriminator byte) + `Caveat::verify`/`attenuate` impls per RFC-0957 §Algorithms. Update `octo-paid-query` to depend on the migrated caveat.
 2. **Mission 0871e Phase 6 follow-on** (to be filed) — `RouterAnnouncePayload::pricing_policy` extension + `crates/quota-router-core/src/payment/drain.rs` atomic drain per RFC-0862 + proxy integration + `PaymentReceipt` event emission + dedicated `paid-query-node` specialized node + end-to-end tests.
 
 ## Notes
 
 - Layer E extension (caveat variant). Stability: per-extension. `PaidQueryCaveat` is one variant; future payment variants (subscription, per-token billing) follow the same registration pattern.
 - Atomicity is critical — drain MUST be in same RFC-0862 transaction as the forward-to-model-provider call. Partial drain + forward leaves the holder debited without service rendered (or vice versa). Per RFC-0862 atomic transaction substrate, the entire request handling is one transaction.
-- Caveat composition: `PaidQueryCaveat` composes with existing caveat chain per RFC-0957 §Algorithms (caveat verification step). A capability can carry `[MaxPerEpochCaveat, PaidQueryCaveat]` simultaneously — all verified atomically. (`RevocationCaveat` was named here too and **does not exist**: no `Revocation` variant in `Caveat`, and RFC-0965 — the caveat-extension RFC — never mentions revocation.)
+- Caveat composition: `PaidQueryCaveat` composes with existing caveat chain per RFC-0957 §Algorithms (caveat verification step). A capability can carry `[MaxPerEpochCaveat, PaidQueryCaveat]` simultaneously — all verified atomically. (`RevocationCaveat` was named here too and never existed: there was no such variant. RFC-0957-A2 later defines `Caveat::RevocationAuthority` with discriminator `0x1A`, and RFC-0965 records the allocation.)
 - Backward compat: `RouterAnnouncePayload.pricing_policy` defaults to empty for legacy announce payloads (RFC-0870 §NodeEnvelope Adoption transition window). Legacy routers can still announce; new routers reject queries against legacy announces if `PaidQueryCaveat` is required.
 - This is OFF-CHAIN settlement (capability drain). On-chain settlement integration (per RFC-0959 future RFC) is a separate concern; `PaymentReceipt` can be later anchored to on-chain settlement.
 - Per CLAUDE.md crate stability: `PaidQueryCaveat` lives in `octo-paid-query` for Phase 5 MVP. Follow-on migration moves it into `octo-cap-macaroon` (Layer 4) per the per-extension crate extraction roadmap (RFC-0957 v2.0 §Per-Extension Crate Layout). Future payment variants land in `octo-cap-payment/` or similar — each extension is its own crate per RFC-0871 §Layer E model.

@@ -34,22 +34,22 @@
 //!    happened. A capability the registry never held reports `revoked: false`
 //!    rather than an acknowledgement it cannot back up.
 //!
-//! ## Authorization model (production semantics, deferred to 0957 Phase 2)
+//! ## Authorization model
 //!
 //! - `CAPABILITY_ISSUE` requires `Authorization::Signature` from issuer
 //!   (issuer's HSM key) + holder's pre-signed commitment envelope.
-//! - `CAPABILITY_REVOKE` authorization is **unspecified**. The rule previously
-//!   cited here — a `RevocationCaveat` from RFC-0965's reserved range — does not
-//!   exist: RFC-0965 never mentions revocation, and `Caveat` has no `Revocation`
-//!   variant. RFC-0957-A1 gives the Token Issuer the authority to revoke, which
-//!   is a role statement and not a request rule. See
-//!   `missions/deferred/0969-a1-revocation-authorization.md`.
+//! - `CAPABILITY_REVOKE` carries a signed revocation record (`RevokeRequest`),
+//!   and the registry checks the revoker's authority before writing
+//!   (RFC-0957-A2 Rule R8). Today the holder branch (R1) is the only evaluated
+//!   authority: the issuer branch (R2) is refused because the registry holds no
+//!   issuer column, and the delegate branch (R3) is refused because
+//!   `Caveat::RevocationAuthority` has no evaluator — R4a refuses both
+//!   unevaluable branches (RFC-0957-A2 §3.1). See RFC-0957-A2 §3.1 and §3.3,
+//!   and mission `r2-and-r3-need-an-issuer-column-and-caveat-evaluation.md`.
 //!
 //! The dispatcher performs envelope-level verification (`envelope_id` dedup +
 //! expiry + signature). Fine-grained authorization (holder pre-signed
-//! commitment + revocation authorization) is still the substrate layer's
-//! responsibility and remains open. Revocation in particular is not gated on who
-//! asked: see §Authorization model above.
+//! commitment) is still the substrate layer's responsibility and remains open.
 //!
 //! ## Replay + authorization
 //!

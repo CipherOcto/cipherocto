@@ -110,7 +110,7 @@ missions/archived/completed/0957-b-provider-boundary-exercise-path.md:80	crates/
 missions/archived/completed/0957-b-provider-boundary-exercise-path.md:91	crates/quota-router-core/src/sim/
 missions/archived/completed/0957-b-provider-boundary-exercise-path.md:95	crates/quota-router-core/tests/exercise/eleven_step.rs
 missions/archived/completed/0957-g-verify-time-invariant.md:243	crates/octo-protocol/tests/tv1..tv8.rs
-missions/archived/completed/0957-phase2b-payment-caveat.md:36	crates/octo-cap-macaroon/src/caveat.rs
+missions/archived/completed/0957-phase2b-payment-caveat.md:40	crates/octo-cap-macaroon/src/caveat.rs
 missions/archived/completed/0958-a-zk-capability-circuit.md:219	crates/octo-wallet/src/cap/token.rs
 missions/archived/completed/0958-a-zk-capability-circuit.md:240	crates/zk-vendor/README.md
 missions/archived/completed/0958-a-zk-capability-circuit.md:318	crates/zk-vendor/stwo/
@@ -300,7 +300,6 @@ missions/claimed/0871b-identity-resolver-node.md:86	crates/octo-identity-resolve
 missions/claimed/0871c-reputation-anchor-node.md:86	crates/quota-router-core/src/reputation/
 missions/claimed/0871c-reputation-anchor-node.md:88	crates/octo-cap-macaroon/src/caveat/reputation.rs
 missions/claimed/0871d-capability-issuer-node.md:91	crates/quota-router-storage/src/holder_registry.rs
-missions/claimed/0871d-capability-issuer-node.md:92	crates/octo-cap-macaroon/src/caveat/revocation.rs
 missions/claimed/0871e-paid-query-caveat.md:134	crates/quota-router-core/src/router_announce.rs
 missions/claimed/0871e-paid-query-caveat.md:135	crates/quota-router-core/src/payment/drain.rs
 missions/claimed/0871e-paid-query-caveat.md:201	crates/octo-cap-macaroon/tests/payment_caveat_roundtrip.rs
@@ -446,8 +445,6 @@ missions/claimed/0970-forwarding-hop-auth-envelope.md:144	crates/octo-wallet/src
 missions/claimed/M6-b-error-path-newtypes.md:115	crates/octo-types
 missions/claimed/octo-storage-split.md:181	rfcs/draft/octo-storage-split.md
 missions/claimed/stoolap-fork-stability-audit.md:116	rfcs/draft/stoolap-fork-stability.md
-missions/deferred/0969-a1-revocation-authorization.md:50	missions/claimed/0871d
-missions/deferred/0969-a1-revocation-authorization.md:51	missions/claimed/0871e
 missions/deferred/rfc-0909-downgraded-its-own-cross-router-requirement-and-left-the-must-in-the-invariant.md:151	rfcs/draft/economics/0903-B1-schema-amendments.md
 missions/deferred/rfc-0910-key-files-table-names-a-crate-that-does-not-exist-and-its-phase-1-tracker-never-closed.md:50	rfcs/draft/economics/0910-pricing-table-registry.md
 missions/deferred/rfc-0910-key-files-table-names-a-crate-that-does-not-exist-and-its-phase-1-tracker-never-closed.md:51	rfcs/draft/economics/0909-deterministic-quota-accounting.md

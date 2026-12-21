@@ -48,7 +48,7 @@ pub struct MarketplaceEntry {
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub latency_ms: Option<u64>,
     /// Reputation Score 0-100 derived from the persisted RFC-0968
-    /// `score_ewma` at read time (RFC-0968-A1 §22, amendment 30,
+    /// `score_ewma` at read time (RFC-0968 §22, §28.5 amendment 23,
     /// 0968-b Phase C). `None` when the consumer has not asked the
     /// market to populate reputation (legacy listings omit the field).
     /// Measured through `entry_from_order`: `None` for a provider with no

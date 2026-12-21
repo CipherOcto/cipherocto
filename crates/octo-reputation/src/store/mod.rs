@@ -107,13 +107,15 @@ pub trait ReputationStore: Send + Sync {
     /// implementations that verify delegate to; this method validates shape,
     /// freshness, quorum, and the signature.
     ///
-    /// "Quorum" here means `snapshot.members.len() >= GOVERNANCE_QUORUM` —
-    /// a count of entries, with no distinctness check and nothing verified
-    /// about any member. It is not a quorum of signed attestations, and the
-    /// set-hash check beside it compares two caller-supplied fields rather
-    /// than looking the set up. The signature is the load-bearing check on
-    /// this path; the quorum signal is not one. See
-    /// `missions/deferred/0968-c-governance-proof-verification.md`.
+    /// "Quorum" here means `snapshot.meets_quorum()`: at least
+    /// `GOVERNANCE_QUORUM` **distinct** members. It is still not a quorum of
+    /// signed attestations — no member is shown to have signed anything — and
+    /// the set-hash check beside it is the canonical hash of the members the
+    /// proof ships, not a lookup against chain state. The signature is the
+    /// load-bearing check on this path; the quorum signal counts distinct
+    /// entries. RFC-0968 amendments 30 and 31 resolve both gaps by resolving the
+    /// active set from `GovernanceRegistry` and requiring distinct verified
+    /// signers. See `missions/open/0968-c-governance-proof-verification.md`.
     async fn verify_governance_suspension(
         &self,
         auth: &SuspensionAuth,
@@ -154,12 +156,14 @@ pub trait ReputationStore: Send + Sync {
     /// chosen by whoever built the proof. `eligible: true` was reachable
     /// holding no key.
     ///
-    /// What remains open is the *quorum* half, which is still a count of
-    /// entries with no distinctness check and nothing verified about any of
-    /// them, and the set-hash half, which RFC-0968 requires be checked
-    /// against `GovernanceRegistry::lookup_at_snapshot` — no such registry
-    /// exists in the tree. See
-    /// `missions/deferred/0968-c-governance-proof-verification.md`.
+    /// What remains open is the *quorum* half, which counts **distinct**
+    /// members ([`GovernanceSnapshot::meets_quorum`]) but still verifies
+    /// nothing about any of them, and the set-hash half, which RFC-0968
+    /// requires be checked against `GovernanceRegistry`'s active-set digest —
+    /// no such reputation registry exists in this crate. RFC-0968 amendments 30 and 31
+    /// resolve both: the active set comes from chain state and quorum is exactly
+    /// `GOVERNANCE_QUORUM` distinct verified signers. See
+    /// `missions/open/0968-c-governance-proof-verification.md`.
     async fn declare_retirement_eligible(
         &self,
         adapter: u8,

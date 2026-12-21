@@ -7,22 +7,28 @@
 //! preimage constructions are byte-pinned so the production signer can be
 //! swapped in later without API churn.
 //!
-//! Two corrections to what this module used to claim, both worth stating
-//! because the gap is invisible from the call sites:
+//! Three governance checks are enforced on every recorder governance path
+//! (suspension, slash, retirement). Three snapshot checks are shared through
+//! [`verify_governance_snapshot`]; the signature is verified separately, and
+//! also shared, through [`verify_governance_signature`] and
+//! [`GovernanceProof::verify_signature`]:
 //!
-//! - The signature verifier is **not** delegated to by every store
-//!   implementation. The suspension and slash paths do; the retirement path
-//!   does not, and cannot — `GovernanceProof` carries no algorithm field to
-//!   dispatch on. See `missions/deferred/0968-c-governance-proof-verification.md`.
-//! - The **quorum** check is a count, not a quorum. `quorum_count` is
-//!   `members.len()`: it does not check the members are distinct and nothing
-//!   is verified about any of them. RFC-0968 presents the governance-set
-//!   hash as the mechanism that closes the single-key-compromise attack, and
-//!   the set-hash check on every path is a comparison between two
-//!   caller-supplied fields. There is no registry lookup anywhere in the
-//!   tree. On the suspension and slash paths the real signature check still
-//!   stands on its own, so those paths are sound and their quorum signal is
-//!   not.
+//! - The signature is verified under the algorithm carried on the record
+//!   (`governance_algorithm_id`), never an assumed default.
+//! - Quorum currently requires at least `GOVERNANCE_QUORUM` **distinct**
+//!   members ([`GovernanceSnapshot::meets_quorum`]); a repeated member does
+//!   not count twice. Amendment 31 narrows this to exactly
+//!   `GOVERNANCE_QUORUM` distinct verified active signers.
+//! - The claimed set hash is the canonical hash of the shipped members
+//!   ([`GovernanceSnapshot::set_hash_matches_members`]).
+//!
+//! **What is still open:** the member list and set hash are supplied by
+//! whoever built the proof, and no `GovernanceRegistry` lookup exists in this
+//! crate, so a caller can authorise itself by listing itself. RFC-0968
+//! amendments 30 and 31 resolve the design: the active set is resolved from
+//! chain state through `GovernanceRegistry`, and quorum is exactly
+//! `GOVERNANCE_QUORUM` distinct **verified** signers. Implementation is
+//! tracked in `missions/open/0968-c-governance-proof-verification.md`.
 
 use serde::ser::SerializeSeq;
 use serde::{Deserialize, Serialize};
@@ -57,9 +63,15 @@ impl GovernanceSnapshot {
     /// still supplied by whoever built the proof, so an attacker authorises
     /// themselves by listing themselves. Closing that needs a registry of
     /// accepted sets, which does not exist in the tree — see
-    /// `missions/deferred/0968-c-governance-proof-verification.md`. What this
+    /// `missions/open/0968-c-governance-proof-verification.md`. What this
     /// closes is the internal disagreement, which is precisely what the
     /// canonical derivation exists to make impossible.
+    ///
+    /// **Superseded by RFC-0968 §28 amendment 30.** The amendment replaces
+    /// the caller-carried `members` list and this concatenation with
+    /// `GovernanceRegistry::active_set_digest` over the length-prefixed
+    /// layout; both are retired when mission 0968-c lands the registry
+    /// digest.
     #[must_use]
     pub fn set_hash_matches_members(&self) -> bool {
         governance_set_hash(&self.members) == self.governance_set_hash
@@ -110,7 +122,7 @@ impl GovernanceSnapshot {
     /// Distinctness is not verification: nothing here says any member signed
     /// anything. Closing the set-hash half needs a governance registry that
     /// does not exist yet, tracked in
-    /// `missions/deferred/0968-c-governance-proof-verification.md`.
+    /// `missions/open/0968-c-governance-proof-verification.md`.
     #[must_use]
     pub fn meets_quorum(&self) -> bool {
         let mut seen: Vec<[u8; 32]> = Vec::with_capacity(self.members.len());
@@ -143,7 +155,7 @@ impl GovernanceSnapshot {
 /// **This still does not make the member list trustworthy.** The members are
 /// supplied by whoever built the proof, so an attacker authorises themselves
 /// by listing themselves. Closing that needs a registry of accepted sets,
-/// tracked in `missions/deferred/0968-c-governance-proof-verification.md`.
+/// tracked in `missions/open/0968-c-governance-proof-verification.md`.
 ///
 /// `now_unix` is a parameter rather than a clock read on purpose. It used to
 /// read the clock internally, and `is_fresh(0)` / `age_secs(0)` returns true /
@@ -222,7 +234,7 @@ impl SlashDestination {
     }
 }
 
-/// Asset tag for the slashed amount. RFC-0968 §21.
+/// Asset tag for the slashed amount. RFC-0968 §3 (mission 0851p-a gov-2 binding).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum AssetTag {
     None = 0x00,
@@ -242,9 +254,11 @@ impl AssetTag {
 }
 
 /// Authorisation for suspending or slashing a recorder. Carries a fresh
-/// governance snapshot + 3 distinct signatures (quorum). The signatures are
-/// not verified here — that is the deferred responsibility of the signer
-/// subsystem. The shape, freshness, and quorum checks are.
+/// governance snapshot and one `signature` by `governance_pubkey`. The
+/// signature is verified by [`GovernanceProof::verify_signature`]; the
+/// snapshot's distinct-member quorum and set-hash consistency are verified by
+/// [`verify_governance_snapshot`]. No `GovernanceRegistry` lookup exists in
+/// this crate yet; see `missions/open/0968-c-governance-proof-verification.md`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GovernanceProof {
     /// The algorithm `signature` is verified under.
@@ -288,7 +302,7 @@ pub struct GovernanceProof {
     /// a store cannot silently fall back to Ed25519. This record carries that
     /// field too, and was verified by neither slash nor retirement until both
     /// were wired up; each has mutation-verified negative tests now. See
-    /// `missions/deferred/0968-c-governance-proof-verification.md` for the
+    /// `missions/open/0968-c-governance-proof-verification.md` for the
     /// quorum and set-hash halves, which remain open.
     pub signature: Vec<u8>,
     /// Snapshot under which this proof is valid.
@@ -615,6 +629,11 @@ impl ChainRef {
 
 /// Compute the governance set hash under the governance-set domain.
 /// `BLAKE3(BLAKE3_GOVERNANCE_SET_DOMAIN || sorted_member_pubkeys_concat)`.
+///
+/// Interim helper: RFC-0968 §28 amendment 30 pins the active-set digest as
+/// `BLAKE3(BLAKE3_GOVERNANCE_SET_DOMAIN || L || p_1 || ... || L || p_n)` with
+/// `u32` big-endian length prefixes and registry authority; this concatenation
+/// is superseded by that layout and is retired when mission 0968-c lands.
 pub fn governance_set_hash(members: &[[u8; 32]]) -> [u8; 32] {
     let mut sorted: Vec<[u8; 32]> = members.to_vec();
     sorted.sort_unstable();
@@ -629,7 +648,7 @@ pub fn governance_set_hash(members: &[[u8; 32]]) -> [u8; 32] {
     arr
 }
 
-/// Required quorum size per amendment 24.
+/// Required quorum size per RFC-0968 §28 amendments 26 and 31.
 pub fn required_quorum() -> u32 {
     GOVERNANCE_QUORUM
 }

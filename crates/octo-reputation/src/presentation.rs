@@ -1,6 +1,6 @@
 //! Presentation-layer derivation of the canonical `0-100` Reputation Score.
 //!
-//! Per RFC-0968-A1 §22 (amendment 30) + mission 0968-b Phase C acceptance.
+//! Per RFC-0968 §22 (§28.5 amendment 23) + mission 0968-b Phase C acceptance.
 //! The presentation value is a *read-time* derivation from `score_ewma`
 //! and NEVER feeds protocol calculations (routing priority, election
 //! deprioritization, severity suspension, election_priority adapter).

@@ -875,7 +875,7 @@ request routing algorithm for the full	rfcs/accepted/networking/0870-distributed
 requirements r5	missions/archived/completed/the-mission-key-ring-is-not-the-kdf-its-own-spec-names.md:66
 revocation oracles	rfcs/accepted/economics/0957-capability-token-format.md:689
 rfc cross-references for the	missions/claimed/0850h-a-matrix-auth-onboarding.md:145
-rfc process"	rfcs/accepted/economics/0968-a2-discriminant-stability.md:118
+rfc process"	rfcs/accepted/economics/0968-a2-discriminant-stability.md:119
 rfc process"	rfcs/accepted/economics/0968-a2-discriminant-stability.md:24
 rfc-0008 execution class mapping'	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1618
 rfc-0015 r40	rfcs/accepted/process/0015-a-wallet-agent-write-path.md:135
@@ -1227,7 +1227,6 @@ w7's e4	docs/05-process/2026-12-11-new-drafts-round-1-drift-notes.md:57
 wallet node lifecycle"	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1627
 walletnode (separate	missions/claimed/0969-a-gateway-relocation.md:186
 web search options	rfcs/accepted/economics/0920-unified-python-sdk-dual-mode-compatibility.md:1181
-what is closed for the current	missions/deferred/0968-c-governance-proof-verification.md:40
 what is live	missions/claimed/0009-e9-governance-attestation-signer-binding.md:63
 why not destination-only auth?	missions/claimed/0970-forwarding-hop-auth-envelope.md:91
 why not or-gate?	missions/archived/completed/0969-dual-pipeline-authorization.md:92

@@ -17,12 +17,13 @@
 //! only:
 //!
 //! - Asserts the snapshot is fresh (`MAX_GOVERNANCE_SNAPSHOT_AGE_SECS`).
-//! - Asserts the snapshot's `governance_set_hash` matches the proof claim.
-//!   **This is self-consistency, not authorisation.** Both sides are fields
-//!   the caller supplies, so agreement between them proves only that the
-//!   caller filled in both. RFC-0968 requires this hash to be checked
-//!   against `GovernanceRegistry::lookup_at_snapshot`'s active-set digest,
-//!   which is a lookup against state this function never consults.
+//! - Asserts the snapshot's `governance_set_hash` matches the proof claim and
+//!   is the canonical hash of the shipped members. **This is
+//!   self-consistency, not authorisation.** Both sides are fields the caller
+//!   supplies, so agreement between them proves only that the caller filled
+//!   in both. RFC-0968 requires this hash to be checked against
+//!   `GovernanceRegistry`'s active-set digest at the snapshot, which is a
+//!   lookup against state this function never consults.
 //! - Asserts `snapshot.meets_quorum()`, i.e. `snapshot.members` holds at
 //!   least `GOVERNANCE_QUORUM` **distinct** entries. It still verifies
 //!   nothing about any member — distinctness is not attestation.
@@ -30,8 +31,11 @@
 //! A caller who reaches this function alone can still satisfy every check
 //! here: a fresh `finalized_at_unix`, a set hash matching itself, and three
 //! distinct members. That is why the store no longer treats this as
-//! sufficient — it verifies the signature too. The set-hash half remains
-//! open, tracked in `missions/deferred/0968-c-governance-proof-verification.md`.
+//! sufficient — it verifies the signature too. RFC-0968 amendments 30 and 31
+//! resolve the remaining gap: the active set comes from chain state through
+//! `GovernanceRegistry` and quorum is exactly `GOVERNANCE_QUORUM` distinct
+//! verified signers. Implementation is tracked in
+//! `missions/open/0968-c-governance-proof-verification.md`.
 //!
 //! The `signature.len() >= MIN_RETIREMENT_SIGNATURE_BYTES` check that used
 //! to sit here is **removed**. The constant documented itself as "3 × 32 =
@@ -105,12 +109,12 @@ fn known_adapter(a: u8) -> bool {
 /// Distinctness is not verification: nothing here shows any member signed
 /// anything, and the member list is supplied by whoever built the proof, so
 /// an attacker authorises themselves by listing themselves. The signature is
-/// verified by the caller through [`crate::auth::verify_governance_signature`],
-/// not here. RFC-0968 additionally requires the set hash checked against the
+/// verified by the caller through [`GovernanceProof::verify_signature`], not
+/// here. RFC-0968 additionally requires the set hash checked against the
 /// governance registry's active-set digest, which does not exist yet.
 ///
 /// See the module docs and
-/// `missions/deferred/0968-c-governance-proof-verification.md`.
+/// `missions/open/0968-c-governance-proof-verification.md`.
 pub fn stub_verify_proof_shape(
     proof: &GovernanceProof,
     now_unix: u64,
@@ -328,7 +332,7 @@ mod tests {
     /// This does **not** close single-key compromise: the members are still
     /// supplied by whoever builds the proof, so an attacker authorises
     /// themselves by putting themselves on the list. Closing that needs a
-    /// registry the tree does not have — `missions/deferred/0968-c-governance-proof-verification.md`.
+    /// registry the tree does not have — `missions/open/0968-c-governance-proof-verification.md`.
     /// What it closes is the internal disagreement, which is what the
     /// canonical function exists to make impossible.
     #[tokio::test]

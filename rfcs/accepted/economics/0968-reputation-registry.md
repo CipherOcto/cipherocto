@@ -261,13 +261,13 @@ Round 2 C3: the previous design returned an inert `RotationReceipt` with no stor
 
 ### 3. Recorder Authorization
 
-Recorders register before they may write. The `RecorderRegistration` row holds the recorder's DID, public key, stake, lifecycle timestamps, and (per RFC-0968-A1, 2026-07-26) per-recorder `severity_emitted_total` counter + on-chain stake lock reference. `record_signal` rejects events whose `RecorderId` is revoked, suspended, or under-staked. Registration requires a cryptographic stake proof over `BLAKE3(BLAKE3_REPUTATION_STAKE_DOMAIN || recorder_id || stake_amount || requested_at_unix)`. The proof carries a `GovernanceSnapshot`; `register_recorder` first validates that snapshot against `now_unix`, returning `GovernanceSnapshotStale` when it is older than `MAX_GOVERNANCE_SNAPSHOT_AGE_SECS`, and accepts the signer only when `GovernanceRegistry::lookup_at_snapshot(pubkey, snapshot)` returns true. Registration also binds `pubkey` to `recorder_did` — the key derives the DID (RFC-0010 §Algorithms `mint`) — rejects an existing registration row, and uses INSERT rather than UPSERT.
+Recorders register before they may write. The `RecorderRegistration` row holds the recorder's DID, public key, stake, lifecycle timestamps, and (per RFC-0968-A1, 2026-07-26) per-recorder `severity_emitted_total` counter + on-chain stake lock reference. `record_signal` rejects events whose `RecorderId` is revoked, suspended, or under-staked. Registration requires a cryptographic stake proof over `BLAKE3(BLAKE3_REPUTATION_STAKE_DOMAIN || recorder_id || stake_amount || requested_at_unix)`. The proof carries a chain-point `GovernanceSnapshot`; `register_recorder` first validates that snapshot against `now_unix`, returning `GovernanceSnapshotStale` when it is older than `MAX_GOVERNANCE_SNAPSHOT_AGE_SECS`, then requires `governance_set_hash` to equal `GovernanceRegistry::active_set_digest(&snapshot)`, and accepts the stake proof only when `signers` holds exactly `GOVERNANCE_QUORUM` distinct signers, each active at that snapshot via `GovernanceRegistry::lookup_at_snapshot(pubkey, &snapshot)` and each signature verified under the record's `governance_algorithm_id` over the stake digest (§28 amendments 30 and 31). Registration also binds `pubkey` to `recorder_did` — the key derives the DID (RFC-0010 §Algorithms `mint`) — rejects an existing registration row, and uses INSERT rather than UPSERT.
 
 **Per-subject admission (RFC-0968-A1):** Non-Slash signals (`Outcome`, `Latency`, `Capacity`, `Discovery`) recorded for a `subject_did` require either (a) a co-signature from the subject's recorder key over the canonical event envelope, or (b) a per-subject stake bond recorded in `reputation_subject_bonds` (default 100 OCTO role-token per subject). Slash signals are governance-issued and exempt from per-subject admission. This closes the subject-pool reputation-manufacturing attack (Session 1 C-A1; Session 4 C-Z1) where a single recorder could mint `Outcome { success: true }` events for unbounded fresh subject DIDs.
 
-**Governance suspension proof target/reason binding (RFC-0968-A1):** `verify_governance_suspension(proof, recorder_id, reason, snapshot, now_unix)` MUST re-derive `reason_hash` from the actual `reason` argument and assert `proof.recorder_id == recorder_id` before mutating. A valid proof issued for recorder A cannot authorize suspension of recorder B, and a stored reason that diverges from the signed reason invalidates the proof. This closes the authorization-confusion bug (Session 1 C-A5).
+**Governance suspension proof target/reason binding (RFC-0968-A1, amended by §28 amendment 31):** `suspend_recorder(recorder_id, reason, auth, governance_registry, now_unix)` MUST, for `SuspensionAuth::Governance { proof }`, re-derive `reason_hash` from `reason` and require it to equal `proof.reason_hash`, require `proof.recorder_id == recorder_id`, and require `SuspensionReason::Governance.governance_pubkey` to equal `proof.signers[0].pubkey` before calling `verify_governance_suspension`. A valid proof issued for recorder A cannot authorize suspension of recorder B, and a stored reason that diverges from the signed reason invalidates the proof. This closes the authorization-confusion bug (Session 1 C-A5).
 
-```rust
+````rust
 pub const MIN_RECORDER_STAKE: u64 = 1000; // RFC-0968-A1: role-token portion only;
                                          // dual-stake requires MIN_RECORDER_OCTO_STAKE
                                          // also; aggregate `stake_amount` ≥ 5000.
@@ -317,7 +317,10 @@ pub enum SuspensionReason {
         threshold: u64,
     },
     Governance {
-        governance_pubkey: PublicKey,
+        /// Lead signer: MUST equal `proof.signers[0].pubkey` under the sorted
+        /// signer ordering (RFC-0968 §28 amendment 31); the field is inside
+        /// `reason_hash`, so every signer signs over it.
+        governance_pubkey: Vec<u8>,
         reason: String,
     },
     Manual {
@@ -372,10 +375,52 @@ pub trait GovernanceRegistry: Send + Sync {
     /// registrations.
     fn lookup_at_snapshot(
         &self,
-        pubkey: &[u8; 32],
+        pubkey: &[u8],
         snapshot: &GovernanceSnapshot,
     ) -> Result<bool, GovernanceError>;
+
+    /// RFC-0968 §28 amendment 30: the active governance set's canonical digest
+    /// at the request's explicit `snapshot`. This is the `governance_set_hash`
+    /// value referenced by RFC-0968-A1 and RFC-0955, with its byte layout
+    /// pinned here: `BLAKE3(BLAKE3_GOVERNANCE_SET_DOMAIN || L || p_1 || ... ||
+    /// L || p_n)` where `p_1..p_n` are the active signers' public keys sorted
+    /// lexicographically ascending as byte strings and `L` is each key's
+    /// `u32` big-endian byte length. The receiving API MUST require
+    /// `GovernanceProof.governance_set_hash` to equal this value; a mismatch
+    /// returns `ReputationError::GovernanceSetHashMismatch` and a registry
+    /// failure propagates as `GovernanceRegistryError(_)`.
+    fn active_set_digest(
+        &self,
+        snapshot: &GovernanceSnapshot,
+    ) -> Result<[u8; 32], GovernanceError>;
 }
+
+/// Verify one governance signer signature over `message` under `algorithm_id`,
+/// dispatching through the algorithm registry. This message-level helper
+/// replaces the shipped suspension-specific helper of the same name under the
+/// §28 amendment 31 clean break. Every path that verifies a `GovernanceProof`
+/// — `verify_governance_suspension`, `register_recorder`, `slash_recorder`,
+/// and `declare_retirement_eligible` — loops over `proof.signers` in
+/// transmitted order and verifies each signer's signature over that action's
+/// digest through this helper: the suspension or retirement digest for
+/// `verify_governance_suspension` and `declare_retirement_eligible`, the §3
+/// slash preimage for `slash_recorder`, or the stake digest
+/// `BLAKE3(BLAKE3_REPUTATION_STAKE_DOMAIN || recorder_id || stake_amount ||
+/// requested_at_unix)` for `register_recorder`. The signer's `pubkey` occupies
+/// the former `governance_pubkey` position in the suspension, retirement and
+/// slash digests; the stake digest has no key position. The shipped
+/// single-signature `GovernanceProof::verify_signature` is retired with the
+/// retired `governance_pubkey` and `signature` fields. Returns
+/// `ReputationError::GovernanceSignatureInvalid` on any key, length, algorithm
+/// or signature failure; a path with a more specific error maps it at the call
+/// site (`register_recorder` returns `StakeProofInvalid`). (RFC-0968 §28
+/// amendment 31).
+pub fn verify_governance_signature(
+    algorithm_id: &octo_ident::AlgorithmId,
+    pubkey: &[u8],
+    message: &[u8],
+    signature: &[u8],
+) -> Result<(), ReputationError>;
 
 /// Round 7 H3: governance registry lookup errors. Distinct from
 /// `ReputationError::GovernanceKeyInactive` so the caller can tell a
@@ -396,10 +441,11 @@ pub enum GovernanceError {
 
 /// A caller may supply a governance proof, but never an unvalidated authority
 /// key. Every API receiving this type MUST validate `snapshot` against its
-/// explicit `now_unix`, call `GovernanceRegistry::lookup_at_snapshot`, and then
-/// verify the operation-specific signature. Round 6 M10: `current_unix` is
-/// removed from the proof; the caller-supplied `now_unix` parameter of the
-/// receiving API is the sole timestamp reference.
+/// explicit `now_unix`, resolve the active set through `GovernanceRegistry`
+/// (`active_set_digest` and per-signer `lookup_at_snapshot`), and then verify
+/// the operation-specific signatures. Round 6 M10: `current_unix` is removed
+/// from the proof; the caller-supplied `now_unix` parameter of the receiving
+/// API is the sole timestamp reference.
 ///
 /// Round 7 H4 + Round 8 H1/H2: every authoritative signature or registration
 /// carries a `GovernanceSnapshot`. `GovernanceProof`, `ResumeProof`, and
@@ -407,38 +453,124 @@ pub enum GovernanceError {
 /// receiving API rejects a snapshot whose `finalized_at_unix` is older than
 /// `MAX_GOVERNANCE_SNAPSHOT_AGE_SECS` relative to `now_unix` with
 /// `ReputationError::GovernanceSnapshotStale` before the registry lookup.
-/// Round 13 H1: governance suspension MUST be signed by the GOVERNANCE key
-/// (the active officer), not by the recorder. The structural fix removes
-/// `recorder_pubkey` from `GovernanceProof` entirely: there is no recorder
-/// signature on a governance suspension authorization. The carried fields
-/// are `governance_pubkey` (the officer signing), `recorder_id` (target),
-/// `reason_hash` (binds `SuspensionReason`), the fixed-size `signature`
-/// over the digest, and the binding `snapshot` (governance-registry view
-/// at which the officer key is active).
+/// Round 13 H1: governance suspension MUST be signed by GOVERNANCE keys (the
+/// active officers), not by the recorder; `recorder_pubkey` is absent from
+/// `GovernanceProof`.
+///
+/// RFC-0968 §28 amendments 30 and 31 (2026-12-20): the active governance set
+/// is resolved from chain state through `GovernanceRegistry`, never carried
+/// by the caller. The proof carries `signers` — exactly `GOVERNANCE_QUORUM`
+/// distinct `GovernanceSigner` entries, the RFC-0955 shape with the
+/// algorithm-aware `Vec<u8>` key and signature widths introduced by mission
+/// 0009-cd — plus the chain-point `snapshot` those signers must be active at
+/// and the claimed `governance_set_hash` that MUST equal
+/// `GovernanceRegistry::active_set_digest(&snapshot)`. The former single
+/// `governance_pubkey` + `signature` pair and the caller-supplied
+/// `GovernanceSnapshot.members` list are retired.
 pub struct GovernanceProof {
-    pub governance_pubkey: PublicKey,
+    /// The algorithm every signer signature is verified under (RFC-0009).
+    pub governance_algorithm_id: octo_ident::AlgorithmId,
+    /// Exactly `GOVERNANCE_QUORUM` distinct signers, each active at
+    /// `snapshot`, sorted lexicographically ascending by `pubkey` before
+    /// transmission (RFC-0955-R1 signer ordering); verification processes the
+    /// vector in that order so identical signer sets serialize identically.
+    pub signers: Vec<GovernanceSigner>,
     pub recorder_id: RecorderId,
     pub reason_hash: [u8; 32],
-    pub signature: [u8; 64],
     pub snapshot: GovernanceSnapshot,
-    /// RFC-0968-A1 (2026-07-26, I-5): BLAKE3 of the active-set membership
-    /// hash from the snapshot at which `governance_pubkey` is active. The
-    /// implementation MUST verify that this hash appears in
-    /// `GovernanceRegistry::lookup_at_snapshot`'s active-set digest.
-    /// Closes the single-key-compromise attack (Session 1 I-5) by binding
-    /// the proof to a governance-set hash that itself requires quorum
-    /// agreement to mutate.
+    /// RFC-0968-A1 (2026-07-26, I-5): the active-set digest at `snapshot`.
+    /// Amendment 30: the implementation MUST verify that this equals
+    /// `GovernanceRegistry::active_set_digest` at the snapshot (and that every
+    /// signer is active there via `lookup_at_snapshot`). Closes the
+    /// single-key-compromise attack (Session 1 I-5) by binding the proof to
+    /// chain-state governance set that itself requires quorum agreement to
+    /// mutate.
     pub governance_set_hash: [u8; 32],
+    /// Slash-specific fields (mission 0851p-a byte-equality gate). `None` for
+    /// suspension and retirement proofs.
+    pub slash_destination: Option<SlashDestination>,
+    pub slash_amount: u64,
+    pub slash_asset: AssetTag,
+}
+
+/// 52-byte canonical recorder DID byte form (`RecorderDid::as_bytes()`), the
+/// wire form the governance-proof digests encode (shipped `RecorderDid([u8; 52])`).
+pub struct RecorderDid([u8; 52]);
+
+/// Slash destination (RFC-0968 §21 / §28 amendment 3).
+pub enum SlashDestination {
+    Treasury,
+    Burn,
+    RewardValidator { did: RecorderDid },
+}
+
+/// Asset tag for the slashed amount (mission 0851p-a gov-2 byte-equality
+/// gate; the §21 economic analysis names `SlashDestination` only).
+pub enum AssetTag {
+    None = 0x00,
+    Octo = 0x01,
+    RoleToken = 0x02,
+}
+
+// RFC-0968 §28 amendment 31 (2026-12-20): canonical slash preimage signed by
+// each governance signer in `GovernanceProof.signers` when
+// `slash_destination` is `Some(_)`. Each signer signs the BLAKE3 digest of:
+//
+// ```text
+// BLAKE3_REPUTATION_SUSPENSION_DOMAIN
+//   || recorder_id.as_bytes()             // 8 bytes
+//   || reason_hash                        // 32 bytes
+//   || slash_destination.canonical_bytes  // 1 byte, or 1 + did bytes (53)
+//   || slash_amount.to_be_bytes()         // 8 bytes
+//   || slash_asset as u8                  // 1 byte
+//   || signer.pubkey                      // algorithm-aware key bytes
+//   || now_unix.to_be_bytes()             // 8 bytes
+// ```
+//
+// `SlashDestination::canonical_bytes` is `[0x01]` for `Treasury`, `[0x02]`
+// for `Burn`, and `[0x03] || did.as_bytes()` for `RewardValidator`; the
+// `AssetTag` discriminants are `None = 0x00`, `Octo = 0x01`, `RoleToken =
+// 0x02`. Each signer's signature verifies under `governance_algorithm_id`
+// with that signer's `pubkey` in the former `governance_pubkey` position.
+// When `slash_destination` is `None` (suspension and retirement), each signer
+// instead signs the suspension digest
+// `BLAKE3(BLAKE3_REPUTATION_SUSPENSION_DOMAIN || recorder_id || reason_hash ||
+// signer.pubkey || now_unix)`.
+//
+// `recorder_id` is the shipped 8-byte big-endian `RecorderId([u8; 8])`
+// (`as_bytes()`), and `RewardValidator.did` is the 52-byte
+// `RecorderDid::as_bytes()` form. For these governance-proof digests the
+// shipped byte forms supersede the §2/§10 `Did(String)`/`RecorderId(Did)`
+// declaration; reconciling the RFC-wide identity representation is outside
+// §28 amendments 30 and 31.
+
+/// RFC-0968 §28 amendment 31 (2026-12-20): one governance signer's
+/// contribution to a `GovernanceProof`, matching RFC-0955's `GovernanceSigner`.
+/// Same name and field order; RFC-0955's anchor proof fixes the widths at
+/// Ed25519 `[u8; 32]`/`[u8; 64]`, while this recorder proof is algorithm-aware.
+/// A quorum is exactly `GOVERNANCE_QUORUM` distinct signers, each active at
+/// the proof's `snapshot` and each signature verified by the receiving API.
+pub struct GovernanceSigner {
+    /// Algorithm-aware public key (mission 0009-cd: a stark-schnorr key is 33
+    /// bytes, so a fixed 32-byte field would silently decide Ed25519).
+    pub pubkey: Vec<u8>,
+    /// Algorithm-aware signature; the algorithm is `governance_algorithm_id`.
+    pub signature: Vec<u8>,
 }
 
 /// RFC-0968-A1 (2026-07-26, I-5): active governance set hash.
 ///
-/// Recomputed as `BLAKE3(active_set_dids || active_set_pks)` by the
-/// implementation when validating `GovernanceProof.governance_set_hash`.
+/// RFC-0968 §28 amendment 30 pins the implementation's recomputation when
+/// validating `GovernanceProof.governance_set_hash`:
+/// `BLAKE3(BLAKE3_GOVERNANCE_SET_DOMAIN || L || p_1 || ... || L || p_n)` over
+/// the active signer public keys sorted lexicographically ascending as byte
+/// strings, where `L` is each key's `u32` big-endian byte length.
 /// The canonical `GOVERNANCE_QUORUM = 3` default matches the dual-stake
 /// dual-stake Validator ratio in `docs/04-tokenomics/token-design.md §11`
 /// (an officer must hold ≥1 OF 3 independent confirmation signatures on a
-/// suspension-or-registration authorization).
+/// suspension-or-registration authorization). RFC-0968 §28 amendment 31
+/// defines quorum as exactly `GOVERNANCE_QUORUM` distinct verified active
+/// signers, not a count of member entries.
 pub const GOVERNANCE_QUORUM: u32 = 3;
 
 pub enum SuspensionAuth {
@@ -477,7 +609,7 @@ pub struct RecorderRegistrationRequest {
     pub recorder_did: Did,                    // unbranded until successful registration
     pub pubkey: [u8; 32],                    // ed25519 verification key
     pub stake_amount: u64,
-    pub stake_proof: GovernanceProof,        // includes signer key + signature + snapshot; key is authoritative only after GovernanceRegistry lookup
+    pub stake_proof: GovernanceProof,        // signers + snapshot + set hash; each signer authoritative only after GovernanceRegistry lookup
     pub requested_at_unix: u64,
 }
 
@@ -573,38 +705,52 @@ impl StoolapReputationStore {
         //    Registry failures propagate via GovernanceRegistryError(_), while a
         //    locally stale snapshot has the precise GovernanceSnapshotStale error.
         req.stake_proof.snapshot.validate_fresh(now_unix)?;
-        if governance_registry
-            .lookup_at_snapshot(
-                &req.stake_proof.governance_pubkey,
-                &req.stake_proof.snapshot,
-            )
-            .map_err(|e| {
-                tracing::warn!(
-                    governance_pubkey = ?req.stake_proof.governance_pubkey,
-                    snapshot = ?req.stake_proof.snapshot,
-                    err = %e,
-                    "governance registry lookup failed during register_recorder"
-                );
-                ReputationError::GovernanceRegistryError(e)
-            })?
-            == false
-        {
-            return Err(ReputationError::GovernanceKeyInactive);
+        // RFC-0968 §28 amendment 30: the active set is chain state.
+        let expected_digest = governance_registry
+            .active_set_digest(&req.stake_proof.snapshot)
+            .map_err(ReputationError::GovernanceRegistryError)?;
+        if expected_digest != req.stake_proof.governance_set_hash {
+            return Err(ReputationError::GovernanceSetHashMismatch);
         }
-        // 5. Verify stake proof over the canonical request digest.
+        // 5. Verify the stake proof over the canonical request digest: exactly
+        //    GOVERNANCE_QUORUM distinct signers, each active at the snapshot,
+        //    each signature verified under the record's algorithm (§28
+        //    amendments 30 and 31).
         let mut stake_msg = Vec::new();
         stake_msg.extend_from_slice(BLAKE3_REPUTATION_STAKE_DOMAIN);
         stake_msg.extend_from_slice(req.recorder_did.0.as_bytes());
         stake_msg.extend_from_slice(&req.stake_amount.to_be_bytes());
         stake_msg.extend_from_slice(&req.requested_at_unix.to_be_bytes());
         let stake_digest = blake3::hash(&stake_msg);
-        ed25519::Verifier::verify(
-            &req.stake_proof.governance_pubkey,
-            stake_digest.as_bytes(),
-            &ed25519::Signature::from_bytes(req.stake_proof.signature.as_slice()
-                .try_into()
-                .map_err(|_| ReputationError::SignatureMalformed)?),
-        ).map_err(|_| ReputationError::StakeProofInvalid)?;
+        if req.stake_proof.signers.len() as u32 != GOVERNANCE_QUORUM {
+            return Err(ReputationError::GovernanceQuorumNotMet {
+                signatures: req.stake_proof.signers.len() as u32,
+                quorum: GOVERNANCE_QUORUM,
+            });
+        }
+        let mut seen: Vec<Vec<u8>> = Vec::with_capacity(req.stake_proof.signers.len());
+        for signer in &req.stake_proof.signers {
+            if seen.contains(&signer.pubkey) {
+                return Err(ReputationError::GovernanceQuorumNotMet {
+                    signatures: seen.len() as u32,
+                    quorum: GOVERNANCE_QUORUM,
+                });
+            }
+            seen.push(signer.pubkey.clone());
+            if !governance_registry
+                .lookup_at_snapshot(&signer.pubkey, req.stake_proof.snapshot.clone())
+                .map_err(ReputationError::GovernanceRegistryError)?
+            {
+                return Err(ReputationError::GovernanceKeyInactive);
+            }
+            verify_governance_signature(
+                &req.stake_proof.governance_algorithm_id,
+                &signer.pubkey,
+                stake_digest.as_bytes(),
+                &signer.signature,
+            )
+            .map_err(|_| ReputationError::StakeProofInvalid)?;
+        }
         // 6. Reject under-staked registrations before persistence.
         if req.stake_amount < MIN_RECORDER_STAKE {
             return Err(ReputationError::StakeBelowMinimum { component: crate::error::StakeComponent::Octo });
@@ -629,8 +775,9 @@ impl StoolapReputationStore {
     }
 
     /// Suspend a recorder for an authorized governance/manual reason or an
-    /// internal severity transition. The store owns an injected GovernanceRegistry;
-    /// external callers cannot construct the Severity authorization path.
+    /// internal severity transition. The caller supplies
+    /// `governance_registry: &dyn GovernanceRegistry` explicitly; external
+    /// callers cannot construct the Severity authorization path.
     /// Round 10 H1: takes `governance_registry: &dyn GovernanceRegistry` so the
     /// governance-signed authorization path can be verified end-to-end
     /// (snapshot freshness + snapshot-bound lookup + ed25519 signature) via
@@ -646,7 +793,24 @@ impl StoolapReputationStore {
     ) -> Result<(), ReputationError> {
         match auth {
             SuspensionAuth::Governance { proof } => {
-                self.verify_governance_suspension(auth, &proof.snapshot, now_unix)?;
+                if proof.recorder_id != recorder_id {
+                    return Err(ReputationError::SuspensionAuthInvalid);
+                }
+                if let SuspensionReason::Governance {
+                    governance_pubkey, ..
+                } = &reason
+                {
+                    if proof.signers.first().map(|s| s.pubkey.as_slice())
+                        != Some(governance_pubkey.as_slice())
+                    {
+                        return Err(ReputationError::SuspensionAuthInvalid);
+                    }
+                }
+                let recomputed = blake3::hash(&canonical_ser(&reason));
+                if recomputed.as_bytes() != &proof.reason_hash {
+                    return Err(ReputationError::SuspensionAuthInvalid);
+                }
+                self.verify_governance_suspension(auth, governance_registry, now_unix)?;
             }
             SuspensionAuth::Severity { internal: () } => {
                 self.require_active_record_signal_transaction(&recorder_id)?;
@@ -665,12 +829,13 @@ impl StoolapReputationStore {
         self.update_recorder_registration(&reg)
     }
 
-    /// Round 10 H1 + Round 12 + Round 13 H1: verify the governance-signed
-    /// suspension authorization. The signed payload is the ed25519 signature
-    /// by the GOVERNANCE officer (not the recorder) over
-    /// `BLAKE3(BLAKE3_REPUTATION_SUSPENSION_DOMAIN || recorder_id || reason_hash
-    /// || governance_pubkey || now_unix)` where `reason_hash =
-    /// blake3(canonical_ser(reason))`. The domain constant is
+    /// Round 10 H1 + Round 12 + Round 13 H1, amended by §28 amendment 31:
+    /// verify the governance-signed suspension authorization. Each signer's
+    /// payload is its signature by a GOVERNANCE officer (not the recorder)
+    /// over `BLAKE3(BLAKE3_REPUTATION_SUSPENSION_DOMAIN || recorder_id ||
+    /// reason_hash || <signer.pubkey> || now_unix)`, with the signer's own
+    /// public key in the former `governance_pubkey` position, where
+    /// `reason_hash = blake3(canonical_ser(reason))`. The domain constant is
     /// `b"cipherocto/reputation/suspension/v1"` (§10).
     ///
     /// Round 13 H1 (governance authorization binding): the prior round's
@@ -681,34 +846,40 @@ impl StoolapReputationStore {
     /// Round 13 removes `recorder_pubkey` from `GovernanceProof` entirely,
     /// binds `governance_pubkey` into the digest, and verifies the signature
     /// against `proof.governance_pubkey`. The governance officer's signature
-    /// establishes the authorization; the subsequent registry lookup is
-    /// defense-in-depth (per Round 7 H4) and remains a tautology once the
-    /// signature verifies.
+    /// establishes the authorization; under §28 amendments 30 and 31 the
+    /// registry's `active_set_digest` and per-signer `lookup_at_snapshot` are
+    /// authoritative and load-bearing (the Round 13 "tautology" reading applied
+    /// only before amendment 30 made the registry the source of the active
+    /// set).
     ///
-    /// Round 12: the impl signature matches the `ReputationStore` trait
-    /// method declaration in §10 (`auth: &SuspensionAuth, snapshot:
-    /// &GovernanceSnapshot, now_unix: u64`). The carried `GovernanceProof`
-    /// supplies `governance_pubkey`, `recorder_id`, `reason_hash`, and
-    /// `signature` so the verify path is self-contained — the caller
-    /// (`suspend_recorder`) does not need to re-pass them.
+    /// RFC-0968 §28 amendment 30: the trait method takes
+    /// `governance_registry: &dyn GovernanceRegistry` so the active-set
+    /// resolution and the per-signer lookup happen against the registry the
+    /// caller supplies, not an implicit store field.
     ///
-    /// Verification order (matches the carry-snapshot universality rule from
-    /// Round 8 H1/H2):
+    /// RFC-0968 §28 amendment 31 removes the separate `snapshot` argument:
+    /// freshness, the active-set digest and every lookup all read
+    /// `proof.snapshot`, so a caller cannot pair a stale signed snapshot with
+    /// a fresh argument snapshot.
+    ///
+    /// Verification order (RFC-0968 §28 amendments 30 and 31):
     /// 1. Destructure `SuspensionAuth::Governance { proof }` — the internal
     ///    `Severity` variant is rejected with `SuspensionAuthInvalid`.
-    /// 2. `snapshot_age(snapshot, now_unix) > MAX_GOVERNANCE_SNAPSHOT_AGE_SECS`
-    ///    returns `GovernanceSnapshotStale` before any registry lookup.
-    /// 3. Reconstruct the digest from `BLAKE3_REPUTATION_SUSPENSION_DOMAIN ||
-    ///    proof.recorder_id.0 || proof.reason_hash || proof.governance_pubkey ||
-    ///    now_unix` and verify the ed25519 signature by
-    ///    `proof.governance_pubkey` (Round 13 H1: the GOVERNANCE officer's
-    ///    key, not the recorder's). A bad signature returns `SignatureInvalid`;
-    ///    a malformed signature returns `SignatureMalformed`.
-    /// 4. `self.governance_registry.lookup_at_snapshot(&proof.governance_pubkey,
-    ///    snapshot)` — `Ok(false)` returns `GovernanceKeyInactive`; `Err(e)`
-    ///    propagates as `GovernanceRegistryError(_)` (NOT collapsed to
-    ///    `GovernanceKeyInactive`). Round 7 H4 defense-in-depth: the lookup
-    ///    stays even though the signature already binds the governance key.
+    /// 2. `snapshot_age(&proof.snapshot, now_unix) >
+    ///    MAX_GOVERNANCE_SNAPSHOT_AGE_SECS` returns `GovernanceSnapshotStale`
+    ///    before any registry lookup.
+    /// 3. `governance_registry.active_set_digest(&proof.snapshot)` MUST equal
+    ///    `proof.governance_set_hash` (else `GovernanceSetHashMismatch`; a
+    ///    registry failure propagates as `GovernanceRegistryError(_)`).
+    /// 4. `proof.signers` holds exactly `GOVERNANCE_QUORUM` entries with
+    ///    distinct `pubkey` values (else `GovernanceQuorumNotMet`).
+    /// 5. For each signer, in the proof's (sorted) signer order: `governance_registry.lookup_at_snapshot(&signer.pubkey,
+    ///    &proof.snapshot)` MUST return `Ok(true)` (`Ok(false)` → `GovernanceKeyInactive`),
+    ///    and the signer's signature MUST verify over the per-signer action
+    ///    digest (`BLAKE3(BLAKE3_REPUTATION_SUSPENSION_DOMAIN ||
+    ///    proof.recorder_id.as_bytes() || proof.reason_hash || signer.pubkey ||
+    ///    now_unix)`) under the record's `governance_algorithm_id`
+    ///    (`GovernanceSignatureInvalid` on failure).
     ///
     /// This is the canonical authorization gate for `SuspensionAuth::Governance`;
     /// the internal `Severity` variant is constructed only inside
@@ -717,30 +888,56 @@ impl StoolapReputationStore {
     fn verify_governance_suspension(
         &self,
         auth: &SuspensionAuth,
-        snapshot: &GovernanceSnapshot,
+        governance_registry: &dyn GovernanceRegistry,
         now_unix: u64,
     ) -> Result<(), ReputationError> {
         let SuspensionAuth::Governance { proof } = auth else {
             return Err(ReputationError::SuspensionAuthInvalid);
         };
-        if snapshot_age(snapshot, now_unix) > MAX_GOVERNANCE_SNAPSHOT_AGE_SECS {
+        if snapshot_age(&proof.snapshot, now_unix) > MAX_GOVERNANCE_SNAPSHOT_AGE_SECS {
             return Err(ReputationError::GovernanceSnapshotStale);
         }
-        let mut msg = Vec::new();
-        msg.extend_from_slice(BLAKE3_REPUTATION_SUSPENSION_DOMAIN);
-        msg.extend_from_slice(proof.recorder_id.0.0.as_bytes());
-        msg.extend_from_slice(&proof.reason_hash);
-        msg.extend_from_slice(proof.governance_pubkey.as_bytes());
-        msg.extend_from_slice(&now_unix.to_be_bytes());
-        let digest = blake3::hash(&msg);
-        proof
-            .signature
-            .verify(&proof.governance_pubkey, digest.as_bytes())?;
-        if !self
-            .governance_registry
-            .lookup_at_snapshot(&proof.governance_pubkey, snapshot.clone())?
+        if governance_registry
+            .active_set_digest(&proof.snapshot)
+            .map_err(ReputationError::GovernanceRegistryError)?
+            != proof.governance_set_hash
         {
-            return Err(ReputationError::GovernanceKeyInactive);
+            return Err(ReputationError::GovernanceSetHashMismatch);
+        }
+        if proof.signers.len() as u32 != GOVERNANCE_QUORUM {
+            return Err(ReputationError::GovernanceQuorumNotMet {
+                signatures: proof.signers.len() as u32,
+                quorum: GOVERNANCE_QUORUM,
+            });
+        }
+        let mut seen: Vec<Vec<u8>> = Vec::with_capacity(proof.signers.len());
+        for signer in &proof.signers {
+            if seen.contains(&signer.pubkey) {
+                return Err(ReputationError::GovernanceQuorumNotMet {
+                    signatures: seen.len() as u32,
+                    quorum: GOVERNANCE_QUORUM,
+                });
+            }
+            seen.push(signer.pubkey.clone());
+            if !governance_registry
+                .lookup_at_snapshot(&signer.pubkey, &proof.snapshot)
+                .map_err(ReputationError::GovernanceRegistryError)?
+            {
+                return Err(ReputationError::GovernanceKeyInactive);
+            }
+            let mut msg = Vec::new();
+            msg.extend_from_slice(BLAKE3_REPUTATION_SUSPENSION_DOMAIN);
+            msg.extend_from_slice(proof.recorder_id.as_bytes());
+            msg.extend_from_slice(&proof.reason_hash);
+            msg.extend_from_slice(&signer.pubkey);
+            msg.extend_from_slice(&now_unix.to_be_bytes());
+            let digest = blake3::hash(&msg);
+            verify_governance_signature(
+                &proof.governance_algorithm_id,
+                &signer.pubkey,
+                digest.as_bytes(),
+                &signer.signature,
+            )?;
         }
         Ok(())
     }
@@ -891,7 +1088,7 @@ pub enum RecorderState {
     Expired,
     Unknown,  // Round 3 M2: clock out-of-band (now_unix < registered_at_unix); cannot classify
 }
-```
+````
 
 Round 2 H6: historical events MUST be replayable after revocation (audit log). The events table is append-only; revocation does not prune events. The `replay_for_audit` API (§11) is callable on a revoked recorder to inspect the full event history.
 
@@ -1713,6 +1910,13 @@ variant each adapter emits and how `NormalizerInput` fields are populated:
 ### 10. Core Interfaces
 
 ```rust
+// NOTE (§28 amendments 30 and 31): the shipped `RecorderId` is the 8-byte
+// database primary key `RecorderId([u8; 8])` (big-endian u64, `as_bytes()`),
+// not the `RecorderId(Did)` newtype declared here. For the governance-proof
+// digests pinned in §3, the shipped 8-byte form is authoritative and this
+// declaration is superseded; reconciling the RFC-wide identity representation
+// is outside amendments 30 and 31.
+//
 // Round 6 H1: RecorderId field is private; the only minting path is the
 // module-private `RecorderId::new`, called exclusively from
 // `StoolapReputationStore::register_recorder`. External callers MUST use
@@ -1901,11 +2105,16 @@ pub const BLAKE3_REPUTATION_RETENTION_DOMAIN: &[u8] =
 pub const BLAKE3_REPUTATION_ATTESTOR_DOMAIN: &[u8] =
     b"cipherocto/reputation/attestor/v1";
 
-// Round 10 H1: suspension authorization domain separator. The signed digest
-// for `SuspensionAuth::Governance` is `BLAKE3(BLAKE3_REPUTATION_SUSPENSION_DOMAIN
-// || recorder.0 || reason_hash || now_unix)`. The reason hash binds the
-// canonical reason so a single signature cannot authorize arbitrary
-// suspensions.
+// RFC-0968 §28 amendment 30: domain separator for the canonical active-set
+// digest `BLAKE3(BLAKE3_GOVERNANCE_SET_DOMAIN || L || p_1 || ... || L || p_n)`.
+// Declared here as the canonical home; mission 0968-c implements the layout.
+pub const BLAKE3_GOVERNANCE_SET_DOMAIN: &[u8] = b"cipherocto/governance/set/v1";
+
+// Round 10 H1, amended by §28 amendment 31: suspension authorization domain
+// separator. Each signer's signed digest for `SuspensionAuth::Governance` is
+// `BLAKE3(BLAKE3_REPUTATION_SUSPENSION_DOMAIN || recorder.0 || reason_hash ||
+// signer.pubkey || now_unix)`; the reason hash binds the canonical reason and
+// the per-signer digest binds that signer's public key.
 pub const BLAKE3_REPUTATION_SUSPENSION_DOMAIN: &[u8] =
     b"cipherocto/reputation/suspension/v1";
 
@@ -2156,7 +2365,7 @@ pub trait ReputationStore {
     fn verify_governance_suspension(
         &self,
         auth: &SuspensionAuth,
-        snapshot: &GovernanceSnapshot,
+        governance_registry: &dyn GovernanceRegistry,
         now_unix: u64,
     ) -> Result<(), ReputationError>;
     fn suspend_recorder(
@@ -2687,10 +2896,12 @@ Retention is an authenticated soft-prune. `retention_prune(auth, now_unix)` mark
 | `replay_for_audit`            | A     | Canonical ordered read and deterministic aggregate recomputation (Dfp BLOB byte-equal)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `retention_prune`             | B     | Authenticated time-bounded write (Round 6 M2: takes caller-supplied `now_unix`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `prune_event`                 | B     | Authenticated write using explicit `now_unix`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `suspend_recorder`            | B     | Authenticated lifecycle write using explicit `now_unix`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `suspend_recorder`            | B     | Authenticated lifecycle write using explicit `now_unix`; deterministic iff `GovernanceRegistry` is deterministic for `active_set_digest(proof.snapshot)` and every `lookup_at_snapshot(signer.pubkey, proof.snapshot)` after the local freshness check, the same explicit-snapshot precondition as `register_recorder`.                                                                                                                                                                                                                                                                                                                                                                  |
+| `slash_recorder`              | B     | Governance-authenticated slash write using explicit `now_unix`; deterministic iff `GovernanceRegistry` is deterministic for `active_set_digest(proof.snapshot)` and every `lookup_at_snapshot(signer.pubkey, proof.snapshot)` after the local freshness check.                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `declare_retirement_eligible` | B     | Governance-authenticated retirement-eligibility read using explicit `now_unix`; deterministic iff `GovernanceRegistry` is deterministic for `active_set_digest(proof.snapshot)` and every `lookup_at_snapshot(signer.pubkey, proof.snapshot)` after the local freshness check.                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `suspend_recorder_self_check` | B     | In-transaction threshold enforcement and possible lifecycle write                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `resume_recorder`             | B     | Fresh `ResumeProof.snapshot` validation, snapshot-bound governance lookup, and authenticated lifecycle write                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `register_recorder`           | B     | Governance-authenticated registration write; deterministic iff `GovernanceRegistry` is deterministic for `(governance_pubkey, GovernanceSnapshot)` after the local freshness check. If the registry is non-deterministic for that explicit snapshot, the call is not Class B and MUST NOT be used in audit-replay contexts.                                                                                                                                                                                                                                                                                                                                                              |
+| `register_recorder`           | B     | Governance-authenticated registration write; deterministic iff `GovernanceRegistry` is deterministic for `active_set_digest(proof.snapshot)` and every `lookup_at_snapshot(signer.pubkey, proof.snapshot)` after the local freshness check. If the registry is non-deterministic for that explicit snapshot, the call is not Class B and MUST NOT be used in audit-replay contexts.                                                                                                                                                                                                                                                                                                      |
 | `register_attestor`           | B     | Governance-authenticated registration with fresh `AttestorAuth.snapshot`, snapshot-bound lookup, binding validation, and a drift-checked INSERT; it has the same explicit-snapshot determinism precondition as `register_recorder`.                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `consume_rotation_receipt`    | B     | One-time transactional migration using explicit `now_unix`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `replay_rotation_history`     | A     | Pure canonical history read                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -3022,7 +3233,7 @@ Round 6 closes seven additional open questions:
 
 Round 7 closes seven additional open questions:
 
-1. **`PublicKeyLookup` trait** is now declared canonically in §10: `lookup_public_key(&Did, u64) -> Result<[u8;32], PublicKeyLookupError>`, with `PublicKeyLookupError { NotFound, Ambiguous, StorageError(_) }`. The trait is implemented by `ReputationStore` (for recorder/reader/auditor/attestor pubkeys) and by `GovernanceRegistry` (for governance signer pubkeys). `record_signal`, `ReaderId::authenticated`, and `AuditorId::authenticated` route through this trait. The previous `ed25519::PublicKeyLookup` forward reference (Round 6 H1's loose end) is now closed.
+1. **`PublicKeyLookup` trait** is now declared canonically in §10: `lookup_public_key(&Did, u64) -> Result<[u8;32], PublicKeyLookupError>`, with `PublicKeyLookupError { NotFound, Ambiguous, StorageError(_) }`. The trait is implemented by `ReputationStore` (for recorder/reader/auditor/attestor pubkeys); `GovernanceRegistry` resolves governance signer activity through `lookup_at_snapshot(&[u8], snapshot)` instead. `record_signal`, `ReaderId::authenticated`, and `AuditorId::authenticated` route through this trait. The previous `ed25519::PublicKeyLookup` forward reference (Round 6 H1's loose end) is now closed.
 2. **`GovernanceSnapshot` structured snapshot identity** is defined in §3. Every authoritative signature or registration carries its `GovernanceSnapshot`, including `GovernanceProof`, `ResumeProof`, and `AttestorAuth`, with no exceptions. `MAX_GOVERNANCE_SNAPSHOT_AGE_SECS = 600` (10 minutes). Receiving APIs reject a stale carried snapshot with `ReputationError::GovernanceSnapshotStale` before calling `GovernanceRegistry::lookup_at_snapshot`. Cross-replica determinism requires snapshot equality—both replicas bind to the same `(block_height, epoch, finalized_at_unix)` when validating the same signature or registration.
 3. **`ReputationError::GovernanceRegistryError(_)` variant** wraps `GovernanceError` (enum: `Unavailable`, `ContractReverted`, `LookupFailed`). All three registry call sites (`register_recorder`, `resume_recorder`, `register_attestor`) propagate `GovernanceError` instead of collapsing it into `GovernanceKeyInactive`. Carried-snapshot age is validated locally and returns the distinct `ReputationError::GovernanceSnapshotStale`. The use case + mission distinguish "registry unavailable" from "key definitively inactive" and "snapshot stale" explicitly.
 4. **`AttestorId::registered` is now store-gated.** Signature: `AttestorId::registered(store: &dyn ReputationStore, did: Did) -> Result<Self, ReputationError>`. The factory performs a runtime `attestor_lookup_did(did)` lookup, validates that `reg.pubkey` derives `reg.attestor_did` (RFC-0010 §Algorithms `mint`), and rejects any duplicate DID. The module-private `AttestorId::new(did)` is the path used exclusively by `register_attestor` after a successful INSERT.
@@ -3045,7 +3256,7 @@ Round 9 closes the final five convergence questions:
 
 Round 10 closes two HIGH, one MEDIUM, one LOW, and one Open Question:
 
-1. **`verify_governance_suspension` is a `ReputationStore` trait method.** Round 11 removes the broken §10 free function. `suspend_recorder` delegates to `self.verify_governance_suspension(auth, &proof.snapshot, now_unix)`, while the §3 `StoolapReputationStore` method remains the canonical implementation. Making the helper part of `ReputationStore` enforces consistent governance-suspension verification across implementors. The signed payload remains `BLAKE3(BLAKE3_REPUTATION_SUSPENSION_DOMAIN || recorder.0 || reason_hash || now_unix)`.
+1. **`verify_governance_suspension` is a `ReputationStore` trait method.** Round 11 removes the broken §10 free function. `suspend_recorder` delegates to `self.verify_governance_suspension(auth, &proof.snapshot, now_unix)`, while the §3 `StoolapReputationStore` method remains the canonical implementation. Making the helper part of `ReputationStore` enforces consistent governance-suspension verification across implementors. The signed payload at that round was `BLAKE3(BLAKE3_REPUTATION_SUSPENSION_DOMAIN || recorder.0 || reason_hash || now_unix)`; §28 amendment 31 pins the per-signer form with `signer.pubkey` in the `governance_pubkey` position.
 2. **`ReputationError` gains `#[repr(u8)]` with explicit discriminants.** The enum is annotated `#[repr(u8)]` and each variant carries an explicit discriminant (`0x01`..`=0x28`) matching the §13 table 1:1. The wire-level error code is now stable across replicas; source order is decoupled from the §13 declaration. `0x29..=0xFF` are reserved for future variants.
 3. **§13 table is monotonic `0x01..=0x27`.** `Storage(_)` is moved to `0x21` (between `SuspensionAuthInvalid` at `0x20` and `RecorderLifecycleCorrupted` at `0x22`). The previous order placed `Storage(_)` at `0x21` but listed it after `AttestorAuthInvalid` at `0x27`, breaking the monotonic sequence.
 4. **`AuditorAuth` doc comment references `BLAKE3_REPUTATION_AUDITOR_DOMAIN`.** The struct doc comment now names the canonical `b"cipherocto/reputation/auditor/v1"` constant declared in §10 instead of the misleading `"auditor/replay/v1"` literal. The verification code in `AuditorId::authenticated` already used the constant.
@@ -3127,10 +3338,12 @@ Reputation tokenization is not future work for this RFC: reputation remains a de
 
 ### 28.6 Governance Capture and API Boundary
 
-| #   | Amendment                                                                                                                                                                                                                                                                                                                    | Section | Source review |
-| --- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------- |
-| 26  | `GovernanceProof.governance_set_hash: [u8; 32]` field. Implementation MUST verify the active-set digest at the snapshot where `governance_pubkey` is active. `GOVERNANCE_QUORUM = 3` constant. Single-key-compromise attack (Session 1 I-5) closed.                                                                          | §3      | Session 1 I-5 |
-| 27  | Trusted-clock wrapper at the API boundary. Caller-supplied `now_unix` is rejected at public RPC entrypoints; the receiving service supplies its trusted-clock value. Suspension / resume / rotation proofs carry the timestamp inside the signature, not as a separate parameter. Closes stale-proof replay (Session 1 I-6). | §18     | Session 1 I-6 |
+| #   | Amendment                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | Section | Source review                                                     |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ----------------------------------------------------------------- |
+| 26  | `GovernanceProof.governance_set_hash: [u8; 32]` field. Implementation MUST verify the active-set digest at the snapshot where the governance signers are active (residency amended by amendment 30). `GOVERNANCE_QUORUM = 3` constant. Single-key-compromise attack (Session 1 I-5) closed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | §3      | Session 1 I-5                                                     |
+| 27  | Trusted-clock wrapper at the API boundary. Caller-supplied `now_unix` is rejected at public RPC entrypoints; the receiving service supplies its trusted-clock value. Suspension / resume / rotation proofs carry the timestamp inside the signature, not as a separate parameter. Closes stale-proof replay (Session 1 I-6).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | §18     | Session 1 I-6                                                     |
+| 30  | Active governance set resolved from chain state through `GovernanceRegistry`, not carried by the proof. `GovernanceSnapshot` is the chain-point identifier `{ block_height, epoch, finalized_at_unix }` (matching RFC-0955); `GovernanceRegistry` gains `active_set_digest(&GovernanceSnapshot) -> Result<[u8; 32], GovernanceError>`. `GovernanceProof.governance_set_hash` MUST equal that digest (else `GovernanceSetHashMismatch`; registry failure propagates as `GovernanceRegistryError`). The digest is the full 32-byte BLAKE3 output and has no leading version byte; RFC-0955-R1 carries its anchor wire version tag ahead of the payload. Every path that verifies a `GovernanceProof` (`verify_governance_suspension`, `register_recorder`, `slash_recorder`, `declare_retirement_eligible`) takes `&dyn GovernanceRegistry`. `ResumeProof` and `AttestorAuth` are separate types and are not changed by this amendment.                                                                                                                                                                                                   | §3, §10 | `docs/research/2026-12-20-governance-active-set-trust-anchor.md`  |
+| 31  | Quorum is exactly `GOVERNANCE_QUORUM` distinct **verified** signers, not a count of member entries. `GovernanceProof` carries `signers: Vec<GovernanceSigner>` with `GovernanceSigner { pubkey: Vec<u8>, signature: Vec<u8> }` (the RFC-0955 signer field order with the algorithm-aware widths from mission 0009-cd; replaces the single `governance_pubkey` + `signature` pair and the bare `members` list). Each signer MUST be active at the snapshot via `lookup_at_snapshot` and each signature MUST verify over its per-action digest — the suspension/retirement digest or the §3 slash preimage with the signer's pubkey in the former `governance_pubkey` position, or the stake digest (no key position) for `register_recorder` — under the record's `governance_algorithm_id`. `GovernanceQuorumNotMet` is returned only for a failed verified quorum; the member-count check is removed. `verify_governance_suspension` drops its separate `snapshot` argument and reads `proof.snapshot` for the freshness check, the active-set digest and every lookup, so an argument snapshot cannot disagree with the signed proof. | §3, §10 | `docs/05-process/2026-12-20-governance-proof-design-decisions.md` |
 
 ### 28.6 Documentation Hygiene
 
@@ -3142,16 +3355,107 @@ Reputation tokenization is not future work for this RFC: reputation remains a de
 
 The following Open Questions from §27 are closed by the amendments above:
 
-| OQ #  | Topic                                 | Closed by                                                                                                                                                                                                                                                                           |
-| ----- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| OQ-3  | Cross-layer arithmetic determinism    | §16 (amendment 8) + §9 (amendment 9)                                                                                                                                                                                                                                                |
-| OQ-5  | Stake model (single vs dual)          | §21 (amendment 1)                                                                                                                                                                                                                                                                   |
-| OQ-7  | Grace-derived Revoked re-registration | §3 (amendment 5)                                                                                                                                                                                                                                                                    |
-| OQ-9  | SignalKind extension policy           | §9.1 (post-amendment: enum + BLOB, §28.12)                                                                                                                                                                                                                                          |
-| OQ-11 | Pruned-prefix replay                  | §5, §11 (amendments 13, 14)                                                                                                                                                                                                                                                         |
-| OQ-V4 | Governance quorum                     | **Closed (RFC-0968-A1, I-5):** `GOVERNANCE_QUORUM = 3` constant + `GovernanceProof.governance_set_hash: [u8; 32]` field. Implementation MUST verify the active-set digest at the snapshot where `governance_pubkey` is active. Single-key-compromise attack closed (Session 1 I-5). |
+| OQ #  | Topic                                 | Closed by                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ----- | ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OQ-3  | Cross-layer arithmetic determinism    | §16 (amendment 8) + §9 (amendment 9)                                                                                                                                                                                                                                                                                                                                                                                                    |
+| OQ-5  | Stake model (single vs dual)          | §21 (amendment 1)                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| OQ-7  | Grace-derived Revoked re-registration | §3 (amendment 5)                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| OQ-9  | SignalKind extension policy           | §9.1 (post-amendment: enum + BLOB, §28.12)                                                                                                                                                                                                                                                                                                                                                                                              |
+| OQ-11 | Pruned-prefix replay                  | §5, §11 (amendments 13, 14)                                                                                                                                                                                                                                                                                                                                                                                                             |
+| OQ-V4 | Governance quorum                     | **Closed (RFC-0968-A1, I-5; residency amended by §28 amendments 30 and 31):** `GOVERNANCE_QUORUM = 3` constant + `GovernanceProof.governance_set_hash: [u8; 32]` field. Implementation MUST verify the digest against `GovernanceRegistry::active_set_digest(&snapshot)` and require exactly `GOVERNANCE_QUORUM` distinct signers active at that snapshot whose signatures verify. Single-key-compromise attack closed (Session 1 I-5). |
 
 Outstanding OQs deferred to RFC-0968-A2 (next amendment round) or to mission 0968a on-chain anchoring.
+
+### 28.8 Governance Proof Trust Anchor (2026-12-20)
+
+Amendments 30 and 31 resolve the design question that blocked mission
+`0968-c-governance-proof-verification`: the active governance set is chain
+state, resolved through `GovernanceRegistry`, never carried by the caller; and
+quorum is exactly `GOVERNANCE_QUORUM` distinct verified active signers, each
+carrying `(pubkey, signature)` in the RFC-0955 `GovernanceSigner` shape. The
+earlier single-signer `GovernanceProof` and the caller-supplied
+`GovernanceSnapshot.members` list are retired, and the member-count quorum
+signal is replaced by the verified-signer quorum. The decision reasoning and
+five-question adversary analysis are recorded in
+`docs/05-process/2026-12-20-governance-proof-design-decisions.md`; the
+feasibility analysis is in
+`docs/research/2026-12-20-governance-active-set-trust-anchor.md`.
+
+Rows 28 and 29 of the §28 table are reserved for the accepted RFC-0968-A2
+sub-amendment; these amendments take rows 30 and 31 so no number is reused.
+
+The canonical active-set digest is pinned by amendment 30: it is the
+`governance_set_hash` value RFC-0968-A1 and RFC-0955 reference, computed as
+`BLAKE3(BLAKE3_GOVERNANCE_SET_DOMAIN || L || p_1 || ... || L || p_n)` over the
+active signer public keys sorted lexicographically ascending as byte strings,
+where `L` is each key's `u32` big-endian byte length. This pins the framing
+RFC-0955 left unspecified. The length-prefixed layout supersedes the shipped
+interim `auth::governance_set_hash` concatenation (sorted member keys with no
+length prefix), which is retired with the `GovernanceSnapshot.members` payload
+when mission 0968-c lands the registry digest.
+
+`GovernanceSigner.pubkey` and `.signature` are algorithm-aware `Vec<u8>` values
+(mission 0009-cd), so the algorithm dispatch on `governance_algorithm_id` can
+carry a non-Ed25519 key; the fixed `[u8; 32]`/`[u8; 64]` shape RFC-0955 uses for
+the Ed25519-only anchor proof is not imposed on the recorder proof. Each signer
+signs that action's digest: the suspension digest for
+`verify_governance_suspension` and `declare_retirement_eligible` and the slash
+preimage pinned in §3 for `slash_recorder`, with that signer's public key in
+the former `governance_pubkey` position; the stake digest for
+`register_recorder` has no key position. `signers` is sorted lexicographically ascending
+by `pubkey` before transmission, matching RFC-0955-R1's signer ordering, and
+that transmitted order is part of the record bytes; verification processes the
+vector in that order, so two replicas holding identical proof bytes return
+identical outcomes and error variants.
+`SuspensionReason::Governance.governance_pubkey` MUST equal
+`proof.signers[0].pubkey`.
+
+The two RFCs use the name `GovernanceSigner` for different Rust types:
+RFC-0955's anchor proof carries the Ed25519-only `{ pubkey: [u8; 32],
+signature: [u8; 64] }`, while RFC-0968's recorder proof carries the same field
+order at algorithm-aware `Vec<u8>` widths. Each RFC defines its own wire
+shape; they share the name and field order, not a serialized type.
+
+The digest pinned by amendment 30 is the full 32-byte BLAKE3 output
+(`active_set_digest`), with no leading version byte. RFC-0955-R1
+§Wire-Format Versioning carries the anchoring wire-format version as a
+one-byte tag leading the anchoring transaction payload, outside
+`governance_set_hash`, which carries this same 32-byte digest (the anchor
+RFC's rule was moved off the digest in place at version 1.1).
+
+`slash_recorder` and `declare_retirement_eligible` are shipped store methods
+not yet declared in the §10 `ReputationStore` trait block; the shipped trait
+declares both without a `governance_registry` parameter. Amendment 30
+specifies their shared verification rule and their `&dyn GovernanceRegistry`
+parameter, and their trait declarations land with the implementation mission.
+`ResumeProof` and `AttestorAuth` are separate single-signer types and are not
+changed by this amendment.
+
+`verify_governance_suspension` takes `(auth, governance_registry, now_unix)`
+and reads `proof.snapshot` for the freshness check, the active-set digest and
+every lookup. The former separate `snapshot` argument is removed so a caller
+cannot pair a stale signed snapshot with a fresh argument snapshot.
+
+The three error variant names `GovernanceSetHashMismatch`,
+`GovernanceQuorumNotMet`, and `GovernanceSignatureInvalid` are the
+discriminants shipped in `crates/octo-reputation/src/error.rs` (`0x13`,
+`0x12`, `0x11`). The §13 table still assigns `0x11`–`0x13` to
+`AuditorSignatureInvalid`, `RetentionSignatureInvalid`, and
+`RetentionRoleMissing`; reconciling the §13 table and the canonical
+discriminants is the pending error-enum realignment
+(`0968-d-error-enum-rename-and-extend`) and is unchanged by this amendment.
+`GovernanceKeyInactive`, `GovernanceRegistryError(_)`, `StakeProofInvalid`,
+and `SuspensionAuthInvalid` are the RFC-0968 §10/§13 variant names that do
+not yet exist in `error.rs`; they land with the implementation mission and
+the same realignment.
+RFC-0955-R1's Error Handling table cites the shipped governance codes and
+records the same pending §13 renumber.
+
+The message-level `verify_governance_signature(algorithm_id, pubkey, message,
+signature)` replaces the shipped suspension-specific helper of the same name
+under this amendment's clean break; each call site maps its failure to its
+path error (`StakeProofInvalid` for `register_recorder`,
+`GovernanceSignatureInvalid` elsewhere).
 
 ---
 
@@ -3208,6 +3512,7 @@ Backward compat via shadow-write (Phase 1-2) preserves existing API surface whil
 | 5.0     | 2026-07-25 | Layout alignment: reputation core moved from `crates/quota-router-storage/src/reputation/` to dedicated `crates/oct-reputation/` workspace member with kind-gated features (mon, dc, marketplace, wallet) and dedicated storage + kinds subdirs.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | 5.1     | 2026-07-25 | DFP operator surface closure: `octo-determin` lands `dfp_abs` / `dfp_neg` / `dfp_lt` / `dfp_le` / `dfp_gt` / `dfp_ge` / `dfp_eq` / `dfp_min` / `dfp_max` / `dfp_clamp` and `Dfp::abs` / `Dfp::min` / `Dfp::max` / `Dfp::clamp` / `Dfp::is_nan` / `Dfp::is_infinite` / `Dfp::is_finite` / `Dfp::is_zero` / `Dfp::is_valid` and `PartialOrd` + `Ord` impls on `Dfp`. §6 `update_ewma` doc updated to record both forms equivalent. §6 stale "Dfp has no abs/lt methods" claim retired. **Known precision gap:** `arithmetic::align_mantissa` lacks sticky-bit tracking on wide-exponent subtraction; RFC-0968 §23 EWMA test vectors reproduce as `1.0` for all four events. Reproduction baseline at `determin/tests/ewma_vectors.rs`. Precision fix tracked separately — once landing, swap baseline for the asserting variant.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 5.2     | 2026-12-15 | **RFC-0137's amendment set is applied.** §2 no longer presents the retired base32 spelling as the canonical encoding, nor its length arithmetic; the section cites RFC-0010 §Algorithms `mint` for the canonical DID's bytes and RFC-0873 §The DID string forms for the spellings that exist, and `Did` delegates to the codec. The rotation, recorder-binding and attestor-binding sentences and their doc comments no longer state the binding as `blake3(pubkey) == did.hash_part`; each names RFC-0010 §Algorithms `mint`. In-place amendment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 5.3     | 2026-12-20 | **Governance proof trust anchor resolved (§28 amendments 30 and 31).** The active governance set is chain state through `GovernanceRegistry::active_set_digest` and `lookup_at_snapshot`, never caller-carried; `GovernanceProof` converges on the RFC-0955 `GovernanceSigner { pubkey, signature }` field order with algorithm-aware widths and exactly `GOVERNANCE_QUORUM` distinct verified active signers, sorted by `pubkey` before transmission; `verify_governance_suspension` drops its separate `snapshot` argument and reads `proof.snapshot`; the bare `members` list and its count-based quorum signal are retired; RFC-0955-R1 moves its anchor wire version tag ahead of the payload so `governance_set_hash` carries the untagged 32-byte digest. In-place amendment.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 ### Round 1 Notes
 

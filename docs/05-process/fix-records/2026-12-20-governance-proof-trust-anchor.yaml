@@ -1,0 +1,650 @@
+id: 2026-12-20-governance-proof-trust-anchor
+kind: mechanism
+object: >
+  The governance-proof trust-anchor and quorum design, the governance-set
+  digest's version-tag boundary with the anchoring RFC, and RFC-0968-A2's
+  quorum carryover record: RFC-0968 §3 governance registry, snapshot and
+  proof types, the §10 trait and constant blocks, and §28 amendments 30 and
+  31 with the Version History row,
+  RFC-0955-R1's wire-format versioning and cross-reference, RFC-0968-A2 §2's
+  residency sentence, the stale octo-reputation module and trait docs that
+  described the shipped interim checks as stronger than they were, the
+  use-case, research and audit references to the governance registry, a
+  shifted historical line citation to RFC-0955-R1, and mission 0968-c's
+  status, acceptance criteria and move from deferred to open.
+acceptance: >
+  Any implementer reading RFC-0968 resolves the active governance set from
+  chain state through GovernanceRegistry (active_set_digest plus per-signer
+  lookup_at_snapshot) rather than from the proof, and counts quorum as exactly
+  GOVERNANCE_QUORUM distinct verified active signers sorted by pubkey before
+  transmission; a caller-supplied member list and a member-count quorum signal
+  cannot authorise a recorder governance action, and the governance-set digest
+  carries no version byte (the anchoring wire version tag leads the payload).
+  The message-level `verify_governance_signature` replaces the shipped
+  suspension-specific helper, and the error variant names are stated as the
+  three shipped in `error.rs` versus the RFC-spec names not yet shipped. The
+  source docs, the anchoring RFC and the A2 carryover record state the amended
+  rule, the mission is open with the decision recorded, and the docs state
+  what the shipped code checks today and what remains open.
+acceptance_test: >
+  Read the amended RFC-0968 §3, §10 and §28, RFC-0955-R1 §Wire-Format Versioning
+  and RFC-0968-A2 §2 and the working-tree diff; grepped the corpus for the
+  governance registry, snapshot, proof and digest names, the signer ordering,
+  the anchor version-byte rule and the stale verification phrases; ran
+  Prettier over the changed Markdown and the fix record; ran the document lint
+  battery; ran cargo fmt --check, cargo test -p octo-reputation --lib and
+  cargo clippy -p octo-reputation --all-targets --all-features -- -D warnings;
+  ran git mv check for the mission; ran fix-protocol.py check, verify-quotes
+  and self-test.
+documents:
+  - rfcs/accepted/economics/0968-reputation-registry.md
+  - rfcs/accepted/economics/0955-r1-reputation-anchoring.md
+  - rfcs/accepted/economics/0968-a2-discriminant-stability.md
+  - rfcs/accepted/economics/0955-model-liquidity-layer.md
+  - crates/octo-reputation/src/auth.rs
+  - crates/octo-reputation/src/constants.rs
+  - crates/octo-reputation/src/store/mod.rs
+  - crates/octo-reputation/src/retirement.rs
+  - crates/octo-reputation/src/parity_daemon.rs
+  - crates/octo-reputation/src/presentation.rs
+  - crates/quota-router-core/src/marketplace/mod.rs
+  - docs/use-cases/reputation-persistence.md
+  - docs/research/2026-07-24-reputation-persistence-research.md
+  - docs/07-developers/rfc0968-ac-audit-2026-07-27.md
+  - missions/open/0968-c-governance-proof-verification.md
+  - docs/research/2026-12-20-governance-active-set-trust-anchor.md
+  - docs/05-process/2026-12-20-governance-proof-design-decisions.md
+  - docs/research/2026-08-21-vault-monetary-representation-redesign.md
+cases:
+  - id: active-set-digest-mismatch
+    trigger: a caller builds a recorder GovernanceProof whose governance_set_hash disagrees with the active governance set at its snapshot
+    rule: verification asks GovernanceRegistry::active_set_digest at the snapshot, requires equality with governance_set_hash, returns GovernanceSetHashMismatch on disagreement and propagates registry failures as GovernanceRegistryError
+    scope: applies to every path that verifies a GovernanceProof (verify_governance_suspension, register_recorder, slash_recorder, declare_retirement_eligible); ResumeProof and AttestorAuth are separate single-signer types; no caller-carried member list may substitute
+    symbols:
+      - symbol: active governance set source
+        kind: predicate
+        resolves_to: decision
+        resolution: the active set is chain state resolved through GovernanceRegistry, not carried by the proof
+        authority: rfcs/accepted/economics/0968-reputation-registry.md
+        authority_quote: "Active governance set resolved from chain state through `GovernanceRegistry`, not carried by the proof."
+      - symbol: active_set_digest method
+        kind: construction
+        resolves_to: bytes
+        resolution: returns BLAKE3(BLAKE3_GOVERNANCE_SET_DOMAIN || L || p_1 || ... || L || p_n) over sorted active signer pubkeys at the explicit snapshot, each key u32 big-endian length-prefixed
+        authority: rfcs/accepted/economics/0968-reputation-registry.md
+        authority_quote: "RFC-0968 §28 amendment 30: the active governance set's canonical digest"
+  - id: quorum-verified-signers
+    trigger: a caller submits a GovernanceProof with an empty signer vector, fewer or more than GOVERNANCE_QUORUM signers, duplicate pubkeys, an inactive signer, or a bad signature
+    rule: exactly GOVERNANCE_QUORUM distinct GovernanceSigner entries are required — an empty, shorter or longer signer vector returns GovernanceQuorumNotMet — each active at the snapshot via lookup_at_snapshot and each signature verified under the record's governance_algorithm_id
+    scope: applies to the signer set on every path that verifies a GovernanceProof; a member-count quorum is removed
+    symbols:
+      - symbol: exact signer count
+        kind: predicate
+        resolves_to: bytes
+        resolution: signers.len() must equal GOVERNANCE_QUORUM; both fewer and more return GovernanceQuorumNotMet
+        authority: rfcs/accepted/economics/0968-reputation-registry.md
+        authority_quote: "if proof.signers.len() as u32 != GOVERNANCE_QUORUM {"
+      - symbol: quorum definition
+        kind: predicate
+        resolves_to: decision
+        resolution: quorum is exactly GOVERNANCE_QUORUM distinct verified active signers, not a count of member entries
+        authority: rfcs/accepted/economics/0968-reputation-registry.md
+        authority_quote: "Quorum is exactly `GOVERNANCE_QUORUM` distinct **verified** signers, not a count of member entries."
+      - symbol: GovernanceSigner shape
+        kind: construction
+        resolves_to: bytes
+        resolution: GovernanceSigner carries algorithm-aware Vec<u8> pubkey and signature (mission 0009-cd widths), matching the RFC-0955 signer shape
+        authority: rfcs/accepted/economics/0968-reputation-registry.md
+        authority_quote: "contribution to a `GovernanceProof`, matching RFC-0955's `GovernanceSigner`."
+      - symbol: hollow count removal
+        kind: predicate
+        resolves_to: decision
+        resolution: GovernanceQuorumNotMet is returned only for a failed verified quorum; the member-count signal is removed
+        authority: rfcs/accepted/economics/0968-reputation-registry.md
+        authority_quote: "`GovernanceQuorumNotMet` is returned only for a failed verified quorum; the member-count check is removed."
+  - id: conforming-proof-accepted
+    trigger: a caller submits a GovernanceProof whose governance_set_hash equals GovernanceRegistry::active_set_digest at its snapshot, with exactly GOVERNANCE_QUORUM distinct signers active at that snapshot whose signatures verify under governance_algorithm_id
+    rule: verification accepts the proof and the receiving API proceeds with the governance action
+    scope: applies to every path that verifies a GovernanceProof (verify_governance_suspension, register_recorder, slash_recorder, declare_retirement_eligible)
+    symbols:
+      - symbol: accepted proof condition
+        kind: predicate
+        resolves_to: decision
+        resolution: the digest equality, the exact signer count, each active lookup and each signature verification succeed
+        authority: rfcs/accepted/economics/0968-reputation-registry.md
+        authority_quote: "accepts the stake proof only when `signers` holds exactly `GOVERNANCE_QUORUM` distinct signers"
+      - symbol: exact signer count
+        kind: predicate
+        resolves_to: bytes
+        resolution: signers.len() must equal GOVERNANCE_QUORUM; both fewer and more return GovernanceQuorumNotMet
+        authority: rfcs/accepted/economics/0968-reputation-registry.md
+        authority_quote: "if proof.signers.len() as u32 != GOVERNANCE_QUORUM {"
+  - id: registry-unavailable-propagates
+    trigger: a GovernanceRegistry implementation returns Err(GovernanceError) from active_set_digest or lookup_at_snapshot while a verifier checks a GovernanceProof
+    rule: a registry failure propagates as GovernanceRegistryError(_) and is never collapsed into GovernanceKeyInactive or another refusal; local freshness is checked before any registry call
+    scope: applies to every registry call on every path that verifies a GovernanceProof (verify_governance_suspension, register_recorder, slash_recorder, declare_retirement_eligible)
+    symbols:
+      - symbol: active-set digest failure
+        kind: predicate
+        resolves_to: value
+        resolution: a registry Err from active_set_digest maps to ReputationError::GovernanceRegistryError(_)
+        authority: rfcs/accepted/economics/0968-reputation-registry.md
+        authority_quote: "failure propagates as `GovernanceRegistryError(_)`."
+      - symbol: lookup failure no-collapse rule
+        kind: predicate
+        resolves_to: value
+        resolution: registry lookup failures are never collapsed into GovernanceKeyInactive
+        authority: rfcs/accepted/economics/0968-reputation-registry.md
+        authority_quote: "Registry unavailable / contract reverted / lookup failed — propagate, do NOT collapse to `GovernanceKeyInactive`"
+  - id: stale-prose-and-mission-status
+    trigger: a reader follows the octo-reputation module or trait docs or mission 0968-c to the trust-anchor status
+    rule: the docs state the three enforced checks and that the registry lookup and verified-signer quorum remain open; the mission is open under missions/open with the decision recorded
+    scope: applies to source doc comments, the mission file and the docs naming the registry; dated historical records are unchanged except where they state the live rule
+    symbols:
+      - symbol: module header open-gap statement
+        kind: predicate
+        resolves_to: decision
+        resolution: the header names the registry lookup and verified-signer quorum as open and points to missions/open
+        authority: crates/octo-reputation/src/auth.rs
+        authority_quote: "amendments 30 and 31 resolve the design: the active set is resolved from"
+      - symbol: mission status
+        kind: predicate
+        resolves_to: value
+        resolution: the mission is Open (2026-12-20) and lives under missions/open
+        authority: missions/open/0968-c-governance-proof-verification.md
+        authority_quote: "Open (2026-12-20) — blocked no longer; RFC-0968 §28 amendments 30 and 31 specify the trust anchor and quorum surface, and the implementation is the remaining work."
+closure:
+  universe: >
+    every repository file that states the governance trust-anchor,
+    governance-set digest or wire-version rule, quorum rule or stale
+    verification prose for governance proofs, or records the status of mission
+    0968-c or the residency of the quorum carryover
+  derivation: >
+    searched the workspace for the governance registry trait name, its
+    lookup-at-snapshot and active-set-digest methods, the proof and snapshot
+    field names, the governance-set digest name, the anchoring wire-format
+    version byte, the quorum constant, the stale verification phrases and the
+    mission identifier; read every file the search returned that states the
+    trust-anchor, digest, version-tag or quorum rule or the stale verification
+    prose; listed every file touched by the working-tree change once; re-ran
+    lint-line-refs, whose stale RFC-0955-R1 line citations were annotated as the deleted clause;
+    a corpus search for the collision-prone "amendment 30" phrase found two
+    presentation-score crate doc cites and re-pointed them to §28.5 amendment 23;
+    the historical mission records missions/claimed/0968-reputation-persistence.md and
+    missions/archived/0851p-a-bootstrap-slashing.md and the code-only anchor helper
+    crates/octo-reputation/src/anchor.rs were read and excluded because they are dated
+    implementation records or code, not live governance-proof claim sites; the two
+    live bootstrap slash docs were read and recorded as non-members because they
+    document the shipped pre-amendment single-signer implementation and are
+    reconciled by mission 0968-c
+  result: "25 locations yielded: 17 are members and 8 are non-members (2 refreshed lint baselines, 1 annotated historical line citation, 2 live bootstrap slash docs documenting the shipped pre-amendment single-signer implementation, 2 dated mission records, and 1 code-only anchor helper)"
+  count: 17
+  members:
+    - rfcs/accepted/economics/0968-reputation-registry.md
+    - rfcs/accepted/economics/0955-r1-reputation-anchoring.md
+    - rfcs/accepted/economics/0968-a2-discriminant-stability.md
+    - rfcs/accepted/economics/0955-model-liquidity-layer.md
+    - crates/octo-reputation/src/auth.rs
+    - crates/octo-reputation/src/constants.rs
+    - crates/octo-reputation/src/store/mod.rs
+    - crates/octo-reputation/src/retirement.rs
+    - crates/octo-reputation/src/parity_daemon.rs
+    - crates/octo-reputation/src/presentation.rs
+    - crates/quota-router-core/src/marketplace/mod.rs
+    - docs/use-cases/reputation-persistence.md
+    - docs/research/2026-07-24-reputation-persistence-research.md
+    - docs/07-developers/rfc0968-ac-audit-2026-07-27.md
+    - missions/open/0968-c-governance-proof-verification.md
+    - docs/research/2026-12-20-governance-active-set-trust-anchor.md
+    - docs/05-process/2026-12-20-governance-proof-design-decisions.md
+  derivation_output:
+    - rfcs/accepted/economics/0968-reputation-registry.md
+    - rfcs/accepted/economics/0955-r1-reputation-anchoring.md
+    - rfcs/accepted/economics/0968-a2-discriminant-stability.md
+    - rfcs/accepted/economics/0955-model-liquidity-layer.md
+    - crates/octo-reputation/src/auth.rs
+    - crates/octo-reputation/src/constants.rs
+    - crates/octo-reputation/src/store/mod.rs
+    - crates/octo-reputation/src/retirement.rs
+    - crates/octo-reputation/src/parity_daemon.rs
+    - crates/octo-reputation/src/presentation.rs
+    - crates/quota-router-core/src/marketplace/mod.rs
+    - docs/use-cases/reputation-persistence.md
+    - docs/research/2026-07-24-reputation-persistence-research.md
+    - docs/07-developers/rfc0968-ac-audit-2026-07-27.md
+    - missions/open/0968-c-governance-proof-verification.md
+    - docs/research/2026-12-20-governance-active-set-trust-anchor.md
+    - docs/05-process/2026-12-20-governance-proof-design-decisions.md
+    - docs/research/2026-08-21-vault-monetary-representation-redesign.md
+    - docs/07-developers/bootstrap-slash-prevention-guide.md
+    - docs/06-operations/bootstrap-slash-evidence-runbook.md
+    - missions/claimed/0968-reputation-persistence.md
+    - missions/archived/0851p-a-bootstrap-slashing.md
+    - crates/octo-reputation/src/anchor.rs
+    - scripts/lint-markdown-tables-baseline.txt
+    - scripts/lint-rfc-anchors-baseline.txt
+  non_members:
+    - location: scripts/lint-markdown-tables-baseline.txt
+      reason: the table-defect baseline records five RFC-0968 pre-existing malformed rows whose line numbers shifted when lines were added in RFC-0968 §3/§10/§16/§28; refreshing it is tool state, not a claim site
+    - location: scripts/lint-rfc-anchors-baseline.txt
+      reason: the dangling-anchor baseline recorded the mission's old path and line; the mission moved from deferred to open, which removed the old path line, and the A2 0.8.2 row shifted a baseline line, so the baseline was refreshed; it is tool state, not a claim site
+    - location: docs/research/2026-08-21-vault-monetary-representation-redesign.md
+      reason: two historical research rows cited RFC-0955-R1 at line 482 for its Cross-References bullet naming the phantom amendment 40/44 clause; this change rewrote that bullet so the clause was deleted, so the two stale line citations were annotated as the clause deleted by RFC-0968 §28 amendments 30 and 31 rather than retargeted; the row is history, not a governance-rule claim site
+    - location: docs/07-developers/bootstrap-slash-prevention-guide.md
+      reason: the guide states the shipped single-signer slash preimage with `governance_pubkey` and `GovernanceProof.signature`; it documents the pre-amendment implementation and is reconciled when mission 0968-c lands the per-signer shape, so it is not a claim site amended here
+    - location: docs/06-operations/bootstrap-slash-evidence-runbook.md
+      reason: the runbook states the shipped single-signer slash preimage layout and `GovernanceProof.signature`; it documents the pre-amendment implementation and is reconciled when mission 0968-c lands the per-signer shape, so it is not a claim site amended here
+    - location: missions/claimed/0968-reputation-persistence.md
+      reason: a dated implementation completion record (verified 2026-08-07) mapping the canonical types to the shipped interim substrate; it states the old governance map and is historical, not a live claim site
+    - location: missions/archived/0851p-a-bootstrap-slashing.md
+      reason: an archived mission record describing the shipped single-signer slash proof; it is historical and reconciled by mission 0968-c when the per-signer shape lands
+    - location: crates/octo-reputation/src/anchor.rs
+      reason: code-only anchor helper for the RFC-0955 Ed25519 anchor path; its comments describe the anchor proof, not the recorder GovernanceProof amended here
+  layers:
+    - layer: recorder governance store implementers
+      binds: the snapshot freshness, active-set digest and signer verification rule reaches every store implementation through the shared verification module
+      shared_mechanism: crates/octo-reputation/src/auth.rs
+    - layer: governance proof producers and verifiers
+      binds: the proof shape, signer quorum and registry lookup rule are specified in the accepted RFC
+      shared_mechanism: rfcs/accepted/economics/0968-reputation-registry.md
+falsification:
+  - case: active-set-digest-mismatch
+    check: compared the amendment 30 rule with the shipped verify_governance_snapshot set-hash comparison
+    witness: a proof whose governance_set_hash equals governance_set_hash(members) over its own caller-listed members passes the shipped self-consistency check but is refused once the hash must equal GovernanceRegistry::active_set_digest at the snapshot
+    outcome: deleting the registry-digest comparison leaves only the member-list self-consistency, so a self-listed set authorises itself; the amendment makes the registry digest the required equality and records GovernanceSetHashMismatch as its refusal
+  - case: quorum-verified-signers
+    check: compared the amendment 31 signer rule with the shipped distinct-member meets_quorum and the existing octo-reputation negative tests
+    witness: a proof carrying three duplicate member entries is refused by the shipped distinctness check, a proof carrying four distinct signers reaches the exact-count upper boundary, and a proof carrying three distinct members with no signatures still passes; the amendment requires exactly three distinct verified active signers, so both the distinct-members and four-signer witnesses reach the gaps
+    outcome: deleting the distinctness check admits a repeated signer, deleting the signers.len() != GOVERNANCE_QUORUM length check admits a four-signer proof, and deleting the per-signer lookup or signature check admits an inactive or unsigned member; the existing tests a_set_hash_that_disagrees_with_its_members_is_refused and the retirement/slash negative tests hold the interim checks, and the amendment names the verified-signer refusals the implementation mission must test
+  - case: conforming-proof-accepted
+    check: read the §3 register_recorder and verify_governance_suspension acceptance paths against the amendment 30/31 text
+    witness: a proof whose governance_set_hash equals GovernanceRegistry::active_set_digest at its snapshot with exactly GOVERNANCE_QUORUM distinct active signers whose signatures verify under governance_algorithm_id passes the digest equality, the count check, each lookup and each signature check
+    outcome: deleting any of the digest equality, the exact count, the lookup or the signature check makes the accepting witness fail one of the other checks; the conforming witness is the positive control for the refusal cases
+  - case: registry-unavailable-propagates
+    check: compared the §3 active_set_digest and lookup_at_snapshot map_err(GovernanceRegistryError) calls with the §13 error table no-collapse rule
+    witness: a GovernanceProof checked against a registry whose active_set_digest returns Err(GovernanceError::Unavailable) reaches the map_err(ReputationError::GovernanceRegistryError) branch; deleting that mapping loses the GovernanceRegistryError variant and makes the failure indistinguishable from an inactive key
+    outcome: the map_err on both the active_set_digest and lookup_at_snapshot calls is what preserves GovernanceRegistryError(_); deleting either mapping violates the error table's do-not-collapse rule
+  - case: stale-prose-and-mission-status
+    check: grepped the crate and documents for the old "does not and cannot verify" and "no distinctness check" phrases and checked the mission path
+    witness: the old auth.rs header asserted the retirement path could not verify a signature and asserted the quorum check had no distinctness check, both false of the shipped code; the mission sat in missions/deferred
+    outcome: reverting the prose restores a claim contradicted by the shipped helpers, and moving the mission back to deferred contradicts the recorded RFC amendment; the corrected text and the git mv are the witness that the stale claims are gone
+defect_class: >
+  a partial closure left the normative requirement without a carrier (no
+  registry trait in the code) while the shipped docs described interim checks
+  as stronger than they were, and the blocking design question stayed recorded
+  as an open decision rather than resolved and amended into the RFC
+class_sweep:
+  - site: rfcs/accepted/economics/0968-reputation-registry.md §3 governance types, §10 trait and constants, and §28
+    method: read every governance-type definition and amendment row and compared them with the decision record and the RFC-0955 signer shape
+    finding: "fixed: amendments 30 and 31 specify the chain-state trust anchor and verified-signer quorum, the §3 governance types and the §10 trait and BLAKE3_GOVERNANCE_SET_DOMAIN constant updated, and version 5.3 records the in-place amendment"
+    class: Substantive
+    disposition: superseded
+    disposition_note: the batch's amendment replaces the finding at this member site
+  - site: rfcs/accepted/economics/0955-r1-reputation-anchoring.md and rfcs/accepted/economics/0968-a2-discriminant-stability.md
+    method: read the 0955-R1 wire-versioning rule against the pinned digest layout and the A2 §2 carryover sentence against amendments 30 and 31
+    finding: "fixed: the anchoring version tag leads the payload so governance_set_hash carries the untagged digest, and A2 §2 records the amended residency"
+    class: Substantive
+    disposition: superseded
+    disposition_note: the batch's amendment replaces the finding at these member sites
+  - site: crates/octo-reputation/src/auth.rs and store/mod.rs and retirement.rs and parity_daemon.rs
+    method: grepped the crate for the stale signature/quorum and mission-path phrases and read each module and trait doc
+    finding: "fixed: the module and trait docs now state the enforced checks, the open registry and verified-signer gap, and point to missions/open"
+    class: Substantive
+    disposition: superseded
+    disposition_note: the batch's amendment replaces the finding at these member sites
+  - site: docs/use-cases/reputation-persistence.md and docs/research/2026-07-24-reputation-persistence-research.md
+    method: grepped both documents for the governance digest, quorum and registry clauses and compared them with RFC-0968 §28
+    finding: "fixed: both state the chain-state digest and exactly-GOVERNANCE_QUORUM distinct verified signers"
+    class: Substantive
+    disposition: superseded
+    disposition_note: the batch's amendment replaces the finding at these member sites
+  - site: missions/open/0968-c-governance-proof-verification.md and docs/07-developers/rfc0968-ac-audit-2026-07-27.md
+    method: read the mission status, acceptance criteria and deferred banner and the audit backlog entry naming the registry
+    finding: "fixed: the mission is open with the resolved decisions and implementation criteria, the audit backlog points at mission 0968-c for the registry"
+    class: Substantive
+    disposition: superseded
+    disposition_note: the batch's amendment replaces the finding at these member sites
+surface_added:
+  - surface: GovernanceRegistry::active_set_digest and the requirement that GovernanceProof.governance_set_hash equal the registry digest at the snapshot
+    purpose: anchors the proof's set hash to chain state so a caller cannot authorise itself with a self-consistent member list
+    kind: must
+    party: every recorder governance store implementer and governance proof verifier
+    party_holds: the GovernanceRegistry implementation, the chain-point GovernanceSnapshot and the GovernanceProof record
+    party_holds_object: GovernanceRegistry active_set_digest surface
+    bypass_attempted: >
+      tried presenting a GovernanceProof whose governance_set_hash equals the
+      canonical hash of its own caller-listed members; the post-edit text
+      requires equality with GovernanceRegistry::active_set_digest at the
+      snapshot, so the self-listed set is refused with
+      GovernanceSetHashMismatch and a registry failure propagates as
+      GovernanceRegistryError
+  - surface: The GovernanceSigner signer-set shape and the exactly-GOVERNANCE_QUORUM distinct verified active signer quorum
+    purpose: makes quorum a threshold of verified independent authorisations rather than a count of unattached member bytes
+    kind: must
+    party: every recorder governance store implementer and governance proof producer
+    party_holds: the GovernanceRegistry active-set lookups, the GovernanceProof signers and the algorithm registry
+    party_holds_object: GovernanceSigner proof shape
+    bypass_attempted: >
+      tried three duplicate pubkeys, an inactive signer, and a valid signature
+      under a key other than the named one; the post-edit text requires
+      distinct pubkeys, lookup_at_snapshot true for each signer, and each
+      signature verified under the record's governance_algorithm_id, so each
+      is refused with GovernanceQuorumNotMet, GovernanceKeyInactive or
+      GovernanceSignatureInvalid
+  - surface: GovernanceQuorumNotMet semantics narrowed to a failed verified quorum
+    purpose: removes the false signal that counted unattached member bytes as an authorisation assessment
+    kind: error_variant
+    bypass_attempted: >
+      tried satisfying quorum with three bare member entries carrying no
+      signatures; the post-edit rule returns GovernanceQuorumNotMet only when
+      the distinct verified active signer count is below GOVERNANCE_QUORUM, so
+      the bare-member witness cannot pass as a quorum
+  - surface: RFC-0955-R1 anchoring wire version tag leads the payload and governance_set_hash is the untagged 32-byte active-set digest
+    purpose: removes the impossible requirement that a BLAKE3 digest's first byte equal the 0x01 version byte while keeping a version tag on the anchoring payload
+    kind: must
+    party: the chain-side anchoring contract and the anchor batch producer
+    party_holds: the anchoring transaction payload, the one-byte version tag and ReputationAnchorBatch.governance_set_hash
+    party_holds_object: RFC-0955-R1 anchoring wire version tag
+    bypass_attempted: >
+      tried keeping the tag as byte 0 of governance_set_hash and comparing
+      that field with active_set_digest; a BLAKE3 output cannot fix its first
+      byte, so the post-edit text places the tag ahead of the payload and
+      compares the untagged 32-byte digest, making a tagged digest field fail
+      the digest equality
+  - surface: GovernanceRegistry::lookup_at_snapshot widened from &[u8; 32] to &[u8]
+    purpose: accepts algorithm-aware governance signer keys (mission 0009-cd widths) so non-Ed25519 keys can be looked up at a snapshot
+    kind: must
+    party: every GovernanceRegistry implementer and governance proof verifier
+    party_holds: the GovernanceRegistry lookup_at_snapshot implementation and the proof signer pubkeys
+    party_holds_object: RFC-0968 governance types, amendments and version history
+    bypass_attempted: >
+      tried looking up a 33-byte stark-schnorr signer key under the former
+      &[u8; 32] parameter; the post-edit signature takes &[u8], and a lookup
+      that returns false yields GovernanceKeyInactive, so a truncated 32-byte
+      key cannot stand in for the signer's algorithm-aware key
+  - surface: SuspensionReason::Governance.governance_pubkey widened to Vec<u8> and pinned to proof.signers[0].pubkey
+    purpose: keeps the signed suspension reason bound to the sorted lead signer under algorithm-aware widths
+    kind: must
+    party: every suspension proof verifier and suspension reason producer
+    party_holds: the SuspensionReason record, the GovernanceProof signers and the signed reason_hash
+    party_holds_object: RFC-0968 governance types, amendments and version history
+    bypass_attempted: >
+      tried supplying a SuspensionReason whose governance_pubkey differs from
+      the proof's first sorted signer; the post-edit §3 suspension rule requires
+      equality with proof.signers[0].pubkey before verify_governance_suspension,
+      so the mismatched reason is refused with SuspensionAuthInvalid
+  - surface: ReputationStore::verify_governance_suspension takes governance_registry &dyn GovernanceRegistry and reads proof.snapshot instead of a separate snapshot argument
+    purpose: routes every suspension verification through the chain-state active-set digest and per-signer lookups and removes the second snapshot source so a stale signed snapshot cannot pass via a fresh argument snapshot
+    kind: must
+    party: every recorder store implementer and suspension caller
+    party_holds: the ReputationStore implementation, the injected GovernanceRegistry and the GovernanceProof snapshot
+    party_holds_object: RFC-0968 governance types, amendments and version history
+    bypass_attempted: >
+      tried calling verify_governance_suspension without a registry and tried
+      submitting a proof with a stale proof.snapshot paired with a fresh
+      separate snapshot argument; the post-edit signature takes
+      &dyn GovernanceRegistry and no snapshot argument, reading proof.snapshot
+      for freshness, digest and lookups, so both witnesses are refused
+  - surface: Message-level verify_governance_signature(algorithm_id, pubkey, message, signature) replaces the shipped suspension-specific helper
+    purpose: verifies one governance signer signature over any per-action digest under the record's algorithm
+    kind: must
+    party: every governance proof verifier and store implementer
+    party_holds: the algorithm registry, the signer pubkey and the per-action digest
+    party_holds_object: RFC-0968 governance types, amendments and version history
+    bypass_attempted: >
+      tried reusing the old suspension-specific helper to verify a stake
+      digest; its message was fixed to the suspension preimage, so the post-edit
+      message-level helper takes an arbitrary message and returns
+      GovernanceSignatureInvalid on any key, length, algorithm or signature
+      failure
+  - surface: Canonical per-signer slash preimage layout pinned in RFC-0968 §3
+    purpose: lets an implementer construct and verify the slash digest each governance signer signs without reading shipped code
+    kind: must
+    party: every governance proof producer, verifier and chain-side slash verifier
+    party_holds: the GovernanceProof slash fields, the per-signer pubkeys and the suspension domain constant
+    party_holds_object: RFC-0968 governance types, amendments and version history
+    bypass_attempted: >
+      tried verifying a slash proof with a digest that omitted
+      destination/amount/asset or used a different key; the pinned preimage
+      encodes recorder_id, reason_hash, slash_destination canonical bytes,
+      slash_amount, slash_asset, signer.pubkey and now_unix, so any omitted or
+      substituted field yields a different BLAKE3 digest and
+      GovernanceSignatureInvalid
+sweep_method: >
+  started from the mission's deferred row and its three open decisions, read
+  the shipped governance verification code and the RFC-0955 anchor signer
+  shape, traced every citation of the governance registry and proof types
+  across the corpus, then re-read each changed document for remaining claims
+  that the registry, the quorum or the mission status was other than the tree
+  or the amended RFC states; ran Prettier, the document lint battery, cargo
+  fmt/test/clippy and the fix-protocol gates.
+objects_touched:
+  - RFC-0968 governance types, amendments and version history
+  - RFC-0955-R1 anchoring wire version tag
+  - RFC-0968-A2 governance quorum carryover residency
+  - octo-reputation governance verification docs
+  - mission 0968-c status and acceptance
+  - GovernanceRegistry active_set_digest surface
+  - GovernanceSigner proof shape
+  - downstream use-case, research and audit docs
+  - stale presentation amendment-number citations
+sweep:
+  - site: rfcs/accepted/economics/0968-reputation-registry.md §3 governance types, §10 trait and constants, and §28 amendments 30 and 31 and Version History 5.3
+    object: RFC-0968 governance types, amendments and version history
+    asserts: the registry trait gains active_set_digest and widens lookup_at_snapshot to &[u8]; the §10 constants block declares BLAKE3_GOVERNANCE_SET_DOMAIN; the proof carries signers, a chain-point snapshot and the message-level verify_governance_signature helper naming the stake digest and key positions; the per-signer slash preimage layout is pinned over the shipped 8-byte RecorderId and 52-byte RecorderDid byte forms (superseding the §10 DID newtype for these digests); the BLAKE3 active-set digest supersedes the shipped interim concatenation; SuspensionReason::Governance.governance_pubkey is widened to Vec<u8> and pinned to proof.signers[0].pubkey; verify_governance_suspension takes governance_registry and reads proof.snapshot with no separate snapshot argument; §16 adds the registry-determinism precondition to suspend_recorder and rows for slash_recorder and declare_retirement_eligible; amendments 30 and 31 state the chain-state trust anchor, exactly-GOVERNANCE_QUORUM distinct verified signers, sorted signer order, the untagged 32-byte digest, and the shipped-versus-spec error names; version 5.3 records the in-place amendment
+    rule_subject: governance proof trust anchor and quorum
+    qualifiers_present: "yes"
+    method: read the §3 governance blocks, the §10 trait and constants, and the §28 rows against the decision record and the version history ordering
+    status: changed
+  - site: rfcs/accepted/economics/0955-r1-reputation-anchoring.md §Wire-Format Versioning, Version History 1.1, Error Handling, and Cross-References
+    object: RFC-0955-R1 anchoring wire version tag
+    asserts: the one-byte wire version tag leads the anchoring payload and governance_set_hash carries the full untagged 32-byte active-set digest; version 1.1 records the in-place amendment; the Error Handling table sources the three governance codes from error.rs and records the pending RFC-0968 §10/§13 realignment; the Cross-References bullet cites only the real RFC-0968 §28 amendments 26, 30 and 31 (the phantom amendment 40/44/48/51 cross-references are removed; body cites keep their defer annotations)
+    rule_subject: governance-set digest wire versioning
+    qualifiers_present: "yes"
+    method: read the versioning paragraph, error table, and cross-references against RFC-0968 §28 amendment 30, §28.8, and error.rs
+    status: changed
+  - site: rfcs/accepted/economics/0955-model-liquidity-layer.md ReputationAnchorBatch governance_set_hash doc comment
+    object: RFC-0955-R1 anchoring wire version tag
+    asserts: the parent RFC-0955 ReputationAnchorBatch doc comment cites RFC-0968 §28 amendments 26, 30 and 31 instead of the stale amendment 24 cite
+    rule_subject: governance-set digest wire versioning
+    qualifiers_present: "yes"
+    method: read the doc comment against RFC-0968 §28 amendment rows 26, 30 and 31
+    status: changed
+  - site: crates/octo-reputation/src/constants.rs constant docs for BLAKE3_GOVERNANCE_SET_DOMAIN, GOVERNANCE_QUORUM, MAX_GOVERNANCE_SNAPSHOT_AGE_SECS and MIN_ATTESTOR_QUORUM
+    object: octo-reputation governance verification docs
+    asserts: the domain constant doc names RFC-0968 §10 as its declaration site and §28 amendment 30 as the active-set digest that uses it; the GOVERNANCE_QUORUM and MAX_GOVERNANCE_SNAPSHOT_AGE_SECS docs cite §28 amendments 26/31 and §3, and MIN_ATTESTOR_QUORUM cites §28 amendment 16
+    rule_subject: documentation only
+    qualifiers_present: "n/a"
+    note: this site states documentation only, not a separate normative rule
+    method: read the doc comment against RFC-0968 §10 and §28 amendment 30
+    status: changed
+  - site: rfcs/accepted/economics/0968-a2-discriminant-stability.md §2 Governance Quorum Carryover
+    object: RFC-0968-A2 governance quorum carryover residency
+    asserts: the amendment 26 residency is amended by parent §28 amendments 30 and 31 (chain-state active set and verified-signer quorum)
+    rule_subject: governance proof trust anchor and quorum
+    qualifiers_present: "yes"
+    method: read §2 against RFC-0968 §28 amendments 26, 30 and 31
+    status: changed
+  - site: crates/octo-reputation/src/auth.rs module header and proof doc comments
+    object: octo-reputation governance verification docs
+    asserts: the header states the three enforced checks and that the registry lookup and verified-signer quorum remain open under missions/open; the AssetTag doc cites RFC-0968 §3; the governance_set_hash and set_hash_matches_members docs mark the interim concatenation superseded by the amendment 30 length-prefixed digest; the header states at least GOVERNANCE_QUORUM distinct members and required_quorum cites §28 amendments 26 and 31
+    rule_subject: documentation only
+    qualifiers_present: "n/a"
+    note: this site states documentation and status, not a separate normative rule
+    method: read the header against verify_governance_snapshot and verify_governance_signature
+    status: changed
+  - site: crates/octo-reputation/src/store/mod.rs trait docs for verify_governance_suspension and declare_retirement_eligible
+    object: octo-reputation governance verification docs
+    asserts: the docs describe distinct-member quorum and open registry/verified-signer gap and point to missions/open
+    rule_subject: documentation only
+    qualifiers_present: "n/a"
+    note: this site states documentation, not a separate normative rule
+    method: read both trait docs against the store implementations
+    status: changed
+  - site: crates/octo-reputation/src/retirement.rs module and stub docs and mission path references
+    object: octo-reputation governance verification docs
+    asserts: the retirement docs describe the interim self-consistency and distinctness checks and the RFC-0968 amendments 30 and 31 resolution, and reference missions/open
+    rule_subject: documentation only
+    qualifiers_present: "n/a"
+    note: this site states documentation, not a separate normative rule
+    method: read the module and stub docs against stub_verify_proof_shape
+    status: changed
+  - site: crates/octo-reputation/src/parity_daemon.rs module header retirement-gate wording and mission path reference
+    object: octo-reputation governance verification docs
+    asserts: the gate states that declare_retirement_eligible shape-checks and verifies the proof signature while the registry digest and verified-signer quorum remain open, and references missions/open after the mission move
+    rule_subject: documentation only
+    qualifiers_present: "n/a"
+    note: this site states documentation and status, not a separate normative rule
+    method: read the gate item against the shipped store verify path and checked the mission path after git mv
+    status: changed
+  - site: docs/use-cases/reputation-persistence.md governance constraints
+    object: downstream use-case, research and audit docs
+    asserts: the suspension digest omits the single governance_pubkey and states the chain-state digest and exactly-GOVERNANCE_QUORUM distinct verified signers
+    rule_subject: governance proof verification
+    qualifiers_present: "yes"
+    method: compared the constraint bullets with RFC-0968 §28 amendments 30 and 31
+    status: changed
+  - site: docs/research/2026-07-24-reputation-persistence-research.md governance paragraph
+    object: downstream use-case, research and audit docs
+    asserts: adds the amendments 30 and 31 registry-digest and verified-signer rule after the resume/attestor sentence
+    rule_subject: governance proof verification
+    qualifiers_present: "yes"
+    method: read the resume and suspension paragraph against RFC-0968 §28
+    status: changed
+  - site: docs/07-developers/rfc0968-ac-audit-2026-07-27.md backlog item 5
+    object: downstream use-case, research and audit docs
+    asserts: GovernanceRegistry and GovernanceError were specified in RFC-0968 §3, are extended by amendment 30 (active_set_digest), and land with mission 0968-c, not 0968-d-auth-types
+    rule_subject: backlog ownership
+    qualifiers_present: "yes"
+    method: read the backlog entry against the mission and amendment 30
+    status: changed
+  - site: missions/open/0968-c-governance-proof-verification.md status, decision and acceptance criteria
+    object: mission 0968-c status and acceptance
+    asserts: the mission is open, the three decisions are recorded, and the remaining acceptance criteria name the registry digest, verified-signer quorum and clean-break removal
+    rule_subject: mission lifecycle and acceptance
+    qualifiers_present: "yes"
+    method: checked the mission path, status, banner and acceptance boxes and ran lint-mission-paths
+    status: changed
+  - site: docs/research/2026-12-20-governance-active-set-trust-anchor.md
+    object: GovernanceRegistry active_set_digest surface
+    asserts: evaluates chain-state versus caller-carried active set and recommends chain state with active_set_digest and distinct verified signers
+    rule_subject: research recommendation
+    qualifiers_present: "yes"
+    method: read the report against RFC-0968 and the shipped code
+    status: changed
+  - site: docs/05-process/2026-12-20-governance-proof-design-decisions.md
+    object: GovernanceSigner proof shape
+    asserts: records D1 chain-state trust anchor, D2 exactly-GOVERNANCE_QUORUM distinct verified active signers, and D3 removal of the hollow check with five-question analysis
+    rule_subject: design decision
+    qualifiers_present: "yes"
+    method: read the decision record against RFC-0968 §28 and the mission
+    status: changed
+  - site: crates/octo-reputation/src/presentation.rs header and crates/quota-router-core/src/marketplace/mod.rs reputation_score doc
+    object: stale presentation amendment-number citations
+    asserts: both crate doc comments cite RFC-0968 §28.5 amendment 23 for the 0-100 presentation score instead of the colliding amendment 30 number
+    rule_subject: documentation only
+    qualifiers_present: "n/a"
+    note: this site states documentation only, not a separate normative rule
+    method: read both comments against the §28.5 amendment 23 row and the vault historical rows
+    status: changed
+conflicts_checked:
+  - rule: RFC-0968 §28 amendment 26 requires governance_set_hash verification against the active-set digest and defines GOVERNANCE_QUORUM = 3
+    verdict: compatible
+    counterexample: attempted to satisfy amendment 26 with the shipped member-list self-consistency check; that check compares two caller-supplied fields, so it cannot be the active-set digest, and amendment 30 names the registry active_set_digest as the required authority
+  - rule: RFC-0955 requires a governance-set hash and GOVERNANCE_QUORUM = 3 distinct verified active signers, and RFC-0955-R1 defines GovernanceSigner { pubkey, signature } with signers length GOVERNANCE_QUORUM = 3
+    verdict: compatible
+    counterexample: attempted to retain the single-signature GovernanceProof; it cannot satisfy RFC-0955's three-signer shape or close single-key compromise, so amendment 31 converges on the RFC-0955 GovernanceSigner field order with algorithm-aware widths; the shared name does not denote a shared serialized type, because RFC-0955's anchor proof fixes Ed25519 widths while RFC-0968's recorder proof is algorithm-aware
+  - rule: RFC-0955-R1 signer ordering requires GovernanceProof.signers sorted lexicographically by signer.pubkey before transmission
+    verdict: compatible
+    counterexample: tried transmitting signers in declaration order; the post-edit §3 GovernanceProof struct doc and §28.8 text sort them by pubkey before transmission and verify in that order, so a declared-order witness is not a conforming record and both replicas derive the same bytes and error variants
+  - rule: RFC-0955-R1 §Wire-Format Versioning reserved byte 0 of governance_set_hash for the 0x01 wire-format tag
+    verdict: compatible
+    counterexample: tried keeping the tag at governance_set_hash[0] while requiring equality with the BLAKE3 active_set_digest; a BLAKE3 output cannot fix its first byte, so RFC-0955-R1 version 1.1 moves the tag to the leading byte of the anchoring payload and leaves governance_set_hash as the full 32-byte digest, which satisfies both the digest equality and a single version byte
+  - rule: RFC-0968-A2 reserves parent RFC-0968 §28 row numbers 28 and 29 for its controller-id and identity amendments
+    verdict: compatible
+    counterexample: tried reusing parent §28 rows 28 and 29 for the governance trust-anchor and quorum amendments; the accepted A2 allocation already holds those numbers, so the new rows are numbered 30 and 31 and A2 §2 cites 30 and 31, leaving rows 28 and 29 unreused
+  - rule: RFC-0968 §13 assigns 0x11-0x13 to AuditorSignatureInvalid, RetentionSignatureInvalid, and RetentionRoleMissing while error.rs ships the three governance variants at those codes
+    verdict: compatible
+    counterexample: tried deriving the governance variant codes from the §13 table; §13's rows are stale relative to error.rs, so the amendment states the shipped error.rs codes, names the §13 renumber as the pending 0968-d realignment, and RFC-0955-R1's error table is corrected to cite the shipped codes and record the same pending renumber
+  - rule: BLUEPRINT §Compatibility and §Consistency Checklist requires a clean break with no compatibility window in the pre-production tree
+    verdict: compatible
+    counterexample: attempted to keep the old single-signature member-list GovernanceProof for compatibility; the tree is pre-production, so the amendment retires the old shape outright with no dual-write period
+  - rule: BLUEPRINT §What Is the Source of Truth requires source code authoritative for present state and the RFC authoritative for requirements
+    verdict: compatible
+    counterexample: attempted to describe the registry trait as already implemented; the source has no reputation GovernanceRegistry trait or lookup_at_snapshot (the only GovernanceRegistry in the tree is the unrelated coordinator-types struct), so the docs state the shipped interim checks and mark the registry and verified-signer quorum as open implementation work
+claims:
+  - claim: RFC-0968 §28 amendment 30 resolves the active governance set from chain state through GovernanceRegistry::active_set_digest.
+    document: rfcs/accepted/economics/0968-reputation-registry.md
+    authority: docs/research/2026-12-20-governance-active-set-trust-anchor.md
+    authority_quote: "The active governance set is resolved from chain state through `GovernanceRegistry`, not carried by the caller."
+    document_quote: "Active governance set resolved from chain state through `GovernanceRegistry`, not carried by the proof."
+    measurement: read the amendment 30 row and the §3 GovernanceRegistry trait against the research recommendation
+  - claim: RFC-0968 §28 amendment 31 defines quorum as exactly GOVERNANCE_QUORUM distinct verified active signers.
+    document: rfcs/accepted/economics/0968-reputation-registry.md
+    authority: docs/05-process/2026-12-20-governance-proof-design-decisions.md
+    authority_quote: "Decision: (a) — exactly `GOVERNANCE_QUORUM` distinct verified active signers."
+    document_quote: "Quorum is exactly `GOVERNANCE_QUORUM` distinct **verified** signers, not a count of member entries."
+    measurement: compared the amendment 31 row with the §3 GovernanceSigner definition and the decision record
+  - claim: verify_governance_suspension reads proof.snapshot for freshness, the active-set digest and every lookup and takes no separate snapshot argument.
+    document: rfcs/accepted/economics/0968-reputation-registry.md
+    authority: docs/05-process/2026-12-20-governance-proof-design-decisions.md
+    authority_quote: "`verify_governance_suspension` takes no separate `snapshot` argument, so"
+    document_quote: "`verify_governance_suspension` drops its separate `snapshot` argument"
+    measurement: read the §3 doc comment, method signature and §10 trait declaration against the decision record
+  - claim: Mission 0968-c is open with the trust-anchor decision recorded and the implementation remaining.
+    document: missions/open/0968-c-governance-proof-verification.md
+    authority: docs/05-process/2026-12-20-governance-proof-design-decisions.md
+    authority_quote: "The decisions are amended into RFC-0968 §28 (amendments 30 and 31) and tracked"
+    document_quote: "Open (2026-12-20) — blocked no longer; RFC-0968 §28 amendments 30 and 31 specify the trust anchor and quorum surface, and the implementation is the remaining work."
+    measurement: checked the mission path after git mv and ran lint-mission-paths
+  - claim: RFC-0955-R1 carries its anchoring wire version tag ahead of the payload and keeps governance_set_hash as the untagged active-set digest.
+    document: rfcs/accepted/economics/0955-r1-reputation-anchoring.md
+    authority: rfcs/accepted/economics/0968-reputation-registry.md
+    authority_quote: "The digest is the full 32-byte BLAKE3 output and has no leading version byte; RFC-0955-R1 carries its anchor wire version tag ahead of the payload."
+    document_quote: "The current version is `0x01`. The tag is outside `governance_set_hash`:"
+    measurement: read the versioning paragraph and version 1.1 row against RFC-0968 §28 amendment 30 and §28.8
+  - claim: RFC-0968-A2 §2 records that the amendment 26 residency is amended by parent §28 amendments 30 and 31.
+    document: rfcs/accepted/economics/0968-a2-discriminant-stability.md
+    authority: rfcs/accepted/economics/0968-reputation-registry.md
+    authority_quote: "Quorum is exactly `GOVERNANCE_QUORUM` distinct **verified** signers, not a count of member entries."
+    document_quote: "the active set is resolved through `GovernanceRegistry::active_set_digest`, and quorum is exactly `GOVERNANCE_QUORUM` distinct verified active signers"
+    measurement: read A2 §2 against RFC-0968 §28 amendments 26, 30 and 31
+  - claim: The shipped octo-reputation quorum check requires at least GOVERNANCE_QUORUM distinct members and does not verify signatures as a quorum condition.
+    document: crates/octo-reputation/src/store/mod.rs
+    authority: crates/octo-reputation/src/auth.rs
+    authority_quote: "seen.len() as u32 >= crate::constants::GOVERNANCE_QUORUM"
+    document_quote: "`GOVERNANCE_QUORUM` **distinct** members. It is still not a quorum of"
+    measurement: read GovernanceSnapshot::meets_quorum and the store trait doc and ran cargo test -p octo-reputation --lib
+  - claim: No reputation GovernanceRegistry trait or lookup_at_snapshot exists in the shipped octo-reputation crate; the only GovernanceRegistry in the tree is the unrelated coordinator-types struct.
+    document: crates/octo-reputation/src/auth.rs
+    authority: docs/research/2026-12-20-governance-active-set-trust-anchor.md
+    authority_quote: "**Absent.** Only referenced in comments and RFCs."
+    document_quote: "no `GovernanceRegistry` lookup exists in this"
+    measurement: grepped the tree for GovernanceRegistry definitions and impls; crates/octo-coordinator-types/src/governance.rs has an unrelated pub struct GovernanceRegistry, while crates/octo-reputation/src mentions the trait only in doc comments
+  - claim: The shipped store paths verify the governance signature through the shared helper on suspension, slash and retirement.
+    document: crates/octo-reputation/src/store/mod.rs
+    authority: crates/octo-reputation/src/store/memory.rs
+    authority_quote: "Shared with the other store impls via `auth::verify_governance_signature`"
+    document_quote: "`auth::verify_governance_signature`, the single choke point the"
+    measurement: grepped store/memory.rs and store/stoolap.rs for verify_governance_signature and verify_signature and ran cargo test -p octo-reputation --lib
+out_of_scope:
+  - site: crates/octo-reputation/src/auth.rs runtime verification code
+    reason: the GovernanceRegistry trait, GovernanceSigner proof shape and per-signer verification are specified by the amendments and are the open implementation work of mission 0968-c; this change corrects prose and amends the RFC only
+  - site: crates/octo-reputation/src/store/mod.rs store trait and store implementations
+    reason: adding governance_registry parameters and migrating both stores is the implementation work of mission 0968-c, not part of this documentation and RFC amendment
+  - site: rfcs/accepted/economics/0968-reputation-registry.md §10 trait block slash and retirement declarations
+    reason: slash_recorder and declare_retirement_eligible remain shipped-only methods outside the §10 trait block; amendment 30 and §28.8 specify their shared verification rule and registry parameter, and their trait declarations land with the implementation mission
+  - site: RFC-0968 §2/§10 `Did(String)` and `RecorderId(Did)` identity representation against the shipped `RecorderDid([u8; 52])`/`RecorderId([u8; 8])`
+    reason: a pre-existing identity-representation divergence not introduced by this amendment; amendment 31 pins the governance-proof digest byte forms to the shipped types and declares the §10 `RecorderId(Did)` declaration superseded for those digests, while reconciling the RFC-wide identity representation is outside this mission
+  - site: crates/octo-reputation/src/error.rs and RFC-0968 §10 ReputationError / §13 error table discriminants
+    reason: the three shipped error variant names (GovernanceSignatureInvalid, GovernanceQuorumNotMet, GovernanceSetHashMismatch) are documented as shipped while GovernanceKeyInactive, GovernanceRegistryError, StakeProofInvalid and SuspensionAuthInvalid are documented as RFC-spec variants not yet in error.rs; reconciling the §10/§13 canonical discriminants and variant count is the pending 0968-d-error-enum-rename-and-extend realignment and is unchanged here
+divergence:
+  answer: "no"
+  evidence: >
+    The amendment fixes one proof shape (RFC-0955 GovernanceSigner entries), one
+    trust anchor (GovernanceRegistry::active_set_digest plus per-signer
+    lookup_at_snapshot), one snapshot source (proof.snapshot; the verifier takes
+    no separate snapshot argument) and one quorum rule (exactly
+    GOVERNANCE_QUORUM distinct verified active signers). Two implementations
+    holding the same proof and registry answers reach the same accept or refuse
+    outcome, and the remaining implementation is specified by the same text.

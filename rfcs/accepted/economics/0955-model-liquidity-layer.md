@@ -407,10 +407,10 @@ pub struct ReputationAnchorBatch {
     /// for `new_did` (per the Finality interaction rule above).
     pub rotation_receipt_id: Option<[u8; 32]>,
     pub governance_snapshot: GovernanceSnapshot,
-    /// RFC-0968 §28.1 amendment 24 + §21 Review-Round-7
+    /// RFC-0968 §28 amendments 26, 30 and 31 + §21 Review-Round-7
     /// cross-mission-governance #1: the anchor transaction is treated as an
     /// authoritative signature / registration and MUST carry the
-    /// governance-set hash and `GOVERNANCE_QUORUM = 3` distinct signatures.
+    /// governance-set hash and `GOVERNANCE_QUORUM = 3` distinct verified active signers.
     pub governance_proof: GovernanceProof,
     /// BLAKE3 digest of the active governance-set pubkeys at snapshot time.
     pub governance_set_hash: [u8; 32],

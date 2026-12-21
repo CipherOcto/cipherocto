@@ -1,11 +1,11 @@
 ---
 name: 0968-c-governance-proof-verification
-description: "Partially closed. The signature and quorum-distinctness halves are implemented on all three recorder governance paths (suspension, slash, retirement), each mutation-verified, and the fake byte-length signature check was removed. What remains open is the set-hash half: RFC-0968 requires it be checked against GovernanceRegistry::lookup_at_snapshot's active-set digest, but that comparison is against the proof's own claim, two fields the caller supplies, and no such registry exists anywhere in the tree. Deciding where the active governance set comes from is what blocks this mission."
+description: "Open. The signature, quorum-distinctness, and internal set-hash checks are implemented on all three recorder governance paths (suspension, slash, retirement), each mutation-verified, and the fake byte-length signature check was removed. The trust-anchor decision is now recorded: RFC-0968 §28 amendments 30 and 31 resolve the active governance set from chain state through GovernanceRegistry (active_set_digest + per-signer lookup_at_snapshot) and define quorum as exactly GOVERNANCE_QUORUM distinct verified active signers. Remaining work is the clean-break implementation of that surface."
 metadata:
   node_type: mission
   type: specification
   created: 2026-10-12T00:00:00.000Z
-  v: "1.0"
+  v: "1.1"
   depends_on:
     - RFC-0968
 ---
@@ -20,24 +20,29 @@ metadata:
 > turns out to be a _different_ retirement: the legacy-store retirement gate
 > owned by `0968-b-marketplace-integration`, not recorder retirement.
 
-> **DEFERRED — the set-hash half needs a governance registry that does not
-> exist.** The signature and quorum-distinctness halves are implemented on all
-> three governance paths.
->
-> The signature half needed no decision: the verifier already existed and the
-> suspension path already called it. What remains deferred is the narrower
-> question of where the active governance set comes from.
+> **OPEN — the trust-anchor decision is recorded, implementation remains.**
+> RFC-0968 §28 amendments 30 and 31 resolve the active set from chain state
+> through `GovernanceRegistry` (`active_set_digest` + per-signer
+> `lookup_at_snapshot`) and define quorum as exactly `GOVERNANCE_QUORUM`
+> distinct verified active signers. The reasoning is in
+> `docs/05-process/2026-12-20-governance-proof-design-decisions.md` and the
+> feasibility analysis in
+> `docs/research/2026-12-20-governance-active-set-trust-anchor.md`.
+> The signature and quorum-distinctness halves are implemented on all three
+> governance paths; the registry-backed set digest and verified-signer quorum
+> are the open implementation.
 
 ## Status
 
-Deferred (2026-10-12) — pending a decision on whether the active governance
-set is looked up from chain state or carried by the caller.
+Open (2026-12-20) — blocked no longer; RFC-0968 §28 amendments 30 and 31
+specify the trust anchor and quorum surface, and the implementation is the
+remaining work.
 
 ## The gap, as found
 
 **This section is the original finding, kept as written before the fixes
-landed. Several rows are no longer true and are marked.** See §Slashing did
-not verify at all and §What is closed for the current state.
+landed. Several rows are no longer true and are marked.** See the Slashing
+section below and Decisions made (2026-12-20).
 
 `stub_verify_proof_shape` was the only governance check on the retirement
 path. Both stores called it and nothing else, in
@@ -104,18 +109,26 @@ operator reading the error would believe a quorum had been assessed.
 The same crate already verifies this class of record properly, on the paths
 that suspend and slash a recorder:
 
-- `auth::verify_governance_signature` is the single verification choke point.
-- `store/memory.rs` and `store/stoolap.rs` both call it on the slash path,
-  passing `&auth.governance_algorithm_id`.
+- `auth::verify_governance_signature` (the suspension digest helper) and
+  `GovernanceProof::verify_signature` (the slash and retirement proof
+  verifier) share `dispatch_governance_check` as the algorithm-dispatch
+  choke point. RFC-0968 §28 amendment 31 replaces the suspension-specific
+  helper with the message-level
+  `verify_governance_signature(algorithm_id, pubkey, message, signature)`
+  under the clean break.
+- `store/memory.rs` and `store/stoolap.rs` call `verify_governance_signature`
+  on the suspension path and `GovernanceProof::verify_signature` on the slash
+  and retirement paths, each under the record's algorithm id.
 - The `ReputationStore` trait documents `verify_governance_suspension` as
-  validating "shape, freshness, quorum, and the signature", with signature
-  verification delegated to that choke point.
+  validating freshness, quorum, and the signature through those helpers.
 - A test asserts both store sources read `&auth.governance_algorithm_id,`,
   because a store that assumed Ed25519 instead of reading the record would
   verify under the wrong key.
 
-`declare_retirement_eligible` is the one governance entry point that does not
-join that choke point.
+`declare_retirement_eligible` verifies the proof signature on both stores
+through `GovernanceProof::verify_signature`; what remains open on every
+recorder governance path is the registry active-set digest and the
+verified-signer quorum (RFC-0968 §28 amendments 30 and 31).
 
 ## Why it is not a one-line fix
 
@@ -123,32 +136,41 @@ The verifier takes the algorithm as an argument, deliberately: the algorithm
 travels **on the record**, so no call site can silently fall back to Ed25519.
 `SuspensionAuth` carries `governance_algorithm_id`.
 
-**`GovernanceProof` carries no algorithm field.** So retirement cannot call
-`verify_governance_signature` as things stand — not because the plumbing is
-missing, but because the record does not carry the one thing the verifier
-needs. Two shapes are available and both are decisions, not edits:
+**As filed, `GovernanceProof` carried no algorithm field.** So retirement
+could not call the verifier — not because the plumbing was missing, but
+because the record did not carry the one thing the verifier needed. Two
+shapes were available and both were decisions, not edits:
 
 1. Add a `governance_algorithm_id` to `GovernanceProof`, making it
    self-describing like `SuspensionAuth`. This changes a serialized record.
 2. Retire through `SuspensionAuth` instead of `GovernanceProof`, unifying on
    the already-verified type and deleting the duplicate.
 
-That is why the mission is deferred rather than implemented. Note also that
+That is why the mission was deferred rather than implemented when this finding
+was filed; the deferral is superseded by the Decisions made (2026-12-20)
+section. Shape (1) landed: `GovernanceProof` now carries
+`governance_algorithm_id` (see the Slashing section below). Note also that
 `GovernanceProof::signature` claimed "every store implementation delegates
-to" the verifier. That was false and is corrected as part of this filing: it
-is true of the suspension and slash paths, and false of retirement.
+to" the verifier. That was false when filed; the suspension, slash and
+retirement paths now all verify through the shared dispatch.
 
 ## What RFC-0968 additionally requires, and what is absent
 
-`GovernanceProof` carries `governance_set_hash`, and RFC-0968 states the
-implementation **MUST** verify that hash against
-`GovernanceRegistry::lookup_at_snapshot`'s active-set digest, presenting that
-lookup as the fix for the single-key-compromise attack.
+`GovernanceProof` carries `governance_set_hash`, and as filed RFC-0968 stated
+the implementation **MUST** verify that hash against
+`GovernanceRegistry::lookup_at_snapshot`'s active-set digest; §28 amendment 30
+resolves it as `GovernanceRegistry::active_set_digest(&snapshot)` with each
+signer checked through `lookup_at_snapshot`, presenting that lookup as the fix
+for the single-key-compromise attack.
 
-No `GovernanceRegistry` and no `lookup_at_snapshot` exist anywhere in the
-tree. The implementation compares the hash against the proof's own claim
+No reputation `GovernanceRegistry` trait and no `lookup_at_snapshot` exist in
+`crates/octo-reputation`; the only `GovernanceRegistry` in the tree is the
+unrelated `pub struct GovernanceRegistry` in
+`crates/octo-coordinator-types/src/governance.rs`. The implementation compares the hash against the proof's own claim
 instead, which is the check the registry lookup exists to replace. This half
-genuinely needs a decision; the signature half does not.
+needed a decision; it is resolved in Decisions made (2026-12-20) and amended
+into RFC-0968 §28 amendments 30 and 31, while the implementation remains
+open.
 
 Note that the signature field is `signature: Vec<u8>`, not the `[u8; 64]`
 RFC-0968 originally specified. That widening was deliberate (mission 0009-cd,
@@ -159,18 +181,20 @@ so the record names its algorithm rather than silently deciding it) and is
 
 `MIN_RETIREMENT_SIGNATURE_BYTES = 96`, documented as "3 × 32-byte sigs, the
 conventional compact ed25519-packing for a 3-sig governance proof". But
-`GovernanceProof` carries a **single** `signature: Vec<u8>`, not three
+`GovernanceProof` carried a **single** `signature: Vec<u8>`, not three
 signers, and single-signature algorithms in this tree do not all produce 96
-bytes. The threshold and the struct describe different proof shapes. Once the
-signature is actually parsed this resolves one way or the other, so it is
-noted here rather than fixed separately.
+bytes. The threshold and the struct described different proof shapes. This
+was resolved by removing the constant; the proof signature is now verified
+rather than length-checked, and amendment 31 specifies the `signers` vector
+for the open implementation.
 
 ## Why the deferral label is not sufficient on its own
 
-The deferral is honest and correctly cited — the docs say real signature
-verification is deferred, and `store/memory.rs` says so at the call site. The
-problem is narrower: **the docs also described the stub as checking more than
-it does**, in three places.
+At filing the deferral was honest and correctly cited — the docs said real
+signature verification was deferred, and `store/memory.rs` said so at the
+call site. That signature verification is now implemented; the problem
+recorded here was narrower: **the docs also described the stub as checking
+more than it did**, in three places.
 
 - "a fresh governance snapshot with quorum ≥ `GOVERNANCE_QUORUM` and a
   **non-trivial signature set**" — the signature set is never parsed.
@@ -185,7 +209,9 @@ false, and it is only visible by reading the body.
 Those three claims are corrected in the module and function docs as part of
 this filing. A fourth, on `GovernanceProof::signature`, claimed the
 verifier is one "every store implementation delegates to" — it is corrected
-in §Why it is not a one-line fix. What remains is the verification itself.
+in §Why it is not a one-line fix. What remained was the verification itself;
+it is now implemented on all three paths, and the registry digest and
+verified-signer quorum remain open.
 
 ## A fourth site: the legacy-store retirement gate
 
@@ -201,11 +227,14 @@ after 24 passing buckets with no authorisation involved.
 
 So the completed mission's gate documents an authorisation requirement the
 shipped code does not carry. The two halves connect: `declare_retirement_eligible`
-is where such a proof would be checked, and it verifies nothing.
+is where such a proof is checked; it now verifies the proof signature
+(`GovernanceProof::verify_signature`) but does not yet check the governance
+set against the registry (RFC-0968 §28 amendments 30 and 31, open).
 
-The doc is corrected as part of this filing. This is noted rather than filed
-separately because it is the same missing verification, reached from a
-different direction, and splitting it would give the same finding two homes.
+The parity daemon's doc is corrected to state that split. This is noted
+rather than filed separately because it is the same missing
+governance-set verification, reached from a different direction, and
+splitting it would give the same finding two homes.
 
 ## Slashing did not verify at all — now fixed
 
@@ -238,29 +267,36 @@ could not verify anything), and both stores verify before touching the row.
 Three negative tests cover it, mutation-verified: deleting the check turns
 all three red.
 
-## What still has to be decided
+## Decisions made (2026-12-20)
 
-1. **Where the active governance set comes from.** RFC-0968 assumes
-   `GovernanceRegistry::lookup_at_snapshot`. If that registry is chain state,
-   retirement needs a lookup and a trust anchor. If the set travels with the
-   proof, the single-key compromise the hash was meant to close reopens.
-2. **Whether quorum means distinct verified signers.** RFC-0955 models
-   `GovernanceSigner { pubkey, signature }` per signer; this implementation
-   models bare `[u8; 32]` members with no signature attached. The anchor path
-   has `AnchorGovernanceSigner` with both fields, so one of the two shapes is
-   wrong and the anchor path is the better-founded one.
-3. **Whether the suspension and slash paths may keep a hollow quorum check.**
-   They are sound without it. Keeping a check named `GovernanceQuorumNotMet`
-   that counts unattached bytes is worse than removing it, because it reports
-   an authorisation assessment that did not happen.
+Resolved by `docs/05-process/2026-12-20-governance-proof-design-decisions.md`
+and amended into RFC-0968 §28 as amendments 30 and 31:
+
+1. **Where the active governance set comes from: chain state through
+   `GovernanceRegistry`.** `GovernanceSnapshot` is the chain-point identifier
+   `{ block_height, epoch, finalized_at_unix }` (matching RFC-0955);
+   `GovernanceRegistry` gains `active_set_digest(&snapshot)`; the proof's
+   `governance_set_hash` MUST equal it. Every recorder governance path takes
+   `&dyn GovernanceRegistry`.
+2. **Quorum means exactly `GOVERNANCE_QUORUM` distinct verified active
+   signers.** `GovernanceProof` converges on the RFC-0955
+   `GovernanceSigner { pubkey, signature }` shape; each signer MUST be active
+   at the snapshot via `lookup_at_snapshot` and each signature MUST verify over
+   the action digest under the record's `governance_algorithm_id`.
+3. **The hollow quorum check is removed.** `GovernanceQuorumNotMet` is returned
+   only for a failed verified quorum; a count of unattached member bytes is not
+   kept as a signal.
 
 ## Scope
 
 ### In Scope
 
 - A decision on the source of the active governance set.
-- Retirement delegating to `verify_governance_signature`, as the suspension
-  and slash paths already do.
+- Retirement verifying the proof signature through the shared algorithm
+  dispatch (`GovernanceProof::verify_signature` → `dispatch_governance_check`),
+  as the suspension and slash paths do; amendment 31 replaces the
+  suspension-specific helper with the message-level
+  `verify_governance_signature`.
 - A quorum definition that counts distinct, verified signers.
 - Resolving `MIN_RETIREMENT_SIGNATURE_BYTES` against the actual signature
   shape once signatures are parsed.
@@ -271,15 +307,15 @@ all three red.
 
 - `validate_evidence` and the parity and bucket rules, a separate gate.
 - The Stoolap backend's unimplemented dispatch, which already errors.
-- Suspension and slashing authorisation, which already verify. **This was
-  believed on false grounds.** "Already verify" meant the signature is
-  verified; it did not mean the governance set is checked. Both paths compared
-  the snapshot's `governance_set_hash` against the proof's own claim — two
-  fields the caller fills in together — and `governance_set_hash`, the
-  canonical order-independent derivation of the member list, had been in
-  `auth.rs` with a test for its properties and called from nowhere but that
-  test. A proof could claim one set hash while shipping members that hashed to
-  another, and pass. See the set-hash row below.
+- Re-implementing the signature-verification mechanics on suspension and slash;
+  those already verify the proof signature. Their governance-set digest and
+  verified-signer quorum are **in scope** under RFC-0968 §28 amendments 30 and
+  31: both paths compared the snapshot's `governance_set_hash` against the
+  proof's own claim — two fields the caller fills in together — and
+  `governance_set_hash`, the canonical order-independent derivation of the
+  member list, had been in `auth.rs` with a test for its properties and called
+  from nowhere but that test. A proof could claim one set hash while shipping
+  members that hashed to another, and pass. See the set-hash row below.
 
 ## Acceptance Criteria
 
@@ -294,16 +330,24 @@ all three red.
       `GovernanceProof`, carrying a single signature, could never produce, so
       it rejected every genuine proof while accepting any long enough run of
       zeros.
-- [ ] The active governance set is resolved from a trust anchor rather than
-      from the proof.
-- [x] Quorum counts distinct members. **Done:** `GovernanceSnapshot::meets_quorum`
-      enforces distinctness on every recorder path, mutation-verified.
+- [ ] The active governance set is resolved from chain state through
+      `GovernanceRegistry` (`active_set_digest(&snapshot)` plus per-signer
+      `lookup_at_snapshot`) rather than from the proof (RFC-0968 §28 amendment
+      30). **Design resolved 2026-12-20; implementation open.**
+- [x] Quorum distinctness (interim). **Done:** `GovernanceSnapshot::meets_quorum`
+      enforces distinct members on every recorder path, mutation-verified.
       Distinctness is still not verification — no member is shown to have
-      signed anything — so "distinct, _verified_ signers" remains open and is
-      the same gap as the set-hash half below.
-- [x] The claimed set hash is the canonical hash of the members actually
-      shipped. **Done:** `GovernanceSnapshot::set_hash_matches_members`, wired
-      into every verification site, mutation-verified on all three paths
+      signed anything.
+- [ ] Quorum counts exactly `GOVERNANCE_QUORUM` distinct **verified active
+      signers** (RFC-0968 §28 amendment 31), not distinct member entries.
+      `GovernanceProof` carries `signers: Vec<GovernanceSigner>` with
+      `GovernanceSigner { pubkey, signature }`, each signer active at the
+      snapshot and each signature verified over the action digest under the
+      record's `governance_algorithm_id`. **Design resolved 2026-12-20;
+      implementation open.**
+- [x] The claimed set hash is internally consistent with the members actually
+      shipped. **Done (interim):** `GovernanceSnapshot::set_hash_matches_members`,
+      wired into every verification site, mutation-verified on all three paths
       (suspension, slash, retirement). A proof claiming one set hash while
       carrying a different — still distinct, still quorum-sized — member set is
       refused.
@@ -312,7 +356,23 @@ all three red.
       They now share one implementation,
       `auth::verify_governance_snapshot`, alongside the existing shared
       `verify_governance_signature`.
-- [ ] The five sites stay wired to the shared check. **Guarded**, and the guard
+- [ ] The claimed set hash equals `GovernanceRegistry::active_set_digest` at
+      the snapshot (RFC-0968 §28 amendment 30). A mismatch returns
+      `GovernanceSetHashMismatch`; a registry failure propagates as
+      `GovernanceRegistryError`. Every path that verifies a `GovernanceProof`
+      (`verify_governance_suspension`, `register_recorder`, `slash_recorder`,
+      `declare_retirement_eligible`) takes `&dyn GovernanceRegistry`;
+      `ResumeProof` and `AttestorAuth` remain separate single-signer types.
+      **Design resolved 2026-12-20; implementation open.**
+- [ ] The single `governance_pubkey` + `signature` fields and the bare
+      caller-supplied `members` list are removed (clean break), and
+      `GovernanceQuorumNotMet` is returned only for a failed verified quorum.
+      **Design resolved 2026-12-20; implementation open.**
+- [ ] Negative tests, mutation-checked: a wrong-key signer, a duplicate
+      signer, an inactive signer, a mismatched active-set digest, and a
+      signature verified under the wrong algorithm are refused on all three
+      paths.
+- [x] The five sites stay wired to the shared check. **Guarded**, and the guard
       is derived from the source rather than a list: any function that verifies
       a governance signature must reach
       `auth::verify_governance_snapshot`, directly or through one unambiguous
@@ -324,9 +384,11 @@ all three red.
       The helper's own behaviour is **not** covered by that guard — gutting it
       leaves every call site in place — and is held instead by the three
       octo-reputation tests, confirmed red against that mutation.
-- [ ] No doc claims a check the code does not perform. **Satisfied for the
-      four overstatements found, and deliberately not guarded** — a guard
-      over a fixed list of already-corrected phrases is a census, not a check.
+- [x] No doc claims a check the code does not perform. **Satisfied for the
+      overstatements found, and deliberately not guarded** — a guard over a
+      fixed list of already-corrected phrases is a census, not a check. The
+      stale module-header and trait docs were corrected again on 2026-12-20
+      when the trust-anchor decision landed.
 
 ## What must not happen
 

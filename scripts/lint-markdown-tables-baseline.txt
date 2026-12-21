@@ -125,11 +125,11 @@ rfcs/accepted/economics/0959-a1-market-delivery.md	1195: row has 3 cell(s), the 
 rfcs/accepted/economics/0959-ask-settlement-chain.md	999: row has 3 cell(s), the table has 4
 rfcs/accepted/economics/0965-capability-extension-format.md	286: row has 8 cell(s), the table has 4
 rfcs/accepted/economics/0965-capability-extension-format.md	287: row has 6 cell(s), the table has 4
-rfcs/accepted/economics/0968-reputation-registry.md	2631: row has 10 cell(s), the table has 4
-rfcs/accepted/economics/0968-reputation-registry.md	3195: row has 10 cell(s), the table has 4
-rfcs/accepted/economics/0968-reputation-registry.md	3199: row has 12 cell(s), the table has 4
-rfcs/accepted/economics/0968-reputation-registry.md	3201: row has 6 cell(s), the table has 4
-rfcs/accepted/economics/0968-reputation-registry.md	3203: row has 8 cell(s), the table has 4
+rfcs/accepted/economics/0968-reputation-registry.md	2840: row has 10 cell(s), the table has 4
+rfcs/accepted/economics/0968-reputation-registry.md	3499: row has 10 cell(s), the table has 4
+rfcs/accepted/economics/0968-reputation-registry.md	3503: row has 12 cell(s), the table has 4
+rfcs/accepted/economics/0968-reputation-registry.md	3505: row has 6 cell(s), the table has 4
+rfcs/accepted/economics/0968-reputation-registry.md	3507: row has 8 cell(s), the table has 4
 rfcs/accepted/economics/0969-dual-pipeline-authorization.md	1020: row has 3 cell(s), the table has 4
 rfcs/accepted/economics/0973-pluggable-proof-attestation-for-capabilities.md	1062: row has 5 cell(s), the table has 4
 rfcs/accepted/networking/0850p-a-whatsapp-auth-onboarding.md	1235: row has 6 cell(s), the table has 4

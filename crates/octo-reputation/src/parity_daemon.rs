@@ -15,8 +15,11 @@
 //!    takes no proof and decides on bucket counts alone, so today a caller
 //!    reaching it has supplied no authorisation at all. The
 //!    `declare_retirement_eligible` entry point that would carry such a proof
-//!    shape-checks it without verifying a signature — see
-//!    `missions/deferred/0968-c-governance-proof-verification.md`.
+//!    shape-checks it and verifies its signature
+//!    (`GovernanceProof::verify_signature`), while the governance-registry
+//!    active-set digest check and the verified-signer quorum remain the open
+//!    implementation (RFC-0968 §28 amendments 30 and 31) — see
+//!    `missions/open/0968-c-governance-proof-verification.md`.
 //! 3. **PARITY_GATE_DEADLINE_UNIX = now + 90 days** auto-retires the
 //!    legacy stores regardless of parity score, provided
 //!    `INVALID_TRIPLES / total_triples < 1e-6`. Hard deadline enforced

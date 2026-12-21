@@ -16,9 +16,10 @@ Accepted 2026-07-27 (sibling amendment promoted to Accepted in concert with RFC-
 
 ## Version History
 
-| Version   | Date       | Changes                                                                                                  |
-| --------- | ---------- | -------------------------------------------------------------------------------------------------------- |
-| 1.0-draft | 2026-07-27 | Initial draft. Promoted from in-file amendment at RFC-0955 to a sibling Draft RFC per BLUEPRINT process. |
+| Version   | Date       | Changes                                                                                                                                                                                                                                                                           |
+| --------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.0-draft | 2026-07-27 | Initial draft. Promoted from in-file amendment at RFC-0955 to a sibling Draft RFC per BLUEPRINT process.                                                                                                                                                                          |
+| 1.1       | 2026-12-20 | §Wire-Format Versioning: the `0x01` format's one-byte version tag leads the anchoring transaction payload; `governance_set_hash` carries the full 32-byte active-set digest pinned by RFC-0968 §28 amendment 30. In-place correction of the `0x01` row before any implementation. |
 
 ## Summary
 
@@ -29,7 +30,7 @@ Amendment", pre-promotion revision) into a sibling Draft RFC, per BLUEPRINT
 RFC-lifecycle stage `Draft` (not the ad-hoc "in-draft amendment" state). The
 binding carries a `ReputationAnchorBatch` to chain-side infrastructure, with
 the per-controller Merkle-root batching model from RFC-0968-A1 amendment 48 (beyond A2 scope — future amendment round TBD), the
-governance-set hash binding from RFC-0968 amendment 24, and a 32-byte
+governance-set hash binding from RFC-0968 §28 amendments 26, 30 and 31, and a 32-byte
 domain-separated BLAKE3 anchor digest over the canonical 24-byte Dfp BLOB
 (RFC-0104 / RFC-0968 §10).
 
@@ -38,7 +39,7 @@ domain-separated BLAKE3 anchor digest over the canonical 24-byte Dfp BLOB
 **Requires:**
 
 - RFC-0955 — Model Liquidity Layer (parent; the binding target is `ComputeOffer.reputation: ReputationDigest` defined in §"Compute Assets")
-- RFC-0968 — Reputation Registry (canonical source of `ReputationError::AnchorTupleFanoutExceeded (0x2A, reserved band 0x2A..=0xFF per RFC-0968 §13)`, `SignalKind` and `ReputationLayer` enums, `governance_set_hash`, `GovernanceProof` per §28.1 amendment 24)
+- RFC-0968 — Reputation Registry (canonical source of `ReputationError::AnchorTupleFanoutExceeded (0x2A, reserved band 0x2A..=0xFF per RFC-0968 §13)`, `SignalKind` and `ReputationLayer` enums, `governance_set_hash`, `GovernanceProof` per §28 amendments 26, 30 and 31)
 - RFC-0104 — Deterministic Floating-Point (24-byte Dfp encoding)
 
 **Optional:**
@@ -191,11 +192,14 @@ pub struct GovernanceSigner {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GovernanceProof {
-    /// Per-signer signatures. Length `GOVERNANCE_QUORUM = 3`. Each entry
-    /// carries the signer's pubkey for active-set-membership recovery.
+    /// Per-signer signatures. Length `GOVERNANCE_QUORUM = 3`. Signer pubkeys
+    /// MUST be distinct and each MUST be active at `governance_snapshot` via
+    /// `GovernanceRegistry::lookup_at_snapshot`; each signature MUST verify
+    /// under its signer's pubkey. Each entry carries the signer's pubkey for
+    /// active-set-membership recovery.
     /// `governance_set_hash` is the BLAKE3 digest of the active
     /// governance-set pubkeys at snapshot time, recomputed at every
-    /// snapshot per RFC-0968 §28.1 amendment 24.
+    /// snapshot per RFC-0968 §28 amendments 26, 30 and 31.
     pub signers: Vec<GovernanceSigner>,
 }
 ```
@@ -258,11 +262,12 @@ snapshot exceptions.
 
 Additionally, every anchoring transaction carries a `GovernanceProof` with
 `governance_set_hash: [u8; 32]` + `signers: Vec<GovernanceSigner>` of length
-`GOVERNANCE_QUORUM = 3`, per RFC-0968 §28.1 amendment 24 and §21 Review
-Round 7 cross-mission-governance #1. The chain-side contract verifies the
-3-of-3 signatures against the recomputed `active_set_digest(snapshot)`
-before accepting the anchor; failure returns
-`ReputationError::GovernanceSetHashMismatch (0x13)` or
+`GOVERNANCE_QUORUM = 3`, per RFC-0968 §28 amendments 26, 30 and 31 and §21 Review
+Round 7 cross-mission-governance #1. The chain-side contract requires
+exactly `GOVERNANCE_QUORUM` distinct signers, each active at the snapshot via
+`lookup_at_snapshot` and each signature verified under its signer's pubkey
+against the recomputed `active_set_digest(snapshot)` before accepting the
+anchor; failure returns `ReputationError::GovernanceSetHashMismatch (0x13)` or
 `ReputationError::GovernanceQuorumNotMet (0x12)`.
 
 ## Merkle-Root Construction
@@ -404,25 +409,28 @@ compiler rejects any unmigrated literal; a `#[deprecated]` attribute on a
 
 ## Wire-Format Versioning
 
-The on-chain wire format is versioned via the first byte of the
-`governance_set_hash` field. The current version is `0x01`. Subsequent
-amendments that change the wire format MUST bump the version byte and
-update the encoding tables below. A pre-image rejection rule: chain-side
-contract MUST reject any anchoring transaction whose `governance_set_hash[0]`
-does not match the active version byte. Version-history table:
+The on-chain wire format is versioned by a one-byte version tag leading the
+anchoring transaction payload, before the `ReputationAnchorBatch` encoding.
+The current version is `0x01`. The tag is outside `governance_set_hash`:
+`governance_set_hash` carries the full 32-byte active-set digest pinned by
+RFC-0968 §28 amendment 30, whose first byte is a BLAKE3 output byte and is
+not fixed. Subsequent amendments that change the wire format MUST bump the
+version tag and update the version-history table below. A pre-image rejection rule:
+chain-side contract MUST reject any anchoring transaction whose leading
+version tag does not match the active version byte. Version-history table:
 
-| Version | Date       | Changes                                                                                                                                                                                                                                   |
-| ------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `0x01`  | 2026-07-27 | Initial format: 32-byte BLAKE3 anchor digest; `GovernanceProof.signers: Vec<GovernanceSigner>` (per-sig pubkey required); `ReputationAnchorBatch` carries `governance_proof` + `governance_set_hash` + `chain_block_height: Option<u64>`. |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                   |
+| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0x01`  | 2026-07-27 | Initial format: one-byte payload version tag `0x01`; `governance_set_hash` carries the full 32-byte BLAKE3 active-set digest; `GovernanceProof.signers: Vec<GovernanceSigner>` (per-sig pubkey required); `ReputationAnchorBatch` carries `governance_proof` + `governance_set_hash` + `chain_block_height: Option<u64>`. |
 
 Signer ordering: `GovernanceProof.signers` MUST be sorted lexicographically
 by `signer.pubkey` before transmission. Two replicas observing the same
 attestor set MUST produce byte-identical `GovernanceProof` serialization.
 
 Legacy rejection: anchoring transactions that carry the pre-R1 wire format
-(`governance_set_hash` byte `0x00` or absent; `signatures: Vec<[u8; 64]>`
+(leading version tag `0x00` or absent; `signatures: Vec<[u8; 64]>`
 without per-signer pubkey) MUST be rejected at the chain-side contract with
-`ReputationError::GossipEnvelopeInvalid (0x3A)` (RFC-0968 §28.4 amendment 22). No
+`ReputationError::GossipEnvelopeInvalid (0x3A)` (shipped as `0x3A` in `crates/octo-reputation/src/error.rs`; not yet in the RFC-0968 §13 table). No
 on-chain migration tooling is provided (RFC-0955-R1 was Draft at the time
 of the breaking change; no live pre-R1 anchor transactions exist).
 
@@ -437,13 +445,20 @@ of the breaking change; no live pre-R1 anchor transactions exist).
 
 ## Error Handling
 
-| Hex code | Variant                     | Source                                   | Recovery                                                                       |
-| -------- | --------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------ |
-| `0x2A`   | `AnchorTupleFanoutExceeded` | RFC-0968 §13 (reserved band 0x2A..=0xFF) | Reject; controller exceeds `MAX_ANCHORED_TUPLES_PER_CONTROLLER_PER_DAY = 100`. |
-| `0x12`   | `GovernanceQuorumNotMet`    | RFC-0968 §13                             | Reject; re-submit with full `GOVERNANCE_QUORUM = 3` signatures.                |
-| `0x13`   | `GovernanceSetHashMismatch` | RFC-0968 §13                             | Reject; re-fetch the active set hash and re-sign.                              |
+| Hex code | Variant                      | Source                                                                       | Recovery                                                                       |
+| -------- | ---------------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `0x2A`   | `AnchorTupleFanoutExceeded`  | RFC-0968 §13 (reserved band 0x2A..=0xFF)                                     | Reject; controller exceeds `MAX_ANCHORED_TUPLES_PER_CONTROLLER_PER_DAY = 100`. |
+| `0x11`   | `GovernanceSignatureInvalid` | `crates/octo-reputation/src/error.rs` (RFC-0968 §10/§13 realignment pending) | Reject; re-sign the governance proof under its algorithm.                      |
+| `0x12`   | `GovernanceQuorumNotMet`     | `crates/octo-reputation/src/error.rs` (RFC-0968 §10/§13 realignment pending) | Reject; re-submit with full `GOVERNANCE_QUORUM = 3` signatures.                |
+| `0x13`   | `GovernanceSetHashMismatch`  | `crates/octo-reputation/src/error.rs` (RFC-0968 §10/§13 realignment pending) | Reject; re-fetch the active set hash and re-sign.                              |
 
-The 0955-R1 wire layer re-exports `ReputationError::AnchorTupleFanoutExceeded`
+These three governance codes are the discriminants shipped in
+`crates/octo-reputation/src/error.rs`; RFC-0968 §10/§13 do not yet declare
+these variant names, and the §13 table still assigns `0x11`–`0x13` to older
+variants (`AuditorSignatureInvalid`, `RetentionSignatureInvalid`,
+`RetentionRoleMissing`). Reconciling RFC-0968 §10/§13 is the pending
+`0968-d-error-enum-rename-and-extend` realignment (RFC-0968 §28.8). The
+0955-R1 wire layer re-exports `ReputationError::AnchorTupleFanoutExceeded`
 from RFC-0968; the joint-table entry is the single source of truth.
 
 ## Test Vectors
@@ -478,9 +493,9 @@ last_event_unix, samples, severity_total)` tuple MUST produce the same
 - RFC-0968 — §3 (recorder authorization), §10 (SignalKind + ReputationLayer
   enum ranges + `election_priority`), §13 (error table; canonical home of
   `AnchorTupleFanoutExceeded (0x2A, reserved band 0x2A..=0xFF per §13)`), §16 (class table for reputation
-  reads), §21 (economic analysis + finality coupling), §28.1 amendment 24
-  (`governance_set_hash` + `GOVERNANCE_QUORUM = 3`), §28.1 (RFC-0968-A1 amendments 40 + 44, deferred to RFC-0968-A2) (controller-level aggregation), §28.1 amendment 48 (per-controller
-  Merkle-root batching), §28.1 amendment 51 (proportional fee per leaf).
+  reads), §21 (economic analysis + finality coupling), §28 amendments 26, 30
+  and 31 (`governance_set_hash`, registry active-set digest, and
+  verified-signer quorum).
 - RFC-0104 — Dfp bit-determinism; canonical 24-byte encoding.
 - `missions/claimed/0968a-reputation-anchoring.md` — the implementation
   mission; gated on this RFC acceptance (live chain-side binding patch:
@@ -490,6 +505,6 @@ last_event_unix, samples, severity_total)` tuple MUST produce the same
 
 ---
 
-**Version:** 1.0-draft
+**Version:** 1.1
 **Submission Date:** 2026-07-27
-**Last Updated:** 2026-07-27
+**Last Updated:** 2026-12-20

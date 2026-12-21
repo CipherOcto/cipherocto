@@ -14,13 +14,14 @@ pub const MIN_RECORDER_ROLE_STAKE: u64 = 1_000;
 /// Minimum dual-stake aggregate (octo + role) a recorder must post (RFC-0968 §10).
 pub const MIN_RECORDER_DUAL_STAKE: u64 = 5_000;
 
-/// Governance quorum: distinct signatures required on any authoritative proof
-/// (suspension, retirement, slash). RFC-0968 amendment 24.
+/// Governance quorum: exactly `GOVERNANCE_QUORUM` distinct verified active
+/// signers required on any authoritative proof (suspension, retirement,
+/// slash). RFC-0968 §3 / §28 amendments 26 and 31.
 pub const GOVERNANCE_QUORUM: u32 = 3;
 
 /// Attestor quorum: distinct attestor DIDs required to have observed a
 /// gossip event before the federation accepts it as confirmed. RFC-0968
-/// amendment 22 (I-P7). Absence of quorum fails-closed; `query_attestations`
+/// §28 amendment 16 (I-P7). Absence of quorum fails-closed; `query_attestations`
 /// + `attestor_quorum_reached` enforce this on the read path.
 pub const MIN_ATTESTOR_QUORUM: u32 = 3;
 
@@ -34,7 +35,7 @@ pub const MAX_AUDITOR_NONCE_TTL_SECS: u64 = 7 * 86_400;
 
 /// Maximum age of a `GovernanceSnapshot` before it is considered stale.
 /// Used by `verify_governance_suspension`, `slash_recorder`,
-/// `declare_retirement_eligible`. RFC-0968 amendment 24.
+/// `declare_retirement_eligible`. RFC-0968 §3.
 pub const MAX_GOVERNANCE_SNAPSHOT_AGE_SECS: u64 = 600;
 
 /// Minimum finality depth (blocks) before a reputation anchor is considered
@@ -190,7 +191,8 @@ pub const BLAKE3_REPUTATION_GOVERNANCE_PROOF_DOMAIN: &[u8] = b"cipherocto/govern
 pub const BLAKE3_REPUTATION_RETENTION_DOMAIN: &[u8] = b"cipherocto/reputation/retention/v1";
 
 /// Separate family from reputation domains — the set of governance pubkeys
-/// authorised to sign authoritative proofs. RFC-0968 §10 Review Round 7.
+/// authorised to sign authoritative proofs. Declared in RFC-0968 §10 and used
+/// by the active-set digest pinned by §28 amendment 30.
 pub const BLAKE3_GOVERNANCE_SET_DOMAIN: &[u8] = b"cipherocto/governance/set/v1";
 
 /// Retention role bit (RFC-0968 §21 + mission 0968-p1-symbol-alignment).

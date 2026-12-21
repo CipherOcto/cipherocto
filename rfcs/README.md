@@ -381,6 +381,7 @@ Once accepted:
 | RFC-0977 (Networking) | The Propagation Model — the row and the authority                   | Accepted 2026-11-29 | One channel: the row carries the state and the authority. The registry is insert-only, and a revocation is a signed, content-addressed event row. The substrate's apply requirements are stated as blocking prerequisites  |
 | RFC-0978 (Networking) | The Replicated Apply Contract — what a peer must believe            | Accepted 2026-12-03 | The substrate's apply contract in full: thirty requirements closing thirty-nine defects - keyed, ordered, atomic, idempotent, with a contiguous watermark and a checked row's authority                                    |
 | RFC-0979 (Networking) | Operational Key Derivation — a root key that outlives what it signs | Draft 2026-12-10    | The labelled derivation that turns an identity's root key into a rotatable operational key, so a DID outlives the keys that sign for it. Requires RFC-0853                                                                 |
+| RFC-0986 (Economics)  | Marketplace Fund Custody and Escrow Settlement                      | Draft               | Custody boundary, purchase and dispute state machines, ledger invariants and settlement preconditions for a marketplace that holds buyer funds                                                                             |
 
 ### Archived
 

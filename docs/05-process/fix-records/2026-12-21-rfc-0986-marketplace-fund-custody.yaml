@@ -1,0 +1,1038 @@
+id: 2026-12-21-rfc-0986-marketplace-fund-custody
+kind: mechanism
+
+object: >
+  The marketplace fund custody model specified in RFC-0986: the separation of
+  discovery from custody, the purchase and dispute state machines, the ledger
+  meaning of hold, release, refund, partial split and slash, the settlement
+  preconditions, authority selection, amount validation and deterministic
+  window close; together with the deferred mission and the marketplace_e2e
+  header updated to state the current test census.
+
+acceptance: >
+  An implementer reading RFC-0986 has one owner for every value-affecting
+  transition, a refusal for each invalid or unauthorized case, a ledger effect
+  for hold, release, refund, partial split and slash, and a deterministic
+  trigger for every window close. Every terminal resolution consumes the
+  settlement receipt and records settlement_ref once in the persistent replay
+  index, even when it appends no TransferApplied event. The settlement
+  preconditions that must pass before any token moves are stated as fail-closed
+  gates, including a reconciliation of the accepted reservation machines before
+  any purchase transition executes as a reservation transition. The deferred
+  mission names RFC-0986 as the carrier instead of the stale RFC-0901 and
+  states the current 35/11/24 test census; the test file header states the same
+  census.
+
+acceptance_test: >
+  Read RFC-0986 against RFC-0900, RFC-0918, RFC-0959, RFC-0959-A1, RFC-0960,
+  RFC-0014 (including its ReservationState table and terminal Frozen state),
+  the landed escrow, settlement, reservation and vault source, and the deferred
+  mission; verified the test census with a Python split of marketplace_e2e.rs
+  at its test attributes (35 tests, 11 containing Marketplace:: or .cheapest(,
+  24 not); verified quoted lines against their cited files by re-running
+  verify-quotes, including every claim authority and document quote; ran
+  Prettier, the Python and shell document lints on the changed files,
+  fix-protocol.py check, verify-quotes, self-test, cargo fmt --check -p
+  quota-router-core, cargo test -p quota-router-core --lib and cargo clippy -p
+  quota-router-core --all-targets -- -D warnings. The all-features clippy
+  invocation cannot be used on this crate because litellm-mode and any-llm-mode
+  are mutually exclusive.
+
+documents:
+  - rfcs/draft/economics/0986-marketplace-fund-custody.md
+  - missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md
+  - crates/quota-router-core/tests/marketplace_e2e.rs
+  - rfcs/README.md
+
+cases:
+  - id: hold-created
+    trigger: buyer initiates a purchase with a valid scale-0 amount, a resolvable authority, a buyer vault, a seller vault and a chain
+    rule: the custody orchestrator validates the purchase, creates one active reservation hold and its reservation transition event against the buyer vault, and appends no TransferApplied event
+    scope: applies to every purchase at creation; a duplicate active purchase id is refused
+    symbols:
+      - symbol: hold is a reservation
+        kind: predicate
+        resolves_to: decision
+        resolution: the active reservation is the hold; hold creation records the reservation transition event and appends no TransferApplied event
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "The reservation is the hold; hold creation appends no `TransferApplied` event and moves no value"
+      - symbol: Marketplace custody boundary
+        kind: predicate
+        resolves_to: decision
+        resolution: no method on Marketplace constructs a hold or applies a transfer
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "No method on `Marketplace` constructs a hold or applies a transfer"
+
+  - id: release-success
+    trigger: the purchase is in Settled or Auditable for a clean release, or Frozen with an Invalid resolution, and a verified settlement receipt exists
+    rule: release appends exactly one TransferApplied from the buyer vault to the seller vault for the held amount with the settlement_ref, records settlement_ref in the persistent replay index, and marks the receipt consumed in the same transaction
+    scope: applies to every release, including a release after an Invalid dispute; refused on any failed precondition
+    symbols:
+      - symbol: release transfer
+        kind: construction
+        resolves_to: value
+        resolution: one TransferApplied event carrying the settlement_ref and the held amount
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "Append exactly one `TransferApplied` event from the buyer vault to the seller vault for `amount_micro_octo_w`, with `settlement_ref`."
+      - symbol: receipt consumption
+        kind: predicate
+        resolves_to: decision
+        resolution: release records settlement_ref in the persistent replay index and marks the receipt consumed; the transfer and the record commit atomically
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "Record `settlement_ref` in the persistent replay index, mark the receipt consumed and the reservation `Released`"
+      - symbol: one active hold
+        kind: predicate
+        resolves_to: decision
+        resolution: at most one active hold per purchase and at most one TransferApplied per settlement_ref
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "At most one active hold exists per purchase, and at most one `TransferApplied` exists per `settlement_ref`."
+
+  - id: valid-dispute
+    trigger: a dispute is resolved Valid after the evidence window
+    rule: the buyer hold is released without a TransferApplied, settlement_ref is recorded in the persistent replay index and the receipt is marked consumed, a separate chain-scoped slash is appended to the seller stake ledger, and the outcome is Refunded
+    scope: applies to every Valid dispute; buyer escrow funds are not described as slashed
+    symbols:
+      - symbol: valid outcome effects
+        kind: predicate
+        resolves_to: decision
+        resolution: hold release with no transfer, receipt consumption and replay indexing, plus a separate seller stake slash
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "release the active hold without a `TransferApplied`; record `settlement_ref` in the persistent replay index and mark the receipt consumed; append the chain-scoped slash event to the seller stake ledger; set `outcome` to `Refunded`."
+
+  - id: invalid-dispute
+    trigger: a dispute is resolved Invalid after the evidence window
+    rule: the release path applies to the seller and the outcome is CompletedAfterDispute, distinguishable from a clean Completed outcome
+    scope: applies to every Invalid dispute
+    symbols:
+      - symbol: invalid outcome path
+        kind: predicate
+        resolves_to: decision
+        resolution: apply the release path and record the CompletedAfterDispute outcome
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "- `Invalid`: apply the release path; set `outcome` to `CompletedAfterDispute`."
+
+  - id: partial-dispute
+    trigger: a dispute is resolved Partial with explicit buyer_refund_micro_octo_w and seller_amount_micro_octo_w
+    rule: the two parts must each be non-negative and at most the held amount, and must sum to the held amount exactly; the seller part is one TransferApplied, the receipt is consumed and the buyer part is the released remainder
+    scope: applies to every Partial resolution; an out-of-range component is refused with SplitComponentInvalid and a non-conserving split with SplitDoesNotConserve
+    symbols:
+      - symbol: split conservation
+        kind: predicate
+        resolves_to: decision
+        resolution: buyer refund plus seller amount must equal the held amount exactly
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "`Partial` requires `buyer_refund_micro_octo_w` plus `seller_amount_micro_octo_w` to equal `amount_micro_octo_w` exactly; a split that does not sum to the held amount is refused."
+      - symbol: split component bounds
+        kind: predicate
+        resolves_to: value
+        resolution: each component must be non-negative and at most amount_micro_octo_w, refused with SplitComponentInvalid otherwise
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "`buyer_refund_micro_octo_w` and `seller_amount_micro_octo_w` MUST each be non-negative and MUST NOT exceed `amount_micro_octo_w`. A negative or out-of-range component is refused with `SplitComponentInvalid`."
+
+  - id: refused-split-component
+    trigger: a Partial resolution receives a buyer refund or seller amount that is negative or exceeds the held amount
+    rule: the resolution is refused with SplitComponentInvalid before any transfer or hold release
+    scope: applies to every Partial resolution
+    symbols:
+      - symbol: split component refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: negative or out-of-range split component is refused with SplitComponentInvalid
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "A negative or out-of-range component is refused with `SplitComponentInvalid`."
+
+  - id: refused-invalid-amount
+    trigger: purchase creation receives a non-scale-0 amount, a zero or negative amount, or an amount above the policy cap
+    rule: purchase creation is refused before any hold is created
+    scope: applies to every purchase entry point
+    symbols:
+      - symbol: amount bound
+        kind: predicate
+        resolves_to: value
+        resolution: scale must be 0, value greater than zero, and at most the policy cap
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "`amount_micro_octo_w` MUST be greater than zero and MUST NOT exceed the policy cap resolved at purchase creation."
+
+  - id: refused-authority
+    trigger: purchase creation has no resolvable authority, or a resolution names a different authority id or policy version
+    rule: creation or resolution is refused; an unknown or mismatched authority never moves funds
+    scope: applies at purchase creation and every resolution
+    symbols:
+      - symbol: authority presence
+        kind: predicate
+        resolves_to: decision
+        resolution: authority id must be non-empty and resolve to a configured authority at creation
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "`authority.authority_id` MUST be non-empty at purchase creation and MUST resolve to a configured authority."
+
+  - id: refused-unauthorized-actor
+    trigger: a caller holding none of the listed transition roles invokes a value-affecting transition
+    rule: the transition is refused with UnauthorizedActor
+    scope: applies to every transition in the purchase table
+    symbols:
+      - symbol: unauthorized transition refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: a caller not holding the listed role for a transition is refused with UnauthorizedActor
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "A caller holding none of the listed roles for a transition is refused with `UnauthorizedActor`."
+
+  - id: resolution-before-window-closes
+    trigger: an authority attempts to resolve a dispute while the dispute is Filed or the evidence window is open
+    rule: the resolution is refused with WindowNotClosed
+    scope: applies to every resolution; the investigation stage is a real timed state and there is no authority override of the deterministic close
+    symbols:
+      - symbol: resolution timing
+        kind: predicate
+        resolves_to: decision
+        resolution: resolution must not apply while the dispute is Filed; the evidence window must close on the deterministic trigger first
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "A resolution MUST NOT be applied while the dispute is `Filed`."
+      - symbol: deterministic evidence close
+        kind: predicate
+        resolves_to: decision
+        resolution: resolution takes effect only from Investigating after the deterministic evidence window close; no authority override
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "It takes effect only from `Investigating` after the evidence window has closed on the deterministic trigger in §Determinism Requirements; there is no authority override of the close trigger."
+
+  - id: stuck-frozen
+    trigger: the recorded authority is unavailable when a dispute is open
+    rule: the purchase stays Frozen, an authorized governance event may replace the authority, and no automatic release, refund or slash occurs
+    scope: applies to any Frozen purchase without a reachable authority
+    symbols:
+      - symbol: unavailable authority behavior
+        kind: predicate
+        resolves_to: decision
+        resolution: stay Frozen until governance replacement; never auto-release, auto-refund or auto-slash
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "If the recorded authority is unavailable, an authorized governance event may replace it for that purchase. Until it does, the purchase remains `Frozen`; no automatic release, refund or slash occurs."
+
+  - id: deterministic-close
+    trigger: two nodes with different wall clocks reach the audit-window or evidence-window boundary
+    rule: both nodes apply the same deterministic height or sequence trigger and reach the same close decision
+    scope: applies to every window close on chain-backed and off-chain settlement
+    symbols:
+      - symbol: deterministic trigger
+        kind: predicate
+        resolves_to: decision
+        resolution: window close is decided by a deterministic trigger, not a node-local wall clock
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "A window close is decided by a deterministic trigger, not a node-local wall clock."
+
+  - id: duplicate-release-refused
+    trigger: a release is attempted with a settlement_ref already present in the persistent replay index, including after a Valid resolution that appended no transfer, or with a missing vault or a chain mismatch
+    rule: the release is refused with ReplayDetected or SettlementPreconditionFailed and no second transfer is appended
+    scope: applies to every release attempt and every terminal resolution of a settlement
+    symbols:
+      - symbol: replay and chain refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: refuse if the replay index already contains the settlement_ref or the vault/chain check fails
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "Refuse if the persistent replay index already contains the `settlement_ref`, or if the vault row does not exist or its chain does not equal the settlement's chain."
+      - symbol: receipt consumed on every terminal resolution
+        kind: predicate
+        resolves_to: decision
+        resolution: every terminal resolution consumes the receipt and records settlement_ref once, including Valid with no TransferApplied
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "Every terminal resolution consumes the settlement receipt and records `settlement_ref` once in the replay index, including `Valid` with no `TransferApplied`."
+
+  - id: refused-reservation-transition
+    trigger: a purchase transition would execute a reservation transition the reconciled canonical machine does not permit
+    rule: the operation is refused with TransitionNotAllowed until the reservation-machine reconciliation lands
+    scope: applies to every purchase transition whose intended reservation effect is not permitted by the canonical machine
+    symbols:
+      - symbol: reservation transition refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: refuse an operation whose intended reservation effect the canonical machine does not permit with TransitionNotAllowed
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "an operation whose intended reservation effect the canonical machine does not permit is refused with `TransitionNotAllowed`"
+
+  - id: correction
+    trigger: an applied transfer is found to be wrong and an authorized correction is ordered
+    rule: a TransferCorrected event referencing the original is appended; the original stays and the projection recomputes
+    scope: applies to corrections of applied transfers; the terminal outcome is never rewritten
+    symbols:
+      - symbol: append-only correction
+        kind: predicate
+        resolves_to: decision
+        resolution: corrections are new TransferCorrected events referencing the corrected event, never deletions or in-place edits
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "History is append-only. Corrections are new `TransferCorrected` events referencing the corrected event; originals stay."
+
+  - id: settlement-precondition-refusal
+    trigger: any settlement precondition in RFC-0986 fails
+    rule: the operation is refused with a typed error; no release, refund, slash or audit row is produced
+    scope: applies to every value-moving operation
+    symbols:
+      - symbol: fail-closed precondition set
+        kind: predicate
+        resolves_to: decision
+        resolution: all preconditions must hold; a failure produces no value effect and no audit row
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "No value moves until all of the following hold. Each is a fail-closed check with a typed refusal; a failure produces no release, no refund, no slash and no audit row."
+
+sweep_method: >
+  Read the complete pending diff against HEAD, read each document and source
+  file cited by RFC-0986 or named in the claims below, and grepped the
+  repository for the touched objects (Marketplace, Escrow, ReservationState,
+  transfer_events, settlement_ref, event_type, settlement hash, replay index,
+  audit trail, authority, and the marketplace_e2e test census) to locate sites
+  that state or consume them. The sweep is bounded to the pending diff, the
+  direct sources and RFCs RFC-0986 cites, and the sites listed in `sweep`; it
+  is not a whole-corpus audit of every mention in the tree. Sites found outside
+  that boundary were not all read and are not claimed as covered.
+
+objects_touched:
+  - custody boundary
+  - purchase record and transitions
+  - dispute lifecycle
+  - ledger and settlement invariants
+  - settlement preconditions
+  - authority and determinism rules
+  - refusal envelope
+  - observability and privacy rules
+  - deferred mission record
+  - marketplace_e2e test header
+  - RFC index
+
+closure:
+  universe: >
+    Every level-3 heading of RFC-0986 (all sections, not only Specification)
+    plus every other document location changed by this commit.
+  derivation: >
+    Enumerate every level-3 Markdown heading of the new RFC with a heading
+    scanner, then add the enclosing section or metadata block of every hunk
+    reported by git diff in the deferred mission, the test file and the RFC
+    index. Each location is written as its file path plus its section label.
+    This derivation describes the search and does not name any member.
+  result: >
+    The derivation yielded 28 locations: 19 level-3 headings of the new RFC and
+    9 changed record locations across the mission, test file and RFC index.
+  members:
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §What the tree has today"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Why a separate custody boundary"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Role/Authority Coverage Table"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Authority Actions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Role Transitions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Out-of-Scope Roles"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §System Architecture"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Data Structures"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Lifecycle Requirements"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Algorithms"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Settlement Preconditions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Ledger Invariants"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Authority"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Amount and Economic Rules"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Determinism Requirements"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §RFC-0008 Execution Class Mapping"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Error Handling"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Observability and Operations"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Privacy"
+    - "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md frontmatter"
+    - "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md §Status"
+    - "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md §Explicitly NOT a defect: task_market"
+    - "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md §Consequence for the test suite"
+    - "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md §What the RFC owner needs to decide"
+    - "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md §Reproduction"
+    - "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md §Cross-references"
+    - "crates/quota-router-core/tests/marketplace_e2e.rs module header"
+    - "rfcs/README.md §Economics (RFC-0900-0999)"
+  count: 28
+  derivation_output:
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §What the tree has today"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Why a separate custody boundary"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Role/Authority Coverage Table"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Authority Actions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Role Transitions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Out-of-Scope Roles"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §System Architecture"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Data Structures"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Lifecycle Requirements"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Algorithms"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Settlement Preconditions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Ledger Invariants"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Authority"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Amount and Economic Rules"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Determinism Requirements"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §RFC-0008 Execution Class Mapping"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Error Handling"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Observability and Operations"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md §Privacy"
+    - "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md frontmatter"
+    - "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md §Status"
+    - "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md §Explicitly NOT a defect: task_market"
+    - "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md §Consequence for the test suite"
+    - "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md §What the RFC owner needs to decide"
+    - "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md §Reproduction"
+    - "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md §Cross-references"
+    - "crates/quota-router-core/tests/marketplace_e2e.rs module header"
+    - "rfcs/README.md §Economics (RFC-0900-0999)"
+  non_members: []
+  layers_note: >
+    RFC-0986 is a Draft specification and no custody orchestrator
+    implementation exists in the tree, so this record binds no landed
+    implementation. The target layers are stated in the RFC: the vault and
+    reservation substrate in Layer B, the custody orchestrator in Layer C, and
+    discovery outside both.
+
+claims:
+  - claim: "The tree's Escrow is a pure state machine that moves no funds."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: crates/quota-router-core/src/marketplace/escrow.rs
+    authority_quote: "//! The state machine is purely operational — it does not move funds"
+    document_quote: "`Escrow` is a pure state machine; its six fields are `id`, `buyer`, `seller`, `arbitrator`, `amount_micro_octo_w`, `state` and no transition moves funds"
+    measurement: "Read the Escrow module doc and transition methods; grepped amount_micro_octo_w in escrow.rs and found only storage, clone and snapshot uses."
+  - claim: "Escrow has six fields: id, buyer, seller, arbitrator, amount_micro_octo_w and state."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md
+    authority_quote: "`Escrow` carries six fields — `id`, `buyer`, `seller`, `arbitrator`, `amount_micro_octo_w`, `state`"
+    document_quote: "`Escrow` is a pure state machine; its six fields are `id`, `buyer`, `seller`, `arbitrator`, `amount_micro_octo_w`, `state` and no transition moves funds"
+    measurement: "Read the Escrow struct definition in escrow.rs and counted six public fields."
+  - claim: "Marketplace has exactly five fields: repo, axes, book, reputation and reputation_compat, and no escrow or slashing field."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: crates/quota-router-core/src/marketplace/mod.rs
+    authority_quote: "//! `repo`, `axes`, `book`, `reputation`, `reputation_compat` — that is the\n//! whole struct."
+    document_quote: "`Marketplace` has five fields: `repo`, `axes`, `book`, `reputation`, `reputation_compat`; no escrow or slashing field"
+    measurement: "Read the Marketplace struct definition in mod.rs and counted its five fields; grepped escrow and Escrow across mod.rs."
+  - claim: "The marketplace module inventory marks escrow and slashing as Not wired."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: crates/quota-router-core/src/marketplace/mod.rs
+    authority_quote: "//! - `escrow`    — escrow state machine (Gap 5.2). **Not wired.**\n//! - `slashing`  — provider slashing model (Gap 5.3). **Not wired.**"
+    document_quote: "`escrow` and `slashing` are marked **Not wired** in the marketplace module inventory"
+    measurement: "Read the module inventory lines at the top of marketplace/mod.rs."
+  - claim: "EscrowState has no Partial outcome."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md
+    authority_quote: "A partial refund has no representation anywhere in `marketplace/` or `task_market/`."
+    document_quote: "`EscrowState` has no `Partial`, no investigation stage, no timestamps, no dispute reason class and no outcome discriminator; `Settled` merges clean success with a rejected dispute"
+    measurement: "Read the EscrowState variants (Pending, Locked, Settled, Disputed, Slashed) and grepped Partial in escrow.rs; no variant or method represents it."
+  - claim: "EscrowState has no investigation stage; Disputed conflates FILED and INVESTIGATING."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: crates/quota-router-core/src/marketplace/escrow.rs
+    authority_quote: "/// Conflates the RFC's `FILED` and `INVESTIGATING`: there is no\n    /// investigation state"
+    document_quote: "`EscrowState` has no `Partial`, no investigation stage, no timestamps, no dispute reason class and no outcome discriminator; `Settled` merges clean success with a rejected dispute"
+    measurement: "Read EscrowState variants and the Disputed doc comment; dispute() moves Locked to Disputed with no intermediate state."
+  - claim: "Escrow carries no timestamp fields."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md
+    authority_quote: "There is no `locked_at`, no `disputed_at`, no `resolved_at`."
+    document_quote: "`EscrowState` has no `Partial`, no investigation stage, no timestamps, no dispute reason class and no outcome discriminator; `Settled` merges clean success with a rejected dispute"
+    measurement: "Read the six Escrow fields; none is a time field."
+  - claim: "Escrow carries no dispute reason or evidence field."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md
+    authority_quote: "The escrow has no dispute-reason field and no evidence field."
+    document_quote: "`EscrowState` has no `Partial`, no investigation stage, no timestamps, no dispute reason class and no outcome discriminator; `Settled` merges clean success with a rejected dispute"
+    measurement: "Read the six Escrow fields; none records a reason class or evidence commitment."
+  - claim: "EscrowState::Settled merges a clean success with a rejected dispute and records no outcome discriminator."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md
+    authority_quote: "Both terminal states are reachable by two materially different paths, and nothing records which happened:"
+    document_quote: "`EscrowState` has no `Partial`, no investigation stage, no timestamps, no dispute reason class and no outcome discriminator; `Settled` merges clean success with a rejected dispute"
+    measurement: "Read the Settled doc comment and EscrowSnapshot fields; both carry the same six fields and no history flag."
+  - claim: "Escrow::new leaves the arbitrator empty."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: crates/quota-router-core/src/marketplace/escrow.rs
+    authority_quote: "Construct a new escrow in `Pending` state with no arbitrator."
+    document_quote: "`Escrow::new` leaves the arbitrator empty and `resolve_valid` / `resolve_invalid` then fail forever; `amount_micro_octo_w` is accepted with no scale or sign validation"
+    measurement: "Read Escrow::new; it assigns arbitrator: String::new()."
+  - claim: "Escrow resolve_valid and resolve_invalid fail when no arbitrator is recorded."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: crates/quota-router-core/src/marketplace/escrow.rs
+    authority_quote: "if stored.is_empty() || caller.identity() != stored {\n            return Err(EscrowError::UnauthorizedCaller {"
+    document_quote: "`Escrow::new` leaves the arbitrator empty and `resolve_valid` / `resolve_invalid` then fail forever; `amount_micro_octo_w` is accepted with no scale or sign validation"
+    measurement: "Read check_caller and resolve_valid/resolve_invalid; an empty stored arbitrator never matches the required arbitrator role."
+  - claim: "Escrow accepts amount_micro_octo_w with no scale or sign validation."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md
+    authority_quote: "`Escrow::new` and `Escrow::with_arbitrator` both accept `amount_micro_octo_w: Dqa` with **no validation at all** — no scale check, no sign check."
+    document_quote: "`Escrow::new` leaves the arbitrator empty and `resolve_valid` / `resolve_invalid` then fail forever; `amount_micro_octo_w` is accepted with no scale or sign validation"
+    measurement: "Read Escrow::new and Escrow::with_arbitrator; both store the amount directly with no validation branch."
+  - claim: "TaskEscrow wraps the same Escrow and adds no funds."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: crates/quota-router-core/src/task_market/escrow.rs
+    authority_quote: "pub struct TaskEscrow {\n    pub base: Escrow,\n    pub task_id: [u8; 32],\n    pub request_id: [u8; 32],\n}"
+    document_quote: "`TaskEscrow` wraps the same `Escrow` and adds no funds; `task_market` is referenced outside its directory only by `pub mod task_market;` and its test file"
+    measurement: "Read TaskEscrow and its methods; it holds Escrow plus task_id and request_id and moves no value."
+  - claim: "task_market is referenced outside its directory only by lib.rs and tests/task_market.rs."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md
+    authority_quote: "`task_market` (RFC-0918) has only two references outside its own directory — the `pub mod task_market;` line in `lib.rs` and `tests/task_market.rs`."
+    document_quote: "`TaskEscrow` wraps the same `Escrow` and adds no funds; `task_market` is referenced outside its directory only by `pub mod task_market;` and its test file"
+    measurement: "Grepped task_market across crates --include=*.rs excluding src/task_market and tests/task_market.rs; the only match is crates/quota-router-core/src/lib.rs:57."
+  - claim: "The live settlement path computes and records a cost."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: missions/deferred/the-settlement-path-records-but-never-settles.md
+    authority_quote: "It computes a cost, hashes a record, and writes a nonce."
+    document_quote: "The live settlement path records cost without moving tokens; the settlement hash does not bind cost; replay rejection is vacuous in the default CLI configuration; the vault/chain check has no non-test caller; the audit trail is never written"
+    measurement: "Read the settlement-path mission and the ask.rs settlement verification path."
+  - claim: "The live settlement path moves no tokens."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: missions/deferred/the-settlement-path-records-but-never-settles.md
+    authority_quote: "**The settlement path never moves tokens.** Verified, not inferred:"
+    document_quote: "The live settlement path records cost without moving tokens; the settlement hash does not bind cost; replay rejection is vacuous in the default CLI configuration; the vault/chain check has no non-test caller; the audit trail is never written"
+    measurement: "Read the mission's token-movement section; no balance or transfer call exists in the settlement code outside doc comments."
+  - claim: "The live settlement hash does not bind cost."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: missions/deferred/settlement-hash-does-not-bind-the-cost.md
+    authority_quote: "The original finding was that `cost` is absent from the live preimage."
+    document_quote: "The live settlement path records cost without moving tokens; the settlement hash does not bind cost; replay rejection is vacuous in the default CLI configuration; the vault/chain check has no non-test caller; the audit trail is never written"
+    measurement: "Read the settlement-hash mission; its measurement section states cost is absent from the live preimage."
+  - claim: "Replay rejection is vacuous in the default CLI configuration."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: missions/deferred/replay-defense-is-a-no-op-in-the-default-cli-configuration.md
+    authority_quote: "quota-router settle-replay opens a fresh in-memory consumed_receipt_index on every invocation unless --db-path is given"
+    document_quote: "The live settlement path records cost without moving tokens; the settlement hash does not bind cost; replay rejection is vacuous in the default CLI configuration; the vault/chain check has no non-test caller; the audit trail is never written"
+    measurement: "Read the replay-defense mission description and status; confirmed the default CLI path constructs a fresh in-memory index."
+  - claim: "The vault/chain settlement check has no non-test caller."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: missions/deferred/the-cross-chain-settlement-reject-is-never-called.md
+    authority_quote: "Every call site in the tree is a test:"
+    document_quote: "The live settlement path records cost without moving tokens; the settlement hash does not bind cost; replay rejection is vacuous in the default CLI configuration; the vault/chain check has no non-test caller; the audit trail is never written"
+    measurement: "Read the cross-chain settlement mission; grepped verify_settlement_chain_match call sites and found tests only."
+  - claim: "The settlement audit trail is never written on the live path."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: missions/deferred/the-settlement-audit-trail-is-never-written.md
+    authority_quote: "So the `settlement_events` table is never written outside tests."
+    document_quote: "The live settlement path records cost without moving tokens; the settlement hash does not bind cost; replay rejection is vacuous in the default CLI configuration; the vault/chain check has no non-test caller; the audit trail is never written"
+    measurement: "Read the audit-trail mission; SettlementEventRepository::insert has no non-test caller."
+  - claim: "transfer_events has no event_type column."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/accepted/economics/0959-v27-burn-event-wire-form.md
+    authority_quote: "no `event_type` column at all in v014"
+    document_quote: "`transfer_events` has no `event_type` column"
+    measurement: "Read v014__create_transfer_events.sql in full (17 columns, primary key chain_id/event_id, one non-unique chain index, no event_type) and grepped event_type across all migrations; only comments state it does not exist."
+  - claim: "transfer_events has no partial unique index on settlement_ref."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: docs/architecture/marketplace-funds.md
+    authority_quote: "`transfer_events` has no `event_type` column and no partial unique index on `settlement_ref`"
+    document_quote: "`transfer_events` has no partial unique index on `settlement_ref`"
+    measurement: "Read v014__create_transfer_events.sql; its only index is non-unique idx_xfer_chain on (chain_id, occurred_at_unix)."
+  - claim: "No persistent reservation table or escrow table exists in the landed migrations."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: docs/architecture/marketplace-funds.md
+    authority_quote: "There is no landed persistent reservation table and no escrow table."
+    document_quote: "No persistent reservation table or escrow table exists in the landed migrations"
+    measurement: "Listed crates/octo-vault/migrations and crates/quota-router-storage/migrations and grepped CREATE TABLE for reservation or escrow; none matched."
+  - claim: "octo-settlement-core ReservationState has Pending, Active, Redeemed, Released, Expired, Cancelled, Denied and Settling variants."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: crates/octo-settlement-core/src/reservation.rs
+    authority_quote: "/// `#[repr(u8)]` for byte-identical SQL persistence per RFC-0960 §2.3:\n/// Pending=0, Active=1, Redeemed=2, Released=3, Expired=4, Cancelled=5,\n/// Denied=6, Settling=7."
+    document_quote: "Two `ReservationState` enums exist: `Pending/Active/Redeemed/Released/Expired/Cancelled/Denied/Settling` in `octo-settlement-core` and `Reserved/Executing/Settled/Auditable/Released/Expired/Cancelled/Frozen` in `quota-router-sm-engine`"
+    measurement: "Grepped enum ReservationState across crates --include=*.rs; read the octo-settlement-core definition and discriminants."
+  - claim: "quota-router-sm-engine ReservationState has Reserved, Executing, Settled, Auditable, Released, Expired, Cancelled and Frozen variants."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: crates/quota-router-sm-engine/src/lib.rs
+    authority_quote: "pub enum ReservationState {\n    /// Pre-auth holds the amount; capability bound.\n    Reserved,\n    /// Provider is executing the requested operation.\n    Executing,\n    /// Proof attached; awaiting audit window.\n    Settled,\n    /// Inside dispute window.\n    Auditable,\n    /// Terminal; transfers applied; reservation closed.\n    Released,\n    /// Deadline passed before settlement arrived.\n    Expired,\n    /// Explicit cancel by capability holder.\n    Cancelled,\n    /// Dispute filed; transfers not applied.\n    Frozen,\n}"
+    document_quote: "Two `ReservationState` enums exist: `Pending/Active/Redeemed/Released/Expired/Cancelled/Denied/Settling` in `octo-settlement-core` and `Reserved/Executing/Settled/Auditable/Released/Expired/Cancelled/Frozen` in `quota-router-sm-engine`"
+    measurement: "Grepped enum ReservationState across crates --include=*.rs; read the quota-router-sm-engine definition in lib.rs."
+  - claim: "The octo-network served router has no dependency on quota-router-core or quota-router-storage."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: missions/deferred/the-settlement-path-records-but-never-settles.md
+    authority_quote: "`octo-network` — which provides `QuotaRouterNode`, the type the network-exposed `quota-router serve` mode runs — declares **no dependency at all** on `quota-router-core` or `quota-router-storage`."
+    document_quote: "The `octo-network` served router has no dependency on `quota-router-core` or `quota-router-storage`; `quota-router-cli` has the edge but makes no marketplace call"
+    measurement: "Read the settlement-path mission dependency section and crates/octo-network/Cargo.toml; no quota-router dependency appears."
+  - claim: "quota-router-cli depends on quota-router-core."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: crates/quota-router-cli/Cargo.toml
+    authority_quote: 'quota-router-core = { path = "../quota-router-core" }'
+    document_quote: "The `octo-network` served router has no dependency on `quota-router-core` or `quota-router-storage`; `quota-router-cli` has the edge but makes no marketplace call"
+    measurement: "Read crates/quota-router-cli/Cargo.toml lines declaring path dependencies on quota-router-core and quota-router-storage."
+  - claim: "quota-router-cli makes no marketplace calls."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: missions/deferred/the-settlement-path-records-but-never-settles.md
+    authority_quote: "So the dependency edge exists and the calls do not: `grep` for `Marketplace`, `cheapest`, `scoring` and `ProviderReputation` across `crates/quota-router-cli/src/` returns nothing."
+    document_quote: "The `octo-network` served router has no dependency on `quota-router-core` or `quota-router-storage`; `quota-router-cli` has the edge but makes no marketplace call"
+    measurement: "Read the mission dependency section; grepped quota-router-cli/src for marketplace symbols and found none."
+  - claim: "marketplace_e2e.rs has 35 tests."
+    document: missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md
+    authority: crates/quota-router-core/tests/marketplace_e2e.rs
+    authority_quote: "The file has 35 tests."
+    document_quote: "The file has 35 tests: eleven call `Marketplace::open_path`, `put` or `cheapest`, covering the restart test and ten discovery, validation and ranking tests; the remaining 24 build the components by hand and assert on their state."
+    measurement: "Ran a Python split of marketplace_e2e.rs at #[test]/#[tokio::test] attributes: 35 test functions."
+  - claim: "Eleven of the 35 marketplace_e2e tests go through the real facade."
+    document: missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md
+    authority: crates/quota-router-core/tests/marketplace_e2e.rs
+    authority_quote: "Eleven go through the real facade"
+    document_quote: "eleven call `Marketplace::open_path`, `put` or `cheapest`, covering the restart test and ten discovery, validation and ranking tests"
+    measurement: "Ran a Python split of marketplace_e2e.rs at test attributes: 11 test parts contain Marketplace:: or .cheapest(."
+  - claim: "The remaining 24 marketplace_e2e tests build components by hand."
+    document: missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md
+    authority: crates/quota-router-core/tests/marketplace_e2e.rs
+    authority_quote: "The remaining 24 build //! `OrderBook`, `Escrow` or `SlashingLedger` by hand"
+    document_quote: "the remaining 24 build the components by hand and assert on their state"
+    measurement: "Ran a Python split of marketplace_e2e.rs at test attributes: 24 test parts contain neither Marketplace:: nor .cheapest(."
+  - claim: "The marketplace_e2e header states the file has 35 tests."
+    document: crates/quota-router-core/tests/marketplace_e2e.rs
+    authority: crates/quota-router-core/tests/marketplace_e2e.rs
+    authority_quote: "The file has 35 tests."
+    document_quote: "The file has 35 tests."
+    measurement: "Read the edited header and re-ran the test census script: 35 test functions."
+  - claim: "The marketplace_e2e header states eleven tests go through the real facade."
+    document: crates/quota-router-core/tests/marketplace_e2e.rs
+    authority: crates/quota-router-core/tests/marketplace_e2e.rs
+    authority_quote: "Eleven go through the real facade"
+    document_quote: "Eleven go through the real facade"
+    measurement: "Read the edited header and re-ran the test census script: 11 test parts reach Marketplace:: or .cheapest(."
+  - claim: "The marketplace_e2e header states the remaining 24 build components by hand."
+    document: crates/quota-router-core/tests/marketplace_e2e.rs
+    authority: crates/quota-router-core/tests/marketplace_e2e.rs
+    authority_quote: "The remaining 24 build //! `OrderBook`, `Escrow` or `SlashingLedger` by hand"
+    document_quote: "The remaining 24 build //! `OrderBook`, `Escrow` or `SlashingLedger` by hand"
+    measurement: "Read the edited header and re-ran the test census script: 24 test parts contain neither Marketplace:: nor .cheapest(."
+  - claim: "The mission is deferred pending RFC-0986 acceptance."
+    document: missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md
+    authority: docs/BLUEPRINT.md
+    authority_quote: "**A mission that creates or changes normative surface REQUIRES an Accepted RFC**"
+    document_quote: "Deferred — pending RFC-0986 acceptance. Not actioned here."
+    measurement: "Read the mission status and the RFC status header; RFC-0986 is Draft (v0.1.0)."
+  - claim: "The mission points at RFC-0986 Open Questions instead of a duplicate list."
+    document: missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "Does the RFC owner accept that the marketplace holds funds via a separate custody orchestrator (Option C), or is discovery-only the intended end state?"
+    document_quote: "The governance questions this mission deferred to are recorded in RFC-0986 §Open Questions."
+    measurement: "Read the mission section and RFC-0986 Open Questions after edit."
+  - claim: "The mission names RFC-0918, not RFC-0901, for the task market."
+    document: missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md
+    authority: rfcs/accepted/economics/0918-inference-task-market.md
+    authority_quote: "# RFC-0918 (Economics): Inference Task Market"
+    document_quote: "`task_market` (RFC-0918) has only two references outside its own directory — the `pub mod task_market;` line in `lib.rs` and `tests/task_market.rs`."
+    measurement: "Read the mission frontmatter, task-market section and cross-references; grepped RFC-0901 in the mission and found none."
+  - claim: "rfcs/README.md lists RFC-0986 as Draft under Economics."
+    document: rfcs/README.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "Initial Draft: custody boundary, purchase and dispute state machines, ledger invariants, settlement preconditions, authority, amount validation, determinism, security, privacy and implementation phases."
+    document_quote: "| RFC-0986 (Economics)  | Marketplace Fund Custody and Escrow Settlement                      | Draft               |"
+    measurement: "Read the inserted Economics table row and the RFC status/version-history row."
+
+falsification:
+  - case: refused-invalid-amount
+    check: "Read RFC-0986 §Data Structures amount rules and §Error Handling against the invalid-amount case."
+    witness: "The rule names the three invalid amount forms (non-zero scale, non-positive value, above the policy cap) and orders refusal with AmountInvalid before any hold is created."
+    outcome: "No implementation exists yet because RFC-0986 is Draft; the specification is the witness, and §Test Vectors names a negative test requirement for the refusal."
+  - case: refused-authority
+    check: "Read RFC-0986 §Data Structures, §Lifecycle Requirements and §Authority against missing and mismatched authority."
+    witness: "Creation refuses a missing authority; resolution refuses a mismatched authority id or policy version; a later unavailable authority leaves the purchase Frozen."
+    outcome: "Specification-level witness; §Test Vectors TV-0986-9 requires an implementation test once the RFC is accepted."
+  - case: refused-unauthorized-actor
+    check: "Read the transition authorization table in RFC-0986 §Lifecycle Requirements against a caller holding none of the listed roles."
+    witness: "The table names the authorized party for each transition and the paragraph after it refuses any other caller with UnauthorizedActor."
+    outcome: "Specification-level witness; TV-0986-7 requires the implementation test."
+  - case: resolution-before-window-closes
+    check: "Read RFC-0986 §Lifecycle Requirements dispute lifecycle against a resolution attempted while Filed or while the evidence window is open."
+    witness: "A resolution must not apply while the dispute is Filed; it takes effect only from Investigating after the deterministic evidence-window close with no authority override, and the refusal is WindowNotClosed."
+    outcome: "Specification-level witness; TV-0986-8 requires the implementation test."
+  - case: duplicate-release-refused
+    check: "Read RFC-0986 §Algorithms release steps, §Ledger Invariants I11 and §Settlement Preconditions against a second release with the same settlement_ref, including after a Valid resolution."
+    witness: "The persistent replay index check refuses before the transfer; every terminal resolution consumes the receipt and records settlement_ref once, including Valid with no TransferApplied; the one-TransferApplied-per-settlement_ref invariant names the ledger constraint."
+    outcome: "Specification-level witness; TV-0986-2 and TV-0986-11 require the implementation tests once Phase 1 lands."
+  - case: partial-dispute
+    check: "Read RFC-0986 §Lifecycle Requirements outcome table and §Algorithms partial bullet against a split whose parts do not sum to the held amount."
+    witness: "The rule requires exact conservation and names SplitDoesNotConserve; a non-conserving split is refused before any transfer."
+    outcome: "Specification-level witness; TV-0986-6 requires the implementation test."
+  - case: refused-split-component
+    check: "Read RFC-0986 §Data Structures split component rules and §Error Handling against a negative component or a component above the held amount."
+    witness: "Both components must be non-negative and at most amount_micro_octo_w; a violation is refused with SplitComponentInvalid before any transfer or hold release."
+    outcome: "Specification-level witness; TV-0986-12 requires the implementation test."
+  - case: refused-reservation-transition
+    check: "Read RFC-0986 §Lifecycle Requirements and §Settlement Preconditions check 5 against a purchase transition whose intended reservation effect the canonical reservation machine does not permit."
+    witness: "Until the accepted-text reconciliation lands, the operation is refused with TransitionNotAllowed and the purchase record carries only its own state and outcome."
+    outcome: "Specification-level witness; no implementation exists to delete a check from yet."
+  - case: settlement-precondition-refusal
+    check: "Read RFC-0986 §Settlement Preconditions against each failing precondition."
+    witness: "The section states that no value moves until all preconditions hold and each failure produces no release, refund, slash or audit row."
+    outcome: "Specification-level witness; no implementation exists to delete a check from yet."
+  - case: deterministic-close
+    check: "Read RFC-0986 §Determinism Requirements against two nodes with skewed wall clocks at the window boundary."
+    witness: "The close requirement is the deterministic height or sequence formula, and wall-clock fields are observability only."
+    outcome: "Specification-level witness; TV-0986-10 requires the implementation test."
+
+defect_class: >
+  A value-affecting property is stated as a concept without the enforcing
+  boundary, exact conservation rule, or deterministic trigger, so source and
+  prose silently accept the weaker relation. The original state-machine design
+  and the deferred documentation had this shape: refund and slash were one
+  undefined step, the hold had no uniqueness constraint, the dispute stage was
+  a collapsed state, and the window close had no deterministic source.
+
+class_sweep:
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Lifecycle Requirements"
+    method: "Reread the dispute and outcome sections against the accepted RFC-0900 outcome table, RFC-0014 RFC-0960 reservation texts, and the existing Escrow enum."
+    finding: "The first draft had Partial without exact split conservation or component bounds, consumed the receipt only on the release path, did not name the RFC-0014/RFC-0960 reservation disagreements, and let an authority close the evidence window early."
+    class: "weakened outcome and transition rule"
+    disposition: superseded
+  - site: "crates/quota-router-core/src/marketplace/escrow.rs"
+    method: "Read the Escrow state machine, its terminal states and its constructor."
+    finding: "The existing Escrow conflates Settled with a rejected dispute, offers no Partial, no investigation stage, no timestamps and no amount validation."
+    class: "collapsed state machine"
+    disposition: out_of_scope
+  - site: "crates/octo-settlement-core/src/reservation.rs"
+    method: "Compare the landed enum variants with RFC-0960 §2.3 and RFC-0014 §ReservationState."
+    finding: "The landed enum uses Pending/Active/Redeemed/Denied/Settling where the accepted RFCs name Reserved/Executing/Settled/Auditable/Frozen."
+    class: "state-name divergence"
+    disposition: out_of_scope
+  - site: "rfcs/accepted/economics/0960-grand-design-vaults-capabilities-reservations.md §2.5"
+    method: "Compare the canonical transfer_events schema with the landed migration."
+    finding: "The accepted RFC carries event_type and a partial unique index; the landed migration has neither."
+    class: "unenforced ledger invariant"
+    disposition: out_of_scope
+  - site: "rfcs/accepted/economics/0900-ai-quota-marketplace.md §Open Questions"
+    method: "Read the accepted RFC's open questions and dispute/escrow sections."
+    finding: "The accepted RFC leaves refund handling and custody questions open; RFC-0986 records a proposed answer and its own open questions."
+    class: "deferred decision"
+    disposition: out_of_scope
+  - site: "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md §What the RFC owner needs to decide"
+    method: "Read the old decision list against RFC-0986 Open Questions."
+    finding: "The mission carried a duplicate list of open questions that would drift from the RFC."
+    class: "duplicate source of truth"
+    disposition: superseded
+
+surface_added:
+  - surface: "Marketplace MUST NOT hold custody or apply transfers"
+    purpose: "keep the discovery and ranking facade out of the custody boundary"
+    kind: precondition
+    bypass_attempted: "Tried to read Marketplace::put and cheapest as satisfying custody; neither holds a vault handle, reservation id or settlement ref, and the RFC states no method on Marketplace constructs a hold or applies a transfer."
+  - surface: "Custody orchestrator owns hold creation, release, refund and dispute routing"
+    purpose: "give every value-affecting transition one owner"
+    kind: must
+    party: "custody orchestrator"
+    party_holds: "the Purchase record and its active reservation reference"
+    party_holds_object: purchase record and transitions
+    bypass_attempted: "Tried to place a transition on the seller or the marketplace facade; the transition table names only the orchestrator, buyer, seller or authority for each transition and refuses other callers with UnauthorizedActor."
+  - surface: "Purchase and dispute state machines"
+    purpose: "make terminal outcomes distinguishable and the investigation stage a real timed state"
+    kind: state
+    bypass_attempted: "Tried to represent both a clean completion and a rejected dispute as one state; the outcome enum and TerminalOutcome field keep them distinct and resolution is refused before the evidence window closes."
+  - surface: "Partial split conservation and component bounds"
+    purpose: "ensure a partial resolution cannot create or destroy value"
+    kind: precondition
+    bypass_attempted: "Tried a split that rounds, omits part of the held amount, or supplies a negative or above-held component; the rule requires buyer_refund_micro_octo_w plus seller_amount_micro_octo_w to equal amount_micro_octo_w exactly (SplitDoesNotConserve) and each component non-negative and at most the held amount (SplitComponentInvalid)."
+  - surface: "Every terminal resolution consumes the settlement receipt"
+    purpose: "prevent a receipt from being released after a Valid refund that appends no transfer"
+    kind: precondition
+    bypass_attempted: "Tried to consume the receipt only on the release path, leaving a Valid resolution re-releasable; the RFC requires every terminal resolution to record settlement_ref once in the persistent replay index and mark the receipt consumed, including Valid with no TransferApplied, and TV-0986-11 requires ReplayDetected afterwards."
+  - surface: "Reservation-machine reconciliation gate"
+    purpose: "prevent the purchase lifecycle from executing an unpermitted reservation transition while the accepted reservation texts disagree"
+    kind: precondition
+    bypass_attempted: "Tried to execute a purchase transition as a reservation transition before reconciling RFC-0014, RFC-0960 and the landed enum; §Settlement Preconditions check 5 requires the reconciliation and refuses an unpermitted intended reservation effect with TransitionNotAllowed until it lands."
+  - surface: "Authority recorded at purchase creation"
+    purpose: "prevent an unresolvable or mismatched authority from controlling held value"
+    kind: must
+    party: "custody orchestrator"
+    party_holds: "the AuthorityRef recorded on the Purchase"
+    party_holds_object: purchase record and transitions
+    bypass_attempted: "Tried to create a purchase with an empty arbitrator and resolve later; creation refuses a missing authority, resolution refuses a mismatched id or policy version, and an unavailable authority leaves the purchase Frozen rather than auto-released."
+  - surface: "Settlement preconditions as refusing gates"
+    purpose: "prevent any token movement until the hash, replay, vault/chain, ledger and reservation gaps are closed"
+    kind: precondition
+    bypass_attempted: "Tried to move value while the in-memory replay index or missing transfer-event constraint is accepted; the section requires a persistent replay index and the uniqueness constraint, and failure produces no release, refund, slash or audit row."
+  - surface: "Deterministic window close"
+    purpose: "make two nodes with different wall clocks reach the same close decision"
+    kind: precondition
+    bypass_attempted: "Tried to use a node wall clock as a fallback when no height is available, and tried an authority override of the evidence-window close; the RFC requires the recorded height or sequence, keeps wall clock to observability only, and refuses resolution before the deterministic close with WindowNotClosed."
+  - surface: "Error variants and refusal names"
+    purpose: "give every invalid case a typed refusal"
+    kind: error_variant
+    bypass_attempted: "Tried to satisfy the refusal requirement with a generic failure; the Error Handling table names a distinct variant per refusal and no path proceeds on an unknown authority or failed precondition."
+  - surface: "RFC index row and mission carrier update"
+    purpose: "make the new draft discoverable and remove the stale RFC-0901 carrier claim"
+    kind: other
+    bypass_attempted: "Tried to leave the mission pointing at RFC-0901; the corrected mission names RFC-0918 for the task market and RFC-0986 as the carrier, and the RFC index lists RFC-0986 under Economics."
+
+sweep:
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md §What the tree has today"
+    asserts: "the present-state inventory of the marketplace, escrow, settlement path, transfer_events schema, ReservationState definitions and dependency edges"
+    method: "read the section rows against the cited source and mission files and verified each present-state claim under `claims`"
+    object: custody boundary
+    rule_subject: "present-state inventory"
+    qualifiers_present: "yes"
+    status: changed
+    note: "new present-state section; rows split where they combined independent guards"
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Why a separate custody boundary"
+    asserts: "the discovery facade stays read-only and custody belongs to a separate orchestrator"
+    method: "read the rationale against the layer table in CLAUDE.md"
+    object: custody boundary
+    rule_subject: "custody ownership"
+    qualifiers_present: "yes"
+    status: changed
+    note: "new rationale section"
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Role/Authority Coverage Table"
+    asserts: "every actor affecting correctness or value has an identifier, authority scope, lifecycle and source"
+    method: "read the role table against the transition and authority sections"
+    object: authority and determinism rules
+    rule_subject: "role and authority coverage"
+    qualifiers_present: "yes"
+    status: changed
+    note: "new role coverage section"
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Authority Actions"
+    asserts: "each authority action names its granting role, scope, expiry and audit trail"
+    method: "read the action table against the transition table and the authority rules"
+    object: authority and determinism rules
+    rule_subject: "authority actions"
+    qualifiers_present: "yes"
+    status: changed
+    note: "new authority-action section; release row includes the zero-window Settled to Released path"
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Role Transitions"
+    asserts: "roles are fixed for the purchase and no role self-elevates or inherits authority"
+    method: "read the rule against the authority and governance replacement rules"
+    object: authority and determinism rules
+    rule_subject: "role transitions"
+    qualifiers_present: "yes"
+    status: changed
+    note: "new role-transition rule"
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Out-of-Scope Roles"
+    asserts: "vault key custodians, chain validators and block producers are substrate actors outside this authority model"
+    method: "read the exclusion against the vault and chain dependency statements"
+    object: authority and determinism rules
+    rule_subject: "out-of-scope roles"
+    qualifiers_present: "yes"
+    status: changed
+    note: "new scope boundary"
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md §System Architecture"
+    asserts: "discovery, custody orchestrator and vault substrate are separate layers with a one-way dependency direction"
+    method: "read the section and its diagram against the layer table"
+    object: custody boundary
+    rule_subject: "who owns custody and value transitions"
+    qualifiers_present: "yes"
+    status: changed
+    note: "new specification section"
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Data Structures"
+    asserts: "Purchase, Dispute, AuthorityRef and outcome records and their validation rules"
+    method: "read the structures against the existing Escrow fields and measured gaps"
+    object: purchase record and transitions
+    rule_subject: "purchase and dispute record contents"
+    qualifiers_present: "yes"
+    status: changed
+    note: "new specification section"
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Lifecycle Requirements"
+    asserts: "purchase transitions, dispute lifecycle and outcome effects including Partial conservation"
+    method: "read the transition tables against RFC-0900 and RFC-0960"
+    object: dispute lifecycle
+    rule_subject: "purchase and dispute transitions"
+    qualifiers_present: "yes"
+    status: changed
+    note: "new specification section"
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Algorithms"
+    asserts: "hold creation, release, refund, partial split, invalid release and balance projection"
+    method: "read the steps against RFC-0960 and RFC-0959 flow"
+    object: ledger and settlement invariants
+    rule_subject: "value movement algorithms"
+    qualifiers_present: "yes"
+    status: changed
+    note: "new specification section"
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Settlement Preconditions"
+    asserts: "six fail-closed gates that must hold before value moves and the ordering constraint"
+    method: "read the gates against the deferred settlement mission findings"
+    object: settlement preconditions
+    rule_subject: "settlement preconditions"
+    qualifiers_present: "yes"
+    status: changed
+    note: "new specification section"
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Ledger Invariants"
+    asserts: "invariants I1-I11 for holds, releases, corrections, authorization, amount validation, deterministic close and receipt consumption"
+    method: "read the invariant list against the ledger flow sections"
+    object: ledger and settlement invariants
+    rule_subject: "ledger invariants"
+    qualifiers_present: "yes"
+    status: changed
+    note: "new specification section"
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Authority"
+    asserts: "authority recorded at creation, matching on resolution, class mapping and governance replacement"
+    method: "read the authority rules against RFC-0900 dispute evidence classes"
+    object: authority and determinism rules
+    rule_subject: "dispute authority"
+    qualifiers_present: "yes"
+    status: changed
+    note: "new specification section"
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Amount and Economic Rules"
+    asserts: "integer micro-percent slash arithmetic, separate buyer and seller ledgers, no floating point"
+    method: "read the economic rules against RFC-0900 slashing model"
+    object: authority and determinism rules
+    rule_subject: "amount and slash arithmetic"
+    qualifiers_present: "yes"
+    status: changed
+    note: "new specification section"
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Determinism Requirements"
+    asserts: "deterministic close formula and no wall-clock comparison on value-affecting branches"
+    method: "read the table against RFC-0960 §4 audit window"
+    object: authority and determinism rules
+    rule_subject: "determinism requirements"
+    qualifiers_present: "yes"
+    status: changed
+    note: "new specification section"
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md §RFC-0008 Execution Class Mapping"
+    asserts: "Class A for value transitions and hashes, Class B for observability timestamps"
+    method: "read the mapping against the execution classes in BLUEPRINT"
+    object: authority and determinism rules
+    rule_subject: "execution class mapping"
+    qualifiers_present: "yes"
+    status: changed
+    note: "new specification section"
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Error Handling"
+    asserts: "typed refusal variants for invalid amount, authority, transition, replay, window and split cases"
+    method: "read the error table against the refusal cases"
+    object: refusal envelope
+    rule_subject: "refusal errors"
+    qualifiers_present: "yes"
+    status: changed
+    note: "new specification section"
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Observability and Operations"
+    asserts: "event emission, held value views, alerts and log-based recovery"
+    method: "read the operational requirements against the observability goals"
+    object: observability and privacy rules
+    rule_subject: "observability requirements"
+    qualifiers_present: "yes"
+    status: changed
+    note: "new specification section"
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md §Privacy"
+    asserts: "evidence commitments only, no PII, local API keys and transfer visibility"
+    method: "read the privacy rules against RFC-0900 prompt privacy"
+    object: observability and privacy rules
+    rule_subject: "privacy requirements"
+    qualifiers_present: "yes"
+    status: changed
+    note: "new specification section"
+  - site: "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md frontmatter"
+    asserts: "the mission description and dependencies name RFC-0918 and RFC-0986 instead of RFC-0901, at v1.2"
+    method: "read the changed frontmatter fields against the RFC files and the old values in git diff"
+    object: deferred mission record
+    rule_subject: "mission metadata"
+    qualifiers_present: "yes"
+    status: changed
+    note: "description census corrected; v bumped to 1.2; depends_on now RFC-0900, RFC-0918, RFC-0986"
+  - site: "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md §Status"
+    asserts: "the mission is deferred pending RFC-0986 acceptance"
+    method: "read the replaced status against the RFC lifecycle"
+    object: deferred mission record
+    rule_subject: "mission deferral reason"
+    qualifiers_present: "yes"
+    status: changed
+    note: "carrier and deferral reason corrected"
+  - site: "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md §Explicitly NOT a defect: task_market"
+    asserts: "task_market is RFC-0918, has two references outside its directory, and its wiring is part of the RFC-0986 design decision"
+    method: "read the replaced section against RFC-0918 and grepped task_market references"
+    object: deferred mission record
+    rule_subject: "task-market carrier"
+    qualifiers_present: "yes"
+    status: changed
+    note: "stale RFC-0901 and Draft-blocker rationale removed"
+  - site: "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md §Consequence for the test suite"
+    asserts: "35 tests, 11 through the facade, 24 by hand"
+    method: "re-ran the Python test census script and read the replaced text"
+    object: deferred mission record
+    rule_subject: "test census claim"
+    qualifiers_present: "yes"
+    status: changed
+    note: "stale 23-of-24 and one-facade-test claims corrected"
+  - site: "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md §What the RFC owner needs to decide"
+    asserts: "the mission points at RFC-0986 Open Questions instead of a duplicate list"
+    method: "read the replaced section against RFC-0986 Open Questions"
+    object: deferred mission record
+    rule_subject: "open-question carrier"
+    qualifiers_present: "yes"
+    status: changed
+    note: "duplicate list removed"
+  - site: "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md §Reproduction"
+    asserts: "the reproduction script counts facade tests (11 of 35)"
+    method: "ran the replacement Python census script and confirmed it prints 11"
+    object: deferred mission record
+    rule_subject: "test census reproduction"
+    qualifiers_present: "yes"
+    status: changed
+    note: "old grep command replaced by the measured Python split"
+  - site: "missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md §Cross-references"
+    asserts: "RFC-0918 is the task market and RFC-0986 is the carrier this mission waits on"
+    method: "read the replaced references against the RFC files"
+    object: deferred mission record
+    rule_subject: "carrier references"
+    qualifiers_present: "yes"
+    status: changed
+    note: "stale RFC-0901 reference removed"
+  - site: "crates/quota-router-core/tests/marketplace_e2e.rs module header"
+    asserts: "eleven tests go through the facade and 24 build components by hand"
+    method: "re-ran the test census script and read the replaced header paragraph"
+    object: marketplace_e2e test header
+    rule_subject: "facade test census"
+    qualifiers_present: "yes"
+    status: changed
+    note: "stale exactly-one-facade-test sentence corrected"
+  - site: "rfcs/README.md §Economics (RFC-0900-0999)"
+    asserts: "RFC-0986 is listed as a Draft under Economics"
+    method: "read the inserted row against the RFC file status"
+    object: RFC index
+    rule_subject: "RFC index entry"
+    qualifiers_present: "yes"
+    status: changed
+    note: "index row added"
+  - site: "crates/quota-router-core/src/marketplace/escrow.rs"
+    asserts: "the existing Escrow state machine moves no funds and has the measured six fields"
+    method: "read the module and struct definitions without editing them"
+    object: purchase record and transitions
+    rule_subject: "existing escrow shape"
+    qualifiers_present: "n/a"
+    status: not-applicable
+    note: "unchanged source; it is evidence for the RFC and its replacement is deferred to a mission"
+  - site: "crates/octo-settlement-core/src/reservation.rs"
+    asserts: "the landed reservation state names differ from the accepted RFC machine"
+    method: "read the enum definition without editing it"
+    object: ledger and settlement invariants
+    rule_subject: "existing reservation shape"
+    qualifiers_present: "n/a"
+    status: not-applicable
+    note: "unchanged source; reconciliation is recorded as a settlement precondition"
+  - site: "crates/octo-vault/migrations/v014__create_transfer_events.sql"
+    asserts: "the landed transfer_events schema has no event_type column"
+    method: "read the migration without editing it"
+    object: ledger and settlement invariants
+    rule_subject: "existing transfer_events shape"
+    qualifiers_present: "n/a"
+    status: not-applicable
+    note: "unchanged migration; schema repair is recorded as a settlement precondition"
+
+conflicts_checked:
+  - rule: "RFC-0900 §Escrow Flow makes a successful settlement a release to the seller and a failed one a refund plus slash."
+    verdict: compatible
+    counterexample: "Tried to collapse a Valid dispute into one transfer from the buyer hold to the seller; the new state machine requires hold release with no TransferApplied plus a separate stake slash, so the collapse is refused by the outcome table."
+  - rule: "RFC-0960 §4 defines the audit-window reservation transition chain and records state transitions as ReservationUpdated events in transfer_events, while RFC-0014 permits only Auditable to Frozen, treats Frozen as terminal, omits zero-window Settled to Released, and the landed transfer_events schema has no event_type column."
+    verdict: compatible
+    counterexample: "Tried to make the purchase transition table execute Settled to Frozen or Frozen to Released as direct reservation transitions before any reconciliation; the RFC makes PurchaseState a separate marketplace record, requires §Settlement Preconditions check 5 to reconcile the accepted texts and store reservation transitions, refuses an unpermitted intended reservation effect with TransitionNotAllowed until that lands, and writes no TransferApplied from a reservation transition."
+  - rule: "RFC-0959 §Algorithms requires a consumed-receipt replay check."
+    verdict: compatible
+    counterexample: "Tried to consume the receipt only on the release path so a Valid refund with no TransferApplied left settlement_ref reusable; the RFC requires every terminal resolution, including Valid, to record settlement_ref once in the persistent replay index and mark the receipt consumed, and §Settlement Preconditions check 2 refuses an in-memory or unconfigured store."
+  - rule: "RFC-0960 §2.5 makes transfer_events the only canonical log and forbids a transfers table."
+    verdict: compatible
+    counterexample: "Tried to make a purchase balance column canonical; §Ledger Invariants I6 permits only the event-log projector to update the projection cache."
+  - rule: "RFC-0014 §ReservationState and RFC-0960 §2.3 name the canonical eight reservation states, with RFC-0960 §4 drawing Frozen through Dispute to Rollback or Uphold while RFC-0014 draws Frozen as terminal."
+    verdict: compatible
+    counterexample: "Tried to select the landed Pending/Active/Redeemed enum or RFC-0014's terminal Frozen as canonical without reconciling; §Settlement Preconditions check 5 requires one canonical machine and the purchase-to-reservation mapping to be reconciled and stated before any purchase transition executes as a reservation transition."
+  - rule: "RFC-0900 §Dispute Lifecycle distinguishes FILED and INVESTIGATING."
+    verdict: compatible
+    counterexample: "Tried to resolve straight from Filed or have an authority close the evidence window early; the RFC refuses resolution while Filed and requires the deterministic evidence-window close with no authority override."
+  - rule: "RFC-0900 §Dispute Resolution defines Valid, Invalid and Partial outcomes."
+    verdict: compatible
+    counterexample: "Tried to leave Partial unrepresentable, to apply it without a conservation check, or to supply a negative or above-held component; the new outcome type carries the split and the rules refuse SplitDoesNotConserve and SplitComponentInvalid."
+
+divergence:
+  answer: "no"
+  evidence: >
+    Every value-affecting transition names its authorized party, its ledger
+    effect and its deterministic trigger; amounts are scale-0 integers and
+    window closes use a recorded height or sequence rather than a wall clock.
+    Two implementations holding the same purchase state, reservation state and
+    ledger events therefore reach the same outcome and the same balance.
+
+out_of_scope:
+  - site: crates/quota-router-core/src/marketplace/escrow.rs
+    reason: "the inert Escrow implementation is not edited; RFC-0986 specifies the replacement purchase record and leaves implementation to a mission after acceptance"
+  - site: crates/octo-settlement-core/src/reservation.rs
+    reason: "the duplicate ReservationState definition is recorded as a settlement precondition, not edited in this documentation change"
+  - site: "rfcs/accepted/economics/0960-grand-design-vaults-capabilities-reservations.md §2.5"
+    reason: "the Accepted RFC is not edited; its transfer_events schema and the landed migration divergence are named in RFC-0986 §Settlement Preconditions"
+  - site: "rfcs/accepted/economics/0900-ai-quota-marketplace.md §Open Questions"
+    reason: "the Accepted RFC is not edited; RFC-0986 records a proposed answer and its own open questions"
+  - site: crates/octo-vault/migrations/v014__create_transfer_events.sql
+    reason: "no migration is written; the schema repair is a Phase 1 condition in RFC-0986"
+  - site: "missions/open/"
+    reason: "no implementation mission is opened because RFC-0986 is Draft and BLUEPRINT §Mission Lifecycle requires an Accepted RFC for a normative-surface mission"

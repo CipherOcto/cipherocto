@@ -9,9 +9,11 @@
 //! participates in any of them, because the facade does not drive the
 //! escrow.
 //!
-//! Exactly one test in this file — `stale_view_after_restart_sees_writes` —
-//! goes through the real facade (`Marketplace::open_path`, `put`,
-//! `cheapest`).
+//! The file has 35 tests. Eleven go through the real facade
+//! (`Marketplace::open_path`, `put`, `cheapest`): the restart test plus ten
+//! discovery, validation and ranking tests. The remaining 24 build
+//! `OrderBook`, `Escrow` or `SlashingLedger` by hand; none of them drives a
+//! funds-holding settlement.
 //!
 //! ## What the escrow scenarios do not cover
 //!

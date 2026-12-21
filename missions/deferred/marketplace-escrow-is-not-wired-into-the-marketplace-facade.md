@@ -1,26 +1,27 @@
 ---
 name: marketplace-escrow-is-not-wired-into-the-marketplace-facade
-description: "The escrow and slashing components ship inside crates/quota-router-core::marketplace but the Marketplace facade holds neither — its struct has five fields and none of them is an Escrow or SlashingLedger, so RFC-0900 Gap 5.2 and Gap 5.3 have no implementation behind the facade. 23 of 24 tests in marketplace_e2e.rs drive Escrow and OrderBook by hand while the header presents them as marketplace end-to-end coverage."
+description: "The escrow and slashing components ship inside crates/quota-router-core::marketplace but the Marketplace facade holds neither — its struct has five fields and none of them is an Escrow or SlashingLedger, so RFC-0900 Gap 5.2 and Gap 5.3 have no implementation behind the facade. Most tests in marketplace_e2e.rs drive Escrow and OrderBook by hand; the facade tests cover discovery only."
 metadata:
   node_type: mission
   type: research
   created: 2026-10-15T00:00:00.000Z
-  v: "1.1"
+  v: "1.2"
   depends_on:
     - RFC-0900
-    - RFC-0901
+    - RFC-0918
+    - RFC-0986
 ---
 
 # Mission `marketplace-escrow-is-not-wired-into-the-marketplace-facade`
 
 ## Status
 
-Deferred — upstream governance decision. Not actioned here.
+Deferred — pending RFC-0986 acceptance. Not actioned here.
 
-The evidence below is established and reproducible. The _decision_ of whether
-and when the marketplace should hold funds belongs to the RFC owner, so this
-mission is filed under `missions/deferred/` per BLUEPRINT §Mission Lifecycle
-("Upstream blocker — governance decision"), not claimed.
+The evidence below is established and reproducible. RFC-0986 specifies the
+custody boundary, purchase and dispute state machines, ledger invariants and
+settlement preconditions; this mission stays deferred per BLUEPRINT §Mission
+Lifecycle ("Upstream blocker — RFC pending") until that RFC is accepted.
 
 ## Finding
 
@@ -60,25 +61,25 @@ reach the marketplace either.
 
 ### Explicitly NOT a defect: `task_market`
 
-`task_market` (RFC-0901) has only two references outside its own directory —
+`task_market` (RFC-0918) has only two references outside its own directory —
 the `pub mod task_market;` line in `lib.rs` and `tests/task_market.rs`. No
-production code in any workspace crate consumes it.
+code outside `tests/task_market.rs` in any workspace crate consumes it.
 
-That is **expected**: RFC-0901 is **Draft**, not Accepted. A module landing
-ahead of its integration is normal for a draft RFC. It is recorded here only
-so the absence is not later mistaken for an oversight, and it is explicitly
-out of scope for this mission.
+That absence is recorded here only so it is not later mistaken for an
+oversight, and it is explicitly out of scope for this mission. Whether the
+task market should be wired is part of the RFC-0986 design decision.
 
 ## Consequence for the test suite
 
-`marketplace_e2e.rs` opens with "End-to-end integration tests for the
-marketplace" and lists five scenarios including "escrow locks, settlement
-releases funds". No `Marketplace` method participates in any of them. The only
-facade calls in the whole file are `open_path`, `put` and `cheapest`, all
-inside `stale_view_after_restart_sees_writes`. The other 23 tests build
-`OrderBook` / `Escrow` / `SlashingLedger` by hand and assert on their state.
+`marketplace_e2e.rs` is headed "Behaviour tests for the marketplace
+components" and lists five escrow/order-book scenarios. Those scenarios drive
+`OrderBook`, `Escrow` and `SlashingLedger` directly. The file has 35 tests:
+eleven call `Marketplace::open_path`, `put` or `cheapest`, covering the
+restart test and ten discovery, validation and ranking tests; the remaining 24
+build the components by hand and assert on their state. No test drives a
+funds-holding settlement through the facade.
 
-A census over test names or the file header therefore reports escrow
+A census over test names or the scenario captions therefore reports escrow
 settlement coverage that does not exist.
 
 ## Two gaps against RFC-0900
@@ -258,23 +259,9 @@ must be `scale=0` and non-negative, matching what `Marketplace::put` and
 
 ## What the RFC owner needs to decide
 
-- Should the quota marketplace hold funds at all before Phase 2, or is
-  discovery-only (`put` → `cheapest`) the intended end state for RFC-0900?
-- If funds are in scope, where does the escrow get constructed — on match, or
-  on buyer-initiated purchase per §Escrow Flow step 1?
-- Is `Partial` required before the dispute path can be considered complete,
-  or is Valid/Invalid sufficient for the first release?
-- Which layer owns settlement: the Rust `Escrow`, an on-chain contract, or
-  both?
-- Is the §Dispute Lifecycle investigation stage in scope for the first
-  release, or should the escrow collapse FILED and INVESTIGATING
-  deliberately — in which case the RFC should say so, because today the
-  collapse reads as an omission rather than a decision?
-- Should the escrow carry timestamps (`locked_at`, `disputed_at`,
-  `resolved_at`) so §Observability's required `timestamp` can be emitted?
-- Should a dispute record its cause and evidence class, so the
-  automatic-versus-manual split in §Dispute Evidence Challenge is
-  expressible?
+The governance questions this mission deferred to are recorded in RFC-0986
+§Open Questions. This mission stays deferred until the RFC owner resolves them
+and RFC-0986 is accepted; it does not maintain a second copy of that list.
 
 ## Reproduction
 
@@ -285,14 +272,22 @@ grep -nE 'escrow|Escrow' crates/quota-router-core/src/marketplace/mod.rs
 # escrow has zero presence in the sibling components
 grep -c 'Escrow' crates/quota-router-core/src/marketplace/{orderbook,scoring,slashing}.rs
 
-# facade calls in the e2e suite: all inside one test
-grep -n 'Marketplace::\|\.cheapest(' crates/quota-router-core/tests/marketplace_e2e.rs
+# tests touching the facade in the e2e suite (11 of 35)
+python3 - <<'PY'
+import re
+s = open('crates/quota-router-core/tests/marketplace_e2e.rs').read()
+parts = re.split(r'(?=#\[(?:tokio::)?test\])', s)
+print(sum('Marketplace::' in p or '.cheapest(' in p for p in parts if re.match(r'#\[(?:tokio::)?test\]', p)))
+PY
 ```
 
 ## Cross-references
 
 - RFC-0900 §Escrow Flow, §Dispute Resolution, v1.1 version-history row
-- RFC-0901 (Task Market) — the surface that _does_ wire the escrow
+- RFC-0918 — the task-market surface that reuses the escrow
+- RFC-0986 — the custody boundary, state machines and settlement
+  preconditions this mission waits on
+- `docs/architecture/marketplace-funds.md` — research and design analysis
 - Mission `marketplace-e2e-strong-scenarios` (owner of `marketplace_e2e.rs`)
 - Mission `marketplace-subprocess-restart-recovery` (deferred cross-process
   restart coverage)

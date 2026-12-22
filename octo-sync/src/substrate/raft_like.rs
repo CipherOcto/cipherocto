@@ -307,7 +307,7 @@ struct DrainWalPayload {
     holder_did: String,
     /// 16-byte macaroon identifier (raw bytes).
     macaroon_id: Vec<u8>,
-    /// Drained amount in `MicroOCTO_W` (matches `octo_paid_query::MicroOCTO_W`).
+    /// Drained amount in `Dqa` (matches the `octo_paid_query` cost type `Dqa`).
     requested_cost: u128,
     /// Chain ID (deployment binding per RFC-0862 R12 M23).
     chain_id: String,

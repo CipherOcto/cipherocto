@@ -75,7 +75,7 @@ _misspelled_ axis is indistinguishable from one that omitted it.
 The fallback is not merely a design preference — it contradicts the RFC.
 
 RFC-0959 defines the Ask's signed rate table as
-`AskUnsignedPayload.axes: BTreeMap<String, MicroOCTO_W>` ("axis_id → rate"),
+`AskUnsignedPayload.axes: BTreeMap<String, Dqa>` ("axis_id → rate"),
 and `compute_cost` looks the consumed axis up **in that map**:
 
 ```rust

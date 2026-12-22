@@ -147,7 +147,7 @@ This is the part that was missing at v1.0, and it changes the framing of
 the whole decision.
 
 RFC-0959 defines the Ask's signed rate table as `AskUnsignedPayload.axes:
-BTreeMap<String, MicroOCTO_W>`, and §Compute cost resolves a consumed axis
+BTreeMap<String, Dqa>`, and §Compute cost resolves a consumed axis
 against **that map**:
 
 ```rust

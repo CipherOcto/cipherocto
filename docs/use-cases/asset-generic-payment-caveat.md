@@ -13,7 +13,7 @@ This drift is real and breaks three concrete scenarios:
 
 1. **Bridged mirror of Bitcoin on a corporate chain.** A corporate chain issues a 1:1 BTC mirror at 8 decimals as a private asset. The asset_id derives from `BLAKE3("cipherocto/asset/v1/" || "PRIVATE-<chain_id_hex>-BTC-MIRROR")`. A capability that says "spend up to 0.5 BTC-mirror against any model" cannot be expressed — the budget would be implicitly OCTO-W, and the wire form would carry `scale = 0` micro-OCTO counts that mean nothing for an 8-decimal asset.
 2. **Multi-asset marketplace.** A marketplace provider offers both OCTO-W and a corporate-chain USDC mirror at 6 decimals. A consumer wants a single capability that authorizes payment in either asset (subject to market price). The substrate cannot express "this budget is denominated in asset X, not asset Y" — there is no asset binding on `PaymentCaveat`.
-3. **Cross-asset settlement audit.** When a settlement event records `cost: MicroOCTO_W` (RFC-0959 v2.7), the audit log cannot tell whether the cost was paid in OCTO-W or in a bridged asset. The cost field's scale is implicit (0) and the asset binding is lost.
+3. **Cross-asset settlement audit.** When a settlement event records `cost: Dqa` (RFC-0959-v2.7), the audit log cannot tell whether the cost was paid in OCTO-W or in a bridged asset. The cost is recorded at scale 0 and the asset binding is lost.
 
 The drift was not deliberate. The substrate type `Dqa { value: i64, scale: u8 }` already supports per-asset scales; arithmetic primitives `dqa_sub` / `dqa_cmp` are multi-scale-safe. The drift is purely **site-level** (every production call hardcodes `scale = 0`) and **naming-level** (carrying `micro-OCTO` semantics past retirement).
 

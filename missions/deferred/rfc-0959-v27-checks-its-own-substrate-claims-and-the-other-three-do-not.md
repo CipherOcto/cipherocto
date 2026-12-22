@@ -75,7 +75,7 @@ reserved bytes are non-zero. It does not know it is looking at a u128. A raw
 rejected; so is `1`, and `256`, and anything else with a non-zero low byte.
 
 The exception is a value whose low 56 bits are all zero — a multiple of 2^56,
-roughly 72 million OCTO-W in MicroOCTO_W units. Such a row would decode without
+roughly 72 million OCTO-W in Dqa units. Such a row would decode without
 error, and the first eight bytes would be read as the value, so it would come
 back as **zero** rather than as the amount.
 

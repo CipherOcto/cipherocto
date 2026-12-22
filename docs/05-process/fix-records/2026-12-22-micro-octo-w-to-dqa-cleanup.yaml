@@ -1,0 +1,84 @@
+id: 2026-12-22-micro-octo-w-to-dqa-cleanup
+kind: editorial
+object: Stale MicroOCTO_W references in live source comments and one error message, live architecture/use-case docs, and deferred missions, replaced with Dqa, the project-wide cost type per RFC-0105, RFC-0959-v2.8 and the landed ask.rs types.
+acceptance: Every live source comment, error message, live doc and deferred mission that stated the retired MicroOCTO_W cost type now states Dqa; assigned history (retired/archived/claimed missions, research/audit/plan scratchpads, accepted RFCs) and the explicit superseded-Drift mentions in RFC-0986 and the ask.rs retirement note are left as history.
+documents:
+  - crates/octo-protocol/src/payload_kind.rs
+  - crates/quota-router-core/src/marketplace/slashing.rs
+  - octo-sync/src/substrate/raft_like.rs
+  - docs/architecture/grand-design.md
+  - docs/use-cases/asset-generic-payment-caveat.md
+  - docs/use-cases/wallet-as-specialized-node.md
+  - missions/deferred/ask-axis-ids-are-never-validated-against-the-axis-registry.md
+  - missions/deferred/marketplace-advertised-price-ignores-default-rate-fallback.md
+  - missions/deferred/rfc-0959-v27-checks-its-own-substrate-claims-and-the-other-three-do-not.md
+sweep_method: "Searched the tracked tree for MicroOCTO_W (and the MicroOctoW alias beside it), then classified each hit by whether it states the current cost type or records history: live source comments/messages, live docs and deferred missions were changed; retired, archived, claimed missions, dated research/audit/plan docs, accepted RFCs and explicit superseded-Drift notes were left and are listed in out_of_scope-style notes in the acceptance."
+objects_touched:
+  - settlement cost carrier in live source comments and error text
+  - settlement cost carrier in live docs
+  - settlement cost carrier in deferred missions
+sweep:
+  - site: crates/octo-protocol/src/payload_kind.rs paid-query verify doc comment
+    asserts: query_cost is in Dqa, not MicroOCTO_W
+    method: read the doc comment and replaced the unit name
+    object: settlement cost carrier in live source comments and error text
+    status: changed
+  - site: crates/quota-router-core/src/marketplace/slashing.rs NonIntegerScale docs and error message
+    asserts: Dqa amounts must be scale=0 and the NonIntegerScale error names Dqa
+    method: read the variant docs, error text and grepped for assertions on the message
+    object: settlement cost carrier in live source comments and error text
+    status: changed
+  - site: crates/quota-router-core/src/marketplace/slashing.rs dqa test helper comment
+    asserts: the wire invariant is stated for Dqa
+    method: read the test helper comment and replaced the type name
+    object: settlement cost carrier in live source comments and error text
+    status: changed
+  - site: octo-sync/src/substrate/raft_like.rs DrainWalPayload requested_cost comment
+    asserts: the drained amount is in Dqa matching the octo_paid_query cost type Dqa
+    method: read the field comment and the octo_paid_query types
+    object: settlement cost carrier in live source comments and error text
+    status: changed
+  - site: docs/architecture/grand-design.md Reservation amount field
+    asserts: Reservation.amount is Dqa
+    method: read the Reservation sketch and replaced the type
+    object: settlement cost carrier in live docs
+    status: changed
+  - site: docs/use-cases/asset-generic-payment-caveat.md cross-asset settlement audit scenario
+    asserts: "a settlement event records cost: Dqa at scale 0 and loses asset binding"
+    method: read the scenario and replaced the type with its stated scale
+    object: settlement cost carrier in live docs
+    status: changed
+  - site: docs/use-cases/wallet-as-specialized-node.md RFC-0959 dependency line
+    asserts: RFC-0959 settlement primitives are described with Dqa
+    method: read the dependency list and replaced the type
+    object: settlement cost carrier in live docs
+    status: changed
+  - site: missions/deferred/ask-axis-ids-are-never-validated-against-the-axis-registry.md RFC-0959 axes type
+    asserts: AskUnsignedPayload.axes is BTreeMap<String, Dqa>
+    method: read the mission paragraph and replaced the type
+    object: settlement cost carrier in deferred missions
+    status: changed
+  - site: missions/deferred/marketplace-advertised-price-ignores-default-rate-fallback.md RFC-0959 axes type
+    asserts: AskUnsignedPayload.axes is BTreeMap<String, Dqa>
+    method: read the mission paragraph and replaced the type
+    object: settlement cost carrier in deferred missions
+    status: changed
+  - site: missions/deferred/rfc-0959-v27-checks-its-own-substrate-claims-and-the-other-three-do-not.md Dqa units sentence
+    asserts: the multiple-of-2^56 example is stated in Dqa units
+    method: read the mission paragraph and replaced the unit name
+    object: settlement cost carrier in deferred missions
+    status: changed
+out_of_scope:
+  - site: rfcs/accepted/ base RFC-0959 and sibling accepted RFCs
+    reason: accepted RFC text is amended, not edited; base RFC-0959 keeps its superseded MicroOCTO_W wording as Drift recorded by RFC-0986
+  - site: crates/quota-router-storage/src/ask.rs retirement note
+    reason: the comment states the historical pre-retirement alias path and is accurate history, not a current type claim
+  - site: missions/retired, archived and claimed MicroOCTO_W references
+    reason: completion records and history of shipped work are not rewritten
+  - site: docs/research, docs/audits and docs/plans MicroOCTO_W references
+    reason: dated scratchpads and historical research are left as written
+  - site: missions/deferred/rfc-0959-test-vectors-contain-no-expected-values.md MicroOCTO_W lines
+    reason: the lines quote the superseded RFC-0959 v1 test-vector API and measure its absence; the parenthetical that MicroOCTO_W survives only in one doc comment stays true
+divergence:
+  answer: "no"
+  evidence: "Every change replaces a retired type name with Dqa in comments, one error message string and documentation prose. No rule, refusal condition, encoded value or comparison changes: the NonIntegerScale variant and its scale=0 condition are unchanged, and the runtime types were already Dqa."

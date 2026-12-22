@@ -80,7 +80,7 @@ If implemented:
 - RFC-0903 (Virtual API key — bearer path)
 - RFC-0957 (Capability token format)
 - RFC-0957-A1 (HolderRegistry — capability substrate)
-- RFC-0959 (Ask settlement chain — `MicroOCTO_W` settlement primitives)
+- RFC-0959 (Ask settlement chain — `Dqa` settlement primitives)
 - RFC-0964 (Constraint encoding)
 - RFC-0965 (Capability extension format — caveat discriminator pattern)
 - RFC-0968 (Reputation persistence)

@@ -1019,7 +1019,7 @@ pub fn is_capability_payload_kind(kind: &PayloadKindId) -> bool {
 /// Paid-query verify (RFC-0871 §Wallet Node Lifecycle, mission 0871e).
 ///
 /// Phase 5 MVP bridge: takes a macaroon `MacaroonId` + a `PaidQueryCaveat`
-/// and a `query_cost: u128` (in MicroOCTO_W), returns whether the query
+/// and a `query_cost: u128` (in Dqa), returns whether the query
 /// is authorized (budget >= cost) + the remaining rate-limit budget.
 ///
 /// The full `PaymentCaveat` composition + atomic drain (RFC-0862) lands

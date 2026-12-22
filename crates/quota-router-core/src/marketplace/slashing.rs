@@ -426,12 +426,12 @@ pub enum SlashError {
         requested: octo_determin::Dqa,
     },
 
-    /// `MicroOctoW` amounts MUST be `scale=0` (integer-valued). Any
+    /// `Dqa` amounts MUST be `scale=0` (integer-valued). Any
     /// caller passing a non-canonical `Dqa` would silently lose 10^scale
     /// orders of magnitude on the cast back to `u128` / `i64` at the
     /// persistence boundary — caught at the API gate instead of
     /// corrupting on-disk stake values.
-    #[error("parameter `{param}` must be scale=0 (integer-valued MicroOCTO_W); got scale={scale}")]
+    #[error("parameter `{param}` must be scale=0 (integer-valued Dqa); got scale={scale}")]
     NonIntegerScale {
         /// Parameter name (e.g., `"initial_stake_micro_octo_w"`).
         param: &'static str,
@@ -1063,7 +1063,7 @@ mod tests {
     use super::*;
 
     /// Test helper: construct a `Dqa` from an `i64` literal at scale=0
-    /// (the wire invariant for MicroOCTO_W; see module docs).
+    /// (the wire invariant for Dqa; see module docs).
     fn dqa(n: i64) -> octo_determin::Dqa {
         octo_determin::Dqa::new(n, 0).expect("non-overflow")
     }

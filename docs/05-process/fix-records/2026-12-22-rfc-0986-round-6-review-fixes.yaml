@@ -1,0 +1,646 @@
+id: 2026-12-22-rfc-0986-round-6-review-fixes
+kind: mechanism
+object: "The round-6 adversarial-review mechanism fixes to RFC-0986: record_access_digest defined and record access requires quorum-3 GovernanceActionProof verification over it; authority_replacement_digest and transfer_correction_digest element sources pinned; window parameters captured at Initiated creation and stored on Purchase, reservation_id optional until Reserved, zero window and interval parameters refused PolicyInvalid, Initiated creation step specified; TransferCorrected rows excluded from the SUM projection so a correction nets once; Decision Table subheading, RFC-0008 reference, relayer and node operator out-of-scope roles; TV-0986-25/27/38 updated."
+acceptance:
+  "Every finding that failed round 6 has a determinate rule an implementer can build: record access recomputes record_access_digest and verifies a quorum-3 GovernanceActionProof over it (sorted distinct signers active at snapshot, each signature with proof.governance_algorithm_id, set hash equal to active_set_digest(snapshot)) before the presenter challenge; all eight window/interval parameters are copied from policy when the Initiated record is created and stored on Purchase, and every formula reads the stored values; a created Purchase starts in Initiated with reservation_id = None and all deadline, transition-height and outcome fields None, and Initiated to Reserved sets reservation_id, reserved_height and hold_deadline_height; zero evidence_window_secs, authority_unavailable_secs, block_interval_secs or governance_snapshot_max_age_blocks is refused PolicyInvalid at creation; the SUM projection excludes every row with non-null corrections and every event named in corrections,
+  so a TransferCorrected row contributes 0; the three governance digest element sources are pinned; Adversary Analysis has the Decision Table subheading, RFC-0008 is in Dependencies and Related RFCs, and relayers and node operators are named out-of-scope non-authority actors."
+acceptance_test: Read the edited RFC against RFC-0900, RFC-0959, RFC-0960, RFC-0960-v37, RFC-0014, RFC-0014-v2, RFC-0105, RFC-0126, RFC-0013, RFC-0009, RFC-0968, RFC-0010, RFC-0862 and RFC-0008; re-ran fix-protocol check, verify-quotes for the pending round-6 record, fix-protocol self-test, Prettier check, the document linters, cargo fmt --check -p quota-router-core, cargo test -p quota-router-core --lib and default-feature clippy; re-derived the closure (22 changed RFC headings with an empty non-members list); ran four independent read-only round-6 lenses and independent pre-commit lenses before committing.
+documents:
+  - rfcs/draft/economics/0986-marketplace-fund-custody.md
+cases:
+  - id: record-access-proof-digest
+    trigger: a governance signer requests buyer and seller DIDs on a purchase or dispute record
+    rule: Record access requires a GovernanceActionProof over record_access_digest, defined by BLAKE3 over (record_type_tag, record_id, purchase_id, chain_id, governance_set_hash); verification requires exactly GOVERNANCE_QUORUM = 3 distinct signers sorted ascending by pubkey, active at proof.snapshot via lookup_at_snapshot, each signature valid over the recomputed digest via verify_governance_signature with proof.governance_algorithm_id, and proof.governance_set_hash equal to active_set_digest(proof.snapshot), plus the fresh snapshot at the access height, presenter challenge and access audit event.
+    scope: applies to every record-access proof verification for a Purchase or Dispute
+    symbols:
+      - symbol: record_access_digest definition
+        kind: construction
+        resolves_to: value
+        resolution: the digest is domain separated and binds record_type_tag, record_id, purchase_id, chain_id and governance_set_hash
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: '- `record_access_digest = BLAKE3("cipherocto/marketplace/record-access/v1" || encode((record_type_tag, record_id, purchase_id, chain_id, governance_set_hash)))`'
+      - symbol: record-access proof verification
+        kind: predicate
+        resolves_to: decision
+        resolution: the access proof is verified as a quorum-3 GovernanceActionProof over the recomputed record_access_digest
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "Read access by a governance signer is verified as a `GovernanceActionProof`\n  over `record_access_digest`: the verifier recomputes `record_access_digest`"
+      - symbol: record_type_tag encoding
+        kind: predicate
+        resolves_to: decision
+        resolution: record_type_tag is one byte Purchase = 0 and Dispute = 1
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "`ManualOrGovernance = 1`) and `record_type_tag` is one byte (`Purchase = 0`,\n  `Dispute = 1`)"
+      - symbol: access test vector
+        kind: predicate
+        resolves_to: decision
+        resolution: TV-0986-27 requires access proof quorum, signature and set-hash failures to be refused GovernanceProofInvalid
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: the access proof is verified as a quorum-3 `GovernanceActionProof` over the recomputed `record_access_digest`
+  - id: purchase-window-capture
+    trigger: policy window parameters change between purchase creation and a later transition
+    rule: hold_window_secs, execution_window_secs, audit_window_secs, evidence_window_secs, correction_window_secs, authority_unavailable_secs, block_interval_secs and governance_snapshot_max_age_blocks are copied from policy when the Initiated record is created and stored on Purchase; Dispute copies evidence_window_secs at filing; every deadline formula and freshness check reads the stored values, so a later policy change does not alter an existing purchase's windows or deadlines.
+    scope: applies to every Purchase, Dispute and deadline formula
+    symbols:
+      - symbol: Purchase window parameters
+        kind: construction
+        resolves_to: value
+        resolution: the Purchase struct stores every window and interval parameter it uses
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "pub hold_window_secs: u64,\n    pub execution_window_secs: u64,\n    pub audit_window_secs: u64,\n    pub evidence_window_secs: u64,\n    pub correction_window_secs: u64,\n    pub authority_unavailable_secs: u64,\n    pub block_interval_secs: u64,\n    pub governance_snapshot_max_age_blocks: u64,"
+      - symbol: window capture rule
+        kind: predicate
+        resolves_to: decision
+        resolution: window parameters are captured at Initiated creation and later formulas read the stored values, never current policy
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "Window parameters are captured at purchase creation:"
+      - symbol: policy change immunity
+        kind: predicate
+        resolves_to: decision
+        resolution: a policy change after creation does not alter an existing purchase's windows or deadlines
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "a policy change after creation does not alter an\n  existing purchase's windows or deadlines"
+  - id: zero-window-policyinvalid
+    trigger: a purchase is created when policy sets evidence_window_secs, authority_unavailable_secs, block_interval_secs or governance_snapshot_max_age_blocks to zero
+    rule: A zero evidence_window_secs, authority_unavailable_secs, block_interval_secs or governance_snapshot_max_age_blocks is refused PolicyInvalid at purchase creation, and a quotient or height sum that does not fit u64 is refused PolicyInvalid before any state change.
+    scope: applies to purchase creation, hold creation validation, the error table and the boundary test vector
+    symbols:
+      - symbol: zero window refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: zero evidence_window_secs, authority_unavailable_secs, block_interval_secs or governance_snapshot_max_age_blocks is refused PolicyInvalid
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "`PolicyInvalid` is also refused at purchase creation when any policy window\n  is not representable in `u64` through the formulas above or when\n  `evidence_window_secs`, `authority_unavailable_secs`, `block_interval_secs`\n  or `governance_snapshot_max_age_blocks` is zero."
+      - symbol: PolicyInvalid error row
+        kind: predicate
+        resolves_to: decision
+        resolution: the PolicyInvalid error row lists all four zero parameters and non-representable windows
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: A policy window is not representable in `u64` through the deadline formulas, or `evidence_window_secs`, `authority_unavailable_secs`, `block_interval_secs` or `governance_snapshot_max_age_blocks` is zero
+      - symbol: deadline formula precondition
+        kind: predicate
+        resolves_to: decision
+        resolution: the stored block_interval_secs, governance_snapshot_max_age_blocks, evidence_window_secs and authority_unavailable_secs must be positive before any formula is computed
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "stored `block_interval_secs`, `governance_snapshot_max_age_blocks`,\n  `evidence_window_secs` and `authority_unavailable_secs` are positive (zero is\n  refused `PolicyInvalid`, below)"
+  - id: initiated-creation
+    trigger: a Purchase record is created before any hold is placed
+    rule: "A Purchase is created in Initiated before any hold: creation sets created_height == height, created_at_unix, reservation_id = None, settlement_ref = None, applied_event_ids = [], authority_history = [], the captured window parameters and every deadline, transition-height and outcome field None; Initiated to Reserved creates the reservation and sets reservation_id, reserved_height and hold_deadline_height; a purchase cancelled from Initiated never has a reservation; reservation_id is Option<ReservationId>."
+    scope: applies to Purchase creation, the Initiated to Reserved hold and cancellation from Initiated
+    symbols:
+      - symbol: Purchase.reservation_id
+        kind: construction
+        resolves_to: value
+        resolution: reservation_id is optional because no reservation exists until Initiated to Reserved
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "pub reservation_id: Option<ReservationId>, // None until Initiated to Reserved creates the hold reservation"
+      - symbol: Initiated creation rule
+        kind: predicate
+        resolves_to: decision
+        resolution: creation sets the listed fields and leaves deadlines, transition heights and outcome None
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "A `Purchase` record is created in `Initiated` before any hold: creation sets\n  `created_height == height`, `created_at_unix` (observability),\n  `reservation_id = None`, `settlement_ref = None`, `applied_event_ids = []`,\n  `authority_history = []`, the captured window parameters above, and every\n  deadline, transition-height and outcome field `None`."
+      - symbol: hold transaction field set
+        kind: predicate
+        resolves_to: decision
+        resolution: Initiated to Reserved sets reservation_id, reserved_height and hold_deadline_height
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "`reservation_id = Some(...)`, `reserved_height` and `hold_deadline_height`; a\n  purchase cancelled from `Initiated` never has a reservation."
+  - id: correction-row-excluded-from-sum
+    trigger: the balance projection is recomputed over a log containing a TransferCorrected row
+    rule: The event-log projection excludes every row with non-null corrections and every event named in a corrections element from the SUM, so the TransferCorrected row itself contributes nothing to either vault's projection; a fold that counted the correction row would net the correction twice.
+    scope: applies to §Balance, Correction step 2, I5 and the correction test vectors
+    symbols:
+      - symbol: correction row exclusion in Balance
+        kind: predicate
+        resolves_to: decision
+        resolution: the SUM operands exclude rows with non-null corrections and the events named in corrections
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "The SUM operands exclude every row with
+
+          non-null `corrections` and every event named in a `corrections` element"
+      - symbol: correction row zero contribution
+        kind: predicate
+        resolves_to: decision
+        resolution: the TransferCorrected row contributes nothing to either vault's event-log projection
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "row itself contributes nothing to either vault's event-log projection: the\n   fold excludes every row with non-null `corrections` from the SUM in addition"
+      - symbol: I5 correction row exclusion
+        kind: predicate
+        resolves_to: decision
+        resolution: I5 excludes every row with non-null corrections including the TransferCorrected row itself
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: excludes every row with non-null `corrections`, including the `TransferCorrected` row itself, from the SUM
+  - id: digest-element-sources
+    trigger: an implementer recomputes authority_replacement_digest, transfer_correction_digest or record_access_digest
+    rule: "Element sources are pinned: authority_replacement_digest uses the Frozen purchase being replaced, the dispute_id of its open Dispute and purchase.chain_id; transfer_correction_digest uses the purchase whose applied_event_ids contains original_event_id and purchase.chain_id; record_access_digest uses record_id (purchase_id or dispute_id), the owning purchase_id and that purchase's chain_id."
+    scope: applies to every digest recomputation and proof verification
+    symbols:
+      - symbol: authority replacement element sources
+        kind: predicate
+        resolves_to: decision
+        resolution: purchase_id, dispute_id and chain_id are pinned to the frozen purchase, its open dispute and purchase.chain_id
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "Element sources are pinned. In `authority_replacement_digest`, `purchase_id`\n  is the `Frozen` purchase being replaced, `dispute_id` is the `dispute_id` of\n  that purchase's open `Dispute`"
+      - symbol: correction element sources
+        kind: predicate
+        resolves_to: decision
+        resolution: correction purchase_id and chain_id come from the purchase whose applied_event_ids contains original_event_id
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "In `transfer_correction_digest`,\n  `purchase_id` is the purchase whose `applied_event_ids` contains\n  `original_event_id`, and `chain_id` is `purchase.chain_id`."
+      - symbol: evidence test vector
+        kind: predicate
+        resolves_to: decision
+        resolution: TV-0986-27 refuses a proof minted for another record_type_tag, record_id, purchase_id or chain_id
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: a proof minted for another `record_type_tag`, `record_id`, `purchase_id` or `chain_id` is refused `GovernanceProofInvalid`
+  - id: decision-table-subheading
+    trigger: a reviewer checks Adversary Analysis against the RFC template
+    rule: Adversary Analysis carries the template's Decision Table subheading before its 5-Question decision table.
+    scope: document structure only
+    symbols:
+      - symbol: Decision Table subheading
+        kind: predicate
+        resolves_to: decision
+        resolution: the Adversary Analysis section opens with the Decision Table subheading before its 5-Question table
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "### Decision Table
+
+
+          Each row answers the 5-Question Adversary Test"
+  - id: rfc-0008-reference
+    trigger: a reader checks the dependencies and related RFCs for the execution class mapping authority
+    rule: RFC-0008 is listed in Dependencies and Related RFCs for the RFC-0008 Execution Class Mapping table.
+    scope: dependency and related-RFC lists only
+    symbols:
+      - symbol: RFC-0008 dependency
+        kind: predicate
+        resolves_to: decision
+        resolution: Dependencies lists RFC-0008 for deterministic execution classes and the execution class mapping table
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: RFC-0008 — deterministic AI execution classes and the §RFC-0008 Execution
+      - symbol: RFC-0008 related reference
+        kind: predicate
+        resolves_to: decision
+        resolution: Related RFCs lists RFC-0008 Deterministic AI Execution Boundary
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "- RFC-0008 — Deterministic AI Execution Boundary"
+  - id: relayer-operator-out-of-scope
+    trigger: an adversary names a relayer or node operator as an actor
+    rule: Out-of-Scope Roles names relayers and node operators as non-authority actors bounded by the replay index, idempotent refusal paths and the deterministic rules.
+    scope: roles section only
+    symbols:
+      - symbol: relayer and node operator listing
+        kind: predicate
+        resolves_to: decision
+        resolution: Out-of-Scope Roles names relayers and node operators with no marketplace authority
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote:
+          "Relayers and node operators likewise hold no marketplace authority: a relayer is
+
+          an untrusted transport that may submit or re-submit a settlement receipt and is
+
+          bounded by the persistent replay index and the idempotent refusal paths (A4,
+
+          A9)"
+closure:
+  universe: Every section of RFC-0986 changed in this round, plus every other document location changed by this commit.
+  derivation: Use difflib between HEAD:RFC-0986 and the edited RFC, map each changed line to its enclosing heading, and add any other document location changed by this commit from git diff.
+  result: "The derivation yielded 22 locations: 22 RFC-0986 section headings (including the new Decision Table subheading). Every derived location is a member and no derived location is outside the members; the non-members list is empty."
+  members: &id001
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Adversarial Review"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Adversary Analysis"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Dependencies"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Implicit Assumptions Audit"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Related RFCs"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Security Considerations"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Status"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Test Vectors"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Version History"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Authority Actions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Decision Table"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Out-of-Scope Roles"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role Transitions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role/Authority Coverage Table"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Authority"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Data Structures"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Determinism Requirements"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Error Handling"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Ledger Invariants"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Privacy"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Balance"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Correction"
+  count: 22
+  derivation_output: *id001
+  non_members: []
+  layers:
+    - layer: value-affecting marketplace transitions and records
+      binds: every custody orchestrator implementation implementing RFC-0986
+      shared_mechanism: rfcs/draft/economics/0986-marketplace-fund-custody.md §Data Structures / §Lifecycle Requirements / §Algorithms / §Balance / §Authority / §Privacy
+  layers_note: RFC-0986 is Draft and no custody orchestrator implementation exists in the tree, so this record binds no landed implementation; the target mechanism is the RFC specification itself.
+claims:
+  - claim: Record access requires a quorum-3 GovernanceActionProof over record_access_digest, whose digest is domain separated over (record_type_tag, record_id, purchase_id, chain_id, governance_set_hash).
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: '- `record_access_digest = BLAKE3("cipherocto/marketplace/record-access/v1" || encode((record_type_tag, record_id, purchase_id, chain_id, governance_set_hash)))`'
+    document_quote: '- `record_access_digest = BLAKE3("cipherocto/marketplace/record-access/v1" || encode((record_type_tag, record_id, purchase_id, chain_id, governance_set_hash)))`'
+    measurement: Read §Authority digest bullet, record-access verification bullet, §Privacy access bullet, Data Structures visibility bullet, §Error Handling GovernanceProofInvalid row, Security, Adversarial Review, A12, Authority Actions and TV-0986-27.
+  - claim: Digest tuple element sources are pinned for authority_replacement_digest, transfer_correction_digest and record_access_digest.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: Element sources are pinned. In `authority_replacement_digest`, `purchase_id`
+    document_quote: Element sources are pinned. In `authority_replacement_digest`, `purchase_id`
+    measurement: Read §Authority digest bullet and the three digest tuples; grepped use of the three digests in Algorithms Correction and Authority replacement.
+  - claim: Window parameters are copied from policy at Initiated creation and stored on Purchase; every deadline formula and freshness check reads the stored values and a later policy change does not alter an existing purchase's windows or deadlines.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "Window parameters are captured at purchase creation:"
+    document_quote: "Window parameters are captured at purchase creation:"
+    measurement: Read Data Structures Purchase, the window cascade bullet, the deadline formulas, §Determinism Requirements, §Authority snapshot freshness and Correction step 1.
+  - claim: Zero evidence_window_secs, authority_unavailable_secs, block_interval_secs or governance_snapshot_max_age_blocks is refused PolicyInvalid at purchase creation, with non-representable deadlines also refused PolicyInvalid.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "`PolicyInvalid` is also refused at purchase creation when any policy window"
+    document_quote: "`PolicyInvalid` is also refused at purchase creation when any policy window"
+    measurement: Read Data Structures deadline and PolicyInvalid bullets, Hold creation step 1, §Error Handling PolicyInvalid row, §Determinism Requirements Height source row, §Implicit Assumptions Audit and TV-0986-31.
+  - claim: A Purchase is created in Initiated before any hold with reservation_id = Option<ReservationId> set to None, and Initiated to Reserved sets reservation_id, reserved_height and hold_deadline_height.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "A `Purchase` record is created in `Initiated` before any hold: creation sets"
+    document_quote: "A `Purchase` record is created in `Initiated` before any hold: creation sets"
+    measurement: Read Data Structures Purchase struct and creation bullet, §Lifecycle Requirements Initiated rows and Authority Actions.
+  - claim: The event-log projection excludes every row with non-null corrections and every event named in corrections, so the TransferCorrected row contributes nothing and a correction nets once.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "The SUM operands exclude every row with
+
+      non-null `corrections` and every event named in a `corrections` element"
+    document_quote: "The SUM operands exclude every row with
+
+      non-null `corrections` and every event named in a `corrections` element"
+    measurement: Read Correction step 2, §Balance, I5, TV-0986-25 and TV-0986-38; compared against RFC-0960-v37 §2.2 sum_to_vault/sum_from_vault predicates.
+  - claim: Adversary Analysis carries the template's Decision Table subheading before its 5-Question decision table.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "### Decision Table
+
+
+      Each row answers the 5-Question Adversary Test: who benefits, what it costs"
+    document_quote: "### Decision Table
+
+
+      Each row answers the 5-Question Adversary Test: who benefits, what it costs"
+    measurement: Read Adversary Analysis.
+  - claim: Dependencies and Related RFCs list RFC-0008 for the RFC-0008 Execution Class Mapping table.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: RFC-0008 — deterministic AI execution classes and the §RFC-0008 Execution
+    document_quote: RFC-0008 — deterministic AI execution classes and the §RFC-0008 Execution
+    measurement: Read Dependencies and Related RFCs against the §RFC-0008 Execution Class Mapping section.
+  - claim: Out-of-Scope Roles names relayers and node operators as non-authority actors bounded by the replay index, idempotent refusal paths and the deterministic rules.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote:
+      "Relayers and node operators likewise hold no marketplace authority: a relayer is
+
+      an untrusted transport that may submit or re-submit a settlement receipt and is
+
+      bounded by the persistent replay index and the idempotent refusal paths (A4,
+
+      A9)"
+    document_quote:
+      "Relayers and node operators likewise hold no marketplace authority: a relayer is
+
+      an untrusted transport that may submit or re-submit a settlement receipt and is
+
+      bounded by the persistent replay index and the idempotent refusal paths (A4,
+
+      A9)"
+    measurement: Read Out-of-Scope Roles against A4, A9 and the operator error row.
+falsification:
+  - case: record-access-proof-digest
+    check: Read §Authority record-access bullet, §Privacy access bullet and TV-0986-27 against a proof minted for another record, a one-signer proof and a stale snapshot.
+    witness: The verifier recomputes record_access_digest and requires exactly three distinct sorted signers active at proof.snapshot, each signature over the digest with proof.governance_algorithm_id, and proof.governance_set_hash equal to active_set_digest(proof.snapshot); deleting any check admits a proof copied from another record or with an unverified signer set.
+    outcome: Deleting the digest recomputation or quorum/signature/set-hash check admits record access with a proof not bound to the record; TV-0986-27 requires the implementation test.
+  - case: purchase-window-capture
+    check: Read the capture bullet and every formula against a policy change after Initiated creation.
+    witness: All eight parameters are stored on Purchase at creation and Dispute copies evidence_window_secs; every formula reads the stored fields; deleting the stored fields re-couples formulas to the live policy.
+    outcome: Deleting the stored capture lets two nodes holding one purchase compute different deadlines after a policy change; two-implementation divergence.
+  - case: zero-window-policyinvalid
+    check: Read creation validation, the error row and TV-0986-31 against authority_unavailable_secs = 0 or evidence_window_secs = 0.
+    witness: Zero values are refused PolicyInvalid at creation, so authority_unavailable_height can never equal evidence_close_height and no unresolvable boundary is reached; deleting the zero refusal admits a purchase whose every resolution at or after evidence_close_height is AuthorityUnavailable.
+    outcome: Deleting the zero refusal makes a zero authority_unavailable_secs purchase permanently unresolvable; TV-0986-31 requires the implementation test.
+  - case: initiated-creation
+    check: Read Purchase.reservation_id and the creation bullet against a purchase created but not yet reserved.
+    witness: Creation sets reservation_id = None and leaves deadlines and transition heights None; Initiated to Reserved sets reservation_id, reserved_height and hold_deadline_height; a u64 reservation_id would have no value for an Initiated purchase.
+    outcome: Deleting the Option type or creation rule leaves Initiated records with unowned or invented reservation ids; TV-0986-1 requires the implementation test.
+  - case: correction-row-excluded-from-sum
+    check: Read §Balance and Correction step 2 against the literal RFC-0960-v37 sum_to_vault/sum_from_vault predicates.
+    witness: The SUM excludes rows with non-null corrections and the corrected event, so the copied-attribute TransferCorrected row contributes 0; deleting the exclusion makes the literal vault-only SUM count the correction row and net the correction twice.
+    outcome: Deleting the row exclusion yields a projection that subtracts the correction twice and can underflow falsely; TV-0986-25/38 require the implementation test.
+  - case: digest-element-sources
+    check: Read the pinned element sources against an AuthorityReplacement event and a TransferCorrection that name no dispute_id or chain_id.
+    witness: purchase_id, dispute_id and chain_id are pinned to the frozen purchase, its single open Dispute and purchase.chain_id, so the digest can be recomputed from stored records; deleting the pin leaves the dispute_id source unstated.
+    outcome: Deleting the element-source pin lets two implementations pick different dispute_id/chain_id values for the same action; TV-0986-18 and TV-0986-25 require the implementation test.
+  - case: decision-table-subheading
+    check: Read Adversary Analysis header against rfcs/draft/process/0000-template.md.
+    witness: The Decision Table subheading precedes the 5-Question table; deleting it restores the missing template subheading.
+    outcome: Documentation-level witness; no implementation test.
+  - case: rfc-0008-reference
+    check: Read Dependencies and Related RFCs against the §RFC-0008 Execution Class Mapping citation.
+    witness: Both lists now name RFC-0008; deleting the entries leaves the mapping authority uncited.
+    outcome: Documentation-level witness; no implementation test.
+  - case: relayer-operator-out-of-scope
+    check: Read Out-of-Scope Roles against A4, A9 and the operator error row.
+    witness: Relayers and node operators are named as non-authority actors bounded by replay and deterministic rules; deleting the sentence leaves them implied actors.
+    outcome: Documentation-level witness; no implementation test.
+defect_class: A value-affecting predicate or carried parameter leaves its digest preimage, element source, stored parameter, boundary refusal, record-construction step or projection operand unstated, so two conforming implementations can diverge on record access, deadlines after a policy change, zero-window boundaries, Initiated record construction or correction netting.
+class_sweep:
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Authority"
+    method: Checked record access against a GovernanceActionProof bound 'via action digest'.
+    finding: record_access_digest was undefined and the access procedure checked only the presenter challenge, with no quorum or signature check over a digest.
+    class: undefined record-access digest
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Data Structures"
+    method: Checked every deadline formula against a policy change after purchase creation.
+    finding: Window parameters were read from live policy; nothing stored them on Purchase or froze them at Initiated creation.
+    class: unstored window parameters
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Data Structures"
+    method: Checked zero evidence_window_secs and authority_unavailable_secs boundaries.
+    finding: Zero windows were legal, making authority_unavailable_height equal evidence_close_height and boundary precedence unstated.
+    class: unrefused zero window
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Data Structures"
+    method: Checked Purchase in Initiated before the hold.
+    finding: Initiated creation fields and the required reservation_id were unstated, so an Initiated record could not be constructed.
+    class: unstated Initiated creation
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Balance"
+    method: Checked the RFC-0960-v37 correction fold against the literal sum_to_vault/sum_from_vault predicates.
+    finding: Correction row contribution was unstated; the copied-attribute TransferCorrected row would be counted by the vault-only SUM and net the correction twice.
+    class: unstated correction row contribution
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Authority"
+    method: Checked authority_replacement_digest element sources against AuthorityReplacement and Purchase fields.
+    finding: purchase_id, dispute_id and chain_id sources were unstated although AuthorityReplacement stores no dispute_id and Purchase has no dispute_id field.
+    class: unpinned digest element source
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Adversary Analysis"
+    method: Checked Adversary Analysis against the template.
+    finding: The Decision Table subheading was missing.
+    class: missing template subheading
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Dependencies"
+    method: Checked citation coverage for RFC-0008.
+    finding: RFC-0008 was cited in the mapping table but absent from Dependencies and Related RFCs.
+    class: uncited mapping authority
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Out-of-Scope Roles"
+    method: Checked actor coverage for relayer and node operator.
+    finding: Relayer and operator appeared in adversary and security rows without a role row or out-of-scope listing.
+    class: unlisted non-authority actor
+    disposition: superseded
+surface_added:
+  - surface: record_access_digest and quorum-3 record-access proof verification
+    purpose: bind record access to one recomputable digest and require a full GovernanceActionProof verification instead of only a presenter challenge
+    kind: precondition
+    bypass_attempted: Tried to reuse a proof minted for another record or a one-signer proof; the verifier recomputes record_access_digest and refuses GovernanceProofInvalid unless three distinct sorted signers active at proof.snapshot signed the digest with proof.governance_algorithm_id and proof.governance_set_hash equals active_set_digest(proof.snapshot).
+  - surface: Purchase window parameters stored at Initiated creation
+    purpose: freeze every deadline and freshness parameter on the purchase so a policy change cannot alter existing windows
+    kind: state
+    bypass_attempted: Tried to change policy after purchase creation and recompute a deadline; every formula reads the stored fields, so the window is unchanged.
+  - surface: PolicyInvalid refusal of zero evidence_window_secs, authority_unavailable_secs, block_interval_secs and governance_snapshot_max_age_blocks
+    purpose: remove the unresolvable boundary where authority_unavailable_height equals evidence_close_height
+    kind: precondition
+    bypass_attempted: Tried to create a purchase with authority_unavailable_secs = 0; Refused PolicyInvalid at creation, so the boundary is never reached.
+  - surface: Purchase.reservation_id Option and Initiated creation fields
+    purpose: make an Initiated purchase constructible before any reservation exists
+    kind: state
+    bypass_attempted: Tried to require a reservation_id at Initiated creation; reservation_id is None until Initiated to Reserved sets it with reserved_height and hold_deadline_height.
+  - surface: Correction row exclusion from the SUM projection
+    purpose: prevent the copied-attribute TransferCorrected row from being counted by the vault-only RFC-0960-v37 SUM and netting the correction twice
+    kind: precondition
+    bypass_attempted: Tried to sum a log containing a TransferCorrected row under the literal sum_to_vault/sum_from_vault predicates; §Balance and Correction step 2 exclude every row with non-null corrections and the corrected event, so the correction row contributes 0.
+  - surface: Pinned element sources for the governance digests
+    purpose: make every digest tuple element recomputable from stored records
+    kind: other
+    bypass_attempted: Tried to compute authority_replacement_digest without a dispute_id source; the element-source paragraph pins the frozen purchase, its open Dispute and purchase.chain_id.
+  - surface: Decision Table subheading, RFC-0008 dependency/related reference and relayer/node operator out-of-scope role listing
+    purpose: conform to the RFC template and name every actor and cited authority
+    kind: other
+    bypass_attempted: Tried to rely on the template or on RFC-0008 being cited in the mapping table alone; the RFC now carries the subheading, lists RFC-0008, and names relayers and node operators as non-authority actors.
+sweep_method: Derived the changed section set with difflib between HEAD:RFC-0986 and the edited RFC (22 headings), mapped each changed line to its enclosing heading, then read each changed section against its cited accepted RFCs (RFC-0968, RFC-0960-v37, RFC-0960, RFC-0008) and grepped the RFC for the touched objects (record_access_digest, authority_replacement_digest element sources, window parameters and PolicyInvalid, Initiated creation, correction SUM exclusion, Decision Table, RFC-0008, relayer and operator) to find sites asserting or consuming the same claims. The sweep is bounded to the changed documents, the RFC sources cited by RFC-0986 and the sites listed in sweep; it is not a whole-corpus audit.
+objects_touched:
+  - RFC-0986 RFC-0008 dependency and related reference
+  - RFC-0986 adversary analysis template subheading
+  - RFC-0986 correction SUM exclusion and test vector updates
+  - RFC-0986 purchase creation, window capture and zero-parameter refusal
+  - RFC-0986 record-access digest proof verification and digest element sources
+  - RFC-0986 relayer and node operator out-of-scope roles
+  - RFC-0986 version metadata and status
+  - RFC-0986 zero-parameter refusal and correction SUM exclusion
+sweep:
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Adversarial Review"
+    asserts: "the round-6 rule change in ## Adversarial Review is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 record-access digest proof verification and digest element sources
+    rule_subject: Adversarial Review
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Adversary Analysis"
+    asserts: "the round-6 rule change in ## Adversary Analysis is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 adversary analysis template subheading
+    rule_subject: Adversary Analysis
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Dependencies"
+    asserts: "the round-6 rule change in ## Dependencies is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 RFC-0008 dependency and related reference
+    rule_subject: Dependencies
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Implicit Assumptions Audit"
+    asserts: "the round-6 rule change in ## Implicit Assumptions Audit is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 version metadata and status
+    rule_subject: Implicit Assumptions Audit
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Related RFCs"
+    asserts: "the round-6 rule change in ## Related RFCs is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 RFC-0008 dependency and related reference
+    rule_subject: Related RFCs
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Security Considerations"
+    asserts: "the round-6 rule change in ## Security Considerations is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 record-access digest proof verification and digest element sources
+    rule_subject: Security Considerations
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Status"
+    asserts: "the round-6 rule change in ## Status is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 version metadata and status
+    rule_subject: Status
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Test Vectors"
+    asserts: "the round-6 rule change in ## Test Vectors is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 correction SUM exclusion and test vector updates
+    rule_subject: Test Vectors
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Version History"
+    asserts: "the round-6 rule change in ## Version History is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 version metadata and status
+    rule_subject: Version History
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Authority Actions"
+    asserts: "the round-6 rule change in ### Authority Actions is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 record-access digest proof verification and digest element sources
+    rule_subject: Authority Actions
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Decision Table"
+    asserts: "the round-6 rule change in ### Decision Table is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 adversary analysis template subheading
+    rule_subject: Decision Table
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Out-of-Scope Roles"
+    asserts: "the round-6 rule change in ### Out-of-Scope Roles is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 relayer and node operator out-of-scope roles
+    rule_subject: Out-of-Scope Roles
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role Transitions"
+    asserts: "the round-6 rule change in ### Role Transitions is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 record-access digest proof verification and digest element sources
+    rule_subject: Role Transitions
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role/Authority Coverage Table"
+    asserts: "the round-6 rule change in ### Role/Authority Coverage Table is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 record-access digest proof verification and digest element sources
+    rule_subject: Role/Authority Coverage Table
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Authority"
+    asserts: "the round-6 rule change in ### §Authority is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 record-access digest proof verification and digest element sources
+    rule_subject: §Authority
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Data Structures"
+    asserts: "the round-6 rule change in ### §Data Structures is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 purchase creation, window capture and zero-parameter refusal
+    rule_subject: §Data Structures
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Determinism Requirements"
+    asserts: "the round-6 rule change in ### §Determinism Requirements is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 zero-parameter refusal and correction SUM exclusion
+    rule_subject: §Determinism Requirements
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Error Handling"
+    asserts: "the round-6 rule change in ### §Error Handling is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 zero-parameter refusal and correction SUM exclusion
+    rule_subject: §Error Handling
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Ledger Invariants"
+    asserts: "the round-6 rule change in ### §Ledger Invariants is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 correction SUM exclusion and test vector updates
+    rule_subject: §Ledger Invariants
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Privacy"
+    asserts: "the round-6 rule change in ### §Privacy is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 record-access digest proof verification and digest element sources
+    rule_subject: §Privacy
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Balance"
+    asserts: "the round-6 rule change in #### Balance is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 correction SUM exclusion and test vector updates
+    rule_subject: Balance
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Correction"
+    asserts: "the round-6 rule change in #### Correction is present and matches its cited sources"
+    method: read the edited section against the round-6 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 correction SUM exclusion and test vector updates
+    rule_subject: Correction
+    qualifiers_present: "yes"
+    status: changed
+    note: round-6 adversarial review fix
+conflicts_checked:
+  - rule: RFC-0968 GovernanceActionProof requires exactly GOVERNANCE_QUORUM = 3 distinct signers sorted ascending by pubkey, active at snapshot, each signature verified by verify_governance_signature(algorithm_id, pubkey, digest, signature), and governance_set_hash equal to active_set_digest(snapshot).
+    verdict: compatible
+    counterexample: Tried to admit record access with only the presenter challenge; §Authority now verifies a quorum-3 proof over record_access_digest and §Privacy adds the presenter challenge and current active-set check on top.
+  - rule: RFC-0960-v37 computes sum_in and sum_out with sum_to_vault/sum_from_vault predicates (vault match and != ZERO_VAULT_ID only) and documents a correction fold that excludes a corrected event's amount.
+    verdict: compatible
+    counterexample: Tried to read the v37 predicates literally over a log containing a TransferCorrected row carrying the original attributes; the row would be counted and the correction netted twice, so RFC-0986 pins that rows with non-null corrections are excluded from the SUM and records the accepted-RFC doc gap as out of scope.
+  - rule: RFC-0960-v37 return type ProjectionError::BalanceUnderflow and RFC-0986 I12 require non-negative projection and available balance for a correction.
+    verdict: compatible
+    counterexample: Tried to keep zero evidence_window_secs or authority_unavailable_secs so authority_unavailable_height equals evidence_close_height; PolicyInvalid now refuses zero at creation.
+  - rule: Purchase records a dispute_id only on Dispute, and AuthorityReplacement stores no dispute_id or chain_id.
+    verdict: compatible
+    counterexample: Tried to recompute authority_replacement_digest with an unstated dispute_id; the element-source paragraph pins it to the purchase's single open Dispute and purchase.chain_id.
+divergence:
+  answer: "no"
+  evidence: "Every round-6 rule compares stored or referenced data: record access recomputes record_access_digest from the record and verifies a quorum-3 proof over it; window parameters are stored on Purchase at Initiated creation and every formula reads them; zero window parameters are refused PolicyInvalid at creation; Initiated creation sets reservation_id = None and all unset fields None; the SUM excludes rows with non-null corrections and corrected events; the three digest element sources are pinned to stored fields. Two implementations holding identical records, events and governance snapshots reach the same access, deadline, creation and projection decisions."
+out_of_scope:
+  - site: docs/05-process/2026-12-21-rfc-0986-round-1-drift-notes.md
+    reason: round-1 drift items D-1, D-2 and D-3 remain recorded and open; Drift is flagged, not edited in a review-fix round
+  - site: docs/05-process/fix-records/2026-12-22-rfc-0986-round-5-review-fixes.yaml
+    reason: "the landed round-5 record's closure count of 29 omits the changed ## Design Goals heading (difflib between 521dfcfb8 and 208003d34 yields 30 headings); landed records are left unedited and the undercount is flagged as a Meta Drift note"
+  - site: rfcs/accepted/economics/0960-v37-vault-balance-projection-substrate.md
+    reason: accepted RFC-0960-v37 §2.2 sum_to_vault/sum_from_vault doc comments filter only by vault and != ZERO_VAULT_ID and the shown projection code has no correction-fold implementation; RFC-0986 pins the correction-row exclusion, and the accepted RFC is left unedited (Drift flagged, not edited)
+  - site: docs/reviews/rfc-0986-adversarial-review-r5.md
+    reason: review artifacts are gitignored scratchpads; the round-5 artifact's 29-member wording is corrected along with the round-1 artifact headline count outside the committed RFC scope
+  - site: RFC-0986 §Open Questions 4, 7, 8
+    reason: policy cap, dispute bond/fee, false-dispute reputation signal and window parameter values remain owner decisions recorded as open questions

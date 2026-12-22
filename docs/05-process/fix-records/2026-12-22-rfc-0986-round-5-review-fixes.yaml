@@ -1,0 +1,673 @@
+id: 2026-12-22-rfc-0986-round-5-review-fixes
+kind: mechanism
+object:
+  "The round-5 adversarial-review mechanism fixes to RFC-0986: TransferCorrection.original_event_id becomes the 32-byte transfer_events.event_id matching RFC-0960-v37 and landed v014; Purchase.applied_event_ids records each TransferApplied event id at append and binds corrections to the owning purchase; correction refuses InsufficientBalance when the RFC-0960-v37 correction fold would underflow the credited vault's event-log projection or its available balance would go negative; Executing to Settled attachment is one transaction under a purchase-store unique constraint on non-null settlement_ref; proof-holder access requires a fresh proof snapshot at the access height, current active-set membership via lookup_at_snapshot on the current governance snapshot, the governance_algorithm_id signature call and an access audit event/alert; the correction digest pins governance_set_hash to proof.governance_set_hash equal active_set_digest(proof.snapshot); access verifier role and Authority
+  Actions row; Severity Classification and Multi-Round Review subsections; check 5 wording, TV-0986-38 and minor corrections."
+acceptance:
+  "Every finding that failed round 5 has a determinate rule an implementer can build: TransferCorrection.original_event_id is the 32-byte event id the v014 log supplies and RFC-0960-v37 models in corrections; Purchase.applied_event_ids records each appended TransferApplied event id atomically and Correction step 1 requires membership, so pre-settlement transfers are attributable to one purchase; a correction whose RFC-0960-v37 correction fold would make the credited vault's event-log projection negative or its available balance negative is refused InsufficientBalance with no event appended; Executing to Settled attachment is one transaction under a purchase-store unique constraint on non-null settlement_ref and a concurrent loser is refused ReplayDetected with no state change; §Privacy requires proof snapshot freshness at the access height, lookup_at_snapshot on the current governance snapshot, verify_governance_signature with proof.governance_algorithm_id, and an access audit
+  event that alerts on grant; the correction digest's governance_set_hash is proof.governance_set_hash equal active_set_digest(proof.snapshot); the Access verifier role and read Authority Actions row are enumerated and granting roles normalized; Adversary Analysis carries Severity Classification and Multi-Round Review; check 5 uses number-only references. Landed record drift and the target artifact count fix are recorded/handled outside the mechanism scope."
+acceptance_test: Read the edited RFC against RFC-0900, RFC-0959, RFC-0960, RFC-0960-v37, RFC-0014, RFC-0014-v2, RFC-0105, RFC-0126, RFC-0013, RFC-0009, RFC-0968, RFC-0010 and RFC-0862; re-ran fix-protocol check, verify-quotes for the pending round-5 record, fix-protocol self-test, Prettier check, the document linters, cargo fmt --check -p quota-router-core, cargo test -p quota-router-core --lib and default-feature clippy; re-derived the closure (29 changed RFC headings with an empty non-members list); ran four independent read-only round-5 lenses and an independent pre-commit lens before committing.
+documents:
+  - rfcs/draft/economics/0986-marketplace-fund-custody.md
+cases:
+  - id: correction-event-id-32byte
+    trigger: a governance correction references the original TransferApplied event id
+    rule: TransferCorrection.original_event_id is the 32-byte transfer_events.event_id (BLOB(32), PK (chain_id, event_id)) matching RFC-0960-v37 and the landed v014 schema, not a u64 sequence number; the correction replay key is (chain_id, original_event_id).
+    scope: applies to every TransferCorrection, TransferCorrected event, correction replay key and digest preimage
+    symbols:
+      - symbol: TransferCorrection.original_event_id
+        kind: construction
+        resolves_to: value
+        resolution: the field is a 32-byte event id matching the v014 column and RFC-0960-v37 corrections carrier
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "pub original_event_id: [u8; 32], // v014 transfer_events.event_id (BLOB(32))"
+      - symbol: original event id rule
+        kind: predicate
+        resolves_to: decision
+        resolution: the identifier is the 32-byte transfer_events.event_id, not a u64 sequence number
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "`original_event_id` is the 32-byte `transfer_events.event_id` (`BLOB(32)`,"
+      - symbol: correction replay key
+        kind: predicate
+        resolves_to: decision
+        resolution: replay is keyed by chain_id plus the 32-byte original_event_id
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "not\n  a `u64` sequence number; the correction replay key is `(chain_id,"
+  - id: applied-event-ids-carrier
+    trigger: a correction references a pre-settlement TransferApplied event that carries settlement_ref = None and no purchase field
+    rule: Purchase.applied_event_ids records the 32-byte event_id of each TransferApplied appended for the purchase atomically with the append; a correction requires its original_event_id to be an element of the referenced purchase's applied_event_ids, so 'of this purchase' is enforceable without relying on event fields a pre-settlement transfer lacks.
+    scope: applies to every Release, Partial, pre-settlement Invalid/Partial and Correction path
+    symbols:
+      - symbol: Purchase.applied_event_ids
+        kind: construction
+        resolves_to: value
+        resolution: the purchase record records each applied transfer event id at append
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "pub applied_event_ids: Vec<[u8; 32]>, // event_id of each TransferApplied appended for this purchase"
+      - symbol: applied_event_ids rule
+        kind: predicate
+        resolves_to: decision
+        resolution: the field is append-only and the id is recorded atomically with the append
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "`applied_event_ids` is append-only and records the 32-byte"
+      - symbol: correction membership
+        kind: predicate
+        resolves_to: decision
+        resolution: a correction's original_event_id must be an element of the referenced purchase's applied_event_ids
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: an element of the referenced `purchase_id`'s `applied_event_ids`
+  - id: correction-underflow
+    trigger: a correction is requested after the credited seller spent the funds inside the correction window
+    rule: A correction whose RFC-0960-v37 correction fold (excluding the original credit) would drive the credited to_vault's event-log projection negative or make its available balance negative is refused InsufficientBalance with no TransferCorrected appended; released funds are not locked and the case is recorded as a residual risk.
+    scope: applies to every Correction step 1 validation and the balance rule
+    symbols:
+      - symbol: correction underflow refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: a correction that would underflow the credited vault is refused InsufficientBalance before append
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "a correction that would underflow\n   the credited vault's event-log projection or drive its available balance\n   negative is refused `InsufficientBalance` with no\n   `TransferCorrected` appended"
+      - symbol: test vector integration
+        kind: predicate
+        resolves_to: decision
+        resolution: TV-0986-25 and TV-0986-38 record the InsufficientBalance refusal with no event appended
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: a correction whose correction fold would drive the credited vault's event-log projection or available balance negative is refused `InsufficientBalance` with no `TransferCorrected` appended
+  - id: attachment-atomicity
+    trigger: two Executing purchases attempt to attach the same settlement_ref concurrently or at the same height
+    rule: Executing to Settled attachment is one transaction that re-checks checks 1-2 and writes purchase.settlement_ref under a purchase-store unique constraint on non-null settlement_ref; a concurrent or same-height second attachment fails the constraint and is refused ReplayDetected with no state change.
+    scope: applies to every Executing to Settled attachment, check 2 and the ReplayDetected error
+    symbols:
+      - symbol: attachment unique constraint
+        kind: predicate
+        resolves_to: decision
+        resolution: a concurrent or same-height second attachment fails the non-null settlement_ref unique constraint and is refused ReplayDetected
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "a concurrent or same-height second\n   attachment therefore fails that constraint and is refused `ReplayDetected`\n   with no state change"
+      - symbol: attachment test vector
+        kind: predicate
+        resolves_to: decision
+        resolution: TV-0986-2 requires the concurrent attachment loser to be refused ReplayDetected with no state change
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: a concurrent second attachment loses the non-null `settlement_ref` unique constraint and is refused `ReplayDetected` with no state change
+  - id: access-current-active-set
+    trigger: a retired or compromised governance signer presents an old action proof to read buyer and seller DIDs
+    rule: Proof-holder access requires the proof snapshot to be fresh at the access height, the presenter's signer pubkey to be active in the current governance snapshot at the access height via lookup_at_snapshot, the signature verified with the proof's governance_algorithm_id, and an access audit event that alerts on grant.
+    scope: applies to every record-access request, grant and refusal
+    symbols:
+      - symbol: proof snapshot freshness at access
+        kind: predicate
+        resolves_to: decision
+        resolution: the proof snapshot must satisfy the height-freshness rule at the access height
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "the proof's snapshot MUST satisfy the height-freshness rule at the\n  access height"
+      - symbol: current active-set check
+        kind: predicate
+        resolves_to: decision
+        resolution: the presenter's signer pubkey must be active at the current governance snapshot via lookup_at_snapshot
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "`GovernanceRegistry::lookup_at_snapshot(pubkey, &snapshot)` (otherwise refused"
+      - symbol: signature verification call
+        kind: construction
+        resolves_to: value
+        resolution: verification passes the proof's governance_algorithm_id to verify_governance_signature
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote:
+          "`verify_governance_signature(proof.governance_algorithm_id, signer.pubkey,
+
+          challenge_digest, presenter_signature)` against a signer `pubkey` in the"
+      - symbol: access audit event
+        kind: predicate
+        resolves_to: decision
+        resolution: every request, grant and refusal emits an access audit event and a grant raises an alert
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "Every access request, grant and\n  refusal emits an access audit event"
+  - id: correction-digest-hash-source
+    trigger: a correction digest is recomputed with a governance_set_hash not tied to the proof snapshot
+    rule: In the correction digest the governance_set_hash element is proof.governance_set_hash and verification requires it to equal GovernanceRegistry::active_set_digest(proof.snapshot), otherwise GovernanceProofInvalid.
+    scope: applies to every correction proof verification and digest recomputation
+    symbols:
+      - symbol: digest hash element source
+        kind: predicate
+        resolves_to: decision
+        resolution: the digest element is proof.governance_set_hash and must equal the active-set digest of the proof snapshot
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: digest tuples the `governance_set_hash` element is `proof.governance_set_hash`,
+      - symbol: hash mismatch refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: a governance_set_hash mismatch is refused GovernanceProofInvalid
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "`GovernanceRegistry::active_set_digest(proof.snapshot)` (a mismatch is refused"
+  - id: verifier-role-authority-actions
+    trigger: an implementer enumerates roles and authorized actions for record access
+    rule: The Role/Authority Coverage Table names an Access verifier with scope, persistence and source, the Governance row includes read access, and Authority Actions normalizes granting roles to Coverage Table roles and adds a read buyer/seller DIDs row with single-use challenge expiry and access audit trail.
+    scope: applies to the Role/Authority Coverage Table and Authority Actions
+    symbols:
+      - symbol: access verifier scope
+        kind: predicate
+        resolves_to: decision
+        resolution: the verifier role has read-only access scope and no write over value
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "read: verify a governance signer's record-access request; no write over value"
+      - symbol: read access action row
+        kind: construction
+        resolves_to: value
+        resolution: Authority Actions contains a Read buyer/seller DIDs row for Governance checked by Access verifier
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: Read buyer/seller DIDs on a purchase or dispute
+  - id: severity-multi-round-sections
+    trigger: a reviewer checks the RFC against the template's Adversary Analysis subsections
+    rule: Adversary Analysis carries the Severity Classification class/severity tables aligned with BLUEPRINT.md and a Multi-Round Review subsection stating the trigger classes and loop stop condition.
+    scope: applies to the Adversary Analysis subsections
+    symbols:
+      - symbol: severity classification subsection
+        kind: construction
+        resolves_to: value
+        resolution: the subsection aligns with the BLUEPRINT severity classification
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: Aligns with `docs/BLUEPRINT.md` §Adversarial Review Process. Severity and class
+      - symbol: multi-round review subsection
+        kind: predicate
+        resolves_to: decision
+        resolution: the subsection states the trigger classes and the PASS stop condition
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: This RFC touches token economics, state machines, authority-granting roles and a
+  - id: check5-wording
+    trigger: a citation-style reader checks body RFC references for status descriptors
+    rule: Check 5 names RFC-0014 and RFC-0960 by number only, without a status descriptor.
+    scope: editorial wording only
+    symbols:
+      - symbol: number-only check 5 reference
+        kind: predicate
+        resolves_to: decision
+        resolution: check 5 heading refers to RFC-0014 and RFC-0960 without a status word
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: One reservation state machine and reconciliation with RFC-0014 and
+closure:
+  universe: Every section of RFC-0986 changed in this round, plus every other document location changed by this commit.
+  derivation: Use difflib between HEAD:RFC-0986 and the edited RFC, map each changed line to its enclosing heading, and add any other document location changed by this commit from git diff.
+  result: "The derivation yielded 29 locations: 29 RFC-0986 section headings (including the two new Adversary Analysis subsections). Every derived location is a member and no derived location is outside the members; the non-members list is empty."
+  members: &id001
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Adversarial Review"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Adversary Analysis"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Dependencies"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Economic Analysis"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Implementation Phases"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Key Files to Modify"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Related RFCs"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Security Considerations"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Status"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Test Vectors"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Version History"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Authority Actions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Multi-Round Review"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role Transitions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role/Authority Coverage Table"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Severity Classification"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Authority"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Data Structures"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Error Handling"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Ledger Invariants"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Lifecycle Requirements"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Observability and Operations"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Privacy"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Settlement Preconditions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Balance"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Correction"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Pre-settlement disputes"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Refund and partial split"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Release"
+  count: 29
+  derivation_output: *id001
+  non_members: []
+  layers:
+    - layer: value-affecting marketplace transitions and records
+      binds: every custody orchestrator implementation implementing RFC-0986
+      shared_mechanism: rfcs/draft/economics/0986-marketplace-fund-custody.md §Data Structures / §Lifecycle Requirements / §Settlement Preconditions / §Authority / §Amount and Economic Rules
+  layers_note: RFC-0986 is Draft and no custody orchestrator implementation exists in the tree, so this record binds no landed implementation; the target mechanism is the RFC specification itself.
+claims:
+  - claim: TransferCorrection.original_event_id is the 32-byte transfer_events.event_id matching RFC-0960-v37 and the landed v014 schema, not a u64 sequence number; replay stays keyed by (chain_id, original_event_id).
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "pub original_event_id: [u8; 32], // v014 transfer_events.event_id (BLOB(32))"
+    document_quote: "pub original_event_id: [u8; 32], // v014 transfer_events.event_id (BLOB(32))"
+    measurement: Read Data Structures TransferCorrection, the original-event-id rule bullet, Correction step 1/2, check 4, §Authority correction bullet, error rows and TV-0986-25/38.
+  - claim: Purchase.applied_event_ids records each TransferApplied event_id atomically with the append and a correction requires original_event_id to be an element of the referenced purchase's applied_event_ids.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: an element of the referenced `purchase_id`'s `applied_event_ids`
+    document_quote: an element of the referenced `purchase_id`'s `applied_event_ids`
+    measurement: Read Data Structures Purchase, Release steps 3-4, Partial, Pre-settlement Invalid/Partial, Correction step 1, TV-0986-25/33/38 and the Adversarial row for pre-settlement correction.
+  - claim: A correction whose RFC-0960-v37 correction fold would drive the credited to_vault's event-log projection negative or its available balance negative is refused InsufficientBalance with no TransferCorrected appended, and the un-correctable case is a recorded residual risk.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "a correction that would underflow\n   the credited vault's event-log projection or drive its available balance\n   negative is refused `InsufficientBalance` with no\n   `TransferCorrected` appended"
+    document_quote: "a correction that would underflow\n   the credited vault's event-log projection or drive its available balance\n   negative is refused `InsufficientBalance` with no\n   `TransferCorrected` appended"
+    measurement: Read Correction step 1, post-release paragraph, §Balance, I12, InsufficientBalance row, Economic Analysis and TV-0986-25/38.
+  - claim: Executing to Settled attachment is one transaction under a purchase-store unique constraint on non-null settlement_ref; a concurrent or same-height second attachment is refused ReplayDetected with no state change.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "a concurrent or same-height second\n   attachment therefore fails that constraint and is refused `ReplayDetected`\n   with no state change"
+    document_quote: "a concurrent or same-height second\n   attachment therefore fails that constraint and is refused `ReplayDetected`\n   with no state change"
+    measurement: Read check 2, Executing to Settled transition row, Role Transitions Seller settles row, ReplayDetected row, TV-0986-2 and Phase 1.
+  - claim: Proof-holder access requires the proof snapshot fresh at the access height, the presenter's signer active in the current governance snapshot via lookup_at_snapshot, the signature verified with the proof's governance_algorithm_id, and an access audit event that alerts on grant.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "Every access request, grant and\n  refusal emits an access audit event"
+    document_quote: "Every access request, grant and\n  refusal emits an access audit event"
+    measurement: Read §Privacy access bullet, Data Structures visibility bullet, Observability, Security, Adversarial Review, A12, error rows and TV-0986-27.
+  - claim: In both governance digests the governance_set_hash element is proof.governance_set_hash and must equal GovernanceRegistry::active_set_digest(proof.snapshot), with a mismatch refused GovernanceProofInvalid.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: digest tuples the `governance_set_hash` element is `proof.governance_set_hash`,
+    document_quote: digest tuples the `governance_set_hash` element is `proof.governance_set_hash`,
+    measurement: Read §Authority digest bullet, Correction step 1 and TV-0986-38.
+  - claim: The Role/Authority Coverage Table names an Access verifier, the Governance scope includes read access, and Authority Actions normalizes granting roles to Coverage Table roles and adds a read buyer/seller DIDs row.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: Read buyer/seller DIDs on a purchase or dispute
+    document_quote: Read buyer/seller DIDs on a purchase or dispute
+    measurement: Read the Coverage Table, Governance row, Access verifier row, Authority Actions table and §Privacy.
+  - claim: Adversary Analysis carries the Severity Classification tables and a Multi-Round Review subsection aligned with BLUEPRINT.md.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: Aligns with `docs/BLUEPRINT.md` §Adversarial Review Process. Severity and class
+    document_quote: Aligns with `docs/BLUEPRINT.md` §Adversarial Review Process. Severity and class
+    measurement: Read §Adversary Analysis after A12.
+  - claim: Check 5 refers to RFC-0014 and RFC-0960 without a status descriptor, and TV-0986-38 is added for correction membership and underflow.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: One reservation state machine and reconciliation with RFC-0014 and
+    document_quote: One reservation state machine and reconciliation with RFC-0014 and
+    measurement: Read check 5 heading and the Test Vectors table.
+falsification:
+  - case: correction-event-id-32byte
+    check: Read Data Structures TransferCorrection and the original-event-id rule against the v014 transfer_events.event_id type.
+    witness: The field and rule are 32-byte [u8; 32] matching BLOB(32) and RFC-0960-v37; deleting the type change leaves a u64 the log cannot supply.
+    outcome: Deleting the 32-byte type makes the correction unconstructible from the landed log; TV-0986-25/38 require the implementation test.
+  - case: applied-event-ids-carrier
+    check: Read Purchase.applied_event_ids and Correction step 1 against two purchases with the same vaults and amount and settlement_ref = None.
+    witness: Each append records its event_id in the owning purchase's applied_event_ids atomically; a correction whose original_event_id is not a member is refused TransitionNotAllowed; deleting the field/carrier leaves pre-settlement events indistinguishable.
+    outcome: Deleting the applied_event_ids membership check admits voiding another purchase's identical pre-settlement transfer; TV-0986-38 requires the implementation test.
+  - case: correction-underflow
+    check: Read Correction step 1 and §Balance against a credited to_vault that already spent the funds.
+    witness: Both the RFC-0960-v37 event-log projection and the §Balance available balance (projection minus active holds) are checked before append and refused InsufficientBalance when either would underflow or go negative; deleting either check admits a negative balance contrary to I12 and RFC-0960-v37 BalanceUnderflow.
+    outcome: Deleting the underflow refusal admits a negative balance or an undefined correction; TV-0986-25/38 require the implementation test.
+  - case: attachment-atomicity
+    check: Read check 2 and the Executing to Settled row against two concurrent attachments of one settlement_ref.
+    witness: Attachment is one transaction under a non-null unique constraint; the loser is refused ReplayDetected with no state change; deleting the constraint or transactional rule lets both pass and strands one purchase.
+    outcome: Deleting the unique constraint admits two Settled purchases sharing one receipt and the loser's ReplayDetected dead-end; TV-0986-2 requires the implementation test.
+  - case: access-current-active-set
+    check: Read §Privacy and the Data Structures visibility bullet against a retired signer with an old action proof.
+    witness: A stale proof snapshot is refused GovernanceSnapshotStale, a signer not active in the current snapshot is refused GovernanceProofInvalid, the algorithm id is passed to verify_governance_signature, and every decision writes an access audit event and a grant alerts; deleting any check admits a retired signer's read.
+    outcome: Deleting the freshness, current active-set, algorithm argument or access-audit rule admits stale or retired signer access without monitoring; TV-0986-27 requires the implementation test.
+  - case: correction-digest-hash-source
+    check: Read the digest bullet against a proof whose governance_set_hash differs from active_set_digest(proof.snapshot).
+    witness: The digest tuple takes proof.governance_set_hash and verification requires equality with active_set_digest(proof.snapshot), refusing GovernanceProofInvalid on mismatch; deleting the equality leaves the digest's hash element source unconstrained.
+    outcome: Deleting the active-set equality admits a correction proof with an unbacked hash element; TV-0986-38 requires the implementation test.
+  - case: verifier-role-authority-actions
+    check: Read the Coverage Table and Authority Actions against the record-access path.
+    witness: Access verifier and the read action row are listed with role identifiers matching the Coverage Table; deleting them leaves an actor and authority action implied, not enumerated.
+    outcome: Documentation-level witness; no implementation test.
+  - case: severity-multi-round-sections
+    check: Read Adversary Analysis after A12 against the template subsections.
+    witness: Both subsections are present and aligned with BLUEPRINT.md; deleting them restores the missing template subsections.
+    outcome: Documentation-level witness; no implementation test.
+  - case: check5-wording
+    check: Read check 5 after the edit.
+    witness: The heading names RFC-0014 and RFC-0960 without a status descriptor; removing the edit restores the flagged wording.
+    outcome: Documentation-level witness; linters require no further check.
+defect_class: A value-affecting record, correction or access predicate leaves its identifier type, purchase carrier, boundary condition, transactional or uniqueness enforcement, current-authority evidence or digest preimage unstated or inconsistent, so two conforming implementations can diverge on correction attribution or underflow, concurrent receipt attachment or proof-holder record access.
+class_sweep:
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Data Structures"
+    method: Checked the original_event_id field type against RFC-0960-v37 and the landed v014 schema.
+    finding: original_event_id was a u64 the transfer_events log cannot supply; event_id is BLOB(32).
+    class: wrong correction event-id type
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Data Structures"
+    method: Checked how a correction establishes the original event belongs to the purchase.
+    finding: No field or rule carried purchase identity on a pre-settlement TransferApplied event.
+    class: missing purchase carrier on transfer
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Correction"
+    method: Checked the correction fold against a credited vault whose funds were spent.
+    finding: Correction voiding could drive the event-log projection or available balance negative with no refusal or residual-risk rule.
+    class: unhandled correction underflow
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Settlement Preconditions"
+    method: Checked concurrent Executing to Settled attachment against a read-scan replay predicate.
+    finding: Attachment had no transaction boundary or unique constraint on purchase.settlement_ref.
+    class: unserialized settlement attachment
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Privacy"
+    method: Checked proof-holder access against a retired or compromised signer key.
+    finding: Access checked only the action-time signer set with no current active-set check, proof freshness at access height or monitoring.
+    class: stale proof-holder authorization
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Authority"
+    method: Checked the correction digest's governance_set_hash element source and the access verification call.
+    finding: The digest hash source and active-set equality were unstated and verify_governance_signature omitted algorithm_id.
+    class: unbound digest hash element
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role/Authority Coverage Table"
+    method: Checked the Records and Authorities tables against the record-access path.
+    finding: The access verifier and the read action were not named and granting roles used non-role phrases.
+    class: unlisted access actor and authority action
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Adversary Analysis"
+    method: Checked Adversary Analysis against the template subsections.
+    finding: Severity Classification and Multi-Round Review subsections were absent.
+    class: missing template subsections
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Settlement Preconditions"
+    method: Checked body RFC references for status descriptors.
+    finding: Check 5 still carried the phrase 'reconciliation with the accepted texts'.
+    class: status descriptor in RFC reference
+    disposition: superseded
+surface_added:
+  - surface: TransferCorrection.original_event_id is a 32-byte transfer_events.event_id
+    purpose: bind the correction to the identifier type the landed event log and RFC-0960-v37 corrections carrier actually supply
+    kind: construction
+    bypass_attempted: Tried to encode a u64 sequence number into the correction digest and replay key; the type and rule now require [u8; 32] matching v014 BLOB(32) and RFC-0960-v37.
+  - surface: Purchase.applied_event_ids and correction membership predicate
+    purpose: make 'a TransferApplied of this purchase' enforceable for pre-settlement transfers that carry settlement_ref = None
+    kind: state
+    bypass_attempted: Tried to reference another purchase's field-identical pre-settlement transfer; each append records its event_id in the owning purchase's applied_event_ids and a non-member correction is refused TransitionNotAllowed.
+  - surface: Correction InsufficientBalance refusal on correction-fold underflow
+    purpose: keep the credited vault's event-log projection and available balance non-negative when released funds were spent before a correction
+    kind: precondition
+    bypass_attempted: Tried to append TransferCorrected after the seller spent the credit; both the event-log projection underflow and the available-balance check are evaluated, the correction is refused InsufficientBalance with no event appended and the residual risk is recorded.
+  - surface: Executing to Settled attachment transaction and purchase-store unique constraint on non-null settlement_ref
+    purpose: prevent concurrent or same-height attachments of one receipt from both passing a read-scan check
+    kind: precondition
+    bypass_attempted: Tried to attach one settlement_ref to two purchases concurrently; one transaction under the unique constraint admits one attachment and refuses the loser ReplayDetected with no state change.
+  - surface: Proof-holder access proof freshness, current active-set membership and access audit event/alert
+    purpose: stop a retired or single compromised signer key from reading private DIDs indefinitely and make access observable
+    kind: precondition
+    bypass_attempted: Tried to read DIDs with an old proof or a retired signer key; stale snapshots refuse GovernanceSnapshotStale, lookup_at_snapshot on the current snapshot refuses GovernanceProofInvalid, and every decision writes an access audit event and grant alert.
+  - surface: Correction digest governance_set_hash source and active_set_digest equality
+    purpose: make the digest element's preimage source and verification determinate
+    kind: precondition
+    bypass_attempted: Tried to supply a governance_set_hash not tied to the proof snapshot; verification requires proof.governance_set_hash equal active_set_digest(proof.snapshot) and refuses GovernanceProofInvalid.
+  - surface: Access verifier role, Governance read scope and record-read Authority Actions row
+    purpose: enumerate the stateful access verifier and the read action with granting role, expiry and audit trail
+    kind: other
+    bypass_attempted: Tried to enumerate roles and actions without the verifier or read path; the Coverage Table and Authority Actions now name both and normalize granting roles to Coverage Table identifiers.
+  - surface: Adversary Analysis Severity Classification and Multi-Round Review subsections
+    purpose: conform to the RFC template and state the review process and severity classes
+    kind: other
+    bypass_attempted: Tried to rely on BLUEPRINT.md alone; the RFC now carries both subsections aligned with BLUEPRINT.md.
+  - surface: TV-0986-38 correction membership and underflow vector
+    purpose: give the new correction predicates an implementation test witness
+    kind: other
+    bypass_attempted: Tried to leave the membership and underflow rules without a test vector; TV-0986-38 names both refusals and the digest hash equality.
+sweep_method: Derived the changed section set with difflib between HEAD:RFC-0986 and the edited RFC (29 headings), mapped each changed line to its enclosing heading, then read each changed section against its cited accepted RFCs (RFC-0960-v37, RFC-0968, RFC-0960) and landed source (v014 transfer_events schema, event_log_producer) and grepped the RFC for the touched objects (original_event_id/applied_event_ids, correction underflow, settlement attachment uniqueness, proof-holder active set and access audit, digest hash element, verifier role/authority actions, severity and multi-round sections, check 5 wording) to find sites asserting or consuming the same claims. The sweep is bounded to the changed documents, the RFC sources cited by RFC-0986 and the sites listed in sweep; it is not a whole-corpus audit.
+objects_touched:
+  - RFC-0986 correction digest hash source
+  - RFC-0986 correction event-id type and applied_event_ids membership
+  - RFC-0986 correction underflow and settlement attachment uniqueness
+  - RFC-0986 proof-holder access active-set, audit monitoring and error/security rows
+  - RFC-0986 role tables and review-template subsections
+  - RFC-0986 test vectors, phases, dependencies and version metadata
+sweep:
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Adversarial Review"
+    asserts: "the round-5 rule change in ## Adversarial Review is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 correction underflow and settlement attachment uniqueness
+    rule_subject: Adversarial Review
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Adversary Analysis"
+    asserts: "the round-5 rule change in ## Adversary Analysis is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 proof-holder access active-set, audit monitoring and error/security rows
+    rule_subject: Adversary Analysis
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Dependencies"
+    asserts: "the round-5 rule change in ## Dependencies is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 test vectors, phases, dependencies and version metadata
+    rule_subject: Dependencies
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Economic Analysis"
+    asserts: "the round-5 rule change in ## Economic Analysis is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 test vectors, phases, dependencies and version metadata
+    rule_subject: Economic Analysis
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Implementation Phases"
+    asserts: "the round-5 rule change in ## Implementation Phases is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 test vectors, phases, dependencies and version metadata
+    rule_subject: Implementation Phases
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Key Files to Modify"
+    asserts: "the round-5 rule change in ## Key Files to Modify is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 test vectors, phases, dependencies and version metadata
+    rule_subject: Key Files to Modify
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Related RFCs"
+    asserts: "the round-5 rule change in ## Related RFCs is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 test vectors, phases, dependencies and version metadata
+    rule_subject: Related RFCs
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Security Considerations"
+    asserts: "the round-5 rule change in ## Security Considerations is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 proof-holder access active-set, audit monitoring and error/security rows
+    rule_subject: Security Considerations
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Status"
+    asserts: "the round-5 rule change in ## Status is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 test vectors, phases, dependencies and version metadata
+    rule_subject: Status
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Test Vectors"
+    asserts: "the round-5 rule change in ## Test Vectors is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 test vectors, phases, dependencies and version metadata
+    rule_subject: Test Vectors
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Version History"
+    asserts: "the round-5 rule change in ## Version History is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 test vectors, phases, dependencies and version metadata
+    rule_subject: Version History
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Authority Actions"
+    asserts: "the round-5 rule change in ### Authority Actions is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 role tables and review-template subsections
+    rule_subject: Authority Actions
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Multi-Round Review"
+    asserts: "the round-5 rule change in ### Multi-Round Review is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 role tables and review-template subsections
+    rule_subject: Multi-Round Review
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role Transitions"
+    asserts: "the round-5 rule change in ### Role Transitions is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 correction underflow and settlement attachment uniqueness
+    rule_subject: Role Transitions
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role/Authority Coverage Table"
+    asserts: "the round-5 rule change in ### Role/Authority Coverage Table is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 role tables and review-template subsections
+    rule_subject: Role/Authority Coverage Table
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Severity Classification"
+    asserts: "the round-5 rule change in ### Severity Classification is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 role tables and review-template subsections
+    rule_subject: Severity Classification
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Authority"
+    asserts: "the round-5 rule change in ### §Authority is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 correction digest hash source
+    rule_subject: §Authority
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Data Structures"
+    asserts: "the round-5 rule change in ### §Data Structures is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 correction event-id type and applied_event_ids membership
+    rule_subject: §Data Structures
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Error Handling"
+    asserts: "the round-5 rule change in ### §Error Handling is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 proof-holder access active-set, audit monitoring and error/security rows
+    rule_subject: §Error Handling
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Ledger Invariants"
+    asserts: "the round-5 rule change in ### §Ledger Invariants is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 correction underflow and settlement attachment uniqueness
+    rule_subject: §Ledger Invariants
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Lifecycle Requirements"
+    asserts: "the round-5 rule change in ### §Lifecycle Requirements is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 correction event-id type and applied_event_ids membership
+    rule_subject: §Lifecycle Requirements
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Observability and Operations"
+    asserts: "the round-5 rule change in ### §Observability and Operations is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 proof-holder access active-set, audit monitoring and error/security rows
+    rule_subject: §Observability and Operations
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Privacy"
+    asserts: "the round-5 rule change in ### §Privacy is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 proof-holder access active-set, audit monitoring and error/security rows
+    rule_subject: §Privacy
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Settlement Preconditions"
+    asserts: "the round-5 rule change in ### §Settlement Preconditions is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 correction underflow and settlement attachment uniqueness
+    rule_subject: §Settlement Preconditions
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Balance"
+    asserts: "the round-5 rule change in #### Balance is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 correction underflow and settlement attachment uniqueness
+    rule_subject: Balance
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Correction"
+    asserts: "the round-5 rule change in #### Correction is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 correction event-id type and applied_event_ids membership
+    rule_subject: Correction
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Pre-settlement disputes"
+    asserts: "the round-5 rule change in #### Pre-settlement disputes is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 correction event-id type and applied_event_ids membership
+    rule_subject: Pre-settlement disputes
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Refund and partial split"
+    asserts: "the round-5 rule change in #### Refund and partial split is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 correction event-id type and applied_event_ids membership
+    rule_subject: Refund and partial split
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Release"
+    asserts: "the round-5 rule change in #### Release is present and matches its cited sources"
+    method: read the edited section against the round-5 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 correction event-id type and applied_event_ids membership
+    rule_subject: Release
+    qualifiers_present: "yes"
+    status: changed
+    note: round-5 adversarial review fix
+conflicts_checked:
+  - rule: "RFC-0960-v37 pins v014 transfer_events.event_id as BLOB(32), PK (chain_id, event_id), and models corrections as Vec<[u8; 32]>; RFC-0986 named original_event_id: u64."
+    verdict: compatible
+    counterexample: Tried to keep the u64 field as a sequence number or map it outside the log; changed original_event_id to [u8; 32] and the correction fold to the 32-byte id.
+  - rule: RFC-0960 grand design gives transfer_events attributes as canonical_ser(Tag, key, value) triples with no purchase tag; RFC-0986 requires a correction to reference a TransferApplied of the purchase.
+    verdict: compatible
+    counterexample: Tried to attach purchase_id as an event attribute with an unspecified tag; the binding is recorded in Purchase.applied_event_ids instead, so no new attribute tag is invented.
+  - rule: RFC-0960-v37 projection computes sum_in.subtract(sum_out) and returns ProjectionError::BalanceUnderflow if sum_out > sum_in; RFC-0986 requires non-negative balances and correction voiding.
+    verdict: compatible
+    counterexample: Tried to append a correction whose exclusion drives the credited vault's event-log projection or available balance negative; Correction step 1 refuses InsufficientBalance before append because both checks are required (RFC-0960-v37 scopes out active holds) and records the spent-funds case as residual risk.
+  - rule: RFC-0968 GovernanceRegistry offers current_snapshot, lookup_at_snapshot(pubkey, snapshot), active_set_digest(snapshot) and verify_governance_signature(algorithm_id, pubkey, digest, signature).
+    verdict: compatible
+    counterexample: Tried to authorize access with only a proof signer set or to call verify_governance_signature without algorithm_id; §Privacy now requires the current snapshot lookup, proof freshness at access height, proof.governance_algorithm_id and the active-set digest equality.
+  - rule: RFC-0960 §2.5 requires at most one TransferApplied per non-null settlement_ref; RFC-0986 attaches one receipt to at most one purchase.
+    verdict: compatible
+    counterexample: Tried to attach one settlement_ref to two purchases concurrently; one transaction under the non-null purchase-store unique constraint refuses the loser ReplayDetected with no state change.
+divergence:
+  answer: "no"
+  evidence: "Every round-5 branch compares stored or referenced data: original_event_id is the 32-byte event id and membership in purchase.applied_event_ids is checked; the correction fold underflow check evaluates both the RFC-0960-v37 event-log projection and the §Balance available balance (projection minus active holds) and refuses before append; attachment runs in one transaction under a non-null unique constraint; access checks proof snapshot freshness at the access height and lookup_at_snapshot on the current governance snapshot and verifies the signature with the proof's algorithm id; the correction digest hash element is tied to active_set_digest(proof.snapshot). Two implementations holding identical records, events and governance snapshots reach the same correction, attachment and access decisions."
+out_of_scope:
+  - site: docs/05-process/2026-12-21-rfc-0986-round-1-drift-notes.md
+    reason: round-1 drift items D-1, D-2 and D-3 remain recorded and open; Drift is flagged, not edited in a review-fix round
+  - site: docs/05-process/fix-records/2026-12-21-rfc-0986-round-2-review-fixes.yaml
+    reason: the landed round-2 record still describes the dispute tuple preimage as 116 bytes; the RFC text was corrected in round 3 and this landed record is left unedited, recorded as Drift
+  - site: crates/quota-router-core/src/marketplace/escrow.rs, crates/octo-settlement-core/src/reservation.rs, crates/octo-settlement-core/src/receipt.rs, migrations and the new custody orchestrator
+    reason: implementation and accepted-text changes are a future mission after RFC acceptance; this round changes only the Draft specification and its records
+  - site: RFC-0986 §Open Questions 4, 7, 8
+    reason: policy cap, dispute bond/fee, false-dispute reputation signal and window parameter values remain owner decisions recorded as open questions

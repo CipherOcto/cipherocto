@@ -1,0 +1,818 @@
+id: 2026-12-22-rfc-0986-round-7-review-fixes
+kind: mechanism
+object: "The round-7 adversarial-review mechanism fixes to RFC-0986: Release height gates and replay-refusal precedence; settlement receipt bound to the purchase instance by invocation_hash and envelope cost_vault_id; Purchase creation algorithm and deterministic Initiated expiry with Initiated excluded from stake-lock states; zero hold and execution windows refused PolicyInvalid; caller authentication predicate and IA-11; adversary residual wording; duplicate-dispute precedence; correction unique constraint; RFC-0960-v37 correction-row exclusion amendment and check 4 gate; role-state transition table, Policy configuration role and IA-12; Related RFC title corrections."
+acceptance:
+  "Every finding that failed round 7 has a determinate rule an implementer can build: Release step 1 requires Settled with audit_window_secs == 0 or Auditable with height >= audit_close_height and height >= evidence_close_height for post-dispute release, and a present settlement_ref already in the replay index is refused ReplayDetected before state and height checks; Purchase records invocation_hash = BLAKE3 over the purchase-invocation domain concatenated with purchase_id and check 1 requires event.invocation_hash equality and envelope cost_vault_id == Some(purchase.buyer_vault_id) with envelope.chain_id == Some(purchase.chain_id); Purchase creation validates, derives and refuses duplicate purchase_id against other records, creates Initiated with initiated_deadline_height, Hold creation operates on the existing record, and Initiated expires deterministically and holds no lock; zero hold_window_secs and execution_window_secs are refused PolicyInvalid; the caller authentication
+  predicate compares an authenticated DID to the recorded party or active AuthorityRef and refuses UnauthorizedActor, with IA-11 recording the assumption; A1/A6/A8 no longer overclaim the freeze or stake risk; duplicate-dispute membership is evaluated before the state trigger; Correction appends under a unique index on (chain_id, original_event_id) with the concurrent loser refused ReplayDetected; §Balance states the RFC-0960-v37 §2.2 amendment and check 4 gates corrections until the projector carries it; Role Transitions tabulates role states and Policy configuration is a named role with IA-12; Related RFC titles match their sources."
+acceptance_test: Read the edited RFC against RFC-0900, RFC-0959, RFC-0960, RFC-0960-v37, RFC-0014, RFC-0014-v2, RFC-0105, RFC-0126, RFC-0013, RFC-0009, RFC-0968, RFC-0010, and RFC-0008; re-ran fix-protocol check, verify-quotes for the pending round-7 record, fix-protocol self-test, Prettier check, the document linters, cargo fmt --check -p quota-router-core, cargo test -p quota-router-core --lib and default-feature clippy; re-derived the closure (26 changed RFC headings with an empty non-members list); ran four independent read-only round-7 lenses and independent pre-commit lenses before committing.
+documents:
+  - rfcs/draft/economics/0986-marketplace-fund-custody.md
+cases:
+  - id: release-audit-close-precedence
+    trigger: a release is attempted from Auditable before audit_close_height, from Settled with a non-zero audit window, or a repeated release of an already released purchase
+    rule: Release requires either Settled with audit_window_secs == 0 or Auditable with height >= audit_close_height; a post-dispute release requires Frozen with an Invalid Resolution and height >= evidence_close_height; a replay-index hit for a present settlement_ref is refused ReplayDetected before the state and height checks.
+    scope: applies to every Release invocation and its refusals
+    symbols:
+      - symbol: clean release height gate
+        kind: predicate
+        resolves_to: decision
+        resolution: clean release requires Settled with zero audit window or Auditable at or after audit_close_height
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "1. For a clean release, require either `Settled` with `audit_window_secs == 0`,\n   or `Auditable` with `height >= audit_close_height`; a clean release from\n   `Auditable` below `audit_close_height` or from `Settled` with a non-zero\n   `audit_window_secs` is refused `TransitionNotAllowed` and writes nothing."
+      - symbol: replay refusal precedence
+        kind: predicate
+        resolves_to: decision
+        resolution: a present settlement_ref already in the replay index is refused ReplayDetected before any state or height check
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote:
+          "Refusal precedence in this algorithm is: when `settlement_ref` is present and
+
+          the persistent replay index already holds it, refuse `ReplayDetected` before
+
+          any state or height check, so a repeated release or a release after a `Valid`
+
+          dispute that consumed the receipt is refused `ReplayDetected`"
+  - id: receipt-purchase-binding
+    trigger: a settlement receipt minted for another purchase of the same listing, buyer, seller, amount and cap root is attached, or a receipt names another cost_vault_id
+    rule: Purchase records invocation_hash = BLAKE3 over the purchase-invocation domain concatenated with purchase_id and the orchestrator supplies it as SettlementEvent.invocation_hash; check 1 requires event.invocation_hash == purchase.invocation_hash and envelope.cost_vault_id == Some(purchase.buyer_vault_id) with envelope.chain_id == Some(purchase.chain_id).
+    scope: applies to Purchase creation, the settlement invocation and check 1
+    symbols:
+      - symbol: invocation_hash derivation
+        kind: construction
+        resolves_to: value
+        resolution: invocation_hash is derived from the unique purchase_id and stored on Purchase
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: '- `invocation_hash = BLAKE3("cipherocto/marketplace/purchase-invocation/v1" || purchase_id)`,'
+      - symbol: purchase instance binding
+        kind: predicate
+        resolves_to: decision
+        resolution: check 1 requires the event invocation_hash to equal the purchase invocation_hash, and the envelope cost_vault_id and chain_id to match the purchase
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "The\n   settlement receipt envelope MUST also satisfy `envelope.cost_vault_id ==\nSome(purchase.buyer_vault_id)` and `envelope.chain_id ==\nSome(purchase.chain_id)` (RFC-0959)"
+      - symbol: separate purchases distinct binding
+        kind: predicate
+        resolves_to: decision
+        resolution: no two purchases share an invocation binding because purchase_id is unique
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "Because\n  `purchase_id` is unique (`DuplicatePurchase`), no two purchases share an\n  invocation binding."
+  - id: initiated-creation-expiry
+    trigger: a purchase is created in Initiated and no hold transaction follows, or creation duplicates an existing purchase_id
+    rule: Purchase creation authenticates the buyer caller, validates inputs, derives purchase_id and invocation_hash, refuses duplicate purchase_id against any other purchase record at Initiated creation, and creates the Initiated record with initiated_deadline_height; Hold creation operates on the existing Initiated record; Initiated expires deterministically at initiated_deadline_height and holds no reservation or stake lock.
+    scope: applies to Purchase creation, Hold creation, Initiated transitions, check 6 and retention
+    symbols:
+      - symbol: Initiated creation algorithm
+        kind: construction
+        resolves_to: value
+        resolution: purchase creation derives and checks the identifier before writing the Initiated record
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "3. Derive `purchase_id` per §Data Structures and `invocation_hash` from it;\n   refuse with `DuplicatePurchase` when any purchase record (active or terminal,\n   including an `Initiated` record) already carries the same `purchase_id`."
+      - symbol: initiated expiry
+        kind: predicate
+        resolves_to: decision
+        resolution: Initiated expires deterministically at initiated_deadline_height
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "- `initiated_deadline_height = created_height + ceil_div(hold_window_secs, block_interval_secs)`,\n    recorded at `Initiated` creation"
+      - symbol: no lock before hold
+        kind: predicate
+        resolves_to: decision
+        resolution: Initiated holds no reservation and no stake lock and does not inhibit row-lock release
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "an `Initiated`\n   purchase holds no reservation and no stake lock and does not inhibit the\n   row-lock release."
+      - symbol: initiated transition row
+        kind: construction
+        resolves_to: value
+        resolution: Initiated to Expired records outcome Expired at the initiation deadline
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "| `Initiated` | `Expired`   | `height >= initiated_deadline_height` with no hold created"
+  - id: zero-hold-execution-windows
+    trigger: policy sets hold_window_secs or execution_window_secs to zero
+    rule: Zero hold_window_secs and execution_window_secs are refused PolicyInvalid at purchase creation because they would make Reserved to Executing, Reserved to Cancelled or Executing to Settled unreachable at their strict-inequality boundaries; only audit_window_secs = 0 has defined direct-release semantics.
+    scope: applies to purchase creation PolicyInvalid, the error row, Determinism Requirements, IA configuration and TV-0986-31
+    symbols:
+      - symbol: zero hold execution refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: zero hold_window_secs and execution_window_secs are refused PolicyInvalid at creation
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "`PolicyInvalid` is also refused at purchase creation when any policy window\n  is not representable in `u64` through the formulas above or when\n  `hold_window_secs`, `execution_window_secs`, `evidence_window_secs`,\n  `authority_unavailable_secs`, `block_interval_secs` or\n  `governance_snapshot_max_age_blocks` is zero."
+      - symbol: unreachable boundary rationale
+        kind: predicate
+        resolves_to: decision
+        resolution: zero hold or execution window would make the strict-inequality transitions unreachable, so no immediate-expiry variant exists
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "A zero `hold_window_secs` or\n  `execution_window_secs` would make `Reserved → Executing`,\n  `Reserved → Cancelled` or `Executing → Settled` unreachable at their stated\n  strict-inequality boundaries, so no immediate-expiry variant exists"
+  - id: caller-authentication
+    trigger: an unauthenticated caller or a caller whose DID does not match the recorded party or active authority requests a transition
+    rule: The hosting deployment authenticates the caller identity (RFC-0010 DID key or verified session) and passes it to the orchestrator; the transition authorization predicate compares that DID with the recorded buyer/seller or active AuthorityRef and refuses UnauthorizedActor before any state change, including when no authenticated identity exists (IA-11).
+    scope: applies to every transition authorization predicate, the UnauthorizedActor error, Security party impersonation and TV-0986-7
+    symbols:
+      - symbol: caller authentication predicate
+        kind: predicate
+        resolves_to: decision
+        resolution: transition authorization compares the authenticated caller DID with the recorded party or active AuthorityRef
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "The caller's identity is
+
+          established by the hosting deployment's authenticated caller context (a DID
+
+          authenticated with its RFC-0010 key, by request signature or a verified
+
+          session) and passed to the orchestrator with the request."
+      - symbol: unauthenticated refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: an unauthenticated caller or deployment without authenticated caller identity is refused UnauthorizedActor
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote:
+          "any unauthenticated caller, and any deployment that cannot supply an
+
+          authenticated caller identity is refused `UnauthorizedActor` before any state
+
+          change (assumption IA-11, TV-0986-7)."
+      - symbol: caller authentication assumption
+        kind: predicate
+        resolves_to: decision
+        resolution: IA-11 records the deployment caller-authentication assumption with blast radius and closure tracking
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "| IA-11 | The hosting deployment authenticates the caller identity (DID-key possession or verified session, RFC-0010) and passes it to the orchestrator"
+  - id: adversary-residual-claims
+    trigger: a reviewer reads the adversary rows for dispute cost, spam and wash trading
+    rule: A1 and A6 no longer claim the freeze is bounded by the correction path or one evidence window past authority_unavailable_height; they state the freeze persists until a governance replacement (A11), and A8 states seller stake is locked rather than at risk without a dispute.
+    scope: applies to Adversary Analysis A1, A6 and A8 rows
+    symbols:
+      - symbol: A1 freeze wording
+        kind: predicate
+        resolves_to: decision
+        resolution: A1 states the freeze lasts until resolution or past authority_unavailable_height until governance replacement, and drops the correction-path bound
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: false-positive rate not measured; a freeze lasts until resolution or, past `authority_unavailable_height`, until a governance replacement (A11)
+      - symbol: A1 residual wording
+        kind: predicate
+        resolves_to: decision
+        resolution: A1 residual cell states the freeze is acceptable only while the authority remains available and persists past authority_unavailable_height until governance replacement
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: acceptable only while the authority remains available to resolve; the freeze lasts until resolution and, past `authority_unavailable_height`, until a governance replacement (A11)
+      - symbol: A6 spam wording
+        kind: predicate
+        resolves_to: decision
+        resolution: A6 states the seller payment freeze lasts until resolution and longer if the authority becomes unavailable
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: Freeze seller payment until the dispute resolves, and longer if the authority becomes unavailable
+      - symbol: A8 stake wording
+        kind: predicate
+        resolves_to: decision
+        resolution: A8 states the seller stake is locked, not at risk, without a dispute
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: Two DIDs + settlement fees + seller stake locked (not at risk without a dispute)
+  - id: duplicate-dispute-precedence
+    trigger: a buyer files a second dispute for a purchase that already has a dispute
+    rule: "Dispute filing evaluates duplicate-dispute membership before the state trigger: a purchase that already has a dispute is refused DuplicateDispute, a repeat with the same derived dispute_id returns the existing dispute, and only a purchase with no existing dispute proceeds to the Executing/Auditable state trigger."
+    scope: applies to dispute filing, DuplicateDispute and TV-0986-20
+    symbols:
+      - symbol: duplicate dispute precedence
+        kind: predicate
+        resolves_to: decision
+        resolution: duplicate-dispute membership is evaluated before the state trigger
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote:
+          "Dispute filing evaluates duplicate-dispute membership before the state
+
+          trigger: if the purchase record already has a `Dispute` (open or resolved), a
+
+          new filing is refused `DuplicateDispute`"
+      - symbol: duplicate dispute error row
+        kind: predicate
+        resolves_to: decision
+        resolution: the DuplicateDispute error row states the precedence
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: A new dispute is filed for a purchase that already has a dispute; evaluated before the state trigger
+  - id: correction-concurrency
+    trigger: two corrections for the same (chain_id, original_event_id) execute concurrently
+    rule: Correction re-checks absence of an existing TransferCorrected and appends in one transaction under a unique index on (chain_id, original_event_id) over TransferCorrected rows; a concurrent second correction fails the constraint and is refused ReplayDetected with no TransferCorrected appended.
+    scope: applies to Correction step 2, the ReplayDetected error row and TV-0986-25/38
+    symbols:
+      - symbol: correction unique constraint
+        kind: predicate
+        resolves_to: decision
+        resolution: the transfer_events store enforces a unique index on (chain_id, original_event_id) over TransferCorrected rows and the loser is refused ReplayDetected
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "The transfer_events store enforces\n   a unique index on `(chain_id, original_event_id)` over `TransferCorrected`\n   rows, so a concurrent second correction fails that constraint and is refused\n   `ReplayDetected` with no `TransferCorrected` appended."
+      - symbol: correction replay error row
+        kind: predicate
+        resolves_to: decision
+        resolution: ReplayDetected covers the concurrent second correction loser
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: including a concurrent second correction that loses the correction unique constraint
+  - id: projection-amendment-gate
+    trigger: an RFC-0960-v37-conformant projector sums transfer_events rows containing a TransferCorrected row
+    rule: The event-log projection is over the RFC-0960-v37 §2.2 projection as amended by RFC-0986 to exclude rows with non-null corrections and events named in corrections; the amendment is a reconciliation gate in check 4 and until the projector carries it a correction is refused SettlementPreconditionFailed.
+    scope: applies to §Balance, check 4, Correction step 1 and TV-0986-38
+    symbols:
+      - symbol: v37 amendment statement
+        kind: predicate
+        resolves_to: decision
+        resolution: the SUM excludes correction rows and the corrected event, and the exclusion is an explicit amendment to RFC-0960-v37 §2.2
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote:
+          "`SUM(in) - SUM(out)` over the RFC-0960-v37 §2.2 projection, scoped in §1.5
+
+          (which excludes the escrow term) and amended by this RFC: the SUM operands
+
+          exclude every row with non-null `corrections` and every event named in a
+
+          `corrections` element."
+      - symbol: check 4 reconciliation gate
+        kind: predicate
+        resolves_to: decision
+        resolution: check 4 requires the correction-row exclusion and refuses a correction SettlementPreconditionFailed until the projector carries it
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "until\n   the projector carries it, a correction is refused\n   `SettlementPreconditionFailed`."
+      - symbol: correction gate step
+        kind: predicate
+        resolves_to: decision
+        resolution: Correction step 1 requires check 4 correction-row gate
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "§Settlement\n   Preconditions check 4 (the correction-row exclusion gate) MUST pass,\n   otherwise the correction is refused `SettlementPreconditionFailed`"
+  - id: role-state-policy-config
+    trigger: a reviewer checks the Role Transitions and Roles and Authorities coverage against the RFC template
+    rule: Role Transitions carries a role-state transition table for the arbitrator authority and governance signer, and Roles and Authorities names a Policy configuration role with scope and lifecycle plus IA-12.
+    scope: applies to Role Transitions, Role/Authority Coverage Table and Implicit Assumptions Audit
+    symbols:
+      - symbol: role-state transition table
+        kind: construction
+        resolves_to: value
+        resolution: Role Transitions lists arbitrator authority Available/Unavailable/Replaced and governance signer Active/Retired
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote:
+          "Role-state transitions (the purchase transitions above proceed alongside
+
+          these role states):"
+      - symbol: policy configuration role
+        kind: construction
+        resolves_to: value
+        resolution: the Coverage Table names Policy configuration with its parameters, scope and lifecycle
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "| Policy configuration | marketplace policy parameters (`amount_cap`, the eight window/interval parameters, `audit_retention_secs`)"
+      - symbol: policy configuration assumption
+        kind: predicate
+        resolves_to: decision
+        resolution: IA-12 records the policy configuration trust and its PolicyInvalid validation
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "| IA-12 | The deployment's policy configuration"
+  - id: related-rfc-titles
+    trigger: a reader cross-checks Related RFCs titles against source documents
+    rule: Related RFCs uses the source titles for RFC-0960-v37 and RFC-0014-v2 and drops the uncited RFC-0959-A1 and RFC-0862 entries.
+    scope: Related RFCs only
+    symbols:
+      - symbol: RFC-0960-v37 related title
+        kind: predicate
+        resolves_to: decision
+        resolution: Related RFCs uses the source title Vault Balance Projection Substrate (Event-Sourced Balance Computation)
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "- RFC-0960-v37 — Vault Balance Projection Substrate (Event-Sourced Balance Computation)"
+      - symbol: RFC-0014-v2 related title
+        kind: predicate
+        resolves_to: decision
+        resolution: Related RFCs uses the source title Settlement Substrate Amendment v2
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "- RFC-0014-v2 — Settlement Substrate Amendment v2"
+closure:
+  universe: Every section of RFC-0986 changed in this round, plus every other document location changed by this commit.
+  derivation: Use difflib between HEAD:RFC-0986 and the edited RFC, map each changed line to its enclosing heading on both the pre-edit and post-edit side (a line changed or deleted on the old side maps to its old enclosing heading; an added or changed line on the new side maps to its new enclosing heading), and add any other document location changed by this commit from git diff.
+  result: "The derivation yielded 26 locations: 26 RFC-0986 section headings. Every derived location is a member and no derived location is outside the members; the non-members list is empty."
+  members: &id001
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Adversarial Review"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Implicit Assumptions Audit"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Key Files to Modify"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Related RFCs"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Security Considerations"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Status"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Test Vectors"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Version History"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Authority Actions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Decision Table"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role Transitions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role/Authority Coverage Table"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Amount and Economic Rules"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Data Structures"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Determinism Requirements"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Error Handling"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Lifecycle Requirements"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Privacy"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Settlement Preconditions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Balance"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Correction"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Hold creation"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Liveness, Recovery and Time Bounds"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Purchase creation"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Refund and partial split"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Release"
+  count: 26
+  derivation_output: *id001
+  non_members: []
+  layers:
+    - layer: value-affecting marketplace transitions and records
+      binds: every custody orchestrator implementation implementing RFC-0986
+      shared_mechanism: rfcs/draft/economics/0986-marketplace-fund-custody.md §Data Structures / §Lifecycle Requirements / §Algorithms / §Balance / §Settlement Preconditions
+  layers_note: RFC-0986 is Draft and no custody orchestrator implementation exists in the tree, so this record binds no landed implementation; the target mechanism is the RFC specification itself.
+claims:
+  - claim: Release requires Settled with audit_window_secs == 0 or Auditable with height >= audit_close_height and, for post-dispute release, height >= evidence_close_height; replay-index membership is refused ReplayDetected before the state and height checks.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "1. For a clean release, require either `Settled` with `audit_window_secs == 0`,\n   or `Auditable` with `height >= audit_close_height`; a clean release from\n   `Auditable` below `audit_close_height` or from `Settled` with a non-zero\n   `audit_window_secs` is refused `TransitionNotAllowed` and writes nothing."
+    document_quote: "1. For a clean release, require either `Settled` with `audit_window_secs == 0`,\n   or `Auditable` with `height >= audit_close_height`; a clean release from\n   `Auditable` below `audit_close_height` or from `Settled` with a non-zero\n   `audit_window_secs` is refused `TransitionNotAllowed` and writes nothing."
+    measurement: Read Release algorithm, Release transition rows, Lifecycle boundary text, ReplayDetected error row and TV-0986-2/11/31.
+  - claim: Purchase records invocation_hash = BLAKE3 over the purchase-invocation domain concatenated with purchase_id; check 1 requires event.invocation_hash == purchase.invocation_hash and envelope.cost_vault_id == Some(purchase.buyer_vault_id) with envelope.chain_id == Some(purchase.chain_id).
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: '- `invocation_hash = BLAKE3("cipherocto/marketplace/purchase-invocation/v1" || purchase_id)`,'
+    document_quote: '- `invocation_hash = BLAKE3("cipherocto/marketplace/purchase-invocation/v1" || purchase_id)`,'
+    measurement: Read Data Structures Purchase and derivation bullet, check 1, Settlement invocation text, IA-2, Adversarial Review settlement row and TV-0986-32.
+  - claim: Purchase creation authenticates the buyer caller, validates inputs, derives purchase_id and invocation_hash, refuses duplicate purchase_id against any other purchase record at Initiated creation, and creates Initiated with initiated_deadline_height; Hold creation operates on the existing Initiated record.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "3. Derive `purchase_id` per §Data Structures and `invocation_hash` from it;\n   refuse with `DuplicatePurchase` when any purchase record (active or terminal,\n   including an `Initiated` record) already carries the same `purchase_id`."
+    document_quote: "3. Derive `purchase_id` per §Data Structures and `invocation_hash` from it;\n   refuse with `DuplicatePurchase` when any purchase record (active or terminal,\n   including an `Initiated` record) already carries the same `purchase_id`."
+    measurement: Read Purchase creation and Hold creation algorithms, Data Structures creation bullet and deadline list, Initiated transition rows, DuplicatePurchase error row and TV-0986-9/14/19.
+  - claim: Initiated expires deterministically at initiated_deadline_height with outcome Expired, holds no reservation and no stake lock, and is excluded from the lock-holding states for the stake lock and row-lock release.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "An `Initiated` purchase holds no\n  reservation and no stake lock; if no hold is created it expires at\n  `initiated_deadline_height` (`Initiated → Expired`, outcome `Expired`)."
+    document_quote: "An `Initiated` purchase holds no\n  reservation and no stake lock; if no hold is created it expires at\n  `initiated_deadline_height` (`Initiated → Expired`, outcome `Expired`)."
+    measurement: Read Data Structures creation bullet, Lifecycle transitions and boundaries, check 6, §Amount stake bullet, Privacy retention, IA-6, Security and TV-0986-14/37.
+  - claim: Zero hold_window_secs and execution_window_secs are refused PolicyInvalid at purchase creation because the strict-inequality transitions would be unreachable; only audit_window_secs = 0 has direct-release semantics.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "A zero `hold_window_secs` or\n  `execution_window_secs` would make `Reserved → Executing`,\n  `Reserved → Cancelled` or `Executing → Settled` unreachable at their stated\n  strict-inequality boundaries, so no immediate-expiry variant exists"
+    document_quote: "A zero `hold_window_secs` or\n  `execution_window_secs` would make `Reserved → Executing`,\n  `Reserved → Cancelled` or `Executing → Settled` unreachable at their stated\n  strict-inequality boundaries, so no immediate-expiry variant exists"
+    measurement: Read Data Structures PolicyInvalid bullet and deadline positivity list, error row, Determinism Requirements, IA configuration text and TV-0986-31.
+  - claim: The caller identity is authenticated by the hosting deployment (RFC-0010 key or verified session) and passed to the orchestrator; transitions compare the authenticated DID with the recorded party or active AuthorityRef and refuse UnauthorizedActor otherwise, with IA-11 recording the assumption.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "The caller's identity is
+
+      established by the hosting deployment's authenticated caller context (a DID
+
+      authenticated with its RFC-0010 key, by request signature or a verified
+
+      session) and passed to the orchestrator with the request."
+    document_quote: "The caller's identity is
+
+      established by the hosting deployment's authenticated caller context (a DID
+
+      authenticated with its RFC-0010 key, by request signature or a verified
+
+      session) and passed to the orchestrator with the request."
+    measurement: Read Lifecycle authorization paragraph, Purchase creation step 1, UnauthorizedActor row, IA-11, IA categories sentence, Security party impersonation row and TV-0986-7.
+  - claim: Adversary A1 and A6 state the dispute freeze persists past authority_unavailable_height until a governance replacement, A1's residual cell states acceptability only while the authority remains available, and A8 states seller stake is locked rather than at risk without a dispute.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: Freeze seller payment until the dispute resolves, and longer if the authority becomes unavailable
+    document_quote: Freeze seller payment until the dispute resolves, and longer if the authority becomes unavailable
+    measurement: Read Adversary Analysis A1 Q4 and Q5, A6 and A8 rows against A11 and Liveness text.
+  - claim: Role Transitions and Authority Actions separate buyer creation of the Initiated record from hold creation (Initiated to Reserved), and the lifecycle Initiated to Reserved row states the stake, balance, check 1-6 trigger and stake-lock side effect.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: Buyer creates the hold (`Initiated → Reserved`)
+    document_quote: Buyer creates the hold (`Initiated → Reserved`)
+    measurement: Read Role Transitions rows, Authority Actions rows and the lifecycle Initiated to Reserved row against Purchase creation and Hold creation algorithms.
+  - claim: Dispute filing evaluates duplicate-dispute membership before the state trigger; DuplicateDispute is refused for a purchase that already has a dispute and a repeat with the same dispute_id returns the existing dispute.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote:
+      "Dispute filing evaluates duplicate-dispute membership before the state
+
+      trigger: if the purchase record already has a `Dispute` (open or resolved), a
+
+      new filing is refused `DuplicateDispute`"
+    document_quote:
+      "Dispute filing evaluates duplicate-dispute membership before the state
+
+      trigger: if the purchase record already has a `Dispute` (open or resolved), a
+
+      new filing is refused `DuplicateDispute`"
+    measurement: Read Lifecycle dispute filing paragraph, dispute transition row, DuplicateDispute row and TV-0986-20.
+  - claim: Correction re-checks and appends in one transaction under a unique index on (chain_id, original_event_id) over TransferCorrected rows; a concurrent loser is refused ReplayDetected with no TransferCorrected appended.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "The transfer_events store enforces\n   a unique index on `(chain_id, original_event_id)` over `TransferCorrected`\n   rows, so a concurrent second correction fails that constraint and is refused\n   `ReplayDetected` with no `TransferCorrected` appended."
+    document_quote: "The transfer_events store enforces\n   a unique index on `(chain_id, original_event_id)` over `TransferCorrected`\n   rows, so a concurrent second correction fails that constraint and is refused\n   `ReplayDetected` with no `TransferCorrected` appended."
+    measurement: Read Correction step 1/2, ReplayDetected row, I7, Adversarial Review correction rows and TV-0986-25/38.
+  - claim: The event-log projection is over RFC-0960-v37 §2.2 as amended to exclude rows with non-null corrections and events named in corrections; check 4 is the reconciliation gate and a correction is refused SettlementPreconditionFailed until the projector carries it.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote:
+      "`SUM(in) - SUM(out)` over the RFC-0960-v37 §2.2 projection, scoped in §1.5
+
+      (which excludes the escrow term) and amended by this RFC: the SUM operands
+
+      exclude every row with non-null `corrections` and every event named in a
+
+      `corrections` element."
+    document_quote:
+      "`SUM(in) - SUM(out)` over the RFC-0960-v37 §2.2 projection, scoped in §1.5
+
+      (which excludes the escrow term) and amended by this RFC: the SUM operands
+
+      exclude every row with non-null `corrections` and every event named in a
+
+      `corrections` element."
+    measurement: Read §Balance, check 4, Correction step 1/2, I5, TV-0986-38 and RFC-0960-v37 §2.2 predicates.
+  - claim: Role Transitions carries a role-state transition table, the Coverage Table names Policy configuration, and IA-12 records the policy configuration assumption; Related RFCs uses the source titles for RFC-0960-v37 and RFC-0014-v2.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "| Policy configuration | marketplace policy parameters (`amount_cap`, the eight window/interval parameters, `audit_retention_secs`)"
+    document_quote: "| Policy configuration | marketplace policy parameters (`amount_cap`, the eight window/interval parameters, `audit_retention_secs`)"
+    measurement: Read Role Transitions, Role/Authority Coverage Table, IA-12 and Related RFCs against the source RFC titles.
+falsification:
+  - case: release-audit-close-precedence
+    check: Read Release steps and Lifecycle boundaries against a release from Auditable below audit_close_height and a repeated release of a Released purchase.
+    witness: Step 1 refuses Auditable below audit_close_height and Settled with non-zero audit window TransitionNotAllowed; a present settlement_ref already in the replay index refuses ReplayDetected before the state check; deleting either admits an early release cutting off the dispute right or changes the repeated-release error.
+    outcome: Deleting the height gate admits an early release; deleting the replay precedence diverges the refusal variant; TV-0986-2/11/31 require the implementation tests.
+  - case: receipt-purchase-binding
+    check: Read check 1 and the invocation derivation against two purchases with the same listing, buyer, seller, amount and cap root, and against a receipt naming another vault.
+    witness: purchase_id is unique so invocation_hash differs per purchase and check 1 requires event.invocation_hash equality; envelope cost_vault_id must equal Some(purchase.buyer_vault_id); deleting either lets one purchase's receipt attach to the other or debit a different vault.
+    outcome: Deleting the invocation or cost_vault binding admits misattributed settlement; TV-0986-32 requires the implementation test.
+  - case: initiated-creation-expiry
+    check: Read Purchase creation, Hold creation and Initiated transitions against an abandoned Initiated record and a duplicate purchase_id.
+    witness: Creation derives and refuses duplicates before writing the Initiated record; Hold creation operates on the existing record; initiated_deadline_height forces Initiated to Expired; Initiated holds no lock so row-lock release is not blocked; deleting the expiry or lock-state exclusion strands a non-locked record forever or blocks seller withdrawal.
+    outcome: Deleting the creation duplicate check refuses every hold creation; deleting the expiry or lock-state exclusion strands a non-locked record; TV-0986-9/14/19/37 require the implementation tests.
+  - case: zero-hold-execution-windows
+    check: Read the PolicyInvalid bullet and TV-0986-31 against hold_window_secs = 0 and execution_window_secs = 0.
+    witness: Zero values are refused PolicyInvalid at creation, so Reserved to Executing, Reserved to Cancelled and Executing to Settled cannot become unreachable; deleting the refusal admits a purchase with no reachable transitions.
+    outcome: Deleting the zero refusal admits unreachable transitions; TV-0986-31 requires the implementation test.
+  - case: caller-authentication
+    check: Read the Lifecycle authorization paragraph and IA-11 against an unauthenticated caller and a caller DID other than the recorded party.
+    witness: The predicate compares the authenticated caller DID with the recorded party or active AuthorityRef and refuses UnauthorizedActor, including when no authenticated identity exists; deleting the rule leaves UnauthorizedActor unimplementable from the text.
+    outcome: Deleting the authenticated caller predicate leaves party impersonation unmitigated; TV-0986-7 requires the implementation test.
+  - case: adversary-residual-claims
+    check: Read A1, A6 and A8 against A11 and Liveness text.
+    witness: A1 and A6 state the freeze persists past authority_unavailable_height until a governance replacement and drop the correction-path bound; A8 states stake is locked rather than at risk; deleting the correction leaves the claims contradicting the authority-unavailable dead-end.
+    outcome: Documentation-level witness; the claims are normative analysis, no separate test.
+  - case: duplicate-dispute-precedence
+    check: Read dispute filing paragraphs and TV-0986-20 against a second filing on a purchase with an existing dispute.
+    witness: Duplicate-dispute membership is checked before the state trigger, so a second filing is refused DuplicateDispute rather than TransitionNotAllowed; deleting the precedence leaves the TV outcome unguaranteed.
+    outcome: Deleting the precedence makes the reported DuplicateDispute unreachable; TV-0986-20 requires the implementation test.
+  - case: correction-concurrency
+    check: Read Correction step 2 against two concurrent corrections of one (chain_id, original_event_id).
+    witness: The append is one transaction under a unique index on the correction pair; the loser is refused ReplayDetected with no row appended; deleting the constraint lets two TransferCorrected rows exist for one pair.
+    outcome: Deleting the unique constraint admits a double correction; TV-0986-25/38 require the implementation test.
+  - case: projection-amendment-gate
+    check: Read §Balance, check 4 and Correction step 1 against a literal RFC-0960-v37 projector.
+    witness: The projection is stated over v37 §2.2 as amended, and check 4 refuses a correction SettlementPreconditionFailed until the projector carries the correction-row exclusion; deleting the gate lets a literal v37 projector count the copied-attribute correction row and net the correction twice.
+    outcome: Deleting the amendment gate admits a projector that nets the correction twice; TV-0986-38 requires the implementation test.
+  - case: role-state-policy-config
+    check: Read Role Transitions, Coverage Table and IA-12 against the template and policy parameter flow.
+    witness: Role-state transitions are tabulated and Policy configuration is a named role with scope and lifecycle; deleting them restores the template gaps.
+    outcome: Documentation-level witness; no implementation test.
+  - case: related-rfc-titles
+    check: Read Related RFCs against the source H1 titles and body citations.
+    witness: Titles match source documents and uncited entries are removed; deleting the fix restores the title mismatches.
+    outcome: Documentation-level witness; no implementation test.
+defect_class: A value-affecting predicate or boundary leaves a height gate, refusal precedence, purchase-instance binding, creation/exit rule, caller-authentication predicate, concurrency guard or cited-substrate amendment unstated, so two conforming implementations diverge on release, settlement attribution, purchase creation/expiry, authorization, duplicate disputes, concurrent corrections or balance projection.
+class_sweep:
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Release"
+    method: Checked release against the audit-close boundary and a repeated release.
+    finding: Release step 1 omitted the audit-close height gate for clean release and the evidence-close gate for post-dispute release; repeat-release refusal precedence was unstated.
+    class: missing release height gate and refusal precedence
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Settlement Preconditions"
+    method: Checked receipt binding against two purchases of one listing and a receipt naming another vault.
+    finding: Check 1 bound ask id, cost, cap root hash and chain only; no purchase-instance value or cost_vault_id comparison existed.
+    class: unbound settlement receipt instance
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Purchase creation"
+    method: Checked Initiated creation against hold creation duplicate check and abandoned records.
+    finding: Initiated record existed before hold creation but creation had no algorithm, and hold creation refused its own duplicate purchase_id.
+    class: unstated purchase creation and duplicate collision
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Lifecycle Requirements"
+    method: Checked abandoned Initiated records against stake-lock release and retention.
+    finding: Initiated had no deterministic exit and counted as non-terminal for the stake lock though it acquires no lock.
+    class: non-terminal Initiated with no exit
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Data Structures"
+    method: Checked zero hold and execution windows against the strict-inequality boundaries.
+    finding: Zero hold_window_secs and execution_window_secs were legal but make transitions unreachable.
+    class: unrefused unreachable zero window
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Lifecycle Requirements"
+    method: Checked transition authorization against impersonation and missing caller identity.
+    finding: Authorization predicates named the recorded party but no caller authentication mechanism or implicit assumption.
+    class: unstated caller authentication
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Decision Table"
+    method: Checked dispute-freeze and wash-trade adversary claims against authority unavailability and stake lock.
+    finding: A1/A6 claimed bounded freezes bounded by correction path or one evidence window; A8 claimed at-risk stake without a dispute.
+    class: overclaimed adversary residual
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Lifecycle Requirements"
+    method: Checked duplicate dispute filing against the state trigger.
+    finding: DuplicateDispute was supposed to be returned for a purchase with an existing dispute but the state trigger fires first.
+    class: unreachable duplicate dispute refusal
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Correction"
+    method: Checked concurrent corrections for one original event.
+    finding: Correction checked absence by read only, with no unique constraint or serialized recheck.
+    class: unserialized correction append
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Balance"
+    method: Checked the projection against RFC-0960-v37 §2.2 predicates.
+    finding: The correction-row exclusion contradicted the cited v37 predicates with no amendment or reconciliation gate.
+    class: unamended projection conflict
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role Transitions"
+    method: Checked Role Transitions and actor coverage against the template.
+    finding: Role Transitions held purchase transitions only and no policy configuration actor was named.
+    class: missing role-state and policy actor
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Related RFCs"
+    method: Checked Related RFC titles and body citations.
+    finding: Two titles differed from their source H1 and two entries were uncited.
+    class: mismatched related RFC titles
+    disposition: superseded
+surface_added:
+  - surface: Release height gates and replay-refusal precedence
+    purpose: stop release before the audit close and make the repeated-release refusal deterministic
+    kind: precondition
+    bypass_attempted: Tried to release from Auditable below audit_close_height and to repeat a release with a consumed settlement_ref; step 1 refuses TransitionNotAllowed and the replay precedence refuses ReplayDetected before the state check.
+  - surface: Invocation hash and envelope cost_vault_id binding in check 1
+    purpose: bind a settlement receipt to one purchase instance and one debited vault
+    kind: precondition
+    bypass_attempted: Tried to attach a receipt minted for another purchase of the same listing, buyer, seller, amount and cap root or naming another vault; check 1 refuses SettlementPreconditionFailed because invocation_hash and envelope cost_vault_id differ.
+  - surface: Purchase creation algorithm, Initiated expiry and lock-holding state set
+    purpose: make Initiated constructible, expirable and lock-neutral so abandoned purchases cannot block or duplicate
+    kind: state
+    bypass_attempted: Tried to create a duplicate purchase_id or leave an Initiated purchase forever non-terminal blocking seller withdrawal; creation refuses DuplicatePurchase, Initiated expires at initiated_deadline_height and is excluded from lock-holding states.
+  - surface: PolicyInvalid zero refusal for hold_window_secs and execution_window_secs
+    purpose: remove unreachable strict-inequality transitions
+    kind: precondition
+    bypass_attempted: Tried to create a purchase with hold_window_secs = 0 or execution_window_secs = 0; refused PolicyInvalid at creation.
+  - surface: Authenticated caller predicate and IA-11
+    purpose: make UnauthorizedActor implementable and record the identity boundary assumption
+    kind: precondition
+    bypass_attempted: Tried to call a transition without an authenticated DID or with another DID; the predicate refuses UnauthorizedActor, and a deployment without authenticated caller identity refuses every transition.
+  - surface: Duplicate-dispute precedence and correction unique constraint
+    purpose: give the duplicate-dispute refusal and one-correction invariant an enforcement point
+    kind: precondition
+    bypass_attempted: Tried to file a second dispute or run two concurrent corrections; duplicate membership is checked before the state trigger and the unique index over TransferCorrected (chain_id, original_event_id) refuses the concurrent loser ReplayDetected.
+  - surface: RFC-0960-v37 correction-row exclusion amendment and check 4 gate
+    purpose: prevent a v37-conformant projector from counting the copied-attribute correction row and netting the correction twice
+    kind: precondition
+    bypass_attempted: Tried to apply a correction under a literal v37 projector; check 4 requires the exclusion and refuses the correction SettlementPreconditionFailed until the projector carries it.
+  - surface: Role-state transition table, Policy configuration role and IA-12
+    purpose: conform to the template and name the policy actor
+    kind: other
+    bypass_attempted: Tried to read role states and policy change authority from prose alone; both are now tabulated and IA-12 records the validation.
+  - surface: Related RFC title corrections and uncited entry removal
+    purpose: make related references match their source documents
+    kind: other
+    bypass_attempted: Tried to cite the old titles; the entries now match the source H1 titles and uncited entries are removed.
+sweep_method: Derived the changed section set with difflib between HEAD:RFC-0986 and the edited RFC mapping changed lines to enclosing headings on both sides (26 headings), then read each changed section against its cited accepted RFCs (RFC-0959, RFC-0960, RFC-0960-v37, RFC-0968) and grepped the RFC for the touched objects (release height/precedence, invocation_hash and cost_vault_id, Initiated creation/expiry and lock states, zero windows, caller authentication, adversary claims, DuplicateDispute, correction constraint, v37 amendment gate, role states, Policy configuration, related RFC titles) to find sites asserting or consuming the same claims. The sweep is bounded to the changed documents, the RFC sources cited by RFC-0986 and the sites listed in sweep; it is not a whole-corpus audit.
+objects_touched:
+  - RFC-0986 adversary residual wording and assumptions
+  - RFC-0986 correction concurrency and v37 projection amendment
+  - RFC-0986 creation, initiation expiry, release precedence and caller authentication
+  - RFC-0986 test vectors, related RFC titles and version metadata
+  - RFC-0986 window refusal, receipt binding and projection gate
+sweep:
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Adversarial Review"
+    asserts: "the round-7 rule change in ## Adversarial Review is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 adversary residual wording and assumptions
+    rule_subject: Adversarial Review
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Implicit Assumptions Audit"
+    asserts: "the round-7 rule change in ## Implicit Assumptions Audit is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 adversary residual wording and assumptions
+    rule_subject: Implicit Assumptions Audit
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Key Files to Modify"
+    asserts: "the round-7 rule change in ## Key Files to Modify is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 test vectors, related RFC titles and version metadata
+    rule_subject: Key Files to Modify
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Related RFCs"
+    asserts: "the round-7 rule change in ## Related RFCs is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 test vectors, related RFC titles and version metadata
+    rule_subject: Related RFCs
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Security Considerations"
+    asserts: "the round-7 rule change in ## Security Considerations is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 adversary residual wording and assumptions
+    rule_subject: Security Considerations
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Status"
+    asserts: "the round-7 rule change in ## Status is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 test vectors, related RFC titles and version metadata
+    rule_subject: Status
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Test Vectors"
+    asserts: "the round-7 rule change in ## Test Vectors is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 test vectors, related RFC titles and version metadata
+    rule_subject: Test Vectors
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Version History"
+    asserts: "the round-7 rule change in ## Version History is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 test vectors, related RFC titles and version metadata
+    rule_subject: Version History
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Authority Actions"
+    asserts: "the round-7 rule change in ### Authority Actions is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 test vectors, related RFC titles and version metadata
+    rule_subject: Authority Actions
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Decision Table"
+    asserts: "the round-7 rule change in ### Decision Table is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 adversary residual wording and assumptions
+    rule_subject: Decision Table
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role Transitions"
+    asserts: "the round-7 rule change in ### Role Transitions is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 creation, initiation expiry, release precedence and caller authentication
+    rule_subject: Role Transitions
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role/Authority Coverage Table"
+    asserts: "the round-7 rule change in ### Role/Authority Coverage Table is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 creation, initiation expiry, release precedence and caller authentication
+    rule_subject: Role/Authority Coverage Table
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Amount and Economic Rules"
+    asserts: "the round-7 rule change in ### §Amount and Economic Rules is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 adversary residual wording and assumptions
+    rule_subject: §Amount and Economic Rules
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Data Structures"
+    asserts: "the round-7 rule change in ### §Data Structures is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 window refusal, receipt binding and projection gate
+    rule_subject: §Data Structures
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Determinism Requirements"
+    asserts: "the round-7 rule change in ### §Determinism Requirements is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 window refusal, receipt binding and projection gate
+    rule_subject: §Determinism Requirements
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Error Handling"
+    asserts: "the round-7 rule change in ### §Error Handling is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 window refusal, receipt binding and projection gate
+    rule_subject: §Error Handling
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Lifecycle Requirements"
+    asserts: "the round-7 rule change in ### §Lifecycle Requirements is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 creation, initiation expiry, release precedence and caller authentication
+    rule_subject: §Lifecycle Requirements
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Privacy"
+    asserts: "the round-7 rule change in ### §Privacy is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 window refusal, receipt binding and projection gate
+    rule_subject: §Privacy
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Settlement Preconditions"
+    asserts: "the round-7 rule change in ### §Settlement Preconditions is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 window refusal, receipt binding and projection gate
+    rule_subject: §Settlement Preconditions
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Balance"
+    asserts: "the round-7 rule change in #### Balance is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 correction concurrency and v37 projection amendment
+    rule_subject: Balance
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Correction"
+    asserts: "the round-7 rule change in #### Correction is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 correction concurrency and v37 projection amendment
+    rule_subject: Correction
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Hold creation"
+    asserts: "the round-7 rule change in #### Hold creation is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 creation, initiation expiry, release precedence and caller authentication
+    rule_subject: Hold creation
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Liveness, Recovery and Time Bounds"
+    asserts: "the round-7 rule change in #### Liveness, Recovery and Time Bounds is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 creation, initiation expiry, release precedence and caller authentication
+    rule_subject: Liveness, Recovery and Time Bounds
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Purchase creation"
+    asserts: "the round-7 rule change in #### Purchase creation is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 creation, initiation expiry, release precedence and caller authentication
+    rule_subject: Purchase creation
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Refund and partial split"
+    asserts: "the round-7 rule change in #### Refund and partial split is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 creation, initiation expiry, release precedence and caller authentication
+    rule_subject: Refund and partial split
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Release"
+    asserts: "the round-7 rule change in #### Release is present and matches its cited sources"
+    method: read the edited section against the round-7 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 creation, initiation expiry, release precedence and caller authentication
+    rule_subject: Release
+    qualifiers_present: "yes"
+    status: changed
+    note: round-7 adversarial review fix
+conflicts_checked:
+  - rule: "RFC-0959 v2.0 defines SettlementEnvelope cost_vault_id: Option<[u8; 32]> and chain_id: Option<[u8; 32]> and hashes them into the settlement preimage."
+    verdict: compatible
+    counterexample: Tried to settle a purchase with a receipt whose cost_vault_id names another vault or is legacy None; check 1 requires envelope.cost_vault_id == Some(purchase.buyer_vault_id) and envelope.chain_id == Some(purchase.chain_id) and refuses SettlementPreconditionFailed.
+  - rule: RFC-0960-v37 §2.2 defines sum_to_vault/sum_from_vault predicates filtering by vault and != ZERO_VAULT_ID only, and the fold excludes only the corrected event's amount.
+    verdict: compatible
+    counterexample: Tried to project a log containing a TransferCorrected row with the literal v37 predicates; RFC-0986 states the exclusion as an amendment and check 4 refuses the correction SettlementPreconditionFailed until the projector carries it.
+  - rule: RFC-0960-v37 and RFC-0960 §2.4/§4 define Settled and Auditable transitions with audit-window dispute rights; RFC-0986 Lifecycle requires the audit close before clean release.
+    verdict: compatible
+    counterexample: Tried to release from Auditable below audit_close_height; Release step 1 now refuses TransitionNotAllowed and a present consumed settlement_ref is refused ReplayDetected first.
+  - rule: RFC-0968 governance snapshot rotation retires signers; RFC-0986 role-state transitions and access rules require current active-set membership.
+    verdict: compatible
+    counterexample: Tried to use a retired signer after rotation; the role-state table and the record-access verification refuse the retired signer, and role states are now tabulated.
+  - rule: RFC-0960 §2.5 stake lock and withdrawal refusal cover active purchases; RFC-0986 creates Initiated records before any hold.
+    verdict: compatible
+    counterexample: Tried to leave an Initiated purchase blocking seller withdrawal; Initiated is excluded from lock-holding states, expires at initiated_deadline_height and acquires no lock.
+divergence:
+  answer: "no"
+  evidence: "Every round-7 rule compares stored or referenced data: Release checks stored audit_close_height, evidence_close_height and replay index; check 1 compares stored purchase fields with the live event and envelope; creation derives and checks purchase_id and stores initiated_deadline_height; Initiated is excluded from lock-holding states and expires deterministically; zero windows are refused at creation; caller authentication compares the authenticated DID to the stored party or active AuthorityRef; duplicate disputes are checked against stored disputes before the state; correction appends under a unique index; check 4 gates the v37 projection amendment. Two implementations holding identical records, events and governance snapshots reach the same decisions."
+out_of_scope:
+  - site: docs/05-process/2026-12-21-rfc-0986-round-1-drift-notes.md
+    reason: round-1 drift items D-1, D-2 and D-3 remain recorded and open; Drift is flagged, not edited in a review-fix round
+  - site: docs/05-process/fix-records/2026-12-22-rfc-0986-round-5-review-fixes.yaml
+    reason: "the landed round-5 record closure omits the changed ## Design Goals heading (difflib yields 30 headings); landed records are left unedited"
+  - site: docs/05-process/fix-records/2026-12-22-rfc-0986-round-6-review-fixes.yaml
+    reason: the landed round-6 record closure derivation did not state that changed lines are mapped on both pre- and post-edit sides (new-side mapping yields 21, both sides 22); landed record left unedited and the round-7 derivation states both sides explicitly
+  - site: rfcs/accepted/economics/0960-v37-vault-balance-projection-substrate.md
+    reason: accepted RFC-0960-v37 §2.2 sum_to_vault/sum_from_vault predicates do not carry the correction-row exclusion; RFC-0986 now states the amendment and check 4 gate, while the accepted RFC is left unedited (Drift flagged, not edited)
+  - site: docs/reviews/rfc-0986-adversarial-review-r6.md
+    reason: review artifacts are gitignored scratchpads; round-6 artifact wording corrected outside the committed scope if needed, not part of this commit
+  - site: RFC-0986 §Open Questions 4, 7, 8
+    reason: policy cap, dispute bond/fee, false-dispute reputation signal and window parameter values remain owner decisions recorded as open questions

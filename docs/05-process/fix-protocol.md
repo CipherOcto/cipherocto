@@ -29,14 +29,25 @@ unverifiable — an unreadable or unparseable record is never a silent skip.
 2. **Enumerate `cases`.** Cover first, normal, boundary, absent and refusal. For
    each case resolve every symbol to bytes, a value, a source or a decision, and
    quote the authority sentence you actually read. A case with no predicate
-   symbol states so in `predicates_note`.
+   symbol states so in `predicates_note`. Every `predicate` symbol names the
+   point at which its condition is evaluated (`evaluated_at`), the input the
+   condition reads (`reads`), and the outcome when that input is absent
+   (`when_absent`): a condition that cannot name all three is undefined, and a
+   window compared against a field no earlier state records is the defect this
+   catches.
 3. **Make the edit.**
 4. **Derive the population and the sweep independently of where you wrote.**
    State `closure.universe`, `closure.derivation`, `closure.derivation_output`,
    `closure.members` and `closure.layers`. Every member is named by a swept
    site; every location the derivation yielded or the sweep changed that is not
    a member goes in `closure.non_members` with the reason. State the layer
-   bindings when the rule binds implementations.
+   bindings when the rule binds implementations. **A rule the change moves but
+   that is restated unchanged elsewhere is a member of the sweep population**:
+   either delete the copy and refer to its normative home, or list the site.
+   A rule stated in two sections is a defect in itself — correcting only the
+   copy leaves the original stating the superseded rule, and
+   `scripts/lint-rule-copies.py` fails a new repetition across sections of an
+   RFC (see `docs/BLUEPRINT.md` §Claim Gates).
 5. **State what the changed documents claim in `claims`.** Each claim names the
    document, the authority source, the document's own quoted sentence and how
    it was measured. Keep one behavior per claim; if a claim names two guards,
@@ -58,6 +69,8 @@ unverifiable — an unreadable or unparseable record is never a silent skip.
     `fix-protocol.py check`, `verify-quotes` and `self-test`. Commit only after
     a clean lens verdict; the lens is read-only and its brief states that a
     clean result is valid and that manufacturing a finding corrupts the signal.
+    The lens shape and the disposition of LOW findings are stated once in
+    §Independent lens protocol.
 
 Quotes in a record are evidence anchors, not a quote store: `verify-quotes`
 reads each one back from its source so a claim cannot be filed against a
@@ -83,12 +96,15 @@ A record states, for the mechanism being changed:
 | `class_sweep[].disposition` | what the batch did about each finding: `superseded` (the batch's own amendment replaces it), `residual` (it stands, and the record says where that is stated), `out_of_scope` (it is out of scope, and the record says so), or `not_an_instance` (nothing was found, and the entry says why). A finding the record does not reconcile is refused                                                                                                                                                 |
 | `falsification`             | each refusal the mechanism adds: the case whose branch the witness reaches, the check, the witness, and what happened when the check was deleted                                                                                                                                                                                                                                                                                                                                                 |
 | `symbols`                   | every symbol in every rule resolved to bytes / a value / a source / a decision, with an authority                                                                                                                                                                                                                                                                                                                                                                                                |
+| `symbols[].evaluated_at`    | for a `kind: predicate` symbol, the point at which the condition is evaluated                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `symbols[].reads`           | for a `kind: predicate` symbol, the input or domain the condition reads                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `symbols[].when_absent`     | for a `kind: predicate` symbol, the outcome when that input is absent                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `defect_class`              | what **kind** of defect this was, named as a class rather than as this instance                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `class_sweep`               | where else that **class** lives in the document, each with its own `method` and `finding`                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `surface_added`             | every normative surface the edit **creates or widens**, each attacked against the post-edit text                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `sweep_method`              | how the sweep was **derived**. Grepping for the phrasing just written cannot find the claim in other words                                                                                                                                                                                                                                                                                                                                                                                       |
 | `objects_touched`           | the objects the edit touches; each must be covered by a sweep site, whatever claim that site makes                                                                                                                                                                                                                                                                                                                                                                                               |
-| `sweep`                     | every site asserting **or consuming** the claim, each with its own `object`, `method` and a reason when unchanged                                                                                                                                                                                                                                                                                                                                                                                |
+| `sweep`                     | every site asserting **or consuming** the claim, including an unchanged restatement of a rule the change moved, each with its own `object`, `method` and a reason when unchanged                                                                                                                                                                                                                                                                                                                 |
 | `conflicts_checked`         | every other rule constraining the same object; an `incompatible` verdict fails the record                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `divergence`                | could two implementations holding identical inputs reach different outcomes? `yes`/`unknown` fails                                                                                                                                                                                                                                                                                                                                                                                               |
 
@@ -114,6 +130,13 @@ after. The author's own question finds nothing the author already believes.
   that proposition or a weaker one.
 - The verdict is FAIL iff there is at least one Substantive finding (CRITICAL,
   HIGH or MEDIUM). Drift, Meta, Sweep and LOW findings never change the verdict.
+- Run **one consistency and restatement-sweep lens** per batch by default; fan
+  out additional correctness lenses only for a distinct substantive question
+  that lens cannot answer. A restatement sweep asks whether the changed rule is
+  copied elsewhere unchanged and still agrees with its home.
+- **Record LOW findings; do not fold them** on a passing lens, unless one
+  invalidates a sentence the pending record quotes. Folding housekeeping across
+  every lens is what turned single rounds into long chains of small edits.
 - The lens ends with its severity counts and `VERDICT: PASS|FAIL`.
 
 ## Validator limits
@@ -126,6 +149,14 @@ lens's questions. The exact, machine-checked list of what the validator does
 not see lives in `KNOWN_LIMITS` in `scripts/fix-protocol.py`; the self-test
 fails if a documented limit stops being a limit. The historical prose that
 accumulated around those limits is preserved in the archive below.
+
+The rule-copy gate is a separate claim gate, not part of `fix-protocol.py`:
+`scripts/lint-rule-copies.py` re-derives every sentence of at least twelve
+normalised words repeated across sections of one RFC against a baseline, asserts
+a file floor and a reach probe, and exits 0 clean, 1 new repetition, 2
+unverifiable. A new repetition is deleted or deliberately added to its
+baseline; the same rule is the `Single-source rules` row in
+`docs/BLUEPRINT.md` §Consistency Checklist.
 
 ## History and rationale (archived)
 

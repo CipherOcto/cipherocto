@@ -194,7 +194,7 @@ python3 scripts/fix-protocol.py self-test             # proves the validator can
 9. **Answer `divergence`.** Could two implementations holding identical inputs reach different outcomes? `yes` or `unknown` fails.
 10. **Run the gates, then one independent lens before committing.** Run `fix-protocol.py check`, `verify-quotes` and `self-test`; the lens is read-only and its verdict is FAIL iff at least one Substantive finding (CRITICAL/HIGH/MEDIUM) exists.
 
-Quotes in a record are evidence anchors read back by `verify-quotes`, not a quote store. Full field reference, the independent-lens brief, the validator's limits (`KNOWN_LIMITS` in `scripts/fix-protocol.py`) and the history behind these rules are in [`docs/05-process/fix-protocol.md`](docs/05-process/fix-protocol.md).
+Quotes in a record are evidence anchors read back by `verify-quotes`, not a quote store. Full field reference — including the predicate-symbol fields (`evaluated_at`, `reads`, `when_absent`) — the independent-lens brief, the single-source rule gate (`scripts/lint-rule-copies.py`), the validator's limits (`KNOWN_LIMITS` in `scripts/fix-protocol.py`) and the history behind these rules are in [`docs/05-process/fix-protocol.md`](docs/05-process/fix-protocol.md).
 
 ### Behavioral rules that generalize
 

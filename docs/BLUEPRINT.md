@@ -1263,13 +1263,18 @@ verdict, because severity does not know what a finding is about.
 - **A lens finding that contradicts your own measurement must be checked, not accepted — and so must your own refutation.** One refutation was wrong and a later round overturned it.
 - **Withdrawing a rule is a legitimate fix.** Where a claim is not supported by source, delete it; where a fix would require new normative surface, record it as open rather than inventing it.
 - **A gate that cannot fail is not a gate, and an unmeasured metric is `null`, never `0`.** The same discipline applies to a review verdict.
+- **A repeated rule is a bug, and the fix is to delete the copy.** The recurring Substantive finding is a second statement of a rule whose home is elsewhere in the document: the copy is corrected and the original is left stale, or they drift apart on the next edit. The requirement and its gate (`scripts/lint-rule-copies.py`) are the Consistency Checklist row **Single-source rules**; an unchanged restatement of a moved rule is a sweep-population member per `docs/05-process/fix-protocol.md` §Procedure.
+- **A condition names its input, its evaluation point and its vacuous case.** Every `predicate` symbol in a fix record carries `evaluated_at`, `reads` and `when_absent`; a window compared against a field no earlier state records, or a height compared across two domains, is a condition that cannot name all three.
+- **Separate the blocking findings from the housekeeping.** The review lens shape and the disposition of LOW findings are stated once in `docs/05-process/fix-protocol.md` §Independent lens protocol; the lesson is that folding housekeeping across every lens turned single rounds into chains of small edits.
 
 ### Claim Gates
 
 A review round re-derives facts by hand. A claim gate re-derives them on every
 run. Where an RFC asserts measured facts about source, a gate script owns them.
 `scripts/lint-rfc-0979-claims.py` and `scripts/lint-rfc-0981-0982-claims.py`
-are the worked examples.
+are the worked examples. `scripts/lint-rule-copies.py` is the rule-copy claim
+gate: it re-derives every sentence repeated across sections of one RFC against a
+baseline, asserts a file floor and a built-in reach probe, and exits 0/1/2.
 
 - Every claim is recomputed from source. If source moved, the claim is stale and the gate fails.
 - A claim whose source cannot be read is **reported, never passed** — a guard that cannot read a path is not a guard.
@@ -1299,10 +1304,11 @@ flowchart TD
 
 ### Agent Orchestration for Reviews
 
-- Launch parallel review agents (one per RFC group) for efficiency
+- Launch parallel review agents (one per RFC group) for efficiency when the batch spans several RFCs
 - Each agent reads the RFC files and cross-references with cocoindex semantic search
 - Fix agents read the review file first, then use Edit for targeted changes
 - Verification agents confirm fixes and scan for new issues
+- The review lens shape and the disposition of LOW findings are stated once under §What the rounds actually taught
 
 ### The 5-Question Adversary Test (Validation of Adversary Analysis)
 
@@ -1339,6 +1345,7 @@ Before accepting any RFC that is part of a family:
 | **Adversary Analysis**     | RFCs touching security-sensitive surfaces (see "Multi-Round Review" in the template) MUST include a 5-Question Adversary Test decision table; CRITICAL findings MUST be mitigated before Accept                                                                                                                                                                      |
 | **Lifecycle Requirements** | RFCs defining stateful actors MUST include a state machine and transition table; transitions MUST be deterministic when consensus-critical                                                                                                                                                                                                                           |
 | **Clean breaks**           | RFCs MUST NOT specify a compatibility window, a dual-write period or a deprecation schedule for a fleet that does not exist. The tree is pre-production, so a shape change breaks cleanly and the old shape is deleted in the same change. A rollout mechanism, when the deployment arrives, is written as forward-engineering guidance in the RFC that will need it |
+| **Single-source rules**    | A rule MUST have one normative home; other sections MUST refer to it rather than restate it. A sentence repeated across sections of one RFC MUST be deleted (refer to the home) or deliberately baselined in `scripts/lint-rule-copies-baseline.txt`; `scripts/lint-rule-copies.py` fails a new repetition                                                           |
 
 ### Dependency Validation Rules
 

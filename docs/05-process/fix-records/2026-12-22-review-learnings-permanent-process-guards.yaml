@@ -1,0 +1,647 @@
+id: 2026-12-22-review-learnings-permanent-process-guards
+kind: mechanism
+object: "The process-learning mechanism changes from the RFC-0986 review rounds: predicate symbols in a fix record must name evaluated_at, reads and when_absent; a new sentence of at least twelve normalised words repeated across sections of one RFC is refused by the rule-copy claim gate (ATX and setext headings, ordinal per heading); an unchanged restatement of a moved rule is a sweep-population member; and the review process runs one consistency and restatement-sweep lens per batch by default with LOW findings on a passing lens recorded rather than folded, stated once in fix-protocol.md §Independent lens protocol."
+acceptance: "Every recurring review lesson has one enforced home: the validator refuses a pending mechanism record whose predicate symbol lacks evaluated_at, reads or when_absent (with self-test fixtures for each); scripts/lint-rule-copies.py refuses a new sentence repeated across sections of one RFC while baselining the existing population, reading ATX and setext headings with an ordinal per heading and asserting a file floor and a reach probe for all three shapes; fix-protocol.md Procedure requires unchanged restatements to be sweep members; the lens shape and LOW disposition are stated once in fix-protocol.md §Independent lens protocol and Procedure step 10 and BLUEPRINT point to it; BLUEPRINT carries the consistency checklist row, the claim-gate entry and the lesson; and CLAUDE.md only points to the reference."
+acceptance_test: Ran fix-protocol.py self-test (the three new requirements and fixtures are covered; the planted-violation, requirement-coverage and legal-record tables pass), fix-protocol.py check and verify-quotes; ran scripts/lint-rule-copies.py --measure, --write-baseline and the default run; formatted the edited markdown with Prettier and re-verified formatted files; ran the document linters; ran one independent read-only lens over the batch, fixed its two MEDIUM findings (within-document restatement copies and setext/ordinal heading blindness) plus the closure and claim findings, and re-ran the gates.
+documents:
+  - docs/05-process/fix-protocol.md
+  - docs/BLUEPRINT.md
+  - CLAUDE.md
+  - scripts/fix-protocol.py
+  - scripts/lint-rule-copies.py
+  - scripts/lint-rule-copies-baseline.txt
+cases:
+  - id: predicate-symbol-input-domain-vacuity
+    trigger: a pending mechanism record declares a predicate symbol
+    rule: "The validator requires evaluated_at, reads and when_absent on every kind: predicate symbol; a predicate missing any of the three is refused by _check_cases; the canonical legal record and the legal predicate fixture carry all three; each missing field has a regression fixture and the requirement-coverage gate sees all three call sites."
+    scope: applies to every pending mechanism record, the self-test regression table, the legal-record fixtures and the validator's _check_cases
+    symbols:
+      - symbol: predicate-symbol field requirement
+        kind: predicate
+        resolves_to: decision
+        resolution: "a kind: predicate symbol must carry evaluated_at, reads and when_absent"
+        authority: docs/05-process/fix-protocol.md
+        authority_quote: "Every `predicate` symbol names the\n   point at which its condition is evaluated (`evaluated_at`), the input the\n   condition reads (`reads`), and the outcome when that input is absent\n   (`when_absent`): a condition that cannot name all three is undefined, and a\n   window compared against a field no earlier state records is the defect this\n   catches."
+        evaluated_at: when the record is validated before commit
+        reads: the symbol map's kind field and the three named fields
+        when_absent: the record is refused with 'missing required key'
+      - symbol: validator predicate field calls
+        kind: construction
+        resolves_to: source
+        resolution: _check_cases calls _text for evaluated_at, reads and when_absent when kind is predicate
+        authority: scripts/fix-protocol.py
+        authority_quote: "            if kind == \"predicate\":\n                # A condition a verifier must evaluate is checkable only when it\n                # names the input it reads, the point at which it is evaluated\n                # and the outcome when that input is absent. A predicate stated\n                # without its input or absent-input outcome is the recurring\n                # finding: a window compared against a field no earlier state\n                # records, and a height comparison across two domains.\n                _text(sym, \"evaluated_at\", sw, p)\n                _text(sym, \"reads\", sw, p)\n                _text(sym, \"when_absent\", sw, p)"
+      - symbol: predicate field rules
+        kind: construction
+        resolves_to: value
+        resolution: the validator rule table names each of the three predicate-symbol fields as a proposition
+        authority: scripts/fix-protocol.py
+        authority_quote: "    \"evaluated_at\": \"each predicate symbol names the point at which its condition is evaluated\",\n    \"reads\": \"each predicate symbol names the input its condition reads\",\n    \"when_absent\": \"each predicate symbol names the outcome when that input is absent\","
+      - symbol: predicate field fixture
+        kind: construction
+        resolves_to: source
+        resolution: the regression fixture table holds a group for evaluated_at that drops the field from a predicate symbol
+        authority: scripts/fix-protocol.py
+        authority_quote: "    \"evaluated_at\": [\n        (\n            \"a predicate symbol with no evaluation point\",\n            lambda r: r[\"cases\"][1][\"symbols\"][1].pop(\"evaluated_at\"),\n            \"missing required key 'evaluated_at'"
+      - symbol: record reference fields
+        kind: construction
+        resolves_to: value
+        resolution: the record reference documents the three predicate-symbol fields as required
+        authority: docs/05-process/fix-protocol.md
+        authority_quote:
+          "| `symbols[].evaluated_at`    | for a `kind: predicate` symbol, the point at which the condition is evaluated                                                                                                                                                                                                                                                                                                                                                                                                                    |
+
+          | `symbols[].reads`           | for a `kind: predicate` symbol, the input or domain the condition reads                                                                                                                                                                                                                                                                                                                                                                                                                          |
+
+          | `symbols[].when_absent"
+  - id: repeated-rule-across-sections
+    trigger: a sentence of at least twelve normalised words appears in two sections of one RFC
+    rule: scripts/lint-rule-copies.py scans each rfcs markdown file's prose blocks (fenced code, table rows, headings and comments excluded), reads ATX and setext headings with an ordinal per heading so same-title sections stay distinct, normalises each sentence, reports a sentence appearing in two or more distinct sections, baselines the existing sites, asserts a 100-file floor and a reach probe covering ATX, setext and duplicate-title samples, and exits 0 clean, 1 new repetition, 2 unverifiable.
+    scope: applies to every rfcs/**/*.md file and to scripts/lint-rule-copies-baseline.txt; docs/ prose is outside the gate's reach
+    symbols:
+      - symbol: rule-copy detection rule
+        kind: predicate
+        resolves_to: decision
+        resolution: a sentence of at least MIN_WORDS normalised words in two or more sections of one RFC is a finding
+        authority: scripts/lint-rule-copies.py
+        authority_quote:
+          "This lint reads RFC prose and reports a sentence of at least `MIN_WORDS`
+
+          normalised words that appears in two or more distinct sections of the same RFC."
+        evaluated_at: when the lint scans each RFC prose block
+        reads: the prose block text and its enclosing section heading
+        when_absent: the baseline or empty finding list passes with exit 0
+      - symbol: heading shape rule
+        kind: construction
+        resolves_to: value
+        resolution: ATX and setext headings both open a section and each heading carries an ordinal so same-title sections stay distinct
+        authority: scripts/lint-rule-copies.py
+        authority_quote:
+          "Headings are read in both markdown shapes — ATX (`## Heading`) and setext
+
+          (`Heading` underlined with `=` or `-`) — and each heading gets an ordinal, so
+
+          two sections that share a title are two sections."
+      - symbol: file floor
+        kind: construction
+        resolves_to: value
+        resolution: fewer than MIN_FILES RFC files scanned exits 2
+        authority: scripts/lint-rule-copies.py
+        authority_quote: "    if len(paths) < MIN_FILES:\n        print(\n            f\"scanned only {len(paths)} RFC file(s), below the floor of {MIN_FILES}; \"\n            \"the extractor is not reading the corpus\",\n            file=sys.stderr,\n        )\n        return 2"
+      - symbol: reach probe
+        kind: construction
+        resolves_to: source
+        resolution: the lint runs planted-repetition reach probes for ATX, setext and duplicate-title samples on every run and exits 2 if any is missed
+        authority: scripts/lint-rule-copies.py
+        authority_quote: "def reach_probe() -> bool:\n    \"\"\"Prove the extractor can see the shapes it exists for.\n\n    A zero on the real corpus is evidence only when the same code path finds a\n    planted repetition in fixtures the lint owns: one repeated under ATX\n    headings, one under setext headings, and one under two headings that share\n    a title.\n    \"\"\"\n    sentence = (\n        \"The buyer creates the hold before the execution window opens and records the reservation.\"\n    )\n    atx = f\"# First\\n\\n{sentence}\\n\\n## Second\\n\\n{sentence}\\n\"\n    setext = f\"First Section\\n=============\\n\\n{sentence}\\n\\nSecond Section\\n==============\\n\\n{sentence}\\n\"\n    dup = f\"# Notes\\n\\n{sentence}\\n\\n# Notes\\n\\n{sentence}\\n\"\n    for sample in (atx, setext, dup):\n        found = find_repetitions(sample)\n        if len(found) != 1 or len(found[0][1]) != 2:\n            return False\n    return True"
+      - symbol: new repetition refusal
+        kind: construction
+        resolves_to: value
+        resolution: a new repeated-sentence site not in the baseline prints the site and returns 1
+        authority: scripts/lint-rule-copies.py
+        authority_quote: "    if new_sites:\n        print(\"\\nNEW sentence(s) repeated across sections — not in baseline:\")\n        for site in new_sites:\n            print(f\"  {site}\")\n            print(f\"      sections: {current[site]}\")\n            print(f\"      sentence: {sentences[site][:160]}\")\n        print(\n            \"\\nA rule stated in two sections is a copy. State it once in its normative\\n\"\n            \"home and have the other sections refer to it; a copy is corrected in one\\n\"\n            \"place and left stale in the other.\"\n        )\n        return 1"
+      - symbol: baseline entry
+        kind: construction
+        resolves_to: value
+        resolution: the lint reads the baseline and reports a site whose signature differs from the baseline entry
+        authority: scripts/lint-rule-copies.py
+        authority_quote: "    baseline = read_baseline(BASELINE_PATH)\n    new_sites = sorted(site for site, sig in current.items() if baseline.get(site) != sig)"
+      - symbol: single-source checklist row
+        kind: construction
+        resolves_to: value
+        resolution: the consistency checklist requires one normative home and the baseline for a repeated sentence
+        authority: docs/BLUEPRINT.md
+        authority_quote: "| **Single-source rules**    | A rule MUST have one normative home; other sections MUST refer to it rather than restate it. A sentence repeated across sections of one RFC MUST be deleted (refer to the home) or deliberately baselined in `scripts/lint-rule-copies-baseline.txt`; `scripts/lint-rule-copies.py` fails a new repetition"
+  - id: unchanged-restatement-in-sweep
+    trigger: a fix moves a rule that is restated unchanged in another section
+    rule: fix-protocol.md Procedure step 4 requires an unchanged restatement of a moved rule to be a sweep-population member, either deleting the copy and referring to its home or listing the site; the record reference sweep row names unchanged restatements; BLUEPRINT records the repeated-rule defect as a lesson.
+    scope: applies to mechanism fix records and review rounds
+    symbols:
+      - symbol: restatement sweep rule
+        kind: predicate
+        resolves_to: decision
+        resolution: an unchanged restatement of a moved rule is a sweep-population member and a rule stated in two sections is a defect
+        authority: docs/05-process/fix-protocol.md
+        authority_quote: "**A rule the change moves but\n   that is restated unchanged elsewhere is a member of the sweep population**:\n   either delete the copy and refer to its normative home, or list the site.\n   A rule stated in two sections is a defect in itself"
+        evaluated_at: when the fix record derives its sweep population
+        reads: the changed rule and every other section stating it
+        when_absent: the copy is deleted or the site is listed in the sweep
+      - symbol: sweep reference row
+        kind: construction
+        resolves_to: value
+        resolution: the sweep field reference includes unchanged restatements of a moved rule
+        authority: docs/05-process/fix-protocol.md
+        authority_quote: "| `sweep`                     | every site asserting **or consuming** the claim, including an unchanged restatement of a rule the change moved, each with its own `object`, `method` and a reason when unchanged"
+      - symbol: repeated-rule lesson
+        kind: construction
+        resolves_to: value
+        resolution: BLUEPRINT records that a repeated rule is a bug and the fix is to delete the copy
+        authority: docs/BLUEPRINT.md
+        authority_quote: "- **A repeated rule is a bug, and the fix is to delete the copy.** The recurring Substantive finding is a second statement of a rule whose home is elsewhere in the document: the copy is corrected and the original is left stale, or they drift apart on the next edit. The requirement and its gate (`scripts/lint-rule-copies.py`) are the Consistency Checklist row **Single-source rules**; an unchanged restatement of a moved rule is a sweep-population member per `docs/05-process/fix-protocol.md` §Procedure."
+  - id: lens-shape-and-low-disposition
+    trigger: a review batch is planned or a LOW finding is returned on a passing lens
+    rule: fix-protocol.md §Independent lens protocol is the single normative home for the one consistency and restatement-sweep lens default and the record-not-fold rule for LOW findings on a passing lens (unless one invalidates a sentence the pending record quotes); Procedure step 10 and BLUEPRINT §Agent Orchestration for Reviews only point to it; CLAUDE.md points to the fix-protocol reference without restating it.
+    scope: applies to every adversarial review batch and the fix-protocol lens brief
+    symbols:
+      - symbol: lens default rule
+        kind: predicate
+        resolves_to: decision
+        resolution: one consistency and restatement-sweep lens covers the batch by default and additional correctness lenses run only for a distinct substantive question
+        authority: docs/05-process/fix-protocol.md
+        authority_quote: "- Run **one consistency and restatement-sweep lens** per batch by default; fan\n  out additional correctness lenses only for a distinct substantive question\n  that lens cannot answer. A restatement sweep asks whether the changed rule is\n  copied elsewhere unchanged and still agrees with its home."
+        evaluated_at: when the review batch is scoped
+        reads: the batch scope and the substantive questions the batch must answer
+        when_absent: the default one-lens shape applies
+      - symbol: low finding disposition rule
+        kind: predicate
+        resolves_to: decision
+        resolution: LOW findings on a passing lens are recorded not folded unless one invalidates a sentence the pending record quotes
+        authority: docs/05-process/fix-protocol.md
+        authority_quote: "- **Record LOW findings; do not fold them** on a passing lens, unless one\n  invalidates a sentence the pending record quotes. Folding housekeeping across\n  every lens is what turned single rounds into long chains of small edits."
+        evaluated_at: when a lens returns LOW findings on a PASS verdict
+        reads: the lens verdict, severity counts and the pending record's quoted sentences
+        when_absent: the LOW is recorded in the review artifact
+      - symbol: procedure pointer
+        kind: construction
+        resolves_to: value
+        resolution: Procedure step 10 points to §Independent lens protocol for lens shape and LOW disposition
+        authority: docs/05-process/fix-protocol.md
+        authority_quote: "The lens shape and the disposition of LOW findings are stated once in\n    §Independent lens protocol."
+      - symbol: BLUEPRINT lesson pointer
+        kind: construction
+        resolves_to: value
+        resolution: the housekeeping lesson points to fix-protocol.md §Independent lens protocol as the single home
+        authority: docs/BLUEPRINT.md
+        authority_quote: "- **Separate the blocking findings from the housekeeping.** The review lens shape and the disposition of LOW findings are stated once in `docs/05-process/fix-protocol.md` §Independent lens protocol; the lesson is that folding housekeeping across every lens turned single rounds into chains of small edits."
+      - symbol: orchestration pointer
+        kind: construction
+        resolves_to: value
+        resolution: Agent Orchestration points to What the rounds actually taught instead of restating the lens shape
+        authority: docs/BLUEPRINT.md
+        authority_quote: "- The review lens shape and the disposition of LOW findings are stated once under §What the rounds actually taught"
+      - symbol: claim gate pointer
+        kind: construction
+        resolves_to: value
+        resolution: BLUEPRINT Claim Gates names the rule-copy claim gate
+        authority: docs/BLUEPRINT.md
+        authority_quote: "`scripts/lint-rule-copies.py` is the rule-copy claim
+
+          gate: it re-derives every sentence repeated across sections of one RFC against a
+
+          baseline, asserts a file floor and a built-in reach probe, and exits 0/1/2."
+      - symbol: validator limits pointer
+        kind: construction
+        resolves_to: value
+        resolution: fix-protocol.md Validator limits names the rule-copy gate and the checklist row
+        authority: docs/05-process/fix-protocol.md
+        authority_quote:
+          "The rule-copy gate is a separate claim gate, not part of `fix-protocol.py`:
+
+          `scripts/lint-rule-copies.py` re-derives every sentence of at least twelve
+
+          normalised words repeated across sections of one RFC against a baseline, asserts
+
+          a file floor and a reach probe, and exits 0 clean, 1 new repetition, 2
+
+          unverifiable. A new repetition is deleted or deliberately added to its
+
+          baseline; the same rule is the `Single-source rules` row in
+
+          `docs/BLUEPRINT.md` §Consistency Checklist."
+      - symbol: CLAUDE.md pointer
+        kind: construction
+        resolves_to: value
+        resolution: CLAUDE.md points to the fix-protocol reference rather than duplicating the fields
+        authority: CLAUDE.md
+        authority_quote: Quotes in a record are evidence anchors read back by `verify-quotes`, not a quote store. Full field reference — including the predicate-symbol fields (`evaluated_at`, `reads`, `when_absent`) — the independent-lens brief, the single-source rule gate (`scripts/lint-rule-copies.py`), the validator's limits (`KNOWN_LIMITS` in `scripts/fix-protocol.py`) and the history behind these rules are in [`docs/05-process/fix-protocol.md`](docs/05-process/fix-protocol.md)
+closure:
+  universe: Every document location and source location changed by this commit.
+  derivation: Read `git diff --name-only` against HEAD to list every changed markdown document and source file; map each changed markdown line to its enclosing heading on the pre-edit and post-edit side; for each changed script, name each modified function, module-level table or whole file; include the new baseline file as a whole changed file.
+  result: "The derivation yielded 14 locations: 4 headings in fix-protocol.md, 4 headings in BLUEPRINT.md, 1 heading in CLAUDE.md, 3 locations in scripts/fix-protocol.py (the rule table, _check_cases and the self-test fixtures), the new lint script and its baseline file. Every derived location is a member."
+  members: &id001
+    - docs/05-process/fix-protocol.md §Procedure
+    - docs/05-process/fix-protocol.md §Record reference
+    - docs/05-process/fix-protocol.md §Independent lens protocol
+    - docs/05-process/fix-protocol.md §Validator limits
+    - docs/BLUEPRINT.md §What the rounds actually taught
+    - docs/BLUEPRINT.md §Claim Gates
+    - docs/BLUEPRINT.md §Agent Orchestration for Reviews
+    - docs/BLUEPRINT.md §Consistency Checklist
+    - CLAUDE.md §Fix Protocol
+    - scripts/fix-protocol.py RULES
+    - scripts/fix-protocol.py _check_cases
+    - scripts/fix-protocol.py self-test fixtures
+    - scripts/lint-rule-copies.py
+    - scripts/lint-rule-copies-baseline.txt
+  count: 14
+  derivation_output: *id001
+  non_members: []
+  layers:
+    - layer: the fix-record validation and review-mechanism surface
+      binds: every agent and maintainer following the fix protocol and every pending mechanism record validated by scripts/fix-protocol.py
+      shared_mechanism: docs/05-process/fix-protocol.md §Procedure and scripts/fix-protocol.py
+claims:
+  - claim: "The validator requires evaluated_at, reads and when_absent on every kind: predicate symbol in a pending mechanism record."
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: "Every `predicate` symbol names the\n   point at which its condition is evaluated (`evaluated_at`), the input the\n   condition reads (`reads`), and the outcome when that input is absent\n   (`when_absent`): a condition that cannot name all three is undefined, and a\n   window compared against a field no earlier state records is the defect this\n   catches."
+    document_quote: "Every `predicate` symbol names the\n   point at which its condition is evaluated (`evaluated_at`), the input the\n   condition reads (`reads`), and the outcome when that input is absent\n   (`when_absent`): a condition that cannot name all three is undefined, and a\n   window compared against a field no earlier state records is the defect this\n   catches."
+    measurement: Read fix-protocol.md Procedure step 2 and _check_cases.
+  - claim: fix-protocol.py _check_cases calls _text for evaluated_at, reads and when_absent when a symbol's kind is predicate.
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "            if kind == \"predicate\":\n                # A condition a verifier must evaluate is checkable only when it\n                # names the input it reads, the point at which it is evaluated\n                # and the outcome when that input is absent. A predicate stated\n                # without its input or absent-input outcome is the recurring\n                # finding: a window compared against a field no earlier state\n                # records, and a height comparison across two domains.\n                _text(sym, \"evaluated_at\", sw, p)\n                _text(sym, \"reads\", sw, p)\n                _text(sym, \"when_absent\", sw, p)"
+    document_quote: "            if kind == \"predicate\":\n                # A condition a verifier must evaluate is checkable only when it\n                # names the input it reads, the point at which it is evaluated\n                # and the outcome when that input is absent. A predicate stated\n                # without its input or absent-input outcome is the recurring\n                # finding: a window compared against a field no earlier state\n                # records, and a height comparison across two domains.\n                _text(sym, \"evaluated_at\", sw, p)\n                _text(sym, \"reads\", sw, p)\n                _text(sym, \"when_absent\", sw, p)"
+    measurement: Read scripts/fix-protocol.py _check_cases.
+  - claim: fix-protocol.py's rule table adds a proposition for each of the three predicate-symbol fields.
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "    \"evaluated_at\": \"each predicate symbol names the point at which its condition is evaluated\",\n    \"reads\": \"each predicate symbol names the input its condition reads\",\n    \"when_absent\": \"each predicate symbol names the outcome when that input is absent\","
+    document_quote: "    \"evaluated_at\": \"each predicate symbol names the point at which its condition is evaluated\",\n    \"reads\": \"each predicate symbol names the input its condition reads\",\n    \"when_absent\": \"each predicate symbol names the outcome when that input is absent\","
+    measurement: Read RULES in scripts/fix-protocol.py.
+  - claim: The regression fixture table has a group for evaluated_at that drops the field from a predicate symbol.
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "    \"evaluated_at\": [\n        (\n            \"a predicate symbol with no evaluation point\",\n            lambda r: r[\"cases\"][1][\"symbols\"][1].pop(\"evaluated_at\"),\n            \"missing required key 'evaluated_at'"
+    document_quote: "    \"evaluated_at\": [\n        (\n            \"a predicate symbol with no evaluation point\",\n            lambda r: r[\"cases\"][1][\"symbols\"][1].pop(\"evaluated_at\"),\n            \"missing required key 'evaluated_at'"
+    measurement: Read REGRESSION_FIXTURES in scripts/fix-protocol.py.
+  - claim: The canonical legal record carries evaluated_at, reads and when_absent on its predicate symbol.
+    document: scripts/fix-protocol.py
+    authority: scripts/fix-protocol.py
+    authority_quote: "                        \"evaluated_at\": \"when the link is verified\",\n                        \"reads\": \"the presented predecessor set\",\n                        \"when_absent\": \"the link is refused as unsatisfied\","
+    document_quote: "                        \"evaluated_at\": \"when the link is verified\",\n                        \"reads\": \"the presented predecessor set\",\n                        \"when_absent\": \"the link is refused as unsatisfied\","
+    measurement: Read _good_record in scripts/fix-protocol.py and ran self-test.
+  - claim: The record reference adds rows for symbols[].evaluated_at, symbols[].reads and symbols[].when_absent.
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote:
+      "| `symbols[].evaluated_at`    | for a `kind: predicate` symbol, the point at which the condition is evaluated                                                                                                                                                                                                                                                                                                                                                                                                                    |
+
+      | `symbols[].reads`           | for a `kind: predicate` symbol, the input or domain the condition reads                                                                                                                                                                                                                                                                                                                                                                                                                          |
+
+      | `symbols[].when_absent"
+    document_quote:
+      "| `symbols[].evaluated_at`    | for a `kind: predicate` symbol, the point at which the condition is evaluated                                                                                                                                                                                                                                                                                                                                                                                                                    |
+
+      | `symbols[].reads`           | for a `kind: predicate` symbol, the input or domain the condition reads                                                                                                                                                                                                                                                                                                                                                                                                                          |
+
+      | `symbols[].when_absent"
+    measurement: Read fix-protocol.md Record reference.
+  - claim: fix-protocol.md Procedure step 4 makes an unchanged restatement of a moved rule a sweep-population member and states a rule stated in two sections is a defect.
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: "**A rule the change moves but\n   that is restated unchanged elsewhere is a member of the sweep population**:\n   either delete the copy and refer to its normative home, or list the site.\n   A rule stated in two sections is a defect in itself"
+    document_quote: "**A rule the change moves but\n   that is restated unchanged elsewhere is a member of the sweep population**:\n   either delete the copy and refer to its normative home, or list the site.\n   A rule stated in two sections is a defect in itself"
+    measurement: Read fix-protocol.md Procedure step 4.
+  - claim: The sweep field reference includes unchanged restatements of a rule the change moved.
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: "| `sweep`                     | every site asserting **or consuming** the claim, including an unchanged restatement of a rule the change moved, each with its own `object`, `method` and a reason when unchanged"
+    document_quote: "| `sweep`                     | every site asserting **or consuming** the claim, including an unchanged restatement of a rule the change moved, each with its own `object`, `method` and a reason when unchanged"
+    measurement: Read fix-protocol.md Record reference sweep row.
+  - claim: The rule-copy lint reports a sentence of at least MIN_WORDS normalised words that appears in two or more distinct sections of the same RFC.
+    document: scripts/lint-rule-copies.py
+    authority: scripts/lint-rule-copies.py
+    authority_quote:
+      "This lint reads RFC prose and reports a sentence of at least `MIN_WORDS`
+
+      normalised words that appears in two or more distinct sections of the same RFC."
+    document_quote:
+      "This lint reads RFC prose and reports a sentence of at least `MIN_WORDS`
+
+      normalised words that appears in two or more distinct sections of the same RFC."
+    measurement: Read scripts/lint-rule-copies.py docstring and MIN_WORDS = 12.
+  - claim: The rule-copy lint reads ATX and setext headings and gives each heading an ordinal so two same-title sections are distinct.
+    document: scripts/lint-rule-copies.py
+    authority: scripts/lint-rule-copies.py
+    authority_quote:
+      "Headings are read in both markdown shapes — ATX (`## Heading`) and setext
+
+      (`Heading` underlined with `=` or `-`) — and each heading gets an ordinal, so
+
+      two sections that share a title are two sections."
+    document_quote:
+      "Headings are read in both markdown shapes — ATX (`## Heading`) and setext
+
+      (`Heading` underlined with `=` or `-`) — and each heading gets an ordinal, so
+
+      two sections that share a title are two sections."
+    measurement: Read scripts/lint-rule-copies.py docstring and iter_blocks.
+  - claim: The rule-copy lint exits 2 when fewer than MIN_FILES RFC files are scanned.
+    document: scripts/lint-rule-copies.py
+    authority: scripts/lint-rule-copies.py
+    authority_quote: "    if len(paths) < MIN_FILES:\n        print(\n            f\"scanned only {len(paths)} RFC file(s), below the floor of {MIN_FILES}; \"\n            \"the extractor is not reading the corpus\",\n            file=sys.stderr,\n        )\n        return 2"
+    document_quote: "    if len(paths) < MIN_FILES:\n        print(\n            f\"scanned only {len(paths)} RFC file(s), below the floor of {MIN_FILES}; \"\n            \"the extractor is not reading the corpus\",\n            file=sys.stderr,\n        )\n        return 2"
+    measurement: Read scripts/lint-rule-copies.py main.
+  - claim: The rule-copy lint's reach probe requires the extractor to find planted repetitions under ATX headings, setext headings and two same-title headings.
+    document: scripts/lint-rule-copies.py
+    authority: scripts/lint-rule-copies.py
+    authority_quote: "def reach_probe() -> bool:\n    \"\"\"Prove the extractor can see the shapes it exists for.\n\n    A zero on the real corpus is evidence only when the same code path finds a\n    planted repetition in fixtures the lint owns: one repeated under ATX\n    headings, one under setext headings, and one under two headings that share\n    a title.\n    \"\"\"\n    sentence = (\n        \"The buyer creates the hold before the execution window opens and records the reservation.\"\n    )\n    atx = f\"# First\\n\\n{sentence}\\n\\n## Second\\n\\n{sentence}\\n\"\n    setext = f\"First Section\\n=============\\n\\n{sentence}\\n\\nSecond Section\\n==============\\n\\n{sentence}\\n\"\n    dup = f\"# Notes\\n\\n{sentence}\\n\\n# Notes\\n\\n{sentence}\\n\"\n    for sample in (atx, setext, dup):\n        found = find_repetitions(sample)\n        if len(found) != 1 or len(found[0][1]) != 2:\n            return False\n    return True"
+    document_quote: "def reach_probe() -> bool:\n    \"\"\"Prove the extractor can see the shapes it exists for.\n\n    A zero on the real corpus is evidence only when the same code path finds a\n    planted repetition in fixtures the lint owns: one repeated under ATX\n    headings, one under setext headings, and one under two headings that share\n    a title.\n    \"\"\"\n    sentence = (\n        \"The buyer creates the hold before the execution window opens and records the reservation.\"\n    )\n    atx = f\"# First\\n\\n{sentence}\\n\\n## Second\\n\\n{sentence}\\n\"\n    setext = f\"First Section\\n=============\\n\\n{sentence}\\n\\nSecond Section\\n==============\\n\\n{sentence}\\n\"\n    dup = f\"# Notes\\n\\n{sentence}\\n\\n# Notes\\n\\n{sentence}\\n\"\n    for sample in (atx, setext, dup):\n        found = find_repetitions(sample)\n        if len(found) != 1 or len(found[0][1]) != 2:\n            return False\n    return True"
+    measurement: Read reach_probe in scripts/lint-rule-copies.py and ran the lint.
+  - claim: A new repeated-sentence site not in the baseline is printed and returns exit 1.
+    document: scripts/lint-rule-copies.py
+    authority: scripts/lint-rule-copies.py
+    authority_quote: "    if new_sites:\n        print(\"\\nNEW sentence(s) repeated across sections — not in baseline:\")\n        for site in new_sites:\n            print(f\"  {site}\")\n            print(f\"      sections: {current[site]}\")\n            print(f\"      sentence: {sentences[site][:160]}\")\n        print(\n            \"\\nA rule stated in two sections is a copy. State it once in its normative\\n\"\n            \"home and have the other sections refer to it; a copy is corrected in one\\n\"\n            \"place and left stale in the other.\"\n        )\n        return 1"
+    document_quote: "    if new_sites:\n        print(\"\\nNEW sentence(s) repeated across sections — not in baseline:\")\n        for site in new_sites:\n            print(f\"  {site}\")\n            print(f\"      sections: {current[site]}\")\n            print(f\"      sentence: {sentences[site][:160]}\")\n        print(\n            \"\\nA rule stated in two sections is a copy. State it once in its normative\\n\"\n            \"home and have the other sections refer to it; a copy is corrected in one\\n\"\n            \"place and left stale in the other.\"\n        )\n        return 1"
+    measurement: Read scripts/lint-rule-copies.py main and ran the lint on the corpus.
+  - claim: The lint compares each repeated-sentence site signature against the baseline and reports a changed or new signature.
+    document: scripts/lint-rule-copies.py
+    authority: scripts/lint-rule-copies.py
+    authority_quote: "    baseline = read_baseline(BASELINE_PATH)\n    new_sites = sorted(site for site, sig in current.items() if baseline.get(site) != sig)"
+    document_quote: "    baseline = read_baseline(BASELINE_PATH)\n    new_sites = sorted(site for site, sig in current.items() if baseline.get(site) != sig)"
+    measurement: Read scripts/lint-rule-copies.py main; wrote the baseline and ran the lint clean.
+  - claim: The Consistency Checklist adds the Single-source rules row requiring one normative home and the baseline for a repeated sentence.
+    document: docs/BLUEPRINT.md
+    authority: docs/BLUEPRINT.md
+    authority_quote: "| **Single-source rules**    | A rule MUST have one normative home; other sections MUST refer to it rather than restate it. A sentence repeated across sections of one RFC MUST be deleted (refer to the home) or deliberately baselined in `scripts/lint-rule-copies-baseline.txt`; `scripts/lint-rule-copies.py` fails a new repetition"
+    document_quote: "| **Single-source rules**    | A rule MUST have one normative home; other sections MUST refer to it rather than restate it. A sentence repeated across sections of one RFC MUST be deleted (refer to the home) or deliberately baselined in `scripts/lint-rule-copies-baseline.txt`; `scripts/lint-rule-copies.py` fails a new repetition"
+    measurement: Read docs/BLUEPRINT.md Consistency Checklist.
+  - claim: BLUEPRINT What the rounds actually taught records the repeated-rule defect and the fix-the-copy remedy.
+    document: docs/BLUEPRINT.md
+    authority: docs/BLUEPRINT.md
+    authority_quote: "- **A repeated rule is a bug, and the fix is to delete the copy.** The recurring Substantive finding is a second statement of a rule whose home is elsewhere in the document: the copy is corrected and the original is left stale, or they drift apart on the next edit. The requirement and its gate (`scripts/lint-rule-copies.py`) are the Consistency Checklist row **Single-source rules**; an unchanged restatement of a moved rule is a sweep-population member per `docs/05-process/fix-protocol.md` §Procedure."
+    document_quote: "- **A repeated rule is a bug, and the fix is to delete the copy.** The recurring Substantive finding is a second statement of a rule whose home is elsewhere in the document: the copy is corrected and the original is left stale, or they drift apart on the next edit. The requirement and its gate (`scripts/lint-rule-copies.py`) are the Consistency Checklist row **Single-source rules**; an unchanged restatement of a moved rule is a sweep-population member per `docs/05-process/fix-protocol.md` §Procedure."
+    measurement: Read docs/BLUEPRINT.md What the rounds actually taught.
+  - claim: BLUEPRINT Claim Gates names scripts/lint-rule-copies.py as the rule-copy claim gate with exit codes 0/1/2.
+    document: docs/BLUEPRINT.md
+    authority: docs/BLUEPRINT.md
+    authority_quote: "`scripts/lint-rule-copies.py` is the rule-copy claim
+
+      gate: it re-derives every sentence repeated across sections of one RFC against a
+
+      baseline, asserts a file floor and a built-in reach probe, and exits 0/1/2."
+    document_quote: "`scripts/lint-rule-copies.py` is the rule-copy claim
+
+      gate: it re-derives every sentence repeated across sections of one RFC against a
+
+      baseline, asserts a file floor and a built-in reach probe, and exits 0/1/2."
+    measurement: Read docs/BLUEPRINT.md Claim Gates.
+  - claim: BLUEPRINT What the rounds actually taught states the review lens shape and LOW disposition once in fix-protocol.md §Independent lens protocol and keeps only the lesson.
+    document: docs/BLUEPRINT.md
+    authority: docs/BLUEPRINT.md
+    authority_quote: "- **Separate the blocking findings from the housekeeping.** The review lens shape and the disposition of LOW findings are stated once in `docs/05-process/fix-protocol.md` §Independent lens protocol; the lesson is that folding housekeeping across every lens turned single rounds into chains of small edits."
+    document_quote: "- **Separate the blocking findings from the housekeeping.** The review lens shape and the disposition of LOW findings are stated once in `docs/05-process/fix-protocol.md` §Independent lens protocol; the lesson is that folding housekeeping across every lens turned single rounds into chains of small edits."
+    measurement: Read docs/BLUEPRINT.md What the rounds actually taught.
+  - claim: BLUEPRINT Agent Orchestration for Reviews points to What the rounds actually taught for the lens shape instead of restating it.
+    document: docs/BLUEPRINT.md
+    authority: docs/BLUEPRINT.md
+    authority_quote: "- The review lens shape and the disposition of LOW findings are stated once under §What the rounds actually taught"
+    document_quote: "- The review lens shape and the disposition of LOW findings are stated once under §What the rounds actually taught"
+    measurement: Read docs/BLUEPRINT.md Agent Orchestration for Reviews.
+  - claim: fix-protocol.md Procedure step 10 points to §Independent lens protocol for the lens shape and LOW disposition instead of restating them.
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: "The lens shape and the disposition of LOW findings are stated once in\n    §Independent lens protocol."
+    document_quote: "The lens shape and the disposition of LOW findings are stated once in\n    §Independent lens protocol."
+    measurement: Read fix-protocol.md Procedure step 10.
+  - claim: The independent lens protocol states the one consistency and restatement-sweep lens default and the additional-lens condition.
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: "- Run **one consistency and restatement-sweep lens** per batch by default; fan\n  out additional correctness lenses only for a distinct substantive question\n  that lens cannot answer. A restatement sweep asks whether the changed rule is\n  copied elsewhere unchanged and still agrees with its home."
+    document_quote: "- Run **one consistency and restatement-sweep lens** per batch by default; fan\n  out additional correctness lenses only for a distinct substantive question\n  that lens cannot answer. A restatement sweep asks whether the changed rule is\n  copied elsewhere unchanged and still agrees with its home."
+    measurement: Read fix-protocol.md Independent lens protocol.
+  - claim: The independent lens protocol states the record-not-fold rule for LOW findings on a passing lens.
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote: "- **Record LOW findings; do not fold them** on a passing lens, unless one\n  invalidates a sentence the pending record quotes. Folding housekeeping across\n  every lens is what turned single rounds into long chains of small edits."
+    document_quote: "- **Record LOW findings; do not fold them** on a passing lens, unless one\n  invalidates a sentence the pending record quotes. Folding housekeeping across\n  every lens is what turned single rounds into long chains of small edits."
+    measurement: Read fix-protocol.md Independent lens protocol.
+  - claim: fix-protocol.md Validator limits names scripts/lint-rule-copies.py as the separate rule-copy claim gate and links the Consistency Checklist row.
+    document: docs/05-process/fix-protocol.md
+    authority: docs/05-process/fix-protocol.md
+    authority_quote:
+      "The rule-copy gate is a separate claim gate, not part of `fix-protocol.py`:
+
+      `scripts/lint-rule-copies.py` re-derives every sentence of at least twelve
+
+      normalised words repeated across sections of one RFC against a baseline, asserts
+
+      a file floor and a reach probe, and exits 0 clean, 1 new repetition, 2
+
+      unverifiable. A new repetition is deleted or deliberately added to its
+
+      baseline; the same rule is the `Single-source rules` row in
+
+      `docs/BLUEPRINT.md` §Consistency Checklist."
+    document_quote:
+      "The rule-copy gate is a separate claim gate, not part of `fix-protocol.py`:
+
+      `scripts/lint-rule-copies.py` re-derives every sentence of at least twelve
+
+      normalised words repeated across sections of one RFC against a baseline, asserts
+
+      a file floor and a reach probe, and exits 0 clean, 1 new repetition, 2
+
+      unverifiable. A new repetition is deleted or deliberately added to its
+
+      baseline; the same rule is the `Single-source rules` row in
+
+      `docs/BLUEPRINT.md` §Consistency Checklist."
+    measurement: Read fix-protocol.md Validator limits.
+  - claim: CLAUDE.md points to the fix-protocol reference for the predicate-symbol fields and the rule-copy gate instead of duplicating them.
+    document: CLAUDE.md
+    authority: CLAUDE.md
+    authority_quote: Quotes in a record are evidence anchors read back by `verify-quotes`, not a quote store. Full field reference — including the predicate-symbol fields (`evaluated_at`, `reads`, `when_absent`) — the independent-lens brief, the single-source rule gate (`scripts/lint-rule-copies.py`), the validator's limits (`KNOWN_LIMITS` in `scripts/fix-protocol.py`) and the history behind these rules are in [`docs/05-process/fix-protocol.md`](docs/05-process/fix-protocol.md)
+    document_quote: Quotes in a record are evidence anchors read back by `verify-quotes`, not a quote store. Full field reference — including the predicate-symbol fields (`evaluated_at`, `reads`, `when_absent`) — the independent-lens brief, the single-source rule gate (`scripts/lint-rule-copies.py`), the validator's limits (`KNOWN_LIMITS` in `scripts/fix-protocol.py`) and the history behind these rules are in [`docs/05-process/fix-protocol.md`](docs/05-process/fix-protocol.md)
+    measurement: Read CLAUDE.md Fix Protocol closing paragraph.
+falsification:
+  - case: predicate-symbol-input-domain-vacuity
+    check: Ran fix-protocol.py self-test and inspected the three missing-field regression fixtures and the requirement-coverage gate.
+    witness: A predicate symbol missing evaluated_at, reads or when_absent is refused with 'missing required key'; deleting the three _text calls makes their fixtures' expected messages disappear and the requirement-coverage gate reports the lost call sites.
+    outcome: The self-test reports 79 requirements covered with 149 regression fixtures; deleting a field check fails the self-test.
+  - case: repeated-rule-across-sections
+    check: Ran scripts/lint-rule-copies.py --measure, --write-baseline and the default run; inspected the reach probe, heading shapes and file floor; also ran a setext-heading fixture under /tmp during the lens.
+    witness: The corpus reports 95 repeated-sentence sites at 12 words and all 95 are baselined; the reach probe finds planted repetitions under ATX, setext and same-title headings; a scan below the floor or a failed probe returns 2. Deleting the probe makes the lint pass on an empty scan.
+    outcome: The gate exits 0 with 95 baselined and 0 new; a new repeated sentence under either heading shape returns exit 1.
+  - case: unchanged-restatement-in-sweep
+    check: Read fix-protocol.md Procedure step 4, the sweep field row and BLUEPRINT What the rounds actually taught.
+    witness: The procedure requires an unchanged restatement to be a sweep member or deleted; the reference sweep row names it; deleting the sentence from the procedure leaves no rule that restatements are in the population.
+    outcome: Documentation-level witness; the independent lens checks the wording against the population rule.
+  - case: lens-shape-and-low-disposition
+    check: Read fix-protocol.md Procedure step 10 and Independent lens protocol, BLUEPRINT Agent Orchestration and What the rounds actually taught, and the CLAUDE.md pointer.
+    witness: Only §Independent lens protocol states the lens default and LOW disposition; Procedure step 10 and the two BLUEPRINT sections point to it; deleting the pointer leaves a reader at the pointer without the rule.
+    outcome: Documentation-level witness; the independent lens cross-checks the single home.
+defect_class: A recurring review lesson left as one-off record prose instead of a rule in its enforced document, or a condition stated without its input, evaluation point or absent-input outcome, so the same class of finding recurs on later rounds.
+class_sweep:
+  - site: docs/05-process/fix-protocol.md §Procedure
+    method: Checked the procedure and record reference against the recurring review findings.
+    finding: The procedure did not require a predicate to name its input, evaluation point and absent-input outcome, did not make unchanged restatements sweep members, and restated the lens/LOW rule instead of pointing to its home.
+    class: review process rules were not written down in the enforced reference or were copied across sections
+    disposition: superseded
+  - site: docs/BLUEPRINT.md §Consistency Checklist
+    method: Checked the consistency checklist and review guidance against the single-source rule and lens shape.
+    finding: There was no single-source rule row, no rule-copy claim gate entry and no one-lens/LOW-recording guidance; the first cut then restated the lens/LOW rule in a second section.
+    class: missing project-wide consistency rule and duplicate review-lens guidance
+    disposition: superseded
+  - site: scripts/fix-protocol.py _check_cases
+    method: Checked the validator predicate checks and rule table against the required input/domain/vacuity fields.
+    finding: Predicate symbols required only symbol, kind, resolves_to, resolution, authority and authority_quote; the closure also omitted the changed RULES table.
+    class: predicate condition left undefined in input and vacuity
+    disposition: superseded
+  - site: scripts/lint-rule-copies.py
+    method: Checked whether any lint detects a repeated normative sentence across sections of one RFC, including setext headings and same-title headings.
+    finding: No gate read prose sentences across sections; the first cut of the new lint missed setext headings and collapsed same-title sections.
+    class: no mechanical gate for repeated-rule copies and a blind extractor shape
+    disposition: superseded
+surface_added:
+  - surface: "Every kind: predicate symbol in a pending mechanism record must carry evaluated_at, reads and when_absent"
+    purpose: a condition a verifier must evaluate names the point it is evaluated, the input it reads and the outcome when the input is absent
+    kind: precondition
+    bypass_attempted: Tried a predicate symbol stating only its resolution and authority; _check_cases refuses the record with 'missing required key' for the absent field, and the self-test fixtures prove each of the three checks rejects a record.
+  - surface: scripts/lint-rule-copies.py fails a new sentence of at least twelve normalised words repeated across sections of an RFC
+    purpose: delete or baseline a rule copy instead of correcting one section and leaving the other stale
+    kind: precondition
+    bypass_attempted: Tried a new repeated sentence under ATX headings, setext headings and two same-title headings in fixture corpora and in the live corpus; the lint prints the site, the sections and the sentence and returns 1, while the 95 pre-existing sites are baselined; a scan below the file floor or a failed reach probe returns 2.
+  - surface: Review rounds run one consistency and restatement-sweep lens by default and record LOW findings on a passing lens instead of folding them
+    purpose: stop spending rounds on housekeeping and make restatement copies the thing the default lens sweeps
+    kind: other
+    bypass_attempted: Tried to read LOW recording as letting a substantive finding pass; the verdict floor is unchanged (FAIL iff a CRITICAL/HIGH/MEDIUM exists) and only LOW findings on a passing lens are recorded; the rule has one home in fix-protocol.md and the other sections point to it.
+sweep_method: Read `git diff --name-only` against HEAD and mapped each changed markdown line to its enclosing heading on both sides; read each changed script, its changed tables and the baseline output; grepped the changed documents for the added rule names and the CLAUDE.md pointer to confirm no second home was left unedited.
+objects_touched:
+  - BLUEPRINT consistency and review homes
+  - fix-protocol procedure and reference rules
+  - rule-copy claim gate and its baseline
+  - validator predicate-symbol schema
+sweep:
+  - site: docs/05-process/fix-protocol.md §Procedure
+    asserts: the process-learning change at docs/05-process/fix-protocol.md §Procedure is present and states the rule recorded here
+    method: read the edited section, script or baseline against the change summary and re-ran the gates
+    object: fix-protocol procedure and reference rules
+    rule_subject: §Procedure
+    qualifiers_present: "yes"
+    status: changed
+    note: process-learning change
+  - site: docs/05-process/fix-protocol.md §Record reference
+    asserts: the process-learning change at docs/05-process/fix-protocol.md §Record reference is present and states the rule recorded here
+    method: read the edited section, script or baseline against the change summary and re-ran the gates
+    object: fix-protocol procedure and reference rules
+    rule_subject: §Record reference
+    qualifiers_present: "yes"
+    status: changed
+    note: process-learning change
+  - site: docs/05-process/fix-protocol.md §Independent lens protocol
+    asserts: the process-learning change at docs/05-process/fix-protocol.md §Independent lens protocol is present and states the rule recorded here
+    method: read the edited section, script or baseline against the change summary and re-ran the gates
+    object: fix-protocol procedure and reference rules
+    rule_subject: §Independent lens protocol
+    qualifiers_present: "yes"
+    status: changed
+    note: process-learning change
+  - site: docs/05-process/fix-protocol.md §Validator limits
+    asserts: the process-learning change at docs/05-process/fix-protocol.md §Validator limits is present and states the rule recorded here
+    method: read the edited section, script or baseline against the change summary and re-ran the gates
+    object: rule-copy claim gate and its baseline
+    rule_subject: §Validator limits
+    qualifiers_present: "yes"
+    status: changed
+    note: process-learning change
+  - site: docs/BLUEPRINT.md §What the rounds actually taught
+    asserts: the process-learning change at docs/BLUEPRINT.md §What the rounds actually taught is present and states the rule recorded here
+    method: read the edited section, script or baseline against the change summary and re-ran the gates
+    object: BLUEPRINT consistency and review homes
+    rule_subject: §What the rounds actually taught
+    qualifiers_present: "yes"
+    status: changed
+    note: process-learning change
+  - site: docs/BLUEPRINT.md §Claim Gates
+    asserts: the process-learning change at docs/BLUEPRINT.md §Claim Gates is present and states the rule recorded here
+    method: read the edited section, script or baseline against the change summary and re-ran the gates
+    object: BLUEPRINT consistency and review homes
+    rule_subject: §Claim Gates
+    qualifiers_present: "yes"
+    status: changed
+    note: process-learning change
+  - site: docs/BLUEPRINT.md §Agent Orchestration for Reviews
+    asserts: the process-learning change at docs/BLUEPRINT.md §Agent Orchestration for Reviews is present and states the rule recorded here
+    method: read the edited section, script or baseline against the change summary and re-ran the gates
+    object: BLUEPRINT consistency and review homes
+    rule_subject: §Agent Orchestration for Reviews
+    qualifiers_present: "yes"
+    status: changed
+    note: process-learning change
+  - site: docs/BLUEPRINT.md §Consistency Checklist
+    asserts: the process-learning change at docs/BLUEPRINT.md §Consistency Checklist is present and states the rule recorded here
+    method: read the edited section, script or baseline against the change summary and re-ran the gates
+    object: BLUEPRINT consistency and review homes
+    rule_subject: §Consistency Checklist
+    qualifiers_present: "yes"
+    status: changed
+    note: process-learning change
+  - site: CLAUDE.md §Fix Protocol
+    asserts: the process-learning change at CLAUDE.md §Fix Protocol is present and states the rule recorded here
+    method: read the edited section, script or baseline against the change summary and re-ran the gates
+    object: BLUEPRINT consistency and review homes
+    rule_subject: §Fix Protocol
+    qualifiers_present: "yes"
+    status: changed
+    note: process-learning change
+  - site: scripts/fix-protocol.py RULES
+    asserts: the process-learning change at scripts/fix-protocol.py RULES is present and states the rule recorded here
+    method: read the edited section, script or baseline against the change summary and re-ran the gates
+    object: validator predicate-symbol schema
+    rule_subject: RULES
+    qualifiers_present: "yes"
+    status: changed
+    note: process-learning change
+  - site: scripts/fix-protocol.py _check_cases
+    asserts: the process-learning change at scripts/fix-protocol.py _check_cases is present and states the rule recorded here
+    method: read the edited section, script or baseline against the change summary and re-ran the gates
+    object: validator predicate-symbol schema
+    rule_subject: _check_cases
+    qualifiers_present: "yes"
+    status: changed
+    note: process-learning change
+  - site: scripts/fix-protocol.py self-test fixtures
+    asserts: the process-learning change at scripts/fix-protocol.py self-test fixtures is present and states the rule recorded here
+    method: read the edited section, script or baseline against the change summary and re-ran the gates
+    object: validator predicate-symbol schema
+    rule_subject: self-test fixtures
+    qualifiers_present: "yes"
+    status: changed
+    note: process-learning change
+  - site: scripts/lint-rule-copies.py
+    asserts: the process-learning change at scripts/lint-rule-copies.py is present and states the rule recorded here
+    method: read the edited section, script or baseline against the change summary and re-ran the gates
+    object: rule-copy claim gate and its baseline
+    rule_subject: scripts/lint-rule-copies.py
+    qualifiers_present: "yes"
+    status: changed
+    note: process-learning change
+  - site: scripts/lint-rule-copies-baseline.txt
+    asserts: the process-learning change at scripts/lint-rule-copies-baseline.txt is present and states the rule recorded here
+    method: read the edited section, script or baseline against the change summary and re-ran the gates
+    object: rule-copy claim gate and its baseline
+    rule_subject: scripts/lint-rule-copies-baseline.txt
+    qualifiers_present: "yes"
+    status: changed
+    note: process-learning change
+conflicts_checked:
+  - rule: The new predicate-symbol fields apply to every pending mechanism record; landed records were validated under an earlier schema and the gate reports them without failing.
+    verdict: compatible
+    counterexample: Tried to fail on a landed record missing evaluated_at; the pending/landed classifier routes landed records to the schema-drift note and only pending records fail.
+  - rule: The rule-copy lint reports repeated sentences across sections while BLUEPRINT permits a section to define a term and another to reference it.
+    verdict: compatible
+    counterexample: Tried a reference sentence below twelve normalised words and a cross-reference; neither creates a two-section duplicate, and the 95 existing repetitions are baselined rather than silently allowed.
+  - rule: The single-source rule requires deleting a copy while design-RFC restatements may be deliberate; the baseline records deliberate existing copies.
+    verdict: compatible
+    counterexample: Tried to add a new deliberate repetition without editing the baseline; the lint fails and the change must be deleted or explicitly baselined.
+  - rule: One consistency and restatement-sweep lens is the default while a batch may still fan out additional lenses for distinct substantive questions.
+    verdict: compatible
+    counterexample: Tried to read the rule as forbidding parallel lenses; it sets the default and leaves additional lenses available for a distinct substantive question.
+divergence:
+  answer: "no"
+  evidence: The validator's predicate-field check is a structural presence test on the record mapping; the rule-copy lint's normalisation, block splitting, heading parsing, sentence split, section tracking and word threshold are fixed functions over file text; the documentation rules state one default lens shape and one disposition rule with other sections pointing to the home. Two runs holding identical record and corpus text reach the same decisions.
+out_of_scope:
+  - site: docs/05-process/fix-records/
+    reason: landed records are not backfilled with evaluated_at, reads and when_absent; the gate reports them as schema drift and does not fail, and they are rewritten only when their mechanism changes again
+  - site: rfcs/**/*.md repeated-sentence debt
+    reason: the 95 pre-existing repeated-sentence sites are recorded in the baseline rather than deleted by this change
+  - site: docs/ prose repeated sentences
+    reason: scripts/lint-rule-copies.py scans rfcs/** only; repeated sentences in process and architecture docs are the review lens's question, as the lint docstring states
+  - site: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    reason: the RFC-0986 review loop is stopped after round 9 per owner direction; no round 10 is launched and the RFC is not edited by this process change
+  - site: MicroOCTO_W references
+    reason: the project-wide MicroOCTO_W to Dqa cleanup is a separate change, not part of this process fix
+  - site: other lint scripts
+    reason: no other linter is changed or replaced by this record

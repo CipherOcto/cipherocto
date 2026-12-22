@@ -178,6 +178,9 @@ RULES: dict[str, str] = {
     "single_case_justification": "a record with one case says why",
     "class_sweep_note": "a record with no class sweep says why",
     "resolution": "each symbol names how it resolves",
+    "evaluated_at": "each predicate symbol names the point at which its condition is evaluated",
+    "reads": "each predicate symbol names the input its condition reads",
+    "when_absent": "each predicate symbol names the outcome when that input is absent",
     "resolves_to": "each symbol names what it resolves to",
     "rule": "each case and each conflict names the rule that applies",
     "rule_subject": "each qualifier sweep entry names the rule whose qualifiers it checked",
@@ -520,6 +523,16 @@ def _check_cases(rec: dict, where: str, p: list[str]) -> None:
             # proposal.rs:28-40 for a claim about transition conditions that
             # the file's own transition table contradicts.
             _text(sym, "authority_quote", sw, p)
+            if kind == "predicate":
+                # A condition a verifier must evaluate is checkable only when it
+                # names the input it reads, the point at which it is evaluated
+                # and the outcome when that input is absent. A predicate stated
+                # without its input or absent-input outcome is the recurring
+                # finding: a window compared against a field no earlier state
+                # records, and a height comparison across two domains.
+                _text(sym, "evaluated_at", sw, p)
+                _text(sym, "reads", sw, p)
+                _text(sym, "when_absent", sw, p)
 
         # A predicate is any noun phrase a verifier must evaluate to apply the
         # rule, not only a term inside a formula. A-2/B3 put "the anchor's
@@ -1793,6 +1806,9 @@ def _good_record() -> dict:
                         "kind": "predicate",
                         "resolves_to": "decision",
                         "resolution": "the predecessor is held in the presented set",
+                        "evaluated_at": "when the link is verified",
+                        "reads": "the presented predecessor set",
+                        "when_absent": "the link is refused as unsatisfied",
                         "authority": "RFC-X §R",
                         "authority_quote": "a record whose previous names a present one",
                     },
@@ -1967,6 +1983,27 @@ REGRESSION_FIXTURES: dict[str, list[tuple[str, object, str]]] = {
         ("a rule with no symbol to resolve", lambda r: r["cases"][0].__setitem__("symbols", []), "'symbols' must be a non-empty list"),
         ("a case is not a mapping", lambda r: r["cases"].__setitem__(0, "first"), "the case must be a mapping"),
         ("a symbol is not a mapping", lambda r: r["cases"][0]["symbols"].__setitem__(0, "x"), "the symbol must be a mapping"),
+    ],
+    "evaluated_at": [
+        (
+            "a predicate symbol with no evaluation point",
+            lambda r: r["cases"][1]["symbols"][1].pop("evaluated_at"),
+            "missing required key 'evaluated_at'",
+        ),
+    ],
+    "reads": [
+        (
+            "a predicate symbol naming no input it reads",
+            lambda r: r["cases"][1]["symbols"][1].pop("reads"),
+            "missing required key 'reads'",
+        ),
+    ],
+    "when_absent": [
+        (
+            "a predicate symbol naming no absent-input outcome",
+            lambda r: r["cases"][1]["symbols"][1].pop("when_absent"),
+            "missing required key 'when_absent'",
+        ),
     ],
     "symbols": [
         ("a case carries no symbol and does not say why", lambda r: r["cases"][0].__setitem__("symbols", []), "'symbols' must be a non-empty list"),
@@ -2420,7 +2457,14 @@ PASSING_CASES: list[tuple[str, object]] = [
     ),
     (
         "a symbol that is a predicate",
-        lambda r: r["cases"][0]["symbols"][0].__setitem__("kind", "predicate"),
+        lambda r: r["cases"][0]["symbols"][0].update(
+            {
+                "kind": "predicate",
+                "evaluated_at": "when x is read",
+                "reads": "x",
+                "when_absent": "the record is refused",
+            }
+        ),
     ),
     (
         "a second swept site, with its object declared",
@@ -3537,6 +3581,9 @@ EXPECTED_FIXTURE_GROUPS: list[tuple[str, int, str]] = [
     ("check", 1, "e89be1099328"),
     ("witness", 1, "9ecffd274780"),
     ("outcome", 1, "0020ff9f9082"),
+    ("evaluated_at", 1, "e7ac28275744"),
+    ("reads", 1, "bd17ae3e0097"),
+    ("when_absent", 1, "84162d411430"),
 ]
 
 

@@ -1,0 +1,1230 @@
+id: 2026-12-22-rfc-0986-round-9-review-fixes
+kind: mechanism
+object:
+  "The round-9 adversarial-review mechanism fixes to RFC-0986: check 1 separates the RFC-0959 SettlementReceipt (receipt_id, router_signature, cost-binding settlement hash) from the separate RFC-0959 v2.0 storage SettlementEnvelope (cost_vault_id, chain_id), names the landed quota-router-storage::ask shapes and cost-omitting hash missions, and removes the non-existent octo-core::settlement path; Hold creation and both Initiated to Reserved triggers require checks 3–6; a correction on a non-Released purchase is refused TransitionNotAllowed; the Executing to Settled caller predicate is seller identified; governance snapshot freshness compares chain block heights only; A12 and §Privacy require the presenter to be one of the three proof signers (active at proof.snapshot) and active at the current snapshot; TV-0986-18 splits the original-authority caller refusal; dispute-filing signing splits caller and reason-class refusals; and the policy parameter lists and RFC-0959-v2.7 description
+  are corrected."
+acceptance:
+  "Every finding that failed round 9 has a determinate rule an implementer can build: check 1 names the RFC-0959 SettlementReceipt shape and the separate quota-router-storage::ask::SettlementEnvelope, states no landed octo-core::settlement module exists, recomputes receipt_id, verifies router_signature under purchase.seller, requires a cost-binding settlement hash, verifies the separate v2.0 envelope cost/cost_vault_id/chain_id and hash, and refuses SettlementPreconditionFailed on a cost-omitting hash, missing/legacy field or landed-shape receipt; Hold creation requires checks 3–6 because checks 1–2 have no receipt input; a correction on a non-Released purchase is refused TransitionNotAllowed before any window comparison; Executing to Settled requires seller identified and a relayer is only transport; governance snapshot freshness compares chain block heights on both sides and refuses an off-chain MVE ledger-sequence action GovernanceSnapshotStale; A12 and §Privacy place the presenter
+  in the proof signer set active at proof.snapshot and require the presenter to be active at the current snapshot; TV-0986-18 refuses the original authority caller UnauthorizedActor and a Resolution naming it AuthorityMismatch; dispute filing splits buyer identified UnauthorizedActor from admissible reason_class ReasonClassNotAllowed; Open Question 8 and Phase 0 list all eight window/interval parameters plus amount_cap and audit_retention_secs; the RFC-0959-v2.7 dependency names the burn_event wire form and cost_micro_octo_w DQA(12) migration, cost is stated as Dqa project-wide with the base RFC-0959 MicroOCTO_W wording superseded Drift, and snapshot freshness chain-height qualification reaches the Authority replacement, Correction step 1 and §Privacy restatements."
+acceptance_test: Read the edited RFC against RFC-0900, RFC-0959, RFC-0959-v2.7, RFC-0959-v2.8, RFC-0960, RFC-0960-v37, RFC-0014, RFC-0014-v2, RFC-0105, RFC-0126, RFC-0013, RFC-0009, RFC-0968, RFC-0010, RFC-0008, the landed crates/quota-router-storage/src/ask.rs types, the deferred missions and crates/octo-core/src; re-ran fix-protocol check, verify-quotes for the pending round-9 record, fix-protocol self-test, Prettier check, the document linters, cargo fmt --check -p quota-router-core, cargo test -p quota-router-core --lib and default-feature clippy; re-derived the closure (22 changed RFC headings with an empty non-members list); ran four independent read-only round-9 lenses (A FAIL, B FAIL, C PASS, D FAIL) and independent pre-commit lenses before committing.
+documents:
+  - rfcs/draft/economics/0986-marketplace-fund-custody.md
+cases:
+  - id: settlement-receipt-envelope-separation
+    trigger: a settlement receipt is attached to a purchase, or a verifier tries to bind cost_vault_id/chain_id on the receipt envelope or presents the landed receipt shape
+    rule: Check 1 pins the marketplace receipt to the RFC-0959 §Data Structures SettlementReceipt shape (SettlementReceiptEnvelope with receipt_id, event, nonce, settled_at_unix and router_signature) and settlement_ref to its receipt_id; it states those are RFC-0959 specification types with no landed octo-core::settlement module, that cost_vault_id and chain_id belong to the separate quota-router-storage::ask::SettlementEnvelope (which carries no signature), that the landed quota-router-storage::ask::SettlementReceipt has no receipt_id/envelope and its compute_settlement_hash omits cost, and that a landed-shape receipt is refused SettlementPreconditionFailed.
+    scope: applies to check 1, Release step 1, Dependencies, §Data Structures SettlementReceiptId comment, IA-2, Adversarial Review, Security and TV-0986-32
+    symbols:
+      - symbol: receipt shape pin
+        kind: predicate
+        resolves_to: decision
+        resolution: the marketplace settlement receipt is the RFC-0959 SettlementReceipt shape and envelope.receipt_id is settlement_ref
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "1. **Settlement receipt bound to the purchase and to cost.** The marketplace\n   settlement receipt is the RFC-0959 §Data Structures `SettlementReceipt`\n   shape — `SettlementReceipt { envelope: SettlementReceiptEnvelope,\nrouter_signature }` with `SettlementReceiptEnvelope { receipt_id,\nevent: SettlementEvent, nonce: [u8; 16], settled_at_unix }` and\n   `event.cost: Dqa` (the project-wide cost carrier per RFC-0105 and\n   RFC-0959-v2.8; the base RFC-0959 §Data Structures text still writes\n   `MicroOCTO_W`, which is superseded and left unedited as Drift) — and\n   `envelope.receipt_id` is this RFC's 32-byte `settlement_ref`\n   (`SettlementReceiptId`)."
+      - symbol: no landed octo-core settlement module
+        kind: construction
+        resolves_to: value
+        resolution: the receipt types are RFC-0959 specification types and no landed octo-core::settlement module exists today
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "Those receipt types are RFC-0959 specification\n   types; there is no landed `octo-core::settlement` module today (pricing and\n   settlement moved to `quota-router-storage` on 2026-07-21)."
+      - symbol: separate v2.0 envelope
+        kind: construction
+        resolves_to: value
+        resolution: cost_vault_id and chain_id are on the separate quota-router-storage::ask::SettlementEnvelope and no single envelope carries both
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "The vault and\n   chain fields are not on this receipt: RFC-0959 v2.0 adds\n   `cost_vault_id: Option<[u8; 32]>` and `chain_id: Option<[u8; 32]>` to the\n   separate storage record `quota-router-storage::ask::SettlementEnvelope`\n   (`settlement_hash`, `asker_did`, `holder_did`, `model`, `axes_consumed`,\n   `ask_id`, `nonce: [u8; 32]`, `timestamp_unix`, `cost: Dqa`, `cost_vault_id`,\n   `chain_id`; it carries no signature)."
+      - symbol: landed receipt shape refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: the landed quota-router-storage::ask::SettlementReceipt has no receipt_id or envelope and a receipt in that shape is refused SettlementPreconditionFailed
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "`quota-router-storage::ask::SettlementReceipt` is `{ event, router_signature:\nVec<u8>, nonce: [u8; 16] }` with no `receipt_id` or envelope, and\n   `verify_settlement_receipt` verifies the signature over\n   `serde_json(event) || nonce || settled_at_unix` and recomputes\n   `compute_settlement_hash(event)`, whose preimage omits `cost` (mission\n   `settlement-hash-does-not-bind-the-cost`); the landed shape therefore\n   satisfies neither the `receipt_id` recomputation nor the cost-binding\n   requirement, and a receipt in that shape is refused\n   `SettlementPreconditionFailed` until Phase 1 lands the envelope/receipt\n   shape and the cost-binding preimage."
+      - symbol: v2.8 type excluded
+        kind: predicate
+        resolves_to: decision
+        resolution: the RFC-0959-v2.8 greenfield SettlementEvent is not a marketplace settlement receipt and does not satisfy check 1
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "RFC-0959-v2.8 defines a separate\n   greenfield `quota-router-sm-engine::settlement_event::SettlementEvent`\n   (`settlement_id`, `ask_id`, `cost_vault_id: VaultId`, `cost_asset_id`,\n   `asset_kind`, `cost: Dqa`, `evidence_ref`, `ledger_height`,\n   `governance_signature`, `nonce`) that has no `receipt_id`,\n   `router_signature`, `cap_root_hash` or `invocation_hash` and whose\n   `compute_settlement_body_hash` binds neither `cap_root_hash` nor\n   `invocation_hash`; that type is not a marketplace settlement receipt and\n   does not satisfy this check."
+  - id: receipt-and-envelope-verification
+    trigger: a receipt and its separate v2.0 settlement envelope are presented for attachment or release
+    rule: Verification recomputes receipt_id and requires envelope.receipt_id and purchase.settlement_ref equality, verifies router_signature over canonical_ser(envelope) under purchase.seller, requires event ask_id, cost, cap_root_hash and invocation_hash to match the purchase, requires a cost-binding RFC-0959 settlement hash and refuses a cost-omitting hash, and verifies the separate v2.0 SettlementEnvelope cost/cost_vault_id/chain_id and v2.0/v2.1 hash match; any mismatch is refused SettlementPreconditionFailed.
+    scope: applies to check 1, Release step 1, IA-2, Adversarial Review, Security and TV-0986-32
+    symbols:
+      - symbol: receipt_id recomputation
+        kind: predicate
+        resolves_to: decision
+        resolution: verification recomputes receipt_id and requires it to equal envelope.receipt_id and purchase.settlement_ref
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "For a settlement receipt attached to a\n   purchase, verification MUST:\n   - recompute `receipt_id = BLAKE3(canonical_ser((event, nonce,\nsettled_at_unix)))` and require it to equal `envelope.receipt_id` and the\n     attached `purchase.settlement_ref`;"
+      - symbol: router signature verification
+        kind: predicate
+        resolves_to: decision
+        resolution: verification checks router_signature over canonical_ser(envelope) under router_did = purchase.seller
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "- verify `router_signature` over `canonical_ser(envelope)` with\n     `IdentityKey::verify` under `router_did = purchase.seller` (the serving\n     node identity recorded on the purchase);"
+      - symbol: event field binding
+        kind: predicate
+        resolves_to: decision
+        resolution: verification requires event ask_id, cost, cap_root_hash and invocation_hash to match the purchase
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "- require `event.ask_id == purchase.listing_ref`, `event.cost ==\npurchase.amount_micro_octo_w` (`Dqa` scale 0 on both sides, compared by value\n     and scale; the base RFC-0959 `MicroOCTO_W` field is superseded),\n     `event.cap_root_hash == purchase.buyer_cap_root_hash`, and\n     `event.invocation_hash == purchase.invocation_hash`; matching\n     `invocation_hash` binds the receipt to this purchase instance."
+      - symbol: cost-binding hash gate
+        kind: predicate
+        resolves_to: decision
+        resolution: a receipt verified only through a cost-omitting settlement hash is refused SettlementPreconditionFailed
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "RFC-0959 §Settlement hash preimage includes the settled cost, the\n     capability root hash, the ask id, the invocation hash and the axes, so a\n     cost-binding settlement hash commits the signed event cost to the receipt;\n     the landed `compute_settlement_hash(event)` omits `cost`, so until mission\n     `settlement-hash-does-not-bind-the-cost` lands and the preimage binds cost\n     a receipt verified only through a cost-omitting hash is refused\n     `SettlementPreconditionFailed`;"
+      - symbol: separate envelope verification
+        kind: predicate
+        resolves_to: decision
+        resolution: verification checks the separate v2.0 SettlementEnvelope cost, cost_vault_id, chain_id and hash and does not rely on the unwired v2.0 reject
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "- verify the separate RFC-0959 v2.0 storage `SettlementEnvelope` for the\n     same `ask_id` and cost: require its `cost == purchase.amount_micro_octo_w`,\n     `cost_vault_id == Some(purchase.buyer_vault_id)` and `chain_id ==\nSome(purchase.chain_id)`, and recompute its settlement hash over the\n     v2.0/v2.1 preimage `model_wire || axes_consumed || ask_id || nonce ||\ntimestamp_unix || holder_did || Option cost_vault_id || Option chain_id`.\n     The v2.0 vault/chain reject is not wired in the landed tree (mission\n     `the-cross-chain-settlement-reject-is-never-called`), so check 1 performs\n     the vault, chain and cost comparison itself. The storage\n     `SettlementEnvelope::compute_settlement_hash` also omits `cost`, so the\n     direct `cost` equality above is the binding check for that record until a\n     cost-binding preimage lands."
+      - symbol: refusal outcome
+        kind: predicate
+        resolves_to: decision
+        resolution: a missing or legacy cost_vault_id or chain_id or a failed receipt verification is refused SettlementPreconditionFailed
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "A mismatch, a missing or legacy `cost_vault_id` or `chain_id`, a hash that\n   does not commit to cost, a tampered `receipt_id` or a failed receipt\n   verification is refused `SettlementPreconditionFailed`."
+      - symbol: release requires verified receipt
+        kind: predicate
+        resolves_to: decision
+        resolution: Release step 1 requires the check 1 verified receipt including the cost-binding hash and the separate v2.0 envelope match
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "Then require a verified receipt bound to\n   the purchase by §Settlement Preconditions check 1 (including recomputed\n   `receipt_id`, `router_signature` verification under `purchase.seller`, the\n   cost-binding RFC-0959 settlement hash, and the separate RFC-0959 v2.0\n   `SettlementEnvelope` `cost`/`cost_vault_id`/`chain_id` match), and\n   for a post-dispute release that the resolution matches the active\n   `AuthorityRef` (`AuthorityMismatch` for an id/version/kind mismatch)"
+  - id: hold-creation-checks
+    trigger: the buyer creates the hold on an Initiated purchase
+    rule: Hold creation requires §Settlement Preconditions checks 3–6; checks 1–2 do not apply because no settlement receipt exists at hold time; the Role Transitions row, Lifecycle row and Hold creation algorithm agree.
+    scope: applies to Role Transitions, §Lifecycle Requirements, §Algorithms Hold creation and TV-0986-26
+    symbols:
+      - symbol: role transitions hold checks
+        kind: predicate
+        resolves_to: decision
+        resolution: the Role Transitions hold row requires checks 3–6 because no settlement receipt exists at hold time
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "| Buyer creates the hold (`Initiated → Reserved`)         | validated seller stake row and buyer balance; checks 3–6 pass (checks 1–2 do not apply: no settlement receipt exists at hold time); `height < initiated_deadline_height`                                                                  | Yes            | create active hold; acquire seller stake lock; set `reservation_id`, `reserved_height` and `hold_deadline_height`                                         | buyer request authorized by the orchestrator"
+      - symbol: lifecycle hold checks
+        kind: predicate
+        resolves_to: decision
+        resolution: the Initiated to Reserved lifecycle row requires checks 3–6 because no settlement receipt exists at hold time
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "| `Initiated` | `Reserved`  | buyer creates the hold with validated seller stake row, buyer balance and checks 3–6 at `height < initiated_deadline_height` (checks 1–2 do not apply: no settlement receipt exists at hold time) | Yes            | create active reservation hold and its reservation transition event, acquire seller stake lock, set `reservation_id`; no `TransferApplied`                                                                                                                                                                                                                       | buyer request authorized by the orchestrator"
+      - symbol: hold creation algorithm
+        kind: predicate
+        resolves_to: decision
+        resolution: Hold creation step 2 requires checks 3–6 and states checks 1–2 do not apply
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "2. Require §Settlement Preconditions checks 3–6 to pass; checks 1–2 do not\n   apply because no settlement receipt exists at hold time. While check 5 is\n   closed or check 6 is unenforced (`SettlementPreconditionFailed`) no state is\n   written."
+  - id: correction-requires-released
+    trigger: a correction is attempted on a purchase that is not in state Released
+    rule: Correction step 1 requires the purchase to be in state Released and refuses any other state TransitionNotAllowed before any window comparison; the error table, §Authority, TV-0986-25 and the correction error row state the same refusal.
+    scope: applies to §Algorithms Correction, §Authority, §Error Handling, Role Transitions and TV-0986-25
+    symbols:
+      - symbol: correction state gate
+        kind: predicate
+        resolves_to: decision
+        resolution: Correction step 1 requires the referenced purchase to be Released and does not evaluate window bounds against missing fields
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "1. Require the referenced purchase to be in state `Released` (otherwise\n   `TransitionNotAllowed`); a purchase that is not `Released` records neither\n   `released_height` nor `correction_close_height`, so the window bounds are not\n   evaluated against missing fields."
+      - symbol: authority correction state gate
+        kind: predicate
+        resolves_to: decision
+        resolution: the §Authority correction bullet refuses a non-Released purchase TransitionNotAllowed before any window comparison
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote:
+          "- `Correct an applied transfer` is authorized only by a valid\n  `GovernanceActionProof` over `transfer_correction_digest` on a purchase in\n  state `Released` (a correction on any other purchase state is refused\n  `TransitionNotAllowed` before any window comparison) inside the\n  correction window `released_height <= height <= correction_close_height` with\n  `corrected_at_height == height`, no existing `TransferCorrected` for the same\n  `(chain_id, original_event_id)`, `original_event_id` a 32-byte\n  `transfer_events.event_id` listed in the referenced purchase's\n  `applied_event_ids`, and fields equal to the referenced original\n  `TransferApplied` event; outside the window it is refused with\n  `CorrectionWindowClosed`, a correction that would drive the credited vault's\n  event-log projection or available balance negative is refused\n  `InsufficientBalance` with no event appended, a height mismatch, a non-member or non-matching original event, or a non-`Released`\
+          \ purchase is\n  refused `TransitionNotAllowed`, a repeat correction with `ReplayDetected`,\n  and proof failures use `GovernanceProofInvalid` / `GovernanceSnapshotStale`."
+      - symbol: correction window error row
+        kind: predicate
+        resolves_to: decision
+        resolution: CorrectionWindowClosed applies only on a Released purchase while a non-Released purchase is refused TransitionNotAllowed
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "| `CorrectionWindowClosed`       | A correction on a `Released` purchase is attempted at `height < released_height` or `height > correction_close_height`; a correction on a purchase in any other state is refused `TransitionNotAllowed`"
+      - symbol: transition error row
+        kind: predicate
+        resolves_to: decision
+        resolution: TransitionNotAllowed names a correction on a purchase that is not Released
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: a correction on a purchase that is not `Released`, a correction with `corrected_at_height != height`
+      - symbol: tv correction state
+        kind: predicate
+        resolves_to: decision
+        resolution: TV-0986-25 expects TransitionNotAllowed for a correction on a non-Released purchase
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "| TV-0986-25 | Correction window                                           | A correction on a purchase that is not in state `Released` is refused `TransitionNotAllowed` before any window comparison; a valid `GovernanceActionProof` correction at `released_height <= height <= correction_close_height` appends `TransferCorrected`"
+      - symbol: role transitions correction state gate
+        kind: predicate
+        resolves_to: decision
+        resolution: the Role Transitions correction row trigger names purchase in state Released (else TransitionNotAllowed)
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "| Governance corrects an applied transfer                 | purchase in state `Released` (else `TransitionNotAllowed`); inside `[released_height, correction_close_height]`, `corrected_at_height == height`, no prior correction of `(chain_id, original_event_id)`, fields match the original event | Yes            | append `TransferCorrected`; original event stays but is voided for the balance projection; outcome unchanged                                              | `GovernanceActionProof` quorum over `transfer_correction_digest`"
+  - id: settled-caller-predicate
+    trigger: a settlement receipt is attached to move Executing to Settled, including a relayer submission
+    rule: Executing to Settled requires the authenticated caller identity to be purchase.seller (seller identified); an untrusted relayer may carry or re-submit the seller's signed receipt but is not an authenticated caller role and the predicate still requires seller, bounded by the replay index.
+    scope: applies to Role Transitions, §Lifecycle Requirements, §Out-of-Scope Roles, §Error Handling and TV-0986-7
+    symbols:
+      - symbol: role transitions settle caller
+        kind: predicate
+        resolves_to: decision
+        resolution: the Role Transitions Executing to Settled row requires seller identified
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "| Seller settles (`Executing → Settled`)                  | checks 1–2 pass at `height < execution_deadline_height`; receipt not already in the replay index or attached to another purchase                                                                                                          | Yes            | attach `settlement_ref` in one transaction with the replay recheck and non-null unique-constraint write; record `settled_height` and `audit_close_height` | seller identified"
+      - symbol: lifecycle settle caller
+        kind: predicate
+        resolves_to: decision
+        resolution: the Lifecycle Executing to Settled row requires seller identified
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "| `Executing` | `Settled`   | receipt verified at `height < execution_deadline_height`; checks 1–2 pass                                                                                                                         | Yes            | one transaction re-checks checks 1–2 and attaches `settlement_ref` under the non-null unique constraint; record `settled_height` and `audit_close_height`; receipt attached, not yet consumed; a `settlement_ref` already in the replay index, attached to another purchase, or lost to a concurrent attachment is refused `ReplayDetected` with no state change | seller identified"
+      - symbol: relayer transport boundary
+        kind: predicate
+        resolves_to: decision
+        resolution: a relayer may carry or re-submit the seller's signed receipt but the caller predicate still requires the authenticated caller to be purchase.seller
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote:
+          "Relayers and node operators likewise hold no marketplace authority: a relayer is
+
+          an untrusted transport that may carry or re-submit the seller's signed
+
+          settlement receipt, but the `Executing → Settled` caller predicate still
+
+          requires the authenticated caller identity to be `purchase.seller`, and
+
+          re-submission is bounded by the persistent replay index and the idempotent
+
+          refusal paths (A4, A9); a node operator cannot change a transition outcome, a
+
+          window or a balance projection outside the deterministic rules in this RFC."
+  - id: snapshot-height-domain
+    trigger: a governance action checks snapshot freshness on an off-chain MVE whose height is a recorded ledger sequence
+    rule: Governance snapshot freshness compares chain block heights on both sides; GovernanceSnapshot.block_height is a chain block height and the off-chain MVE ledger sequence is never compared with it, so an off-chain MVE governance action with no chain block height is refused GovernanceSnapshotStale; §Data Structures, §Authority, §Algorithms Authority replacement step 2, §Algorithms Correction step 1, §Privacy, §Determinism Requirements, the error table, IA-5 and TV-0986-34 agree.
+    scope: applies to §Data Structures, §Authority, §Algorithms Authority replacement step 2, §Algorithms Correction step 1, §Privacy, §Determinism Requirements, §Error Handling, IA-5 and TV-0986-34
+    symbols:
+      - symbol: data structures height domain
+        kind: predicate
+        resolves_to: decision
+        resolution: the ledger sequence domain and chain block height domain are not interchangeable and an off-chain MVE governance action has no block height to compare
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote:
+          "domains are not interchangeable: `GovernanceSnapshot.block_height` is a chain
+
+          block height, so governance snapshot freshness (§Authority) compares chain
+
+          block heights on both sides and an off-chain MVE action whose `height` is its
+
+          recorded ledger sequence has no block height to compare and is refused
+
+          `GovernanceSnapshotStale`; the ledger sequence is never compared with
+
+          `snapshot.block_height`."
+      - symbol: authority snapshot height domain
+        kind: predicate
+        resolves_to: decision
+        resolution: snapshot freshness compares chain block heights on both sides and refuses an off-chain MVE governance action with no chain block height GovernanceSnapshotStale
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "- `GovernanceActionProof` snapshot freshness is height-based:\n  `proof.snapshot.block_height <= height` and `height -\nproof.snapshot.block_height <= governance_snapshot_max_age_blocks`, where\n  `height` is the purchase/action height source; both sides are chain block\n  heights (`GovernanceSnapshot.block_height` is a chain block height), so an\n  off-chain MVE governance action whose `height` is the recorded ledger\n  sequence has no chain block height to compare and is refused\n  `GovernanceSnapshotStale` rather than comparing a sequence with a block\n  height; a future or stale snapshot is refused `GovernanceSnapshotStale`."
+      - symbol: determinism height source
+        kind: predicate
+        resolves_to: decision
+        resolution: Determinism Requirements Height source states the MVE ledger sequence is never compared with GovernanceSnapshot.block_height
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "| Height source          | `height` is chain block height for chain-backed settlement or the recorded ledger sequence for the off-chain MVE; governance snapshot freshness compares chain block heights only and the off-chain MVE ledger sequence is never compared with `GovernanceSnapshot.block_height` (such an action is refused `GovernanceSnapshotStale`); `block_interval_secs > 0`; `ceil_div(a, b) = ((a as u128 + b as u128 - 1) / b as u128)` computed in `u128` and refused `PolicyInvalid` if the quotient or height sum exceeds `u64`, or if `hold_window_secs`, `execution_window_secs`, `evidence_window_secs`, `authority_unavailable_secs`, `block_interval_secs` or `governance_snapshot_max_age_blocks` is zero |"
+      - symbol: determinism authority availability
+        kind: predicate
+        resolves_to: decision
+        resolution: the Authority availability row compares chain block heights only and refuses an off-chain MVE action with no chain block height
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "| Authority availability | `authority_unavailable_height = evidence_close_height + ceil_div(authority_unavailable_secs, block_interval_secs)`; stored on the `Dispute` at filing; governance replacement refused below it; governance action snapshot freshness is the height rule `snapshot.block_height <= height` and `height - snapshot.block_height <= governance_snapshot_max_age_blocks` (`GovernanceSnapshotStale`), comparing chain block heights only; an off-chain MVE action with no chain block height is refused `GovernanceSnapshotStale` and its ledger sequence is never compared with `snapshot.block_height`"
+      - symbol: snapshot error row
+        kind: predicate
+        resolves_to: decision
+        resolution: GovernanceSnapshotStale covers an off-chain MVE governance action with no chain block height
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "| `GovernanceSnapshotStale`      | An `AuthorityReplacement`, correction or record-access `snapshot.block_height` is greater than `height` or older than `governance_snapshot_max_age_blocks`, or an off-chain MVE governance action has no chain block height to compare (its `height` is a recorded ledger sequence and is never compared with `snapshot.block_height`"
+      - symbol: tv snapshot domain
+        kind: predicate
+        resolves_to: decision
+        resolution: TV-0986-34 expects an off-chain MVE ledger-sequence governance action to be refused GovernanceSnapshotStale
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "| TV-0986-34 | Governance action binding and snapshot freshness            | A proof minted for another purchase or action, a non-quorum signer set, a wrong `governance_set_hash` or a signature over another digest is refused `GovernanceProofInvalid`; a `snapshot.block_height > height` or older than `governance_snapshot_max_age_blocks` is refused `GovernanceSnapshotStale`; an off-chain MVE governance action whose `height` is its recorded ledger sequence (no chain block height) is refused `GovernanceSnapshotStale` rather than comparing the sequence with `snapshot.block_height`; the matching proof is accepted"
+      - symbol: ia5 height domain
+        kind: predicate
+        resolves_to: decision
+        resolution: IA-5 states the off-chain MVE ledger sequence is used for windows only, never as a governance snapshot block height
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "| IA-5  | A block height/sequence is available for every window                                                                                                                                                                                                                                                             | §Determinism Requirements                                             | Two nodes close differently                                                | Off-chain MVE uses its recorded ledger sequence for windows only, never as a governance snapshot block height (a governance action with no chain block height is refused `GovernanceSnapshotStale`); wall clock is not a fallback; TV-0986-10, TV-0986-13"
+      - symbol: authority replacement algorithm height domain
+        kind: predicate
+        resolves_to: decision
+        resolution: Authority replacement step 2 refuses an off-chain MVE action with no chain block height GovernanceSnapshotStale without comparing the sequence with snapshot.block_height
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "A stale or future\n   snapshot on a chain-backed action (`proof.snapshot.block_height > height` or\n   `height - proof.snapshot.block_height > governance_snapshot_max_age_blocks`)\n   is refused `GovernanceSnapshotStale`; an off-chain MVE action whose `height`\n   is its recorded ledger sequence has no chain block height to compare and is\n   refused `GovernanceSnapshotStale` without comparing the sequence with\n   `snapshot.block_height`; any other proof failure is refused\n   `GovernanceProofInvalid`; both write nothing."
+      - symbol: correction algorithm height domain
+        kind: predicate
+        resolves_to: decision
+        resolution: Correction step 1 refuses a stale or future snapshot on a chain-backed action or an off-chain MVE action with no chain block height GovernanceSnapshotStale under the authority-replacement height-domain rule
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "future snapshot on a chain-backed action, or an off-chain MVE action with no\n   chain block height, is refused `GovernanceSnapshotStale` under the\n   authority-replacement height-domain rule;"
+      - symbol: privacy access height domain
+        kind: predicate
+        resolves_to: decision
+        resolution: a chain-backed access compares chain block heights and an off-chain MVE access height with no chain block height is refused GovernanceSnapshotStale without comparing the ledger sequence with snapshot.block_height
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "the proof's snapshot MUST satisfy the height-freshness rule at the\n  access height (a chain-backed access compares `proof.snapshot.block_height <=\nheight` and `height - proof.snapshot.block_height <=\ngovernance_snapshot_max_age_blocks`; an off-chain MVE access height with no\n  chain block height is refused `GovernanceSnapshotStale` without comparing the\n  ledger sequence with `snapshot.block_height`; a failure is refused\n  `GovernanceSnapshotStale`),"
+  - id: a12-presenter-in-proof
+    trigger: a governance signer presents a quorum-3 access proof and a presenter challenge
+    rule: The presenter is one of the three proof signers and must also be active at the current governance snapshot; A12 Q1/Q2/Q4 state that compromise of a quorum of three signers active at proof.snapshot includes one that must also be active at the current snapshot and sign the challenge; §Privacy states the presenter-is-one-of-the-three rule.
+    scope: applies to §Privacy and Adversary Analysis A12
+    symbols:
+      - symbol: A12 presenter cost
+        kind: predicate
+        resolves_to: decision
+        resolution: A12 requires three signers active at proof.snapshot of which the presenter is one and is also active at the current governance snapshot
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote:
+          "| A12 | Retired or compromised governance signer reads private DIDs | Holder of a quorum of three governance signer keys active at a fresh proof snapshot, one of which is also active in the current governance snapshot and signs the presenter challenge (or a captured valid quorum-3 proof plus a currently active key from that proof's signer set) | Compromise of 3 distinct governance signers active at `proof.snapshot`, one of which must also be active at the current governance snapshot and sign the challenge (no marketplace stake); proof snapshot fresh at the access height; single-use nonce challenge | Read buyer and seller DIDs on a purchase or dispute                                                       | `GovernanceActionProof` quorum 3 over `record_access_digest`, proof snapshot fresh at the access height, proof signers active at `proof.snapshot`, presenter is one of the three proof signers and active at the current governance snapshot via `GovernanceRegistry::lookup_at_snapshot`,
+          single-use verifier-issued nonce with presenter signature, access audit event and alert; cost: proof verification plus one signature per access; false-positive rate zero for active signers | Read-only access; one retired or compromised key is insufficient, a proof whose signers are not active at `proof.snapshot` or a presenter not active at the current snapshot is refused `GovernanceProofInvalid`; the residual is quorum compromise (A5, IA-7), owned by RFC-0013/RFC-0968; access is monitored and every grant and refusal alerts; acceptable with identity-layer rotation (RFC-0010, RFC-0968) |"
+      - symbol: privacy presenter signer set
+        kind: predicate
+        resolves_to: decision
+        resolution: the presenter is one of the three proof signers and must also be active at the current snapshot
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "proof's signer set (so the presenter is one of the three proof signers and\n  must also be active at the current snapshot)"
+  - id: authority-replacement-refusal
+    trigger: after an AuthorityReplacement, the original authority attempts a resolution or a Resolution record names it
+    rule: A caller whose authenticated DID is the original (now inactive) authority is refused UnauthorizedActor; a Resolution record naming the original authority is refused AuthorityMismatch; TV-0986-18 states both.
+    scope: applies to TV-0986-18
+    symbols:
+      - symbol: tv18 original authority refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: TV-0986-18 expects UnauthorizedActor for the original authority caller and AuthorityMismatch for a Resolution naming it
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote:
+          "| TV-0986-18 | Authority replacement and unavailability                    | At/after `authority_unavailable_height` with no replacement, a resolution is refused `AuthorityUnavailable`, purchase stays `Frozen`, receipt unconsumed; below that height a replacement is refused `TransitionNotAllowed`; invalid proof refused `GovernanceProofInvalid`; stale/future snapshot refused `GovernanceSnapshotStale`; `previous` mismatch refused `AuthorityMismatch`; replacement after the active authority already resolved refused `TransitionNotAllowed`; valid `GovernanceActionProof` at/after `authority_unavailable_height` appends `AuthorityReplacement`; subsequent resolution matches the replacement, a caller whose authenticated DID is the original (now inactive) authority is refused `UnauthorizedActor`, and a `Resolution` record naming the original authority is refused `AuthorityMismatch`; `authority_unavailable_height` is stored on the `Dispute` at filing; `replaced_at_height != height`
+          or `replacement == previous` is refused `TransitionNotAllowed`; a replayed replacement proof after replacement is refused `AuthorityMismatch`; a replacement naming an unresolvable configured authority is refused `AuthorityMissing` and a configured kind mismatch `AuthorityMismatch`"
+  - id: dispute-filing-signing-split
+    trigger: a dispute is filed from Executing or Auditable by an unauthorized caller or with an inadmissible reason class
+    rule: The dispute filing signing requirement names caller identification (else UnauthorizedActor) separately from reason-class admissibility (else ReasonClassNotAllowed) in both lifecycle rows.
+    scope: applies to Role Transitions, §Lifecycle Requirements Executing to Frozen and Auditable to Frozen rows and the dispute lifecycle (new) → Filed row
+    symbols:
+      - symbol: executing dispute signing split
+        kind: predicate
+        resolves_to: decision
+        resolution: the Executing to Frozen row splits buyer-identified UnauthorizedActor from admissible reason_class ReasonClassNotAllowed
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "| `Executing` | `Frozen`    | buyer files a dispute at `height < execution_deadline_height` with an admissible `reason_class`                                                                                                   | Yes            | record `disputed_height`; dispute `Filed`; `evidence_close_height` = max(filed close, `execution_deadline_height`); record `authority_unavailable_height`; no transfer applied                                                                                                                                                                                   | buyer identified (else `UnauthorizedActor`); admissible `reason_class` (else `ReasonClassNotAllowed`)"
+      - symbol: auditable dispute signing split
+        kind: predicate
+        resolves_to: decision
+        resolution: the Auditable to Frozen row splits buyer-identified UnauthorizedActor from admissible reason_class ReasonClassNotAllowed
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "| `Auditable` | `Frozen`    | buyer files dispute at `height < audit_close_height` with an admissible `reason_class`                                                                                                            | Yes            | record `disputed_height`; dispute `Filed`; record `authority_unavailable_height`; no transfer applied                                                                                                                                                                                                                                                            | buyer identified (else `UnauthorizedActor`); admissible `reason_class` (else `ReasonClassNotAllowed`)"
+      - symbol: role transitions dispute signing split
+        kind: predicate
+        resolves_to: decision
+        resolution: the Role Transitions Buyer files dispute row splits buyer identified UnauthorizedActor from admissible reason_class ReasonClassNotAllowed
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "| Buyer files dispute (`→ Frozen`)                        | from `Executing` before deadline or `Auditable` at `height < audit_close_height`; `reason_class` admissible for the active `AuthorityRef.kind`                                                                                            | Yes            | purchase `Frozen`; dispute `Filed`; record `disputed_height`, `filed_height`, `evidence_close_height` and `authority_unavailable_height`                  | buyer identified (else `UnauthorizedActor`); admissible `reason_class` (else `ReasonClassNotAllowed`)"
+      - symbol: dispute lifecycle filed signing split
+        kind: predicate
+        resolves_to: decision
+        resolution: the dispute lifecycle (new) to Filed row splits buyer identified UnauthorizedActor from admissible reason_class ReasonClassNotAllowed
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "| (new)           | `Filed`         | buyer files from `Auditable` inside the audit window or from `Executing` before the execution deadline; `reason_class` admissible for the active `AuthorityRef.kind` | Yes            | record `dispute_id`, `reason_class`, `evidence_hash`, `filed_height`, `evidence_window_secs`, `evidence_close_height` and `authority_unavailable_height`; an inadmissible class is refused `ReasonClassNotAllowed` with no state change | buyer identified (else `UnauthorizedActor`); admissible `reason_class` (else `ReasonClassNotAllowed`)"
+  - id: dqa-project-wide-cost-carrier
+    trigger: a reader checks the settlement receipt cost carrier or the RFC-0959-v2.7 dependency description against the accepted cost type
+    rule: "Dqa is the project-wide cost type per RFC-0105 and RFC-0959-v2.8 and the landed quota-router-storage::ask types; check 1 uses event.cost: Dqa and compares it with purchase.amount_micro_octo_w as Dqa scale 0 on both sides; the base RFC-0959 MicroOCTO_W text is superseded and left unedited as Drift; the v2.7 dependency is described as the SettlementEnvelope burn_event wire form and cost_micro_octo_w DQA(12) column migration, with the base MicroOCTO_W wording superseded."
+    scope: applies to Dependencies, §Settlement Preconditions check 1 and Version History
+    symbols:
+      - symbol: v2.7 dependency cost supersession
+        kind: construction
+        resolves_to: value
+        resolution: the RFC-0959-v2.7 dependency names the burn_event wire form and cost_micro_octo_w DQA(12) migration and states cost is Dqa project-wide with base RFC-0959 MicroOCTO_W superseded Drift
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "- RFC-0959-v2.7 — `SettlementEnvelope` burn_event wire form and the\n  `cost_micro_octo_w` DQA(12) column migration; cost is `Dqa` project-wide per\n  RFC-0105 and RFC-0959-v2.8, and the base RFC-0959 `MicroOCTO_W` wording is\n  superseded (Drift, left unedited in the accepted text)."
+      - symbol: check 1 Dqa cost carrier
+        kind: predicate
+        resolves_to: decision
+        resolution: "check 1 pins event.cost: Dqa as the project-wide cost carrier and states the base RFC-0959 MicroOCTO_W text is superseded and left unedited as Drift"
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "`event.cost: Dqa` (the project-wide cost carrier per RFC-0105 and\n   RFC-0959-v2.8; the base RFC-0959 §Data Structures text still writes\n   `MicroOCTO_W`, which is superseded and left unedited as Drift)"
+      - symbol: event.cost Dqa comparison
+        kind: predicate
+        resolves_to: decision
+        resolution: check 1 requires event.cost == purchase.amount_micro_octo_w by value and scale on both sides as Dqa scale 0, with the base MicroOCTO_W field superseded
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "- require `event.ask_id == purchase.listing_ref`, `event.cost ==\npurchase.amount_micro_octo_w` (`Dqa` scale 0 on both sides, compared by value\n     and scale; the base RFC-0959 `MicroOCTO_W` field is superseded),"
+  - id: parameter-lists-and-dependency-description
+    trigger: a reviewer reads Open Question 8, Phase 0 and the RFC-0959-v2.7 dependency description
+    rule: Open Question 8 and Phase 0 list all eight captured window/interval parameters plus amount_cap, bond/fee and audit_retention_secs; the RFC-0959-v2.7 dependency is described as the SettlementEnvelope burn_event wire form and cost_micro_octo_w DQA(12) column migration; the Version History records 0.10.0 and the footer matches.
+    scope: applies to Dependencies, Implementation Phases, Open Questions, Version History and the RFC footer
+    symbols:
+      - symbol: open question 8 parameters
+        kind: predicate
+        resolves_to: decision
+        resolution: Open Question 8 lists amount_cap, all eight window/interval parameters and audit_retention_secs
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "8. What values apply to the policy parameters (`amount_cap`,\n   `hold_window_secs`, `execution_window_secs`, `audit_window_secs`,\n   `evidence_window_secs`, `correction_window_secs`,\n   `authority_unavailable_secs`, `block_interval_secs`,\n   `governance_snapshot_max_age_blocks` and `audit_retention_secs`)?"
+      - symbol: phase 0 parameters
+        kind: construction
+        resolves_to: value
+        resolution: Phase 0 lists amount_cap, all eight window/interval parameters, bond/fee and audit_retention_secs
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "1. **Phase 0 — decisions.** The RFC owner accepts or rejects funds-in-scope and\n   resolves this RFC's Open Questions, including the policy parameters\n   (`amount_cap`, `hold_window_secs`, `execution_window_secs`,\n   `audit_window_secs`, `evidence_window_secs`, `correction_window_secs`,\n   `authority_unavailable_secs`, `block_interval_secs`,\n   `governance_snapshot_max_age_blocks`, bond/fee and `audit_retention_secs`)."
+      - symbol: v2.7 dependency description
+        kind: construction
+        resolves_to: value
+        resolution: RFC-0959-v2.7 is described as the SettlementEnvelope burn_event wire form and cost_micro_octo_w DQA(12) column migration
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "- RFC-0959-v2.7 — `SettlementEnvelope` burn_event wire form and the\n  `cost_micro_octo_w` DQA(12) column migration; cost is `Dqa` project-wide per\n  RFC-0105 and RFC-0959-v2.8, and the base RFC-0959 `MicroOCTO_W` wording is\n  superseded (Drift, left unedited in the accepted text)."
+      - symbol: phase 1 receipt landing
+        kind: construction
+        resolves_to: value
+        resolution: Phase 1 lands the SettlementReceiptEnvelope shape, the cost-binding settlement-hash preimage and the separate v2.0 envelope check
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "2. **Phase 1 — substrate gates.** Bind cost and identities to the settlement\n   hash and pin the RFC-0959 `SettlementReceipt`/envelope verification, landing\n   the `SettlementReceiptEnvelope` shape with `receipt_id` and the cost-binding\n   settlement-hash preimage and the separate v2.0 `SettlementEnvelope`\n   `cost_vault_id`/`chain_id` check;"
+      - symbol: version history row
+        kind: construction
+        resolves_to: value
+        resolution: Version History records the round-9 changes in 0.10.0
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote:
+          "| 0.10.0  | 2026-12-22 | Round-9 adversarial review fixes: check 1 separates the RFC-0959 `SettlementReceipt` (`receipt_id`, `router_signature`, cost-binding settlement hash) from the RFC-0959 v2.0 `SettlementEnvelope` (`cost_vault_id`, `chain_id`, no signature), names the landed `quota-router-storage::ask` shapes and the cost-omitting hash missions, removes the non-existent `octo-core::settlement` path, and refuses a cost-omitting hash or landed-shape receipt; Hold creation and `Initiated → Reserved` require checks 3–6 (checks 1–2 do not apply without a receipt); a correction on a non-`Released` purchase is refused `TransitionNotAllowed`; `Executing → Settled` caller predicate pinned to `seller identified`; governance snapshot freshness compares chain block heights only (off-chain MVE ledger sequence refused `GovernanceSnapshotStale`); A12 presenter is one of the three proof signers active at the current snapshot; dispute-filing signing requirement split into caller
+          and reason-class refusals; TV-0986-18 original authority refused `UnauthorizedActor` as caller and `AuthorityMismatch` as named resolution; policy parameter lists and the RFC-0959-v2.7 dependency description corrected."
+      - symbol: template footer
+        kind: construction
+        resolves_to: value
+        resolution: the footer carries Version 0.10.0 and Last Updated 2026-12-22
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "**Version:** 0.10.0
+
+          **Submission Date:** 2026-12-21
+
+          **Last Updated:** 2026-12-22"
+closure:
+  universe: Every section of RFC-0986 changed in this round, plus every other document location changed by this commit.
+  derivation: Use difflib between HEAD:RFC-0986 and the edited RFC, map each changed line to its enclosing heading on both the pre-edit and post-edit side (a changed or deleted line on the old side maps to its old enclosing heading; an added or changed line on the new side maps to its new enclosing heading), and add any other document location changed by this commit from git diff.
+  result: "The derivation yielded 22 locations: 22 RFC-0986 section headings. Every derived location is a member and no derived location is outside the members; the non-members list is empty."
+  members: &id001
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Adversarial Review"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Dependencies"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Implementation Phases"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Implicit Assumptions Audit"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Open Questions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Status"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Test Vectors"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Version History"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Decision Table"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Out-of-Scope Roles"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role Transitions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Authority"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Data Structures"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Determinism Requirements"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Error Handling"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Lifecycle Requirements"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Privacy"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Settlement Preconditions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Authority replacement"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Correction"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Hold creation"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Release"
+  count: 22
+  derivation_output: *id001
+  non_members: []
+  layers:
+    - layer: value-affecting marketplace transitions and records
+      binds: every custody orchestrator implementation implementing RFC-0986
+      shared_mechanism: rfcs/draft/economics/0986-marketplace-fund-custody.md §Data Structures / §Lifecycle Requirements / §Algorithms / §Settlement Preconditions
+  layers_note: RFC-0986 is Draft and no custody orchestrator implementation exists in the tree, so this record binds no landed implementation; the target mechanism is the RFC specification itself.
+claims:
+  - claim: The marketplace settlement receipt is the RFC-0959 §Data Structures SettlementReceipt shape and envelope.receipt_id is this RFC's 32-byte settlement_ref (SettlementReceiptId).
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "1. **Settlement receipt bound to the purchase and to cost.** The marketplace\n   settlement receipt is the RFC-0959 §Data Structures `SettlementReceipt`\n   shape — `SettlementReceipt { envelope: SettlementReceiptEnvelope,\nrouter_signature }` with `SettlementReceiptEnvelope { receipt_id,\nevent: SettlementEvent, nonce: [u8; 16], settled_at_unix }` and\n   `event.cost: Dqa` (the project-wide cost carrier per RFC-0105 and\n   RFC-0959-v2.8; the base RFC-0959 §Data Structures text still writes\n   `MicroOCTO_W`, which is superseded and left unedited as Drift) — and\n   `envelope.receipt_id` is this RFC's 32-byte `settlement_ref`\n   (`SettlementReceiptId`)."
+    document_quote: "1. **Settlement receipt bound to the purchase and to cost.** The marketplace\n   settlement receipt is the RFC-0959 §Data Structures `SettlementReceipt`\n   shape — `SettlementReceipt { envelope: SettlementReceiptEnvelope,\nrouter_signature }` with `SettlementReceiptEnvelope { receipt_id,\nevent: SettlementEvent, nonce: [u8; 16], settled_at_unix }` and\n   `event.cost: Dqa` (the project-wide cost carrier per RFC-0105 and\n   RFC-0959-v2.8; the base RFC-0959 §Data Structures text still writes\n   `MicroOCTO_W`, which is superseded and left unedited as Drift) — and\n   `envelope.receipt_id` is this RFC's 32-byte `settlement_ref`\n   (`SettlementReceiptId`)."
+    measurement: Read check 1 against RFC-0959 §Data Structures SettlementReceipt.
+  - claim: The receipt types are RFC-0959 specification types and no landed octo-core::settlement module exists today; pricing and settlement moved to quota-router-storage on 2026-07-21.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "Those receipt types are RFC-0959 specification\n   types; there is no landed `octo-core::settlement` module today (pricing and\n   settlement moved to `quota-router-storage` on 2026-07-21)."
+    document_quote: "Those receipt types are RFC-0959 specification\n   types; there is no landed `octo-core::settlement` module today (pricing and\n   settlement moved to `quota-router-storage` on 2026-07-21)."
+    measurement: Check crates/octo-core/src absence and quota-router-storage settlement location.
+  - claim: The vault and chain fields cost_vault_id and chain_id are on the separate quota-router-storage::ask::SettlementEnvelope, which carries no signature, and no single envelope carries both receipt_id/router_signature and cost_vault_id/chain_id.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "The vault and\n   chain fields are not on this receipt: RFC-0959 v2.0 adds\n   `cost_vault_id: Option<[u8; 32]>` and `chain_id: Option<[u8; 32]>` to the\n   separate storage record `quota-router-storage::ask::SettlementEnvelope`\n   (`settlement_hash`, `asker_did`, `holder_did`, `model`, `axes_consumed`,\n   `ask_id`, `nonce: [u8; 32]`, `timestamp_unix`, `cost: Dqa`, `cost_vault_id`,\n   `chain_id`; it carries no signature)."
+    document_quote: "The vault and\n   chain fields are not on this receipt: RFC-0959 v2.0 adds\n   `cost_vault_id: Option<[u8; 32]>` and `chain_id: Option<[u8; 32]>` to the\n   separate storage record `quota-router-storage::ask::SettlementEnvelope`\n   (`settlement_hash`, `asker_did`, `holder_did`, `model`, `axes_consumed`,\n   `ask_id`, `nonce: [u8; 32]`, `timestamp_unix`, `cost: Dqa`, `cost_vault_id`,\n   `chain_id`; it carries no signature)."
+    measurement: Read check 1 against crates/quota-router-storage/src/ask.rs SettlementEnvelope.
+  - claim: "The landed quota-router-storage::ask::SettlementReceipt is { event, router_signature: Vec<u8>, nonce: [u8; 16] } with no receipt_id or envelope."
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "`quota-router-storage::ask::SettlementReceipt` is `{ event, router_signature:\nVec<u8>, nonce: [u8; 16] }` with no `receipt_id` or envelope, and\n   `verify_settlement_receipt` verifies the signature over\n   `serde_json(event) || nonce || settled_at_unix` and recomputes\n   `compute_settlement_hash(event)`, whose preimage omits `cost` (mission\n   `settlement-hash-does-not-bind-the-cost`); the landed shape therefore\n   satisfies neither the `receipt_id` recomputation nor the cost-binding\n   requirement, and a receipt in that shape is refused\n   `SettlementPreconditionFailed` until Phase 1 lands the envelope/receipt\n   shape and the cost-binding preimage."
+    document_quote: "`quota-router-storage::ask::SettlementReceipt` is `{ event, router_signature:\nVec<u8>, nonce: [u8; 16] }` with no `receipt_id` or envelope, and\n   `verify_settlement_receipt` verifies the signature over\n   `serde_json(event) || nonce || settled_at_unix` and recomputes\n   `compute_settlement_hash(event)`, whose preimage omits `cost` (mission\n   `settlement-hash-does-not-bind-the-cost`); the landed shape therefore\n   satisfies neither the `receipt_id` recomputation nor the cost-binding\n   requirement, and a receipt in that shape is refused\n   `SettlementPreconditionFailed` until Phase 1 lands the envelope/receipt\n   shape and the cost-binding preimage."
+    measurement: Read ask.rs SettlementReceipt and check 1.
+  - claim: verify_settlement_receipt verifies the signature over serde_json(event) || nonce || settled_at_unix and recomputes compute_settlement_hash(event), whose preimage omits cost.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "`quota-router-storage::ask::SettlementReceipt` is `{ event, router_signature:\nVec<u8>, nonce: [u8; 16] }` with no `receipt_id` or envelope, and\n   `verify_settlement_receipt` verifies the signature over\n   `serde_json(event) || nonce || settled_at_unix` and recomputes\n   `compute_settlement_hash(event)`, whose preimage omits `cost` (mission\n   `settlement-hash-does-not-bind-the-cost`); the landed shape therefore\n   satisfies neither the `receipt_id` recomputation nor the cost-binding\n   requirement, and a receipt in that shape is refused\n   `SettlementPreconditionFailed` until Phase 1 lands the envelope/receipt\n   shape and the cost-binding preimage."
+    document_quote: "`quota-router-storage::ask::SettlementReceipt` is `{ event, router_signature:\nVec<u8>, nonce: [u8; 16] }` with no `receipt_id` or envelope, and\n   `verify_settlement_receipt` verifies the signature over\n   `serde_json(event) || nonce || settled_at_unix` and recomputes\n   `compute_settlement_hash(event)`, whose preimage omits `cost` (mission\n   `settlement-hash-does-not-bind-the-cost`); the landed shape therefore\n   satisfies neither the `receipt_id` recomputation nor the cost-binding\n   requirement, and a receipt in that shape is refused\n   `SettlementPreconditionFailed` until Phase 1 lands the envelope/receipt\n   shape and the cost-binding preimage."
+    measurement: Read ask.rs verify_settlement_receipt and compute_settlement_hash.
+  - claim: A receipt in the landed quota-router-storage::ask::SettlementReceipt shape is refused SettlementPreconditionFailed until Phase 1 lands the envelope/receipt shape and the cost-binding preimage.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "`quota-router-storage::ask::SettlementReceipt` is `{ event, router_signature:\nVec<u8>, nonce: [u8; 16] }` with no `receipt_id` or envelope, and\n   `verify_settlement_receipt` verifies the signature over\n   `serde_json(event) || nonce || settled_at_unix` and recomputes\n   `compute_settlement_hash(event)`, whose preimage omits `cost` (mission\n   `settlement-hash-does-not-bind-the-cost`); the landed shape therefore\n   satisfies neither the `receipt_id` recomputation nor the cost-binding\n   requirement, and a receipt in that shape is refused\n   `SettlementPreconditionFailed` until Phase 1 lands the envelope/receipt\n   shape and the cost-binding preimage."
+    document_quote: "`quota-router-storage::ask::SettlementReceipt` is `{ event, router_signature:\nVec<u8>, nonce: [u8; 16] }` with no `receipt_id` or envelope, and\n   `verify_settlement_receipt` verifies the signature over\n   `serde_json(event) || nonce || settled_at_unix` and recomputes\n   `compute_settlement_hash(event)`, whose preimage omits `cost` (mission\n   `settlement-hash-does-not-bind-the-cost`); the landed shape therefore\n   satisfies neither the `receipt_id` recomputation nor the cost-binding\n   requirement, and a receipt in that shape is refused\n   `SettlementPreconditionFailed` until Phase 1 lands the envelope/receipt\n   shape and the cost-binding preimage."
+    measurement: Read check 1 landed-shape refusal.
+  - claim: The RFC-0959-v2.8 greenfield SettlementEvent lacks receipt_id, router_signature, cap_root_hash and invocation_hash and does not satisfy check 1.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "RFC-0959-v2.8 defines a separate\n   greenfield `quota-router-sm-engine::settlement_event::SettlementEvent`\n   (`settlement_id`, `ask_id`, `cost_vault_id: VaultId`, `cost_asset_id`,\n   `asset_kind`, `cost: Dqa`, `evidence_ref`, `ledger_height`,\n   `governance_signature`, `nonce`) that has no `receipt_id`,\n   `router_signature`, `cap_root_hash` or `invocation_hash` and whose\n   `compute_settlement_body_hash` binds neither `cap_root_hash` nor\n   `invocation_hash`; that type is not a marketplace settlement receipt and\n   does not satisfy this check."
+    document_quote: "RFC-0959-v2.8 defines a separate\n   greenfield `quota-router-sm-engine::settlement_event::SettlementEvent`\n   (`settlement_id`, `ask_id`, `cost_vault_id: VaultId`, `cost_asset_id`,\n   `asset_kind`, `cost: Dqa`, `evidence_ref`, `ledger_height`,\n   `governance_signature`, `nonce`) that has no `receipt_id`,\n   `router_signature`, `cap_root_hash` or `invocation_hash` and whose\n   `compute_settlement_body_hash` binds neither `cap_root_hash` nor\n   `invocation_hash`; that type is not a marketplace settlement receipt and\n   does not satisfy this check."
+    measurement: Read check 1 against RFC-0959-v2.8.
+  - claim: Receipt verification recomputes receipt_id = BLAKE3(canonical_ser((event, nonce, settled_at_unix))) and requires it to equal envelope.receipt_id and the attached purchase.settlement_ref.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "For a settlement receipt attached to a\n   purchase, verification MUST:\n   - recompute `receipt_id = BLAKE3(canonical_ser((event, nonce,\nsettled_at_unix)))` and require it to equal `envelope.receipt_id` and the\n     attached `purchase.settlement_ref`;"
+    document_quote: "For a settlement receipt attached to a\n   purchase, verification MUST:\n   - recompute `receipt_id = BLAKE3(canonical_ser((event, nonce,\nsettled_at_unix)))` and require it to equal `envelope.receipt_id` and the\n     attached `purchase.settlement_ref`;"
+    measurement: Read check 1 recompute bullet.
+  - claim: Receipt verification verifies router_signature over canonical_ser(envelope) with IdentityKey::verify under router_did = purchase.seller.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "- verify `router_signature` over `canonical_ser(envelope)` with\n     `IdentityKey::verify` under `router_did = purchase.seller` (the serving\n     node identity recorded on the purchase);"
+    document_quote: "- verify `router_signature` over `canonical_ser(envelope)` with\n     `IdentityKey::verify` under `router_did = purchase.seller` (the serving\n     node identity recorded on the purchase);"
+    measurement: Read check 1 signature bullet.
+  - claim: Receipt verification requires event.ask_id, event.cost, event.cap_root_hash and event.invocation_hash to equal the purchase fields, and matching invocation_hash binds the receipt to the purchase instance.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "- require `event.ask_id == purchase.listing_ref`, `event.cost ==\npurchase.amount_micro_octo_w` (`Dqa` scale 0 on both sides, compared by value\n     and scale; the base RFC-0959 `MicroOCTO_W` field is superseded),\n     `event.cap_root_hash == purchase.buyer_cap_root_hash`, and\n     `event.invocation_hash == purchase.invocation_hash`; matching\n     `invocation_hash` binds the receipt to this purchase instance."
+    document_quote: "- require `event.ask_id == purchase.listing_ref`, `event.cost ==\npurchase.amount_micro_octo_w` (`Dqa` scale 0 on both sides, compared by value\n     and scale; the base RFC-0959 `MicroOCTO_W` field is superseded),\n     `event.cap_root_hash == purchase.buyer_cap_root_hash`, and\n     `event.invocation_hash == purchase.invocation_hash`; matching\n     `invocation_hash` binds the receipt to this purchase instance."
+    measurement: Read check 1 event-field bullet.
+  - claim: A receipt verified only through a settlement hash whose preimage omits cost is refused SettlementPreconditionFailed until mission settlement-hash-does-not-bind-the-cost lands and the preimage binds cost.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "RFC-0959 §Settlement hash preimage includes the settled cost, the\n     capability root hash, the ask id, the invocation hash and the axes, so a\n     cost-binding settlement hash commits the signed event cost to the receipt;\n     the landed `compute_settlement_hash(event)` omits `cost`, so until mission\n     `settlement-hash-does-not-bind-the-cost` lands and the preimage binds cost\n     a receipt verified only through a cost-omitting hash is refused\n     `SettlementPreconditionFailed`;"
+    document_quote: "RFC-0959 §Settlement hash preimage includes the settled cost, the\n     capability root hash, the ask id, the invocation hash and the axes, so a\n     cost-binding settlement hash commits the signed event cost to the receipt;\n     the landed `compute_settlement_hash(event)` omits `cost`, so until mission\n     `settlement-hash-does-not-bind-the-cost` lands and the preimage binds cost\n     a receipt verified only through a cost-omitting hash is refused\n     `SettlementPreconditionFailed`;"
+    measurement: Read check 1 cost-binding bullet against ask.rs compute_settlement_hash.
+  - claim: Check 1 verifies the separate RFC-0959 v2.0 storage SettlementEnvelope cost, cost_vault_id and chain_id equal the purchase and recomputes its v2.0/v2.1 hash, performing the vault/chain/cost comparison itself because the v2.0 reject is not wired.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "- verify the separate RFC-0959 v2.0 storage `SettlementEnvelope` for the\n     same `ask_id` and cost: require its `cost == purchase.amount_micro_octo_w`,\n     `cost_vault_id == Some(purchase.buyer_vault_id)` and `chain_id ==\nSome(purchase.chain_id)`, and recompute its settlement hash over the\n     v2.0/v2.1 preimage `model_wire || axes_consumed || ask_id || nonce ||\ntimestamp_unix || holder_did || Option cost_vault_id || Option chain_id`.\n     The v2.0 vault/chain reject is not wired in the landed tree (mission\n     `the-cross-chain-settlement-reject-is-never-called`), so check 1 performs\n     the vault, chain and cost comparison itself. The storage\n     `SettlementEnvelope::compute_settlement_hash` also omits `cost`, so the\n     direct `cost` equality above is the binding check for that record until a\n     cost-binding preimage lands."
+    document_quote: "- verify the separate RFC-0959 v2.0 storage `SettlementEnvelope` for the\n     same `ask_id` and cost: require its `cost == purchase.amount_micro_octo_w`,\n     `cost_vault_id == Some(purchase.buyer_vault_id)` and `chain_id ==\nSome(purchase.chain_id)`, and recompute its settlement hash over the\n     v2.0/v2.1 preimage `model_wire || axes_consumed || ask_id || nonce ||\ntimestamp_unix || holder_did || Option cost_vault_id || Option chain_id`.\n     The v2.0 vault/chain reject is not wired in the landed tree (mission\n     `the-cross-chain-settlement-reject-is-never-called`), so check 1 performs\n     the vault, chain and cost comparison itself. The storage\n     `SettlementEnvelope::compute_settlement_hash` also omits `cost`, so the\n     direct `cost` equality above is the binding check for that record until a\n     cost-binding preimage lands."
+    measurement: Read check 1 envelope bullet against ask.rs compute_settlement_hash and the deferred mission.
+  - claim: A mismatch, a missing or legacy cost_vault_id or chain_id, a cost-omitting hash, a tampered receipt_id or a failed receipt verification is refused SettlementPreconditionFailed.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "A mismatch, a missing or legacy `cost_vault_id` or `chain_id`, a hash that\n   does not commit to cost, a tampered `receipt_id` or a failed receipt\n   verification is refused `SettlementPreconditionFailed`."
+    document_quote: "A mismatch, a missing or legacy `cost_vault_id` or `chain_id`, a hash that\n   does not commit to cost, a tampered `receipt_id` or a failed receipt\n   verification is refused `SettlementPreconditionFailed`."
+    measurement: Read check 1 final refusal paragraph.
+  - claim: Release step 1 requires the check 1 verified receipt including the cost-binding RFC-0959 settlement hash and the separate v2.0 SettlementEnvelope cost/cost_vault_id/chain_id match.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "Then require a verified receipt bound to\n   the purchase by §Settlement Preconditions check 1 (including recomputed\n   `receipt_id`, `router_signature` verification under `purchase.seller`, the\n   cost-binding RFC-0959 settlement hash, and the separate RFC-0959 v2.0\n   `SettlementEnvelope` `cost`/`cost_vault_id`/`chain_id` match), and\n   for a post-dispute release that the resolution matches the active\n   `AuthorityRef` (`AuthorityMismatch` for an id/version/kind mismatch)"
+    document_quote: "Then require a verified receipt bound to\n   the purchase by §Settlement Preconditions check 1 (including recomputed\n   `receipt_id`, `router_signature` verification under `purchase.seller`, the\n   cost-binding RFC-0959 settlement hash, and the separate RFC-0959 v2.0\n   `SettlementEnvelope` `cost`/`cost_vault_id`/`chain_id` match), and\n   for a post-dispute release that the resolution matches the active\n   `AuthorityRef` (`AuthorityMismatch` for an id/version/kind mismatch)"
+    measurement: Read Release step 1.
+  - claim: The RFC-0959-v2.7 dependency describes the SettlementEnvelope burn_event wire form and cost_micro_octo_w DQA(12) column migration and states cost is Dqa project-wide per RFC-0105 and RFC-0959-v2.8 with the base RFC-0959 MicroOCTO_W wording superseded Drift.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "- RFC-0959-v2.7 — `SettlementEnvelope` burn_event wire form and the\n  `cost_micro_octo_w` DQA(12) column migration; cost is `Dqa` project-wide per\n  RFC-0105 and RFC-0959-v2.8, and the base RFC-0959 `MicroOCTO_W` wording is\n  superseded (Drift, left unedited in the accepted text)."
+    document_quote: "- RFC-0959-v2.7 — `SettlementEnvelope` burn_event wire form and the\n  `cost_micro_octo_w` DQA(12) column migration; cost is `Dqa` project-wide per\n  RFC-0105 and RFC-0959-v2.8, and the base RFC-0959 `MicroOCTO_W` wording is\n  superseded (Drift, left unedited in the accepted text)."
+    measurement: Read Dependencies against RFC-0959-v2.7 title and §1.
+  - claim: Check 1 pins event.cost as Dqa, the project-wide cost carrier per RFC-0105 and RFC-0959-v2.8, and states the base RFC-0959 §Data Structures MicroOCTO_W text is superseded and left unedited as Drift.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "`event.cost: Dqa` (the project-wide cost carrier per RFC-0105 and\n   RFC-0959-v2.8; the base RFC-0959 §Data Structures text still writes\n   `MicroOCTO_W`, which is superseded and left unedited as Drift)"
+    document_quote: "`event.cost: Dqa` (the project-wide cost carrier per RFC-0105 and\n   RFC-0959-v2.8; the base RFC-0959 §Data Structures text still writes\n   `MicroOCTO_W`, which is superseded and left unedited as Drift)"
+    measurement: Read check 1 receipt shape against RFC-0105, RFC-0959-v2.8 and ask.rs.
+  - claim: Check 1 requires event.cost == purchase.amount_micro_octo_w as Dqa scale 0 on both sides compared by value and scale, with the base RFC-0959 MicroOCTO_W field superseded.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "- require `event.ask_id == purchase.listing_ref`, `event.cost ==\npurchase.amount_micro_octo_w` (`Dqa` scale 0 on both sides, compared by value\n     and scale; the base RFC-0959 `MicroOCTO_W` field is superseded),"
+    document_quote: "- require `event.ask_id == purchase.listing_ref`, `event.cost ==\npurchase.amount_micro_octo_w` (`Dqa` scale 0 on both sides, compared by value\n     and scale; the base RFC-0959 `MicroOCTO_W` field is superseded),"
+    measurement: Read check 1 event-field bullet against Purchase.amount_micro_octo_w and ask.rs.
+  - claim: The Role Transitions hold row requires checks 3–6 and states checks 1–2 do not apply because no settlement receipt exists at hold time.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "| Buyer creates the hold (`Initiated → Reserved`)         | validated seller stake row and buyer balance; checks 3–6 pass (checks 1–2 do not apply: no settlement receipt exists at hold time); `height < initiated_deadline_height`                                                                  | Yes            | create active hold; acquire seller stake lock; set `reservation_id`, `reserved_height` and `hold_deadline_height`                                         | buyer request authorized by the orchestrator"
+    document_quote: "| Buyer creates the hold (`Initiated → Reserved`)         | validated seller stake row and buyer balance; checks 3–6 pass (checks 1–2 do not apply: no settlement receipt exists at hold time); `height < initiated_deadline_height`                                                                  | Yes            | create active hold; acquire seller stake lock; set `reservation_id`, `reserved_height` and `hold_deadline_height`                                         | buyer request authorized by the orchestrator"
+    measurement: Read Role Transitions Initiated to Reserved row.
+  - claim: The Lifecycle Initiated to Reserved row requires checks 3–6 and states checks 1–2 do not apply because no settlement receipt exists at hold time.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "| `Initiated` | `Reserved`  | buyer creates the hold with validated seller stake row, buyer balance and checks 3–6 at `height < initiated_deadline_height` (checks 1–2 do not apply: no settlement receipt exists at hold time) | Yes            | create active reservation hold and its reservation transition event, acquire seller stake lock, set `reservation_id`; no `TransferApplied`                                                                                                                                                                                                                       | buyer request authorized by the orchestrator"
+    document_quote: "| `Initiated` | `Reserved`  | buyer creates the hold with validated seller stake row, buyer balance and checks 3–6 at `height < initiated_deadline_height` (checks 1–2 do not apply: no settlement receipt exists at hold time) | Yes            | create active reservation hold and its reservation transition event, acquire seller stake lock, set `reservation_id`; no `TransferApplied`                                                                                                                                                                                                                       | buyer request authorized by the orchestrator"
+    measurement: Read §Lifecycle Requirements Initiated to Reserved row.
+  - claim: Hold creation step 2 requires §Settlement Preconditions checks 3–6 and states checks 1–2 do not apply because no settlement receipt exists at hold time.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "2. Require §Settlement Preconditions checks 3–6 to pass; checks 1–2 do not\n   apply because no settlement receipt exists at hold time. While check 5 is\n   closed or check 6 is unenforced (`SettlementPreconditionFailed`) no state is\n   written."
+    document_quote: "2. Require §Settlement Preconditions checks 3–6 to pass; checks 1–2 do not\n   apply because no settlement receipt exists at hold time. While check 5 is\n   closed or check 6 is unenforced (`SettlementPreconditionFailed`) no state is\n   written."
+    measurement: Read §Algorithms Hold creation step 2.
+  - claim: Correction step 1 requires the referenced purchase to be in state Released and does not evaluate window bounds against missing fields.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "1. Require the referenced purchase to be in state `Released` (otherwise\n   `TransitionNotAllowed`); a purchase that is not `Released` records neither\n   `released_height` nor `correction_close_height`, so the window bounds are not\n   evaluated against missing fields."
+    document_quote: "1. Require the referenced purchase to be in state `Released` (otherwise\n   `TransitionNotAllowed`); a purchase that is not `Released` records neither\n   `released_height` nor `correction_close_height`, so the window bounds are not\n   evaluated against missing fields."
+    measurement: Read §Algorithms Correction step 1.
+  - claim: The §Authority correction bullet refuses a correction on a purchase that is not Released with TransitionNotAllowed before any window comparison.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote:
+      "- `Correct an applied transfer` is authorized only by a valid\n  `GovernanceActionProof` over `transfer_correction_digest` on a purchase in\n  state `Released` (a correction on any other purchase state is refused\n  `TransitionNotAllowed` before any window comparison) inside the\n  correction window `released_height <= height <= correction_close_height` with\n  `corrected_at_height == height`, no existing `TransferCorrected` for the same\n  `(chain_id, original_event_id)`, `original_event_id` a 32-byte\n  `transfer_events.event_id` listed in the referenced purchase's\n  `applied_event_ids`, and fields equal to the referenced original\n  `TransferApplied` event; outside the window it is refused with\n  `CorrectionWindowClosed`, a correction that would drive the credited vault's\n  event-log projection or available balance negative is refused\n  `InsufficientBalance` with no event appended, a height mismatch, a non-member or non-matching original event, or a non-`Released`\
+      \ purchase is\n  refused `TransitionNotAllowed`, a repeat correction with `ReplayDetected`,\n  and proof failures use `GovernanceProofInvalid` / `GovernanceSnapshotStale`."
+    document_quote:
+      "- `Correct an applied transfer` is authorized only by a valid\n  `GovernanceActionProof` over `transfer_correction_digest` on a purchase in\n  state `Released` (a correction on any other purchase state is refused\n  `TransitionNotAllowed` before any window comparison) inside the\n  correction window `released_height <= height <= correction_close_height` with\n  `corrected_at_height == height`, no existing `TransferCorrected` for the same\n  `(chain_id, original_event_id)`, `original_event_id` a 32-byte\n  `transfer_events.event_id` listed in the referenced purchase's\n  `applied_event_ids`, and fields equal to the referenced original\n  `TransferApplied` event; outside the window it is refused with\n  `CorrectionWindowClosed`, a correction that would drive the credited vault's\n  event-log projection or available balance negative is refused\n  `InsufficientBalance` with no event appended, a height mismatch, a non-member or non-matching original event, or a non-`Released`\
+      \ purchase is\n  refused `TransitionNotAllowed`, a repeat correction with `ReplayDetected`,\n  and proof failures use `GovernanceProofInvalid` / `GovernanceSnapshotStale`."
+    measurement: Read §Authority correction bullet.
+  - claim: The CorrectionWindowClosed error row applies only on a Released purchase and names TransitionNotAllowed for a purchase in any other state.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "| `CorrectionWindowClosed`       | A correction on a `Released` purchase is attempted at `height < released_height` or `height > correction_close_height`; a correction on a purchase in any other state is refused `TransitionNotAllowed`"
+    document_quote: "| `CorrectionWindowClosed`       | A correction on a `Released` purchase is attempted at `height < released_height` or `height > correction_close_height`; a correction on a purchase in any other state is refused `TransitionNotAllowed`"
+    measurement: Read §Error Handling CorrectionWindowClosed row.
+  - claim: The TransitionNotAllowed error row names a correction on a purchase that is not Released.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: a correction on a purchase that is not `Released`, a correction with `corrected_at_height != height`
+    document_quote: a correction on a purchase that is not `Released`, a correction with `corrected_at_height != height`
+    measurement: Read §Error Handling TransitionNotAllowed row.
+  - claim: TV-0986-25 expects a correction on a non-Released purchase to be refused TransitionNotAllowed before any window comparison.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "| TV-0986-25 | Correction window                                           | A correction on a purchase that is not in state `Released` is refused `TransitionNotAllowed` before any window comparison; a valid `GovernanceActionProof` correction at `released_height <= height <= correction_close_height` appends `TransferCorrected`"
+    document_quote: "| TV-0986-25 | Correction window                                           | A correction on a purchase that is not in state `Released` is refused `TransitionNotAllowed` before any window comparison; a valid `GovernanceActionProof` correction at `released_height <= height <= correction_close_height` appends `TransferCorrected`"
+    measurement: Read TV-0986-25.
+  - claim: The Role Transitions correction row trigger requires the purchase in state Released (else TransitionNotAllowed) before the correction window.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "| Governance corrects an applied transfer                 | purchase in state `Released` (else `TransitionNotAllowed`); inside `[released_height, correction_close_height]`, `corrected_at_height == height`, no prior correction of `(chain_id, original_event_id)`, fields match the original event | Yes            | append `TransferCorrected`; original event stays but is voided for the balance projection; outcome unchanged                                              | `GovernanceActionProof` quorum over `transfer_correction_digest`"
+    document_quote: "| Governance corrects an applied transfer                 | purchase in state `Released` (else `TransitionNotAllowed`); inside `[released_height, correction_close_height]`, `corrected_at_height == height`, no prior correction of `(chain_id, original_event_id)`, fields match the original event | Yes            | append `TransferCorrected`; original event stays but is voided for the balance projection; outcome unchanged                                              | `GovernanceActionProof` quorum over `transfer_correction_digest`"
+    measurement: Read Role Transitions Governance corrects an applied transfer row.
+  - claim: The Role Transitions Executing to Settled row names seller identified as its signing requirement.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "| Seller settles (`Executing → Settled`)                  | checks 1–2 pass at `height < execution_deadline_height`; receipt not already in the replay index or attached to another purchase                                                                                                          | Yes            | attach `settlement_ref` in one transaction with the replay recheck and non-null unique-constraint write; record `settled_height` and `audit_close_height` | seller identified"
+    document_quote: "| Seller settles (`Executing → Settled`)                  | checks 1–2 pass at `height < execution_deadline_height`; receipt not already in the replay index or attached to another purchase                                                                                                          | Yes            | attach `settlement_ref` in one transaction with the replay recheck and non-null unique-constraint write; record `settled_height` and `audit_close_height` | seller identified"
+    measurement: Read Role Transitions Executing to Settled row.
+  - claim: The Lifecycle Executing to Settled row names seller identified as its signing requirement.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "| `Executing` | `Settled`   | receipt verified at `height < execution_deadline_height`; checks 1–2 pass                                                                                                                         | Yes            | one transaction re-checks checks 1–2 and attaches `settlement_ref` under the non-null unique constraint; record `settled_height` and `audit_close_height`; receipt attached, not yet consumed; a `settlement_ref` already in the replay index, attached to another purchase, or lost to a concurrent attachment is refused `ReplayDetected` with no state change | seller identified"
+    document_quote: "| `Executing` | `Settled`   | receipt verified at `height < execution_deadline_height`; checks 1–2 pass                                                                                                                         | Yes            | one transaction re-checks checks 1–2 and attaches `settlement_ref` under the non-null unique constraint; record `settled_height` and `audit_close_height`; receipt attached, not yet consumed; a `settlement_ref` already in the replay index, attached to another purchase, or lost to a concurrent attachment is refused `ReplayDetected` with no state change | seller identified"
+    measurement: Read §Lifecycle Requirements Executing to Settled row.
+  - claim: A relayer may carry or re-submit the seller's signed settlement receipt, but the Executing to Settled caller predicate still requires the authenticated caller identity to be purchase.seller.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote:
+      "Relayers and node operators likewise hold no marketplace authority: a relayer is
+
+      an untrusted transport that may carry or re-submit the seller's signed
+
+      settlement receipt, but the `Executing → Settled` caller predicate still
+
+      requires the authenticated caller identity to be `purchase.seller`, and
+
+      re-submission is bounded by the persistent replay index and the idempotent
+
+      refusal paths (A4, A9); a node operator cannot change a transition outcome, a
+
+      window or a balance projection outside the deterministic rules in this RFC."
+    document_quote:
+      "Relayers and node operators likewise hold no marketplace authority: a relayer is
+
+      an untrusted transport that may carry or re-submit the seller's signed
+
+      settlement receipt, but the `Executing → Settled` caller predicate still
+
+      requires the authenticated caller identity to be `purchase.seller`, and
+
+      re-submission is bounded by the persistent replay index and the idempotent
+
+      refusal paths (A4, A9); a node operator cannot change a transition outcome, a
+
+      window or a balance projection outside the deterministic rules in this RFC."
+    measurement: Read §Out-of-Scope Roles.
+  - claim: §Data Structures states the ledger-sequence and chain-block-height domains are not interchangeable and an off-chain MVE governance action with no block height is refused GovernanceSnapshotStale.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote:
+      "domains are not interchangeable: `GovernanceSnapshot.block_height` is a chain
+
+      block height, so governance snapshot freshness (§Authority) compares chain
+
+      block heights on both sides and an off-chain MVE action whose `height` is its
+
+      recorded ledger sequence has no block height to compare and is refused
+
+      `GovernanceSnapshotStale`; the ledger sequence is never compared with
+
+      `snapshot.block_height`."
+    document_quote:
+      "domains are not interchangeable: `GovernanceSnapshot.block_height` is a chain
+
+      block height, so governance snapshot freshness (§Authority) compares chain
+
+      block heights on both sides and an off-chain MVE action whose `height` is its
+
+      recorded ledger sequence has no block height to compare and is refused
+
+      `GovernanceSnapshotStale`; the ledger sequence is never compared with
+
+      `snapshot.block_height`."
+    measurement: Read §Data Structures height paragraph.
+  - claim: §Authority snapshot freshness compares chain block heights on both sides and refuses an off-chain MVE governance action with no chain block height GovernanceSnapshotStale.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "- `GovernanceActionProof` snapshot freshness is height-based:\n  `proof.snapshot.block_height <= height` and `height -\nproof.snapshot.block_height <= governance_snapshot_max_age_blocks`, where\n  `height` is the purchase/action height source; both sides are chain block\n  heights (`GovernanceSnapshot.block_height` is a chain block height), so an\n  off-chain MVE governance action whose `height` is the recorded ledger\n  sequence has no chain block height to compare and is refused\n  `GovernanceSnapshotStale` rather than comparing a sequence with a block\n  height; a future or stale snapshot is refused `GovernanceSnapshotStale`."
+    document_quote: "- `GovernanceActionProof` snapshot freshness is height-based:\n  `proof.snapshot.block_height <= height` and `height -\nproof.snapshot.block_height <= governance_snapshot_max_age_blocks`, where\n  `height` is the purchase/action height source; both sides are chain block\n  heights (`GovernanceSnapshot.block_height` is a chain block height), so an\n  off-chain MVE governance action whose `height` is the recorded ledger\n  sequence has no chain block height to compare and is refused\n  `GovernanceSnapshotStale` rather than comparing a sequence with a block\n  height; a future or stale snapshot is refused `GovernanceSnapshotStale`."
+    measurement: Read §Authority snapshot freshness bullet.
+  - claim: Authority replacement step 2 compares chain block heights on both sides for a chain-backed action and refuses an off-chain MVE action with no chain block height GovernanceSnapshotStale without comparing the ledger sequence with snapshot.block_height.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "A stale or future\n   snapshot on a chain-backed action (`proof.snapshot.block_height > height` or\n   `height - proof.snapshot.block_height > governance_snapshot_max_age_blocks`)\n   is refused `GovernanceSnapshotStale`; an off-chain MVE action whose `height`\n   is its recorded ledger sequence has no chain block height to compare and is\n   refused `GovernanceSnapshotStale` without comparing the sequence with\n   `snapshot.block_height`; any other proof failure is refused\n   `GovernanceProofInvalid`; both write nothing."
+    document_quote: "A stale or future\n   snapshot on a chain-backed action (`proof.snapshot.block_height > height` or\n   `height - proof.snapshot.block_height > governance_snapshot_max_age_blocks`)\n   is refused `GovernanceSnapshotStale`; an off-chain MVE action whose `height`\n   is its recorded ledger sequence has no chain block height to compare and is\n   refused `GovernanceSnapshotStale` without comparing the sequence with\n   `snapshot.block_height`; any other proof failure is refused\n   `GovernanceProofInvalid`; both write nothing."
+    measurement: Read §Algorithms Authority replacement step 2.
+  - claim: Correction step 1 refuses a stale or future snapshot on a chain-backed action, or an off-chain MVE action with no chain block height, GovernanceSnapshotStale under the authority-replacement height-domain rule.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "future snapshot on a chain-backed action, or an off-chain MVE action with no\n   chain block height, is refused `GovernanceSnapshotStale` under the\n   authority-replacement height-domain rule;"
+    document_quote: "future snapshot on a chain-backed action, or an off-chain MVE action with no\n   chain block height, is refused `GovernanceSnapshotStale` under the\n   authority-replacement height-domain rule;"
+    measurement: Read §Algorithms Correction step 1.
+  - claim: §Privacy compares chain block heights for a chain-backed access and refuses an off-chain MVE access height with no chain block height GovernanceSnapshotStale without comparing the ledger sequence with snapshot.block_height.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "the proof's snapshot MUST satisfy the height-freshness rule at the\n  access height (a chain-backed access compares `proof.snapshot.block_height <=\nheight` and `height - proof.snapshot.block_height <=\ngovernance_snapshot_max_age_blocks`; an off-chain MVE access height with no\n  chain block height is refused `GovernanceSnapshotStale` without comparing the\n  ledger sequence with `snapshot.block_height`; a failure is refused\n  `GovernanceSnapshotStale`),"
+    document_quote: "the proof's snapshot MUST satisfy the height-freshness rule at the\n  access height (a chain-backed access compares `proof.snapshot.block_height <=\nheight` and `height - proof.snapshot.block_height <=\ngovernance_snapshot_max_age_blocks`; an off-chain MVE access height with no\n  chain block height is refused `GovernanceSnapshotStale` without comparing the\n  ledger sequence with `snapshot.block_height`; a failure is refused\n  `GovernanceSnapshotStale`),"
+    measurement: Read §Privacy governance signer access paragraph.
+  - claim: The §Determinism Requirements Height source row states the off-chain MVE ledger sequence is never compared with GovernanceSnapshot.block_height and such an action is refused GovernanceSnapshotStale.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "| Height source          | `height` is chain block height for chain-backed settlement or the recorded ledger sequence for the off-chain MVE; governance snapshot freshness compares chain block heights only and the off-chain MVE ledger sequence is never compared with `GovernanceSnapshot.block_height` (such an action is refused `GovernanceSnapshotStale`); `block_interval_secs > 0`; `ceil_div(a, b) = ((a as u128 + b as u128 - 1) / b as u128)` computed in `u128` and refused `PolicyInvalid` if the quotient or height sum exceeds `u64`, or if `hold_window_secs`, `execution_window_secs`, `evidence_window_secs`, `authority_unavailable_secs`, `block_interval_secs` or `governance_snapshot_max_age_blocks` is zero |"
+    document_quote: "| Height source          | `height` is chain block height for chain-backed settlement or the recorded ledger sequence for the off-chain MVE; governance snapshot freshness compares chain block heights only and the off-chain MVE ledger sequence is never compared with `GovernanceSnapshot.block_height` (such an action is refused `GovernanceSnapshotStale`); `block_interval_secs > 0`; `ceil_div(a, b) = ((a as u128 + b as u128 - 1) / b as u128)` computed in `u128` and refused `PolicyInvalid` if the quotient or height sum exceeds `u64`, or if `hold_window_secs`, `execution_window_secs`, `evidence_window_secs`, `authority_unavailable_secs`, `block_interval_secs` or `governance_snapshot_max_age_blocks` is zero |"
+    measurement: Read §Determinism Requirements Height source row.
+  - claim: The §Determinism Requirements Authority availability row compares chain block heights only and refuses an off-chain MVE action with no chain block height GovernanceSnapshotStale.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "| Authority availability | `authority_unavailable_height = evidence_close_height + ceil_div(authority_unavailable_secs, block_interval_secs)`; stored on the `Dispute` at filing; governance replacement refused below it; governance action snapshot freshness is the height rule `snapshot.block_height <= height` and `height - snapshot.block_height <= governance_snapshot_max_age_blocks` (`GovernanceSnapshotStale`), comparing chain block heights only; an off-chain MVE action with no chain block height is refused `GovernanceSnapshotStale` and its ledger sequence is never compared with `snapshot.block_height`"
+    document_quote: "| Authority availability | `authority_unavailable_height = evidence_close_height + ceil_div(authority_unavailable_secs, block_interval_secs)`; stored on the `Dispute` at filing; governance replacement refused below it; governance action snapshot freshness is the height rule `snapshot.block_height <= height` and `height - snapshot.block_height <= governance_snapshot_max_age_blocks` (`GovernanceSnapshotStale`), comparing chain block heights only; an off-chain MVE action with no chain block height is refused `GovernanceSnapshotStale` and its ledger sequence is never compared with `snapshot.block_height`"
+    measurement: Read §Determinism Requirements Authority availability row.
+  - claim: The GovernanceSnapshotStale error row covers an off-chain MVE governance action with no chain block height to compare.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "| `GovernanceSnapshotStale`      | An `AuthorityReplacement`, correction or record-access `snapshot.block_height` is greater than `height` or older than `governance_snapshot_max_age_blocks`, or an off-chain MVE governance action has no chain block height to compare (its `height` is a recorded ledger sequence and is never compared with `snapshot.block_height`"
+    document_quote: "| `GovernanceSnapshotStale`      | An `AuthorityReplacement`, correction or record-access `snapshot.block_height` is greater than `height` or older than `governance_snapshot_max_age_blocks`, or an off-chain MVE governance action has no chain block height to compare (its `height` is a recorded ledger sequence and is never compared with `snapshot.block_height`"
+    measurement: Read §Error Handling GovernanceSnapshotStale row.
+  - claim: TV-0986-34 expects an off-chain MVE governance action whose height is its recorded ledger sequence to be refused GovernanceSnapshotStale.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "| TV-0986-34 | Governance action binding and snapshot freshness            | A proof minted for another purchase or action, a non-quorum signer set, a wrong `governance_set_hash` or a signature over another digest is refused `GovernanceProofInvalid`; a `snapshot.block_height > height` or older than `governance_snapshot_max_age_blocks` is refused `GovernanceSnapshotStale`; an off-chain MVE governance action whose `height` is its recorded ledger sequence (no chain block height) is refused `GovernanceSnapshotStale` rather than comparing the sequence with `snapshot.block_height`; the matching proof is accepted"
+    document_quote: "| TV-0986-34 | Governance action binding and snapshot freshness            | A proof minted for another purchase or action, a non-quorum signer set, a wrong `governance_set_hash` or a signature over another digest is refused `GovernanceProofInvalid`; a `snapshot.block_height > height` or older than `governance_snapshot_max_age_blocks` is refused `GovernanceSnapshotStale`; an off-chain MVE governance action whose `height` is its recorded ledger sequence (no chain block height) is refused `GovernanceSnapshotStale` rather than comparing the sequence with `snapshot.block_height`; the matching proof is accepted"
+    measurement: Read TV-0986-34.
+  - claim: IA-5 states the off-chain MVE ledger sequence is used for windows only, never as a governance snapshot block height, and a governance action with no chain block height is refused GovernanceSnapshotStale.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "| IA-5  | A block height/sequence is available for every window                                                                                                                                                                                                                                                             | §Determinism Requirements                                             | Two nodes close differently                                                | Off-chain MVE uses its recorded ledger sequence for windows only, never as a governance snapshot block height (a governance action with no chain block height is refused `GovernanceSnapshotStale`); wall clock is not a fallback; TV-0986-10, TV-0986-13"
+    document_quote: "| IA-5  | A block height/sequence is available for every window                                                                                                                                                                                                                                                             | §Determinism Requirements                                             | Two nodes close differently                                                | Off-chain MVE uses its recorded ledger sequence for windows only, never as a governance snapshot block height (a governance action with no chain block height is refused `GovernanceSnapshotStale`); wall clock is not a fallback; TV-0986-10, TV-0986-13"
+    measurement: Read IA-5.
+  - claim: A12 requires a quorum of three governance signer keys active at proof.snapshot, one of which is also active at the current governance snapshot and signs the presenter challenge, and states the residual is quorum compromise (A5, IA-7).
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote:
+      "| A12 | Retired or compromised governance signer reads private DIDs | Holder of a quorum of three governance signer keys active at a fresh proof snapshot, one of which is also active in the current governance snapshot and signs the presenter challenge (or a captured valid quorum-3 proof plus a currently active key from that proof's signer set) | Compromise of 3 distinct governance signers active at `proof.snapshot`, one of which must also be active at the current governance snapshot and sign the challenge (no marketplace stake); proof snapshot fresh at the access height; single-use nonce challenge | Read buyer and seller DIDs on a purchase or dispute                                                       | `GovernanceActionProof` quorum 3 over `record_access_digest`, proof snapshot fresh at the access height, proof signers active at `proof.snapshot`, presenter is one of the three proof signers and active at the current governance snapshot via `GovernanceRegistry::lookup_at_snapshot`,
+      single-use verifier-issued nonce with presenter signature, access audit event and alert; cost: proof verification plus one signature per access; false-positive rate zero for active signers | Read-only access; one retired or compromised key is insufficient, a proof whose signers are not active at `proof.snapshot` or a presenter not active at the current snapshot is refused `GovernanceProofInvalid`; the residual is quorum compromise (A5, IA-7), owned by RFC-0013/RFC-0968; access is monitored and every grant and refusal alerts; acceptable with identity-layer rotation (RFC-0010, RFC-0968) |"
+    document_quote:
+      "| A12 | Retired or compromised governance signer reads private DIDs | Holder of a quorum of three governance signer keys active at a fresh proof snapshot, one of which is also active in the current governance snapshot and signs the presenter challenge (or a captured valid quorum-3 proof plus a currently active key from that proof's signer set) | Compromise of 3 distinct governance signers active at `proof.snapshot`, one of which must also be active at the current governance snapshot and sign the challenge (no marketplace stake); proof snapshot fresh at the access height; single-use nonce challenge | Read buyer and seller DIDs on a purchase or dispute                                                       | `GovernanceActionProof` quorum 3 over `record_access_digest`, proof snapshot fresh at the access height, proof signers active at `proof.snapshot`, presenter is one of the three proof signers and active at the current governance snapshot via `GovernanceRegistry::lookup_at_snapshot`,
+      single-use verifier-issued nonce with presenter signature, access audit event and alert; cost: proof verification plus one signature per access; false-positive rate zero for active signers | Read-only access; one retired or compromised key is insufficient, a proof whose signers are not active at `proof.snapshot` or a presenter not active at the current snapshot is refused `GovernanceProofInvalid`; the residual is quorum compromise (A5, IA-7), owned by RFC-0013/RFC-0968; access is monitored and every grant and refusal alerts; acceptable with identity-layer rotation (RFC-0010, RFC-0968) |"
+    measurement: Read Adversary Analysis A12.
+  - claim: §Privacy states the presenter is one of the three proof signers and must also be active at the current snapshot.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "proof's signer set (so the presenter is one of the three proof signers and\n  must also be active at the current snapshot)"
+    document_quote: "proof's signer set (so the presenter is one of the three proof signers and\n  must also be active at the current snapshot)"
+    measurement: Read §Privacy presenter signature sentence.
+  - claim: TV-0986-18 expects a caller whose authenticated DID is the original (now inactive) authority to be refused UnauthorizedActor.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote:
+      "| TV-0986-18 | Authority replacement and unavailability                    | At/after `authority_unavailable_height` with no replacement, a resolution is refused `AuthorityUnavailable`, purchase stays `Frozen`, receipt unconsumed; below that height a replacement is refused `TransitionNotAllowed`; invalid proof refused `GovernanceProofInvalid`; stale/future snapshot refused `GovernanceSnapshotStale`; `previous` mismatch refused `AuthorityMismatch`; replacement after the active authority already resolved refused `TransitionNotAllowed`; valid `GovernanceActionProof` at/after `authority_unavailable_height` appends `AuthorityReplacement`; subsequent resolution matches the replacement, a caller whose authenticated DID is the original (now inactive) authority is refused `UnauthorizedActor`, and a `Resolution` record naming the original authority is refused `AuthorityMismatch`; `authority_unavailable_height` is stored on the `Dispute` at filing; `replaced_at_height != height`
+      or `replacement == previous` is refused `TransitionNotAllowed`; a replayed replacement proof after replacement is refused `AuthorityMismatch`; a replacement naming an unresolvable configured authority is refused `AuthorityMissing` and a configured kind mismatch `AuthorityMismatch`"
+    document_quote:
+      "| TV-0986-18 | Authority replacement and unavailability                    | At/after `authority_unavailable_height` with no replacement, a resolution is refused `AuthorityUnavailable`, purchase stays `Frozen`, receipt unconsumed; below that height a replacement is refused `TransitionNotAllowed`; invalid proof refused `GovernanceProofInvalid`; stale/future snapshot refused `GovernanceSnapshotStale`; `previous` mismatch refused `AuthorityMismatch`; replacement after the active authority already resolved refused `TransitionNotAllowed`; valid `GovernanceActionProof` at/after `authority_unavailable_height` appends `AuthorityReplacement`; subsequent resolution matches the replacement, a caller whose authenticated DID is the original (now inactive) authority is refused `UnauthorizedActor`, and a `Resolution` record naming the original authority is refused `AuthorityMismatch`; `authority_unavailable_height` is stored on the `Dispute` at filing; `replaced_at_height != height`
+      or `replacement == previous` is refused `TransitionNotAllowed`; a replayed replacement proof after replacement is refused `AuthorityMismatch`; a replacement naming an unresolvable configured authority is refused `AuthorityMissing` and a configured kind mismatch `AuthorityMismatch`"
+    measurement: Read TV-0986-18.
+  - claim: TV-0986-18 expects a Resolution record naming the original authority to be refused AuthorityMismatch.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote:
+      "| TV-0986-18 | Authority replacement and unavailability                    | At/after `authority_unavailable_height` with no replacement, a resolution is refused `AuthorityUnavailable`, purchase stays `Frozen`, receipt unconsumed; below that height a replacement is refused `TransitionNotAllowed`; invalid proof refused `GovernanceProofInvalid`; stale/future snapshot refused `GovernanceSnapshotStale`; `previous` mismatch refused `AuthorityMismatch`; replacement after the active authority already resolved refused `TransitionNotAllowed`; valid `GovernanceActionProof` at/after `authority_unavailable_height` appends `AuthorityReplacement`; subsequent resolution matches the replacement, a caller whose authenticated DID is the original (now inactive) authority is refused `UnauthorizedActor`, and a `Resolution` record naming the original authority is refused `AuthorityMismatch`; `authority_unavailable_height` is stored on the `Dispute` at filing; `replaced_at_height != height`
+      or `replacement == previous` is refused `TransitionNotAllowed`; a replayed replacement proof after replacement is refused `AuthorityMismatch`; a replacement naming an unresolvable configured authority is refused `AuthorityMissing` and a configured kind mismatch `AuthorityMismatch`"
+    document_quote:
+      "| TV-0986-18 | Authority replacement and unavailability                    | At/after `authority_unavailable_height` with no replacement, a resolution is refused `AuthorityUnavailable`, purchase stays `Frozen`, receipt unconsumed; below that height a replacement is refused `TransitionNotAllowed`; invalid proof refused `GovernanceProofInvalid`; stale/future snapshot refused `GovernanceSnapshotStale`; `previous` mismatch refused `AuthorityMismatch`; replacement after the active authority already resolved refused `TransitionNotAllowed`; valid `GovernanceActionProof` at/after `authority_unavailable_height` appends `AuthorityReplacement`; subsequent resolution matches the replacement, a caller whose authenticated DID is the original (now inactive) authority is refused `UnauthorizedActor`, and a `Resolution` record naming the original authority is refused `AuthorityMismatch`; `authority_unavailable_height` is stored on the `Dispute` at filing; `replaced_at_height != height`
+      or `replacement == previous` is refused `TransitionNotAllowed`; a replayed replacement proof after replacement is refused `AuthorityMismatch`; a replacement naming an unresolvable configured authority is refused `AuthorityMissing` and a configured kind mismatch `AuthorityMismatch`"
+    measurement: Read TV-0986-18.
+  - claim: The Executing to Frozen lifecycle row refuses an unauthorized filer caller UnauthorizedActor.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "| `Executing` | `Frozen`    | buyer files a dispute at `height < execution_deadline_height` with an admissible `reason_class`                                                                                                   | Yes            | record `disputed_height`; dispute `Filed`; `evidence_close_height` = max(filed close, `execution_deadline_height`); record `authority_unavailable_height`; no transfer applied                                                                                                                                                                                   | buyer identified (else `UnauthorizedActor`); admissible `reason_class` (else `ReasonClassNotAllowed`)"
+    document_quote: "| `Executing` | `Frozen`    | buyer files a dispute at `height < execution_deadline_height` with an admissible `reason_class`                                                                                                   | Yes            | record `disputed_height`; dispute `Filed`; `evidence_close_height` = max(filed close, `execution_deadline_height`); record `authority_unavailable_height`; no transfer applied                                                                                                                                                                                   | buyer identified (else `UnauthorizedActor`); admissible `reason_class` (else `ReasonClassNotAllowed`)"
+    measurement: Read §Lifecycle Requirements Executing to Frozen row.
+  - claim: The Executing to Frozen lifecycle row refuses an inadmissible reason class ReasonClassNotAllowed.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "| `Executing` | `Frozen`    | buyer files a dispute at `height < execution_deadline_height` with an admissible `reason_class`                                                                                                   | Yes            | record `disputed_height`; dispute `Filed`; `evidence_close_height` = max(filed close, `execution_deadline_height`); record `authority_unavailable_height`; no transfer applied                                                                                                                                                                                   | buyer identified (else `UnauthorizedActor`); admissible `reason_class` (else `ReasonClassNotAllowed`)"
+    document_quote: "| `Executing` | `Frozen`    | buyer files a dispute at `height < execution_deadline_height` with an admissible `reason_class`                                                                                                   | Yes            | record `disputed_height`; dispute `Filed`; `evidence_close_height` = max(filed close, `execution_deadline_height`); record `authority_unavailable_height`; no transfer applied                                                                                                                                                                                   | buyer identified (else `UnauthorizedActor`); admissible `reason_class` (else `ReasonClassNotAllowed`)"
+    measurement: Read §Lifecycle Requirements Executing to Frozen row.
+  - claim: The Auditable to Frozen lifecycle row refuses an unauthorized filer caller UnauthorizedActor.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "| `Auditable` | `Frozen`    | buyer files dispute at `height < audit_close_height` with an admissible `reason_class`                                                                                                            | Yes            | record `disputed_height`; dispute `Filed`; record `authority_unavailable_height`; no transfer applied                                                                                                                                                                                                                                                            | buyer identified (else `UnauthorizedActor`); admissible `reason_class` (else `ReasonClassNotAllowed`)"
+    document_quote: "| `Auditable` | `Frozen`    | buyer files dispute at `height < audit_close_height` with an admissible `reason_class`                                                                                                            | Yes            | record `disputed_height`; dispute `Filed`; record `authority_unavailable_height`; no transfer applied                                                                                                                                                                                                                                                            | buyer identified (else `UnauthorizedActor`); admissible `reason_class` (else `ReasonClassNotAllowed`)"
+    measurement: Read §Lifecycle Requirements Auditable to Frozen row.
+  - claim: The Auditable to Frozen lifecycle row refuses an inadmissible reason class ReasonClassNotAllowed.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "| `Auditable` | `Frozen`    | buyer files dispute at `height < audit_close_height` with an admissible `reason_class`                                                                                                            | Yes            | record `disputed_height`; dispute `Filed`; record `authority_unavailable_height`; no transfer applied                                                                                                                                                                                                                                                            | buyer identified (else `UnauthorizedActor`); admissible `reason_class` (else `ReasonClassNotAllowed`)"
+    document_quote: "| `Auditable` | `Frozen`    | buyer files dispute at `height < audit_close_height` with an admissible `reason_class`                                                                                                            | Yes            | record `disputed_height`; dispute `Filed`; record `authority_unavailable_height`; no transfer applied                                                                                                                                                                                                                                                            | buyer identified (else `UnauthorizedActor`); admissible `reason_class` (else `ReasonClassNotAllowed`)"
+    measurement: Read §Lifecycle Requirements Auditable to Frozen row.
+  - claim: The Role Transitions Buyer files dispute row splits buyer identified (else UnauthorizedActor) from admissible reason_class (else ReasonClassNotAllowed).
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "| Buyer files dispute (`→ Frozen`)                        | from `Executing` before deadline or `Auditable` at `height < audit_close_height`; `reason_class` admissible for the active `AuthorityRef.kind`                                                                                            | Yes            | purchase `Frozen`; dispute `Filed`; record `disputed_height`, `filed_height`, `evidence_close_height` and `authority_unavailable_height`                  | buyer identified (else `UnauthorizedActor`); admissible `reason_class` (else `ReasonClassNotAllowed`)"
+    document_quote: "| Buyer files dispute (`→ Frozen`)                        | from `Executing` before deadline or `Auditable` at `height < audit_close_height`; `reason_class` admissible for the active `AuthorityRef.kind`                                                                                            | Yes            | purchase `Frozen`; dispute `Filed`; record `disputed_height`, `filed_height`, `evidence_close_height` and `authority_unavailable_height`                  | buyer identified (else `UnauthorizedActor`); admissible `reason_class` (else `ReasonClassNotAllowed`)"
+    measurement: Read Role Transitions Buyer files dispute row.
+  - claim: The dispute lifecycle (new) to Filed row splits buyer identified (else UnauthorizedActor) from admissible reason_class (else ReasonClassNotAllowed).
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "| (new)           | `Filed`         | buyer files from `Auditable` inside the audit window or from `Executing` before the execution deadline; `reason_class` admissible for the active `AuthorityRef.kind` | Yes            | record `dispute_id`, `reason_class`, `evidence_hash`, `filed_height`, `evidence_window_secs`, `evidence_close_height` and `authority_unavailable_height`; an inadmissible class is refused `ReasonClassNotAllowed` with no state change | buyer identified (else `UnauthorizedActor`); admissible `reason_class` (else `ReasonClassNotAllowed`)"
+    document_quote: "| (new)           | `Filed`         | buyer files from `Auditable` inside the audit window or from `Executing` before the execution deadline; `reason_class` admissible for the active `AuthorityRef.kind` | Yes            | record `dispute_id`, `reason_class`, `evidence_hash`, `filed_height`, `evidence_window_secs`, `evidence_close_height` and `authority_unavailable_height`; an inadmissible class is refused `ReasonClassNotAllowed` with no state change | buyer identified (else `UnauthorizedActor`); admissible `reason_class` (else `ReasonClassNotAllowed`)"
+    measurement: Read §Lifecycle Requirements dispute lifecycle (new) to Filed row.
+  - claim: TV-0986-32 names the receipt fields and the separate v2.0 SettlementEnvelope cost/chain/cost_vault_id mismatches, the cost-omitting hash, the landed receipt shape and the RFC-0959-v2.8 shape as SettlementPreconditionFailed refusals.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote:
+      "| TV-0986-32 | Settlement receipt bound to the purchase                    | A receipt whose `ask_id`, `cost`, `cap_root_hash` or `invocation_hash` differs from `purchase.listing_ref`, `purchase.amount_micro_octo_w`, `purchase.buyer_cap_root_hash` or the purchase's `invocation_hash` is refused `SettlementPreconditionFailed`; the separate RFC-0959 v2.0 `SettlementEnvelope` whose `cost`, `chain_id` or `cost_vault_id` differs from `purchase.amount_micro_octo_w`, `purchase.chain_id` or `Some(purchase.buyer_vault_id)` is refused the same way; a missing or legacy `cost_vault_id` or `chain_id` is refused the same way; a tampered `envelope.receipt_id` whose recomputation does not match `purchase.settlement_ref`, a `router_signature` that does not verify over `canonical_ser(envelope)` under `purchase.seller`, a receipt verified through a settlement hash that omits `cost`, a receipt in the landed `quota-router-storage::ask::SettlementReceipt` shape lacking `receipt_id`/envelope,
+      or a receipt in the RFC-0959-v2.8 greenfield `SettlementEvent` shape lacking `receipt_id`/`router_signature` is refused `SettlementPreconditionFailed`; a receipt minted for another purchase of the same listing, buyer, seller, amount and cap root is refused because its `invocation_hash` differs; the matching receipt and envelope checking the cost-bound hash settle"
+    document_quote:
+      "| TV-0986-32 | Settlement receipt bound to the purchase                    | A receipt whose `ask_id`, `cost`, `cap_root_hash` or `invocation_hash` differs from `purchase.listing_ref`, `purchase.amount_micro_octo_w`, `purchase.buyer_cap_root_hash` or the purchase's `invocation_hash` is refused `SettlementPreconditionFailed`; the separate RFC-0959 v2.0 `SettlementEnvelope` whose `cost`, `chain_id` or `cost_vault_id` differs from `purchase.amount_micro_octo_w`, `purchase.chain_id` or `Some(purchase.buyer_vault_id)` is refused the same way; a missing or legacy `cost_vault_id` or `chain_id` is refused the same way; a tampered `envelope.receipt_id` whose recomputation does not match `purchase.settlement_ref`, a `router_signature` that does not verify over `canonical_ser(envelope)` under `purchase.seller`, a receipt verified through a settlement hash that omits `cost`, a receipt in the landed `quota-router-storage::ask::SettlementReceipt` shape lacking `receipt_id`/envelope,
+      or a receipt in the RFC-0959-v2.8 greenfield `SettlementEvent` shape lacking `receipt_id`/`router_signature` is refused `SettlementPreconditionFailed`; a receipt minted for another purchase of the same listing, buyer, seller, amount and cap root is refused because its `invocation_hash` differs; the matching receipt and envelope checking the cost-bound hash settle"
+    measurement: Read TV-0986-32.
+  - claim: IA-2 requires the cost-binding settlement hash, RFC-0959 SettlementReceipt receipt_id and router_signature verification, and the separate v2.0 SettlementEnvelope cost/cost_vault_id/chain_id match and tracks the landed cost-omitting hash and receipt shape to Phase 1.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "| IA-2  | The settlement hash binds cost, the RFC-0959 `SettlementReceipt` `receipt_id` and `router_signature` verify, the separate RFC-0959 v2.0 `SettlementEnvelope` `cost_vault_id`/`chain_id`/`cost` match the purchase, and the receipt is bound to the purchase (ask id, cost, cap root hash, chain, invocation_hash) | §Settlement Preconditions check 1; §Lifecycle                         | An unrelated, forged or cheaper receipt settles the purchase               | Check 1 recomputes `receipt_id`, verifies `router_signature` under `purchase.seller`, verifies the cost-binding RFC-0959 settlement hash and the separate v2.0 `SettlementEnvelope` `cost`/`cost_vault_id`/`chain_id` match, and refuses on any field mismatch (`SettlementPreconditionFailed`); tracks the landed cost-omitting hash and landed receipt shape to Phase 1; TV-0986-1, TV-0986-32"
+    document_quote: "| IA-2  | The settlement hash binds cost, the RFC-0959 `SettlementReceipt` `receipt_id` and `router_signature` verify, the separate RFC-0959 v2.0 `SettlementEnvelope` `cost_vault_id`/`chain_id`/`cost` match the purchase, and the receipt is bound to the purchase (ask id, cost, cap root hash, chain, invocation_hash) | §Settlement Preconditions check 1; §Lifecycle                         | An unrelated, forged or cheaper receipt settles the purchase               | Check 1 recomputes `receipt_id`, verifies `router_signature` under `purchase.seller`, verifies the cost-binding RFC-0959 settlement hash and the separate v2.0 `SettlementEnvelope` `cost`/`cost_vault_id`/`chain_id` match, and refuses on any field mismatch (`SettlementPreconditionFailed`); tracks the landed cost-omitting hash and landed receipt shape to Phase 1; TV-0986-1, TV-0986-32"
+    measurement: Read IA-2.
+  - claim: The Adversarial Review settlement receipt row requires a cost-binding settlement hash and the separate v2.0 SettlementEnvelope cost/cost_vault_id/chain match.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "| Settlement receipt is not bound to the purchase                    | Another or cheaper settlement releases the held amount                                                | Check 1 pins the RFC-0959 `SettlementReceipt` shape, recomputes `receipt_id`, verifies `router_signature` under `purchase.seller`, requires a cost-binding settlement hash, and separately verifies the RFC-0959 v2.0 `SettlementEnvelope` for the same ask and cost with `cost_vault_id` and chain matching the purchase, and requires ask id, cost, cap root hash and `invocation_hash` to match the purchase; `invocation_hash` is BLAKE3 over the purchase-invocation domain concatenated with `purchase_id`, binding the receipt to the purchase instance; `SettlementPreconditionFailed`; TV-0986-32"
+    document_quote: "| Settlement receipt is not bound to the purchase                    | Another or cheaper settlement releases the held amount                                                | Check 1 pins the RFC-0959 `SettlementReceipt` shape, recomputes `receipt_id`, verifies `router_signature` under `purchase.seller`, requires a cost-binding settlement hash, and separately verifies the RFC-0959 v2.0 `SettlementEnvelope` for the same ask and cost with `cost_vault_id` and chain matching the purchase, and requires ask id, cost, cap root hash and `invocation_hash` to match the purchase; `invocation_hash` is BLAKE3 over the purchase-invocation domain concatenated with `purchase_id`, binding the receipt to the purchase instance; `SettlementPreconditionFailed`; TV-0986-32"
+    measurement: Read §Adversarial Review settlement receipt row.
+  - claim: Open Question 8 lists amount_cap, hold_window_secs, execution_window_secs, audit_window_secs, evidence_window_secs, correction_window_secs, authority_unavailable_secs, block_interval_secs, governance_snapshot_max_age_blocks and audit_retention_secs.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "8. What values apply to the policy parameters (`amount_cap`,\n   `hold_window_secs`, `execution_window_secs`, `audit_window_secs`,\n   `evidence_window_secs`, `correction_window_secs`,\n   `authority_unavailable_secs`, `block_interval_secs`,\n   `governance_snapshot_max_age_blocks` and `audit_retention_secs`)?"
+    document_quote: "8. What values apply to the policy parameters (`amount_cap`,\n   `hold_window_secs`, `execution_window_secs`, `audit_window_secs`,\n   `evidence_window_secs`, `correction_window_secs`,\n   `authority_unavailable_secs`, `block_interval_secs`,\n   `governance_snapshot_max_age_blocks` and `audit_retention_secs`)?"
+    measurement: Read Open Question 8 against the eight Purchase window fields.
+  - claim: Phase 0 lists amount_cap, all eight window/interval parameters, bond/fee and audit_retention_secs.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "1. **Phase 0 — decisions.** The RFC owner accepts or rejects funds-in-scope and\n   resolves this RFC's Open Questions, including the policy parameters\n   (`amount_cap`, `hold_window_secs`, `execution_window_secs`,\n   `audit_window_secs`, `evidence_window_secs`, `correction_window_secs`,\n   `authority_unavailable_secs`, `block_interval_secs`,\n   `governance_snapshot_max_age_blocks`, bond/fee and `audit_retention_secs`)."
+    document_quote: "1. **Phase 0 — decisions.** The RFC owner accepts or rejects funds-in-scope and\n   resolves this RFC's Open Questions, including the policy parameters\n   (`amount_cap`, `hold_window_secs`, `execution_window_secs`,\n   `audit_window_secs`, `evidence_window_secs`, `correction_window_secs`,\n   `authority_unavailable_secs`, `block_interval_secs`,\n   `governance_snapshot_max_age_blocks`, bond/fee and `audit_retention_secs`)."
+    measurement: Read Implementation Phases Phase 0.
+  - claim: Phase 1 lands the SettlementReceiptEnvelope shape with receipt_id, the cost-binding settlement-hash preimage and the separate v2.0 SettlementEnvelope cost_vault_id/chain_id check.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "2. **Phase 1 — substrate gates.** Bind cost and identities to the settlement\n   hash and pin the RFC-0959 `SettlementReceipt`/envelope verification, landing\n   the `SettlementReceiptEnvelope` shape with `receipt_id` and the cost-binding\n   settlement-hash preimage and the separate v2.0 `SettlementEnvelope`\n   `cost_vault_id`/`chain_id` check;"
+    document_quote: "2. **Phase 1 — substrate gates.** Bind cost and identities to the settlement\n   hash and pin the RFC-0959 `SettlementReceipt`/envelope verification, landing\n   the `SettlementReceiptEnvelope` shape with `receipt_id` and the cost-binding\n   settlement-hash preimage and the separate v2.0 `SettlementEnvelope`\n   `cost_vault_id`/`chain_id` check;"
+    measurement: Read Implementation Phases Phase 1.
+  - claim: Version History records the round-9 fixes in the 0.10.0 row.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote:
+      "| 0.10.0  | 2026-12-22 | Round-9 adversarial review fixes: check 1 separates the RFC-0959 `SettlementReceipt` (`receipt_id`, `router_signature`, cost-binding settlement hash) from the RFC-0959 v2.0 `SettlementEnvelope` (`cost_vault_id`, `chain_id`, no signature), names the landed `quota-router-storage::ask` shapes and the cost-omitting hash missions, removes the non-existent `octo-core::settlement` path, and refuses a cost-omitting hash or landed-shape receipt; Hold creation and `Initiated → Reserved` require checks 3–6 (checks 1–2 do not apply without a receipt); a correction on a non-`Released` purchase is refused `TransitionNotAllowed`; `Executing → Settled` caller predicate pinned to `seller identified`; governance snapshot freshness compares chain block heights only (off-chain MVE ledger sequence refused `GovernanceSnapshotStale`); A12 presenter is one of the three proof signers active at the current snapshot; dispute-filing signing requirement split into caller
+      and reason-class refusals; TV-0986-18 original authority refused `UnauthorizedActor` as caller and `AuthorityMismatch` as named resolution; policy parameter lists and the RFC-0959-v2.7 dependency description corrected."
+    document_quote:
+      "| 0.10.0  | 2026-12-22 | Round-9 adversarial review fixes: check 1 separates the RFC-0959 `SettlementReceipt` (`receipt_id`, `router_signature`, cost-binding settlement hash) from the RFC-0959 v2.0 `SettlementEnvelope` (`cost_vault_id`, `chain_id`, no signature), names the landed `quota-router-storage::ask` shapes and the cost-omitting hash missions, removes the non-existent `octo-core::settlement` path, and refuses a cost-omitting hash or landed-shape receipt; Hold creation and `Initiated → Reserved` require checks 3–6 (checks 1–2 do not apply without a receipt); a correction on a non-`Released` purchase is refused `TransitionNotAllowed`; `Executing → Settled` caller predicate pinned to `seller identified`; governance snapshot freshness compares chain block heights only (off-chain MVE ledger sequence refused `GovernanceSnapshotStale`); A12 presenter is one of the three proof signers active at the current snapshot; dispute-filing signing requirement split into caller and
+      reason-class refusals; TV-0986-18 original authority refused `UnauthorizedActor` as caller and `AuthorityMismatch` as named resolution; policy parameter lists and the RFC-0959-v2.7 dependency description corrected."
+    measurement: Read Version History 0.10.0 row.
+  - claim: The RFC footer carries Version 0.10.0 and Last Updated 2026-12-22.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority_quote: "**Version:** 0.10.0
+
+      **Submission Date:** 2026-12-21
+
+      **Last Updated:** 2026-12-22"
+    document_quote: "**Version:** 0.10.0
+
+      **Submission Date:** 2026-12-21
+
+      **Last Updated:** 2026-12-22"
+    measurement: Read the RFC footer.
+falsification:
+  - case: settlement-receipt-envelope-separation
+    check: Read check 1 against RFC-0959 §Data Structures, crates/octo-core/src absence, crates/quota-router-storage/src/ask.rs SettlementReceipt/SettlementEnvelope and RFC-0959-v2.8.
+    witness: Check 1 names the RFC-0959 SettlementReceipt shape, states no landed octo-core::settlement module exists, places cost_vault_id/chain_id on the separate v2.0 SettlementEnvelope, refuses the landed receipt shape and excludes the v2.8 greenfield event; deleting the separation restores the false single-envelope and non-existent-module claim.
+    outcome: Deleting the type separation makes check 1 name fields and a module that do not exist in the same type; TV-0986-32 requires the implementation test.
+  - case: receipt-and-envelope-verification
+    check: Read check 1 and Release step 1 against a tampered receipt_id, a wrong signer, a cost-omitting hash and a differing v2.0 envelope cost_vault_id/chain_id.
+    witness: check 1 recomputes receipt_id, verifies router_signature under purchase.seller, refuses a cost-omitting hash, and compares the separate envelope cost/cost_vault_id/chain_id; deleting any bullet admits a forged or unchanged-cost settlement.
+    outcome: Deleting a verification bullet lets a forged, cheaper, mis-chained or cost-omitting receipt settle; TV-0986-32 requires the implementation test.
+  - case: hold-creation-checks
+    check: Read Hold creation step 2, the Role Transitions hold row and the Lifecycle Initiated to Reserved row against a purchase with no settlement receipt.
+    witness: All three require checks 3–6 and state checks 1–2 do not apply because no settlement receipt exists at hold time; deleting the applicability note restores the impossible requirement that checks 1–2 pass with no receipt.
+    outcome: Deleting the checks 3–6 narrowing makes hold creation require receipt verification that has no input; TV-0986-26 requires the implementation test.
+  - case: correction-requires-released
+    check: Read Correction step 1, §Authority, the error table and TV-0986-25 against a correction on an Initiated, Reserved, Executing, Settled, Auditable, Frozen, Expired or Cancelled purchase.
+    witness: Every path, including the Role Transitions correction row trigger, refuses a non-Released purchase TransitionNotAllowed before evaluating window bounds; deleting the state gate compares height against a missing released_height/correction_close_height.
+    outcome: Deleting the state gate leaves the correction window undefined for a non-Released purchase; TV-0986-25 requires the implementation test.
+  - case: settled-caller-predicate
+    check: Read the Role Transitions and Lifecycle Executing to Settled rows, §Out-of-Scope Roles and §Lifecycle Requirements authorization predicate against a relayer submission and a non-seller caller.
+    witness: Both rows require seller identified and the relayer paragraph states the authenticated caller must still be purchase.seller; deleting the predicate leaves 'orchestrator after verification' and relayer submission without a caller role.
+    outcome: Deleting the seller predicate leaves the caller authorization ambiguous against the none-of-the-listed-roles refusal; TV-0986-7 requires the implementation test.
+  - case: snapshot-height-domain
+    check: Read §Data Structures, §Authority, §Determinism Requirements, the error table, IA-5 and TV-0986-34 against an off-chain MVE governance action whose height is a ledger sequence.
+    witness: §Data Structures, §Authority, §Determinism Requirements, the error table, IA-5, TV-0986-34, Authority replacement step 2, Correction step 1 and §Privacy all compare chain block heights only and refuse an action with no chain block height GovernanceSnapshotStale; deleting the domain rule compares a ledger sequence with GovernanceSnapshot.block_height.
+    outcome: Deleting the domain rule makes freshness a cross-dimension comparison whose outcome depends on arbitrary sequence/block magnitudes; TV-0986-34 requires the implementation test.
+  - case: a12-presenter-in-proof
+    check: Read A12 and §Privacy against a quorum-3 proof whose presenter is a fourth key not in the proof's signer set.
+    witness: §Privacy requires the presenter pubkey to be in the proof's signer set and A12 states the presenter is one of the three signers active at the current snapshot; deleting the restatement makes A12 claim a fourth presenter key is sufficient.
+    outcome: Deleting the restatement makes A12 contradict the proof signer-set check; TV-0986-27 requires the implementation test.
+  - case: authority-replacement-refusal
+    check: Read TV-0986-18 after an AuthorityReplacement for the original authority as caller and as a Resolution field.
+    witness: TV-0986-18 expects UnauthorizedActor for the inactive-authority caller and AuthorityMismatch for a Resolution naming it; deleting the split restores AuthorityMismatch for the caller and contradicts §Lifecycle.
+    outcome: Deleting the split restores a refusal-variant contradiction; TV-0986-18 requires the implementation test.
+  - case: dispute-filing-signing-split
+    check: Read the Executing to Frozen and Auditable to Frozen rows against an unauthorized buyer caller and an admissible-class check.
+    witness: The Executing to Frozen, Auditable to Frozen, Role Transitions dispute row and dispute lifecycle (new) -> Filed row all state buyer identified (else UnauthorizedActor) and admissible reason_class (else ReasonClassNotAllowed); deleting the split conflates caller identity with reason class.
+    outcome: Deleting the split returns ReasonClassNotAllowed for an unauthorized caller; TV-0986-7 requires the implementation test.
+  - case: dqa-project-wide-cost-carrier
+    check: Read Dependencies, check 1 and Version History against RFC-0105, RFC-0959-v2.8, ask.rs SettlementEnvelope/SettlementEvent.cost and RFC-0959 §Data Structures.
+    witness: Dependencies and check 1 name Dqa as the project-wide cost carrier, compare event.cost with purchase.amount_micro_octo_w as Dqa scale 0 on both sides, and state the base RFC-0959 MicroOCTO_W text is superseded and left unedited as Drift; deleting the supersession or reverting to MicroOCTO_W restores a cost-type contradiction with RFC-0105, RFC-0959-v2.8 and the landed ask.rs types.
+    outcome: Documentation-level witness; no separate implementation test. The landed ask.rs SettlementEvent.cost is Dqa and stays the implementation target.
+  - case: parameter-lists-and-dependency-description
+    check: Read Open Question 8, Phase 0, Dependencies and Version History against the Purchase window fields and RFC-0959-v2.7 title.
+    witness: The parameter lists name all eight window/interval parameters plus amount_cap and audit_retention_secs, the v2.7 description matches its title and §1, and Version History records 0.10.0 with a matching footer; deleting the additions restores incomplete parameter lists and the wrong migration subject.
+    outcome: Documentation-level witness; no separate implementation test.
+defect_class: A settlement receipt/envelope type, verification input or cost-binding claim names the wrong type, module or hash; a precondition is required where its input does not exist; a transition is evaluated against absent fields; a caller predicate or refusal variant is ambiguous; or a comparison mixes height domains, so two conforming implementations diverge on settlement verification, hold creation, correction, settlement attachment, snapshot freshness, the cost type or refusal variants.
+class_sweep:
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Settlement Preconditions"
+    method: Checked check 1 against RFC-0959 §Data Structures, the landed ask.rs types and the cost-omitting hash missions.
+    finding: Check 1 named a non-existent octo-core::settlement module and conflated two envelope types (cost_vault_id/chain_id are not on SettlementReceiptEnvelope), and claimed a settlement hash bound cost while the landed compute_settlement_hash omits it.
+    class: unpinned receipt/envelope type separation and false cost-binding claim
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Hold creation"
+    method: Checked hold creation and both Initiated to Reserved triggers against check 1 applicability.
+    finding: Hold creation required checks 1–6 although checks 1–2 have no settlement receipt or input at hold time.
+    class: checks 1–2 required with no receipt at hold time
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Correction"
+    method: Checked correction against a non-Released purchase.
+    finding: Correction compared height against None released_height/correction_close_height with no stated refusal.
+    class: correction window evaluated against absent fields
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role Transitions"
+    method: Checked the Executing to Settled caller predicate against the lifecycle predicate and relayer paragraph.
+    finding: Executing to Settled named 'orchestrator after verification' while Authority Actions granted Seller and Out-of-Scope Roles allowed relayer submission.
+    class: ambiguous settlement attachment caller predicate
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Data Structures"
+    method: Checked snapshot freshness against the off-chain MVE height domain.
+    finding: Governance snapshot freshness compared a chain GovernanceSnapshot.block_height with the off-chain MVE recorded ledger sequence.
+    class: cross-dimension snapshot freshness comparison
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Authority"
+    method: Checked snapshot freshness and correction state gates.
+    finding: Snapshot freshness did not state height domains, and the correction bullet lacked the Released state gate.
+    class: unstated height domain and missing correction state gate
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Decision Table"
+    method: Checked A12 against the presenter-in-signer-set rule.
+    finding: A12 named a separate currently active presenter key rather than one of the three proof signers.
+    class: A12 presenter cost contradicted proof signer-set rule
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Test Vectors"
+    method: Checked TV-0986-18, 25, 32 and 34 against the corrected rules.
+    finding: TV-0986-18 refused the original authority caller AuthorityMismatch; TV-32 described a single envelope; TV-25 lacked the non-Released refusal; TV-34 lacked the MVE domain refusal.
+    class: test vectors stale after rule corrections
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Open Questions"
+    method: Checked the parameter list against the eight stored window fields.
+    finding: Open Question 8 and Phase 0 listed six of the eight window/interval parameters.
+    class: incomplete policy parameter lists
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Dependencies"
+    method: Checked the RFC-0959-v2.7 description and the Dqa cost carrier against its title, §1, RFC-0105 and RFC-0959-v2.8.
+    finding: The dependency described v2.7 as the SettlementEnvelope.cost DQA migration rather than the burn_event wire form and cost_micro_octo_w DQA(12) migration, and did not state that the base RFC-0959 MicroOCTO_W wording is superseded Drift while Dqa is project-wide.
+    class: wrong dependency migration subject and unstated Dqa cost-type supersession
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Authority replacement"
+    method: Checked the Authority replacement and Correction snapshot freshness restatements and the §Privacy access-height restatement against the chain-height rule.
+    finding: Steps 2 and Correction step 1 and §Privacy still compared an off-chain MVE ledger sequence with snapshot.block_height while §Authority refused it.
+    class: unpropagated chain-height snapshot freshness rule
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Lifecycle Requirements"
+    method: Checked the dispute-filing signing rows, the dispute lifecycle (new) to Filed row and the Role Transitions copies.
+    finding: The Role Transitions dispute row and dispute lifecycle row still said only buyer identified and the Role Transitions correction row omitted the Released state gate.
+    class: unsplit dispute signing copy and incomplete correction trigger copy
+    disposition: superseded
+surface_added:
+  - surface: Check 1 dual-record verification (RFC-0959 SettlementReceipt plus separate v2.0 SettlementEnvelope) and landed-shape refusal
+    purpose: bind the receipt to the purchase and to a cost-binding hash while naming the actual type that carries each field
+    kind: precondition
+    bypass_attempted: Tried to satisfy check 1 with a single envelope, the landed quota-router-storage::ask::SettlementReceipt shape, a receipt verified through the cost-omitting compute_settlement_hash, or a missing cost_vault_id/chain_id; check 1 refuses SettlementPreconditionFailed or directs verification to the separate v2.0 record for the missing fields.
+  - surface: Hold creation requires checks 3–6
+    purpose: remove the impossible check 1–2 requirement at a transition with no settlement receipt
+    kind: precondition
+    bypass_attempted: Tried to hold a purchase with no receipt; checks 1–2 do not apply and checks 3–6 still gate the transition, with check 5 closed refusing SettlementPreconditionFailed.
+  - surface: Correction requires purchase state Released
+    purpose: give the correction window defined bounds on every purchase state
+    kind: precondition
+    bypass_attempted: Tried to correct an Initiated or Executing purchase; the state gate refuses TransitionNotAllowed before any window comparison.
+  - surface: Executing to Settled caller predicate is seller identified
+    purpose: make the attachment caller deterministic and consistent with the none-of-the-listed-roles refusal
+    kind: precondition
+    bypass_attempted: Tried to attach as a relayer or orchestrator caller; the caller must authenticate as purchase.seller and a relayer may only transport the seller's signed receipt.
+  - surface: Governance snapshot freshness compares chain block heights only
+    purpose: prevent a cross-dimension comparison between a chain block height and the off-chain MVE ledger sequence
+    kind: precondition
+    bypass_attempted: Tried to accept an off-chain MVE governance action on its ledger sequence; it has no chain block height and is refused GovernanceSnapshotStale.
+  - surface: A12 and §Privacy presenter is one of the three proof signers active at the current snapshot
+    purpose: reconcile the adversary cost with the proof signer-set check
+    kind: other
+    bypass_attempted: Tried to present a fourth active key not in the proof's signer set; §Privacy requires the presenter pubkey to be in the proof's signer set and must be active at the current snapshot.
+  - surface: Dqa is the project-wide settlement cost carrier and base RFC-0959 MicroOCTO_W is superseded Drift
+    purpose: keep the receipt cost carrier consistent with RFC-0105, RFC-0959-v2.8 and the landed ask.rs Dqa types instead of reinstating MicroOCTO_W
+    kind: other
+    bypass_attempted: Tried to bind the receipt cost as base RFC-0959 MicroOCTO_W or to leave the v2.7 dependency as the SettlementEnvelope.cost DQA migration; Dependencies and check 1 state Dqa project-wide and mark the base wording superseded Drift, so the comparison is Dqa scale 0 on both sides.
+  - surface: TV-0986-18 refusal split, dispute-filing signing split, parameter lists and v2.7 description
+    purpose: keep test vectors, signing requirements, policy parameter lists and dependency description consistent with the corrected rules
+    kind: other
+    bypass_attempted: Tried to read the original authority caller as AuthorityMismatch, the unauthorized dispute filer as ReasonClassNotAllowed, omit a window parameter, or read v2.7 as a cost DQA migration; the RFC now states the split, lists all parameters and names the v2.7 subject.
+sweep_method: Derived the changed section set with difflib between HEAD:RFC-0986 and the edited RFC mapping changed lines to enclosing headings on both sides (22 headings), then read each changed section against its cited accepted RFCs (RFC-0959 base, RFC-0959-v2.7, RFC-0959-v2.8, RFC-0960-v37, RFC-0014), the landed crates/quota-router-storage/src/ask.rs types and the deferred missions, and grepped the RFC for the touched objects (SettlementReceipt/SettlementReceiptEnvelope/SettlementEnvelope, receipt_id, router_signature, compute_settlement_hash, cost_vault_id, checks 1–6, CorrectionWindowClosed, seller identified, GovernanceSnapshot.block_height, A12 presenter, TV-0986-18/25/32/34, window parameters, RFC-0959-v2.7) to find sites asserting or consuming the same claims. The sweep is bounded to the changed documents, the RFC sources cited by RFC-0986, the landed ask.rs types and the sites listed in sweep; it is not a whole-corpus audit.
+objects_touched:
+  - RFC-0986 A12 and presenter signer-set rule
+  - RFC-0986 correction state gate, authority replacement refusal and error rows
+  - RFC-0986 height domain and snapshot freshness rules
+  - RFC-0986 hold creation checks, settled caller predicate and dispute signing split
+  - RFC-0986 settlement receipt/envelope separation, verification and dependency description
+  - RFC-0986 version metadata, phase parameter lists and open questions
+sweep:
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Adversarial Review"
+    asserts: "the round-9 rule change in ## Adversarial Review is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 version metadata, phase parameter lists and open questions
+    rule_subject: Adversarial Review
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Dependencies"
+    asserts: "the round-9 rule change in ## Dependencies is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 settlement receipt/envelope separation, verification and dependency description
+    rule_subject: Dependencies
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Implementation Phases"
+    asserts: "the round-9 rule change in ## Implementation Phases is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 version metadata, phase parameter lists and open questions
+    rule_subject: Implementation Phases
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Implicit Assumptions Audit"
+    asserts: "the round-9 rule change in ## Implicit Assumptions Audit is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 height domain and snapshot freshness rules
+    rule_subject: Implicit Assumptions Audit
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Open Questions"
+    asserts: "the round-9 rule change in ## Open Questions is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 version metadata, phase parameter lists and open questions
+    rule_subject: Open Questions
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Status"
+    asserts: "the round-9 rule change in ## Status is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 version metadata, phase parameter lists and open questions
+    rule_subject: Status
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Test Vectors"
+    asserts: "the round-9 rule change in ## Test Vectors is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 version metadata, phase parameter lists and open questions
+    rule_subject: Test Vectors
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Version History"
+    asserts: "the round-9 rule change in ## Version History is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 version metadata, phase parameter lists and open questions
+    rule_subject: Version History
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Decision Table"
+    asserts: "the round-9 rule change in ### Decision Table is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 A12 and presenter signer-set rule
+    rule_subject: Decision Table
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Out-of-Scope Roles"
+    asserts: "the round-9 rule change in ### Out-of-Scope Roles is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 version metadata, phase parameter lists and open questions
+    rule_subject: Out-of-Scope Roles
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role Transitions"
+    asserts: "the round-9 rule change in ### Role Transitions is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 hold creation checks, settled caller predicate and dispute signing split
+    rule_subject: Role Transitions
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Authority"
+    asserts: "the round-9 rule change in ### §Authority is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 correction state gate, authority replacement refusal and error rows
+    rule_subject: §Authority
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Data Structures"
+    asserts: "the round-9 rule change in ### §Data Structures is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 height domain and snapshot freshness rules
+    rule_subject: §Data Structures
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Determinism Requirements"
+    asserts: "the round-9 rule change in ### §Determinism Requirements is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 height domain and snapshot freshness rules
+    rule_subject: §Determinism Requirements
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Error Handling"
+    asserts: "the round-9 rule change in ### §Error Handling is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 correction state gate, authority replacement refusal and error rows
+    rule_subject: §Error Handling
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Lifecycle Requirements"
+    asserts: "the round-9 rule change in ### §Lifecycle Requirements is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 hold creation checks, settled caller predicate and dispute signing split
+    rule_subject: §Lifecycle Requirements
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Privacy"
+    asserts: "the round-9 rule change in ### §Privacy is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 A12 and presenter signer-set rule
+    rule_subject: §Privacy
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Settlement Preconditions"
+    asserts: "the round-9 rule change in ### §Settlement Preconditions is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 settlement receipt/envelope separation, verification and dependency description
+    rule_subject: §Settlement Preconditions
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Authority replacement"
+    asserts: "the round-9 rule change in #### Authority replacement is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 height domain and snapshot freshness rules
+    rule_subject: Authority replacement
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Correction"
+    asserts: "the round-9 rule change in #### Correction is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 correction state gate, authority replacement refusal and error rows
+    rule_subject: Correction
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Hold creation"
+    asserts: "the round-9 rule change in #### Hold creation is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 hold creation checks, settled caller predicate and dispute signing split
+    rule_subject: Hold creation
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Release"
+    asserts: "the round-9 rule change in #### Release is present and matches its cited sources"
+    method: read the edited section against the round-9 fix summary, cited accepted RFCs and landed source; re-ran fix-protocol check and verify-quotes
+    object: RFC-0986 settlement receipt/envelope separation, verification and dependency description
+    rule_subject: Release
+    qualifiers_present: "yes"
+    status: changed
+    note: round-9 adversarial review fix
+conflicts_checked:
+  - rule: "RFC-0959 §Data Structures defines SettlementReceipt { envelope: SettlementReceiptEnvelope { receipt_id, event, nonce, settled_at_unix }, router_signature } with no cost_vault_id/chain_id; RFC-0959 v2.0 adds cost_vault_id/chain_id to the storage SettlementEnvelope in ask.rs, which has no signature or receipt_id."
+    verdict: compatible
+    counterexample: Tried to bind both field sets on one envelope; check 1 verifies the receipt and the separate v2.0 SettlementEnvelope for the same ask and cost.
+  - rule: RFC-0959 base receipt_id = BLAKE3(canonical_ser((event, nonce, settled_at_unix))) and verify_receipt verifies router_signature over canonical_ser(envelope); the landed ask.rs SettlementReceipt has only event/router_signature/nonce and verify_settlement_receipt signs serde_json(event) || nonce || settled_at_unix.
+    verdict: compatible
+    counterexample: Tried to use the landed shape for check 1; check 1 states it has no receipt_id/envelope and is refused SettlementPreconditionFailed until Phase 1 lands the shape.
+  - rule: RFC-0959 §Settlement hash binds event.cost; the landed compute_settlement_hash(event) and SettlementEnvelope::compute_settlement_hash omit cost (mission settlement-hash-does-not-bind-the-cost).
+    verdict: compatible
+    counterexample: Tried to accept a receipt verified through the landed cost-omitting hash; check 1 refuses SettlementPreconditionFailed until the cost-binding preimage lands and requires direct envelope cost equality.
+  - rule: RFC-0959 v2.0 cross-chain settlement reject exists in settlement_verify.rs but has no non-test caller (mission the-cross-chain-settlement-reject-is-never-called).
+    verdict: compatible
+    counterexample: Tried to rely on the unwired v2.0 reject for vault/chain matching; check 1 performs the cost_vault_id/chain_id/cost comparison itself against the separate SettlementEnvelope.
+  - rule: RFC-0968 snapshot freshness compares finalized_at_unix/now_unix; RFC-0986 uses a height rule against GovernanceSnapshot.block_height, which is a chain block height.
+    verdict: compatible
+    counterexample: Tried to compare a ledger sequence with snapshot.block_height; §Data Structures, §Authority, §Determinism Requirements and the error table compare chain block heights only and refuse an off-chain MVE action GovernanceSnapshotStale.
+  - rule: §Privacy requires the presenter's pubkey to be in the proof's signer set and active at the current snapshot; A12 Q1/Q2 previously described a separate currently active presenter key.
+    verdict: compatible
+    counterexample: Tried to read a fourth presenter key as sufficient; A12 and §Privacy now require the presenter to be one of the three proof signers active at the current snapshot.
+  - rule: §Out-of-Scope Roles allows a relayer to submit or re-submit a settlement receipt; §Lifecycle refuses a caller holding none of the listed roles UnauthorizedActor.
+    verdict: compatible
+    counterexample: Tried to attach a receipt as an unauthenticated relayer; §Out-of-Scope Roles states the authenticated caller must still be purchase.seller and the replay index bounds re-submission.
+  - rule: "RFC-0105 and RFC-0959-v2.8 define Dqa as the project-wide cost type and ask.rs SettlementEvent.cost/SettlementEnvelope.cost are Dqa; base RFC-0959 §Data Structures still writes SettlementEvent.cost: MicroOCTO_W."
+    verdict: compatible
+    counterexample: Tried to satisfy check 1 by reinstating MicroOCTO_W on the receipt event; check 1 pins Dqa and names the base MicroOCTO_W wording superseded and left unedited as Drift.
+  - rule: §Error Handling CorrectionWindowClosed uses height bounds while a non-Released purchase stores no released_height/correction_close_height.
+    verdict: compatible
+    counterexample: Tried to apply CorrectionWindowClosed to a purchase with no window bounds; CorrectionWindowClosed now applies only on a Released purchase and any other state is refused TransitionNotAllowed.
+divergence:
+  answer: "no"
+  evidence: "Every round-9 rule compares stored or referenced data: check 1 compares the pinned RFC-0959 SettlementReceipt fields and recomputes receipt_id and verifies router_signature under purchase.seller, refuses a cost-omitting hash and compares the separate v2.0 SettlementEnvelope cost/cost_vault_id/chain_id and hash; hold creation evaluates checks 3–6 with no receipt input; correction first checks purchase state Released against stored state; Executing to Settled compares the authenticated caller DID with purchase.seller; snapshot freshness compares chain block heights and refuses a missing chain height deterministically; the presenter check compares the presenter pubkey with the proof signer set and current snapshot; TV-18, dispute signing, parameter lists and version rows are normative statements. Two implementations holding identical records, events and governance snapshots reach the same decisions."
+out_of_scope:
+  - site: docs/05-process/fix-records/2026-12-22-rfc-0986-round-7-review-fixes.yaml
+    reason: the landed round-7 and round-8 records' quotes drift after round-9 edits; landed records are left unedited and verify-quotes reports expected drift
+  - site: docs/reviews/rfc-0986-adversarial-review-r9.md
+    reason: review artifacts are gitignored scratchpads; this round's artifact is written outside the committed scope
+  - site: rfcs/accepted/economics/0959-ask-settlement-chain.md
+    reason: accepted RFC-0959 §Data Structures names crates/octo-core/src/settlement.rs and a cost-bound settlement_hash and its SettlementEvent.cost is MicroOCTO_W; the landed tree has no octo-core::settlement module, its compute_settlement_hash omits cost (mission settlement-hash-does-not-bind-the-cost), and Dqa is the project-wide cost type per RFC-0105 and RFC-0959-v2.8 and landed ask.rs; RFC-0986 states the reconciliation and the supersession, while the accepted RFC is left unedited (Drift flagged, not edited)
+  - site: crates/quota-router-storage/src/ask.rs
+    reason: the landed SettlementReceipt shape and cost-omitting compute_settlement_hash and the unwired v2.0 cross-chain reject (mission the-cross-chain-settlement-reject-is-never-called) are tracked to Phase 1; round 9 does not edit source code
+  - site: missions/deferred/the-settlement-path-records-but-never-settles.md
+    reason: the deferred mission records the cost-omitting hash and unwired vault/chain reject prerequisites; RFC-0986 cites and gates on them without editing the mission
+  - site: RFC-0986 §Open Questions 4, 7, 8
+    reason: policy cap, dispute bond/fee, false-dispute reputation signal and policy parameter values remain owner decisions recorded as open questions

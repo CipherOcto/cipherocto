@@ -68,9 +68,11 @@ in this round.
 ## D-3 — Unnamed "governance RFC" references in two Accepted RFCs
 
 **Where.** `rfcs/accepted/economics/0105-v35-payment-caveat-asset-generality.md:532`
-("the cipherocto governance RFC") and
-`rfcs/accepted/networking/0855p-b-coordinator-lifecycle.md:623,879`
-("requires governance RFC (F2)").
+("the cipherocto governance RFC"),
+`rfcs/accepted/networking/0855p-b-coordinator-lifecycle.md:623`
+("requires governance RFC (F2)"), and
+`rfcs/accepted/networking/0855p-b-coordinator-lifecycle.md:879`, the heading
+`### F5 spec (governance RFC)`.
 
 **Why it is a finding.** These are the same defect class as the RFC-0986
 round-1 finding that "the governance RFC" had no number: an accepted document

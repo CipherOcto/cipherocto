@@ -2,15 +2,15 @@
 
 ## Status
 
-Draft (v0.2.0)
+Draft (v0.3.0)
 
 ## Authors
 
-- Author: CipherOcto Core Team
+- Author: @cipherocto
 
 ## Maintainers
 
-- Maintainer: CipherOcto Core Team
+- Maintainer: @mmacedoeu
 
 ## Summary
 
@@ -34,9 +34,9 @@ The specification adds the missing normative surface:
 - amount validation, fail-closed authority, deterministic close triggers, and
   the observability and privacy constraints.
 
-This RFC builds on RFC-0900's settlement and dispute model, RFC-0918's task
-market, RFC-0959's settlement receipt, RFC-0960's vaults, reservations and
-event log, and RFC-0014's settlement substrate.
+This RFC builds on RFC-0900's settlement and dispute model, RFC-0959's
+settlement receipt, RFC-0960's vaults, reservations and event log, RFC-0014's
+settlement substrate, and RFC-0014-v2's `ReceiptId` pin.
 
 ## Dependencies
 
@@ -44,22 +44,18 @@ event log, and RFC-0014's settlement substrate.
 
 - RFC-0900 — marketplace settlement model, escrow flow, dispute outcomes,
   dispute evidence classes and slashing model.
-- RFC-0918 — task-market lifecycle that consumes the same escrow substrate.
 - RFC-0959 — settlement receipt, settlement hash, and replay defense.
-- RFC-0959-A1 — delivery envelope and `DealSettled` event.
 - RFC-0960 — vaults, reservations, `transfer_events`, audit window and the
   event-sourced ledger.
 - RFC-0014 — the frozen settlement substrate and reservation state machine.
+- RFC-0014-v2 — settlement substrate amendment pinning the `ReceiptId(pub u64)`
+  parser form named in the check 5 reconciliation.
+- RFC-0010 — canonical OctoID identifier codec and DID parsing.
 - RFC-0105 — deterministic quant arithmetic and the scale-0 `Dqa` type.
 - RFC-0126 — deterministic serialization for every hashed preimage.
 - RFC-0013 — governance substrate proposal and policy types.
-- RFC-0968 — reputation registry, including `GovernanceProof` and
-  `GOVERNANCE_QUORUM`.
-
-**Optional:**
-
-- RFC-0862 — spend-ledger atomicity pattern; relevant to the provisional
-  off-chain ledger before on-chain settlement.
+- RFC-0968 — reputation registry: `GovernanceSigner`, `GovernanceSnapshot`,
+  `GovernanceRegistry`, `verify_governance_signature` and `GOVERNANCE_QUORUM`.
 
 > **Dependency note.** RFC-0960 and RFC-0014 both name the canonical
 > `ReservationState` variants. The landed `octo-settlement-core` type does not
@@ -129,16 +125,16 @@ identifier, an authority scope and a lifecycle.
 
 ### Role/Authority Coverage Table
 
-| Role                 | Identifier                                                                                                                    | Authority Scope                                                        | Lifecycle                                                                   | Source/Ref                       |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------- |
-| `Marketplace`        | `crates/quota-router-core/src/marketplace/mod.rs` (`Marketplace`)                                                             | none over value; read/discovery only                                   | stateless per listing lookup; keeps listings, book and reputation           | `marketplace/mod.rs`             |
-| Custody orchestrator | proposed Layer C component                                                                                                    | write over purchases, holds, settlement invocation and dispute routing | stateful: owns the purchase lifecycle                                       | RFC-0986 §Lifecycle Requirements |
-| Buyer                | canonical DID string                                                                                                          | write: initiate, cancel before execution, file dispute                 | participant per purchase                                                    | RFC-0010                         |
-| Seller               | canonical DID string                                                                                                          | write: begin execution                                                 | participant per purchase                                                    | RFC-0010                         |
-| Arbitrator authority | `AuthorityRef { authority_id, policy_version }`                                                                               | write: resolve a dispute                                               | named at purchase creation; replaceable only by governance                  | RFC-0986 §Authority              |
-| Vault substrate      | RFC-0960 `Vault` / `transfer_events`                                                                                          | write over value and the append-only log                               | vault `Active`/`Frozen` per RFC-0960                                        | RFC-0960 §2.1, §2.5              |
-| Slashing ledger      | `(chain_id, provider_id)` row                                                                                                 | write over seller stake                                                | per-chain stake and offense rows                                            | RFC-0900 §Slash Ledger Substrate |
-| Governance           | `GovernanceProof` (RFC-0968; `GOVERNANCE_QUORUM = 3` active signers at a recorded `snapshot`, bound to `governance_set_hash`) | write: replace an unavailable authority; order a correction            | proof bound to the governance `snapshot`; replacement recorded per purchase | RFC-0968 §28, RFC-0013           |
+| Role                 | Identifier                                                                                                                                | Authority Scope                                                        | Lifecycle                                                                        | Source/Ref                       |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------- |
+| `Marketplace`        | `crates/quota-router-core/src/marketplace/mod.rs` (`Marketplace`)                                                                         | none over value; read/discovery only                                   | stateless per listing lookup; keeps listings, book and reputation                | `marketplace/mod.rs`             |
+| Custody orchestrator | `CustodyOrchestrator` (Layer C component; owns `Purchase`, `Dispute`, `AuthorityRef` records)                                             | write over purchases, holds, settlement invocation and dispute routing | stateful: owns the purchase lifecycle                                            | RFC-0986 §Lifecycle Requirements |
+| Buyer                | canonical DID string                                                                                                                      | write: initiate, cancel before execution, file dispute                 | participant per purchase                                                         | RFC-0010                         |
+| Seller               | canonical DID string                                                                                                                      | write: begin execution                                                 | participant per purchase                                                         | RFC-0010                         |
+| Arbitrator authority | `AuthorityRef { authority_id, policy_version }` (configured kind `Automatic` or `ManualOrGovernance`)                                     | write: resolve a dispute within a class its kind admits                | named at purchase creation; replaceable only by governance                       | RFC-0986 §Authority              |
+| Vault substrate      | RFC-0960 `Vault` / `transfer_events`                                                                                                      | write over value and the append-only log                               | vault `Active`/`Frozen` per RFC-0960                                             | RFC-0960 §2.1, §2.5              |
+| Slashing ledger      | `(chain_id, provider_id)` row                                                                                                             | write over seller stake                                                | per-chain stake and offense rows                                                 | RFC-0900 §Slash Ledger Substrate |
+| Governance           | `GovernanceActionProof` (`governance_algorithm_id`, `signers`, `snapshot`, `governance_set_hash`; `GOVERNANCE_QUORUM = 3` active signers) | write: replace an unavailable authority; order a correction            | proof bound to the action digest and snapshot; replacement recorded per purchase | RFC-0968 §28, RFC-0013           |
 
 ### Authority Actions
 
@@ -150,19 +146,29 @@ identifier, an authority scope and a lifecycle.
 | Submit dispute (`→ Frozen`)                              | buyer                                  | write | audit window or `Executing`     | Dispute record and transition event                                                   |
 | Resolve dispute (`Frozen → Released`)                    | active authority named on the purchase | write | single dispute                  | Resolution with authority id and policy version                                       |
 | Slash seller stake                                       | valid resolution                       | write | chain-scoped stake row          | Slash ledger event                                                                    |
-| Replace authority                                        | governance (`GovernanceProof`)         | write | one purchase or dispute         | `AuthorityReplacement` event with `GovernanceProof`, old and new `AuthorityRef`       |
-| Correct an applied transfer                              | governance (`GovernanceProof`)         | write | correction window after release | `TransferCorrected` event referencing the original and the proof                      |
+| Replace authority                                        | governance (`GovernanceActionProof`)   | write | one purchase or dispute         | `AuthorityReplacement` event with `GovernanceActionProof`, old and new `AuthorityRef` |
+| Correct an applied transfer                              | governance (`GovernanceActionProof`)   | write | correction window after release | `TransferCorrected` event referencing the original and the proof                      |
 
 ### Role Transitions
 
 Roles in this RFC are fixed for the lifetime of a purchase: the buyer and
 seller are set at creation. The arbitrator authority changes only through an
-`AuthorityReplacement` event carrying a valid `GovernanceProof`; after a
+`AuthorityReplacement` event carrying a valid `GovernanceActionProof`; after a
 replacement, the last `replacement` in `authority_history` is the active
 `AuthorityRef` until replaced again. No role self-elevates, and no role
-inherits another role's authority. The seller's only purchase authority is
-`Reserved → Executing`; release is a deterministic close and is not
-seller-initiated.
+inherits another role's authority.
+
+| Transition                                              | Trigger                                                                          | Deterministic? | Side Effects                                                                                             | Signing Requirement                                   |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------- | -------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Buyer creates the purchase (`Initiated → Reserved`)     | validated amount, authority, vaults and chain                                    | Yes            | create active hold; record `reserved_height` and `hold_deadline_height`                                  | buyer request authorized by the orchestrator          |
+| Buyer cancels before hold (`Initiated → Cancelled`)     | buyer cancels before hold                                                        | Yes            | set outcome `Cancelled`; no value moves                                                                  | buyer identified                                      |
+| Buyer cancels before execution (`Reserved → Cancelled`) | buyer cancels at `height < hold_deadline_height`                                 | Yes            | release hold; outcome `Cancelled`                                                                        | buyer identified                                      |
+| Seller begins execution (`Reserved → Executing`)        | seller at `height < hold_deadline_height`                                        | Yes            | record `executing_height` and `execution_deadline_height`                                                | seller identified                                     |
+| Seller settles (`Executing → Settled`)                  | verified, purchase-bound receipt at `height < execution_deadline_height`         | Yes            | attach `settlement_ref`; record `settled_height` and `audit_close_height`                                | orchestrator after verification                       |
+| Buyer files dispute (`→ Frozen`)                        | from `Executing` before deadline or `Auditable` at `height < audit_close_height` | Yes            | purchase `Frozen`; dispute `Filed`; record `disputed_height`, `filed_height` and `evidence_close_height` | buyer identified                                      |
+| Active authority resolves (`Frozen → Released`)         | ruling at or after `evidence_close_height`                                       | Yes            | apply outcome effects atomically; record `resolved_height`                                               | active authority matched to the active `AuthorityRef` |
+| Governance replaces authority                           | unavailable authority at/after `authority_unavailable_height`                    | Yes            | append `AuthorityReplacement`; active authority becomes `replacement`                                    | `GovernanceActionProof` quorum over the action digest |
+| Governance corrects an applied transfer                 | inside `[released_height, correction_close_height]`                              | Yes            | append `TransferCorrected`; original event stays; outcome unchanged                                      | `GovernanceActionProof` quorum over the action digest |
 
 ### Out-of-Scope Roles
 
@@ -209,9 +215,25 @@ type PurchaseId = [u8; 32];
 type ReceiptId = [u8; 32];        // RFC-0959 settlement receipt id
 type ReservationId = [u8; 32];    // RFC-0960 reservation id
 
+pub enum AuthorityKind {
+    Automatic,
+    ManualOrGovernance,
+}
+
 pub struct AuthorityRef {
     pub authority_id: String,      // DID of the dispute authority
     pub policy_version: u32,       // authority policy version resolved at purchase creation
+    pub kind: AuthorityKind,       // resolved from the configured authority at this policy version
+}
+
+// RFC-0009 algorithm id; RFC-0968 GovernanceSigner, GovernanceSnapshot and
+// verify_governance_signature. This is the generic action proof, not the
+// recorder-shaped RFC-0968 GovernanceProof.
+pub struct GovernanceActionProof {
+    pub governance_algorithm_id: AlgorithmId,
+    pub signers: Vec<GovernanceSigner>, // exactly GOVERNANCE_QUORUM = 3, sorted ascending by pubkey
+    pub snapshot: GovernanceSnapshot,
+    pub governance_set_hash: [u8; 32],
 }
 
 pub struct AuthorityReplacement {
@@ -219,14 +241,29 @@ pub struct AuthorityReplacement {
     pub replacement: AuthorityRef,
     pub governance_set_hash: [u8; 32],
     pub replaced_at_height: u64,
-    pub proof: GovernanceProof,    // RFC-0968: exactly GOVERNANCE_QUORUM (3) active signers
+    pub proof: GovernanceActionProof,
+}
+
+pub struct TransferCorrection {
+    pub purchase_id: PurchaseId,
+    pub settlement_ref: Option<ReceiptId>, // None for a pre-settlement transfer
+    pub original_event_id: u64,
+    pub from_vault_id: [u8; 32],
+    pub to_vault_id: [u8; 32],
+    pub amount_micro_octo_w: Dqa,
+    pub corrected_at_height: u64,
+    pub proof: GovernanceActionProof,
 }
 
 pub struct Purchase {
     pub purchase_id: PurchaseId,
     pub listing_ref: [u8; 32],     // ask / listing reference
+    pub chain_id: [u8; 32],        // chain the vaults and chain-scoped stake row live on
     pub buyer: String,             // buyer DID
     pub seller: String,            // seller DID
+    pub buyer_vault_id: [u8; 32],  // buyer vault on chain_id
+    pub seller_vault_id: [u8; 32], // seller vault on chain_id
+    pub buyer_cap_root_hash: [u8; 32], // capability root bound to the buyer's settlement
     pub authority: AuthorityRef,   // original authority; active authority is the last replacement, if any
     pub authority_history: Vec<AuthorityReplacement>, // append-only
     pub amount_micro_octo_w: Dqa,  // scale = 0, value > 0
@@ -323,14 +360,21 @@ Rules on the shapes:
 
 - `purchase_id = BLAKE3(domain || encode(tuple))`, where `domain` is the UTF-8
   bytes `cipherocto/marketplace/purchase/v1` (no terminator), `encode` is RFC-0126
-  canonical serialization of the ordered tuple `(listing_ref, buyer, seller,
-authority.authority_id, authority.policy_version, amount_micro_octo_w,
-purchase_nonce)`, and the tuple order is normative.
+  canonical serialization of the ordered tuple `(listing_ref, chain_id, buyer,
+seller, authority.authority_id, authority.policy_version, amount_micro_octo_w,
+purchase_nonce)`, and the tuple order is normative. The domain bytes are
+  concatenated directly without a length prefix.
 - `dispute_id = BLAKE3(domain || encode(tuple))`, where `domain` is the UTF-8
   bytes `cipherocto/marketplace/dispute/v1`, the tuple is `(purchase_id,
 raised_by, reason_class_tag, evidence_hash)`, and `reason_class_tag` is the
   1-byte discriminant in declaration order: `Timeout = 0`, `ProviderError = 1`,
   `LatencyHigh = 2`, `GarbageResponse = 3`, `FailedResponse = 4`.
+- Tuple element encodings are exact and inline: a `[u8; 32]` field is raw 32
+  bytes with no length prefix; a `String` is RFC-0126 `u32_be(utf8_len) || utf8`;
+  `u32` and `u64` are big-endian fixed width; a `Dqa` is the 16-byte RFC-0105
+  `DqaEncoding` `[value:i64_be][scale:u8][0x00;7]`; an `Option<T>` is the
+  RFC-0126 `0x00` `None` byte or `0x01` followed by `T`; a `reason_class_tag` is
+  one raw byte. Byte-exact identifier vectors are TV-0986-30.
 - `amount_micro_octo_w`, `buyer_refund_micro_octo_w` and
   `seller_amount_micro_octo_w` MUST be scale-0 `Dqa` values (RFC-0105); a value
   with a non-zero scale is refused.
@@ -341,26 +385,41 @@ raised_by, reason_class_tag, evidence_hash)`, and `reason_class_tag` is the
   scale-0 and strictly positive (`> 0`) and MUST NOT exceed
   `amount_micro_octo_w`. A negative, zero, non-scale-0 or out-of-range component
   is refused with `SplitComponentInvalid`.
-- `authority.authority_id` MUST be non-empty at purchase creation and MUST
-  resolve to a configured authority. A purchase created without an authority is
-  refused. `authority_history` is append-only; the active authority is the last
-  entry's `replacement`, or `authority` when the history is empty.
+- `authority.authority_id` MUST be non-empty at purchase creation and
+  `(authority_id, policy_version)` MUST resolve to a configured authority with
+  an `AuthorityKind`; the resolved kind is stored in `AuthorityRef.kind` and a
+  stored kind that differs from the configured resolution is refused
+  `AuthorityMismatch`. A purchase created without a resolvable authority is
+  refused `AuthorityMissing`. `authority_history` is append-only; the active
+  authority is the last entry's `replacement`, or `authority` when the history
+  is empty, and an `AuthorityReplacement.previous` MUST equal the active
+  `AuthorityRef`.
 - Every deadline is stored at the transition that starts its window, so a node
   holding the persisted record never recomputes a deadline from a clock. With
-  integer `ceil_div(a, b) = (a + b - 1) / b` and a policy `block_interval_secs >
-0`:
+  `ceil_div(a, b) = ((a as u128 + b as u128 - 1) / b as u128)` computed in
+  `u128` and a policy `block_interval_secs > 0`, `governance_snapshot_max_age_blocks > 0`:
+  if a quotient or the subsequent height addition does not fit in `u64`, the
+  creation or action is refused with `PolicyInvalid` before any state change.
   - `hold_deadline_height = reserved_height + ceil_div(hold_window_secs, block_interval_secs)`
   - `execution_deadline_height = executing_height + ceil_div(execution_window_secs, block_interval_secs)`
   - `audit_close_height = settled_height + ceil_div(audit_window_secs, block_interval_secs)`
-  - `evidence_close_height = filed_height + ceil_div(evidence_window_secs, block_interval_secs)`
+  - `evidence_close_height = max(filed_height + ceil_div(evidence_window_secs, block_interval_secs), execution_deadline_height)`
+    for a dispute filed from `Executing`, and
+    `filed_height + ceil_div(evidence_window_secs, block_interval_secs)` for a
+    dispute filed from `Auditable`; the `Executing` form cannot close before
+    the execution deadline, so a `Timeout` ruling never precedes that deadline.
   - `correction_close_height = released_height + ceil_div(correction_window_secs, block_interval_secs)`
   - `authority_unavailable_height = evidence_close_height + ceil_div(authority_unavailable_secs, block_interval_secs)`
     (derived from the dispute record; the rights it unlocks are stated in
     §Authority).
+- `PolicyInvalid` is also refused at purchase creation when any policy window
+  is not representable in `u64` through the formulas above or `block_interval_secs`
+  or `governance_snapshot_max_age_blocks` is zero.
 - `visibility` defaults to `Private`. A purchase or dispute record's visibility
   MUST be no broader than the narrowest visibility of its `transfer_events`
   rows, and reads expose the buyer and seller DIDs only to those two parties,
-  the active authority, and a governance proof holder (§Privacy).
+  the active authority, and an authenticated governance signer presenting a
+  valid `GovernanceActionProof` bound to that purchase or dispute (§Privacy).
 - `evidence_hash` is a commitment to evidence. Prompt content, API keys and
   raw request bodies MUST NOT be stored in `Dispute`.
 
@@ -385,17 +444,19 @@ or Uphold`;
   including `Valid`, to consume it (I11, §Algorithms).
 
 For marketplace purchases, this RFC **supersedes RFC-0960 §2.4 and §4 on
-receipt consumption**: every terminal resolution consumes the settlement
-receipt and records `settlement_ref` exactly once in the persistent replay
-index, including `Valid` with no `TransferApplied`. Check 5 records that
-reconciliation. Otherwise, until check 5 passes, the check is closed: every
-operation whose side effect requires a reservation transition — hold creation,
-hold release and refund, and reservation `Released` — is refused with
-`SettlementPreconditionFailed` before any state change. The purchase record
-carries the marketplace state and outcome, no reservation transition is
-executed, and the `Side Effects` column below names the intended reservation
-effect subject to that reconciliation. Hold creation records no
-`TransferApplied` event.
+receipt consumption**: every terminal resolution of a purchase that has a
+settlement receipt consumes it and records `settlement_ref` exactly once in the
+persistent replay index, including `Valid` with no `TransferApplied`. A dispute
+filed from `Executing` has no settlement receipt yet and consumes none
+(§Pre-settlement disputes). Check 5 records that reconciliation. Otherwise,
+until check 5 passes, the check is closed: every operation whose side effect
+requires a reservation transition — hold creation, settlement attachment
+(`Executing → Settled`), `Settled → Auditable`, hold release and refund, and
+reservation `Released` — is refused with `SettlementPreconditionFailed` before
+any state change. The purchase record carries the marketplace state and
+outcome, no reservation transition is executed, and the `Side Effects` column
+below names the intended reservation effect subject to that reconciliation.
+Hold creation records no `TransferApplied` event.
 
 Purchase lifecycle:
 
@@ -423,8 +484,18 @@ stateDiagram-v2
 If `audit_window_secs` is zero, `Settled` transitions directly to `Released`
 without an `Auditable` phase, per RFC-0960 §4; RFC-0014's table omits this
 edge, and §Settlement Preconditions check 5 reconciles it. A dispute is filed
-from `Auditable` inside the audit window, or from `Executing` before the
-execution deadline; a zero-window settlement has no audit dispute window.
+from `Auditable` at `height < audit_close_height`, or from `Executing` at
+`height < execution_deadline_height`; a zero-window settlement has no audit
+dispute window. Window boundaries are disjoint: at
+`height == audit_close_height` the deterministic `Auditable → Released` close
+takes precedence and a dispute is refused `TransitionNotAllowed`; at
+`height == hold_deadline_height` the deterministic `Reserved → Expired` expiry
+takes precedence and `Reserved → Executing` and `Reserved → Cancelled` are
+refused `TransitionNotAllowed`; at `height == execution_deadline_height` the
+deterministic `Executing → Expired` expiry takes precedence and
+`Executing → Settled` and a dispute from `Executing` are refused
+`TransitionNotAllowed`. A release, expiry or close is never blocked by a
+same-height competing action.
 
 **Mapping to RFC-0900 §State Machines.** The accepted RFC-0900 names map onto
 the more explicit marketplace records as follows; the RFC-0986 names are the
@@ -452,21 +523,21 @@ Every transition above carries an authorization predicate. The `Signing
 Requirement` column names the authorization predicate; a wire signature format
 is not introduced by this RFC (§Compatibility).
 
-| From        | To          | Trigger                                                            | Deterministic? | Side Effects                                                                                                             | Signing Requirement                                     |
-| ----------- | ----------- | ------------------------------------------------------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
-| `Initiated` | `Reserved`  | buyer initiates with validated amount, authority, vaults and chain | Yes            | create active reservation hold and its reservation transition event; no `TransferApplied`                                | buyer request authorized by the orchestrator            |
-| `Initiated` | `Cancelled` | buyer cancels before hold                                          | Yes            | set `outcome` to `Cancelled`                                                                                             | buyer identified                                        |
-| `Reserved`  | `Executing` | seller begins work                                                 | Yes            | record `executing_height` and `execution_deadline_height`                                                                | seller identified                                       |
-| `Reserved`  | `Cancelled` | buyer cancels before execution                                     | Yes            | release hold; set `outcome` to `Cancelled`                                                                               | buyer identified                                        |
-| `Reserved`  | `Expired`   | `height >= hold_deadline_height` with no execution begun           | Yes            | release hold; set `outcome` to `Expired` and `resolved_at_unix`                                                          | n/a (deterministic trigger)                             |
-| `Executing` | `Expired`   | `height >= execution_deadline_height` with no dispute filed        | Yes            | release hold; set `outcome` to `Expired` and `resolved_at_unix`                                                          | n/a (deterministic trigger)                             |
-| `Executing` | `Frozen`    | buyer files a dispute before the execution deadline                | Yes            | record `disputed_height`; dispute `Filed` and evidence window; no transfer applied                                       | buyer identified                                        |
-| `Executing` | `Settled`   | receipt verified and hash/chain checks pass                        | Yes            | attach `settlement_ref`; record `settled_height` and `audit_close_height`; receipt recorded                              | orchestrator after verification                         |
-| `Settled`   | `Auditable` | audit window opens                                                 | Yes            | window opens at `settled_height`                                                                                         | n/a                                                     |
-| `Settled`   | `Released`  | `audit_window_secs` is zero; deterministic close                   | Yes            | apply release transfer; outcome `Completed`; record `released_height` and `correction_close_height`                      | n/a (deterministic trigger)                             |
-| `Auditable` | `Released`  | `height >= audit_close_height`; deterministic close                | Yes            | apply release transfer; outcome `Completed`; record `released_height` and `correction_close_height`                      | n/a (deterministic trigger)                             |
-| `Auditable` | `Frozen`    | buyer files dispute inside window (`height <= audit_close_height`) | Yes            | record `disputed_height`; dispute `Filed`; no transfer applied                                                           | buyer identified                                        |
-| `Frozen`    | `Released`  | active authority resolves after the evidence window                | Yes            | apply outcome effects in one atomic transaction; record `released_height`, `correction_close_height`, `resolved_at_unix` | active authority matched to the purchase `AuthorityRef` |
+| From        | To          | Trigger                                                                              | Deterministic? | Side Effects                                                                                                                            | Signing Requirement                                     |
+| ----------- | ----------- | ------------------------------------------------------------------------------------ | -------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `Initiated` | `Reserved`  | buyer initiates with validated amount, authority, vaults and chain                   | Yes            | create active reservation hold and its reservation transition event; no `TransferApplied`                                               | buyer request authorized by the orchestrator            |
+| `Initiated` | `Cancelled` | buyer cancels before hold                                                            | Yes            | set `outcome` to `Cancelled`                                                                                                            | buyer identified                                        |
+| `Reserved`  | `Executing` | seller begins work at `height < hold_deadline_height`                                | Yes            | record `executing_height` and `execution_deadline_height`                                                                               | seller identified                                       |
+| `Reserved`  | `Cancelled` | buyer cancels at `height < hold_deadline_height`                                     | Yes            | release hold; set `outcome` to `Cancelled`                                                                                              | buyer identified                                        |
+| `Reserved`  | `Expired`   | `height >= hold_deadline_height` with no execution begun                             | Yes            | release hold; set `outcome` to `Expired` and `resolved_at_unix`                                                                         | n/a (deterministic trigger)                             |
+| `Executing` | `Expired`   | `height >= execution_deadline_height` with no dispute filed                          | Yes            | release hold; set `outcome` to `Expired` and `resolved_at_unix`                                                                         | n/a (deterministic trigger)                             |
+| `Executing` | `Frozen`    | buyer files a dispute at `height < execution_deadline_height`                        | Yes            | record `disputed_height`; dispute `Filed`; `evidence_close_height` = max(filed close, `execution_deadline_height`); no transfer applied | buyer identified                                        |
+| `Executing` | `Settled`   | receipt verified at `height < execution_deadline_height`; check 1 passes             | Yes            | attach `settlement_ref`; record `settled_height` and `audit_close_height`; receipt attached, not yet consumed                           | orchestrator after verification                         |
+| `Settled`   | `Auditable` | audit window opens                                                                   | Yes            | window opens at `settled_height`                                                                                                        | n/a                                                     |
+| `Settled`   | `Released`  | `audit_window_secs` is zero; deterministic close                                     | Yes            | apply release transfer; outcome `Completed`; record `released_height` and `correction_close_height`                                     | n/a (deterministic trigger)                             |
+| `Auditable` | `Released`  | `height >= audit_close_height`; deterministic close takes precedence at the boundary | Yes            | apply release transfer; outcome `Completed`; record `released_height` and `correction_close_height`                                     | n/a (deterministic trigger)                             |
+| `Auditable` | `Frozen`    | buyer files dispute at `height < audit_close_height`                                 | Yes            | record `disputed_height`; dispute `Filed`; no transfer applied                                                                          | buyer identified                                        |
+| `Frozen`    | `Released`  | active authority resolves after the evidence window                                  | Yes            | apply outcome effects in one atomic transaction; record `released_height`, `correction_close_height`, `resolved_at_unix`                | active authority matched to the purchase `AuthorityRef` |
 
 A caller holding none of the listed roles for a transition is refused with
 `UnauthorizedActor`. The `Side Effects` column names the intended reservation
@@ -531,7 +602,7 @@ is not a valid `Partial`; a full refund is `Valid` with its slash.
 the orchestrator validates the outcome, the scale-0 and strictly positive split
 components, conservation, the active-authority match, §Settlement Preconditions
 (check 5 included), and, for `Valid`, that the seller's chain-scoped stake row
-exists. If any validation fails, no hold release, refund, transfer, slash,
+exists with positive stake on `purchase.chain_id`. If any validation fails, no hold release, refund, transfer, slash,
 receipt consumption, replay-index entry, outcome change or audit row is written;
 the purchase remains `Frozen` and the typed error is returned. On success the
 hold release or refund, `TransferApplied` (when applicable), slash (for `Valid`),
@@ -539,14 +610,35 @@ receipt consumption, replay-index entry, outcome and resolved fields commit
 together. A refused resolution therefore leaves the receipt unconsumed and the
 purchase `Frozen`, never half-applied.
 
-Every terminal resolution consumes the settlement receipt and records
-`settlement_ref` exactly once in the persistent replay index, whether or not it
-appends a `TransferApplied` event. A `Valid` resolution therefore consumes the
-receipt even though it appends no transfer.
+Every terminal resolution of a purchase that has a settlement receipt consumes
+that receipt and records `settlement_ref` exactly once in the persistent replay
+index, whether or not it appends a `TransferApplied` event. A `Valid` resolution
+therefore consumes the receipt even though it appends no transfer.
+
+#### Pre-settlement disputes
+
+A dispute filed from `Executing` occurs before `Executing → Settled`; the
+purchase has `settlement_ref = None` and no settlement receipt exists. The
+dispute resolves from `Frozen → Released` under the same outcome table with the
+receipt step omitted:
+
+- `Valid`: release the hold back to the buyer without a `TransferApplied`; no
+  settlement receipt exists, so none is consumed and no replay-index entry is
+  written; append the chain-scoped slash; outcome `Refunded`.
+- `Invalid`: append one `TransferApplied` from the buyer vault to the seller
+  vault for `amount_micro_octo_w` with `settlement_ref = None`, authorized by
+  the recorded `Resolution`; outcome `CompletedAfterDispute`.
+- `Partial`: append one `TransferApplied` for `seller_amount_micro_octo_w` with
+  `settlement_ref = None`, release the remainder, and record no replay-index
+  entry; outcome `PartiallyRefunded`.
+
+Idempotence for these effects is bounded by the unique `dispute_id` and the
+`Frozen → Released` transition; a second resolution is refused
+`TransitionNotAllowed`.
 
 After `Released`, the outcome is immutable. A correction for an error uses the
 RFC-0960 `TransferCorrected` event, is authorized only inside the correction
-window by a valid `GovernanceProof`, and never rewrites the outcome.
+window by a valid `GovernanceActionProof`, and never rewrites the outcome.
 
 ### §Algorithms
 
@@ -554,11 +646,17 @@ window by a valid `GovernanceProof`, and never rewrites the outcome.
 
 1. Validate the purchase: buyer and seller DIDs parse (otherwise
    `PartyInvalid`), amount is scale-0, positive and within the policy cap
-   (`AmountInvalid`), authority is present and resolvable (`AuthorityMissing`),
-   the buyer vault, seller vault and chain exist (`VaultOrChainInvalid`), the
-   seller has a chain-scoped stake row that is not permanently banned
-   (`SellerStakeMissing`, `SellerBanned`), and the buyer's available balance per
-   RFC-0960 §2.5 is at least `amount_micro_octo_w` (`InsufficientBalance`).
+   (`AmountInvalid`), policy windows, `block_interval_secs` and
+   `governance_snapshot_max_age_blocks` are valid and representable
+   (`PolicyInvalid`), authority is present and resolves to an `AuthorityKind`
+   (`AuthorityMissing`), the buyer vault, seller vault and chain exist and the
+   vaults belong to `chain_id` (`VaultOrChainInvalid`), the buyer's capability
+   root hash is recorded (`buyer_cap_root_hash`), the seller has a chain-scoped
+   stake row on `chain_id` with `stake_micro_octo_w > 0` and
+   `initial_stake_micro_octo_w > 0` that is not permanently banned
+   (`SellerStakeMissing`, `SellerStakeInvalid`, `SellerBanned`), and the
+   buyer's available balance per RFC-0960 §2.5 is at least
+   `amount_micro_octo_w` (`InsufficientBalance`).
 2. Derive `purchase_id` per §Data Structures and refuse a duplicate identifier
    with `DuplicatePurchase`. The same `purchase_id` is never reused after a
    terminal purchase; a new purchase of the listing requires a new
@@ -577,20 +675,25 @@ window by a valid `GovernanceProof`, and never rewrites the outcome.
 
 1. Require the purchase state to be `Settled` or `Auditable` for a clean
    release, or `Frozen` with a recorded `Resolution` whose outcome is `Invalid`
-   for a post-dispute release. Require a verified receipt and a settlement hash
-   that binds cost and the transaction identities, and for a post-dispute
-   release that the resolution matches the active `AuthorityRef`.
-2. Refuse if the persistent replay index already contains the `settlement_ref`,
-   or if the vault row does not exist or its chain does not equal the
-   settlement's chain. Require §Settlement Preconditions checks 1–5 to pass.
+   for a post-dispute release. Require a verified receipt bound to the purchase
+   by §Settlement Preconditions check 1 and a settlement hash that binds cost
+   and the transaction identities, and for a post-dispute release that the
+   resolution matches the active `AuthorityRef`. For a pre-settlement `Invalid`
+   resolution (`settlement_ref = None`), require only the recorded `Resolution`
+   and active authority match and omit the receipt check.
+2. Refuse if the persistent replay index already contains the `settlement_ref`
+   (when present), or if the vault row does not exist or its chain does not
+   equal `purchase.chain_id`. Require §Settlement Preconditions checks 1–5 to
+   pass (checks 1–2 only when a settlement receipt exists).
 3. Append exactly one `TransferApplied` event from the buyer vault to the
-   seller vault for `amount_micro_octo_w`, with `settlement_ref`.
-4. Record `settlement_ref` in the persistent replay index, mark the receipt
-   consumed and the reservation `Released`; record `released_height`,
-   `correction_close_height` and `resolved_at_unix`; set `outcome` to
-   `Completed` for a clean release or `CompletedAfterDispute` after an `Invalid`
-   dispute. Steps 3 and 4 commit atomically so a transfer without a recorded
-   receipt cannot be replayed.
+   seller vault for `amount_micro_octo_w`, with `settlement_ref` (which is
+   `None` for a pre-settlement `Invalid` resolution).
+4. When a settlement receipt exists, record `settlement_ref` in the persistent
+   replay index and mark the receipt consumed; mark the reservation `Released`;
+   record `released_height`, `correction_close_height` and `resolved_at_unix`;
+   set `outcome` to `Completed` for a clean release or `CompletedAfterDispute`
+   after an `Invalid` dispute. Steps 3 and 4 commit atomically so a transfer
+   cannot be replayed or duplicated.
 
 #### Refund and partial split
 
@@ -600,18 +703,22 @@ positive, bounded), conservation, active authority, preconditions and — for
 `Valid` — the seller's stake row before any write; a refusal writes nothing and
 leaves the purchase `Frozen`.
 
-- `Valid`: release the active hold without a `TransferApplied`; record
-  `settlement_ref` in the persistent replay index and mark the receipt consumed;
-  append the chain-scoped slash event to the seller stake ledger; set `outcome`
-  to `Refunded`.
+- `Valid`: release the active hold without a `TransferApplied`; when a
+  settlement receipt exists, record `settlement_ref` in the persistent replay
+  index and mark the receipt consumed; append the chain-scoped slash event to
+  the seller stake ledger; set `outcome` to `Refunded`.
 - `Invalid`: apply the release path; set `outcome` to `CompletedAfterDispute`.
 - `Partial`: append one `TransferApplied` for
-  `seller_amount_micro_octo_w` with `settlement_ref`; record `settlement_ref`
-  in the persistent replay index and mark the receipt consumed; release the
-  remainder of the hold; set `outcome` to `PartiallyRefunded`.
-- `Valid`, `Invalid` and `Partial` each consume the settlement receipt and
-  enter `settlement_ref` in the persistent replay index exactly once; receipt
-  consumption is not conditional on a `TransferApplied` being appended.
+  `seller_amount_micro_octo_w` with `settlement_ref` (which is `None` for a
+  pre-settlement dispute); when a settlement receipt exists, record
+  `settlement_ref` in the persistent replay index and mark the receipt
+  consumed; release the remainder of the hold; set `outcome` to
+  `PartiallyRefunded`.
+- When the purchase has a settlement receipt, `Valid`, `Invalid` and `Partial`
+  each consume it and enter `settlement_ref` in the persistent replay index
+  exactly once; receipt consumption is not conditional on a `TransferApplied`
+  being appended. A pre-settlement dispute has no receipt and follows
+  §Pre-settlement disputes.
 - Neither path writes a second transfer for the refunded part.
 
 #### Authority replacement
@@ -619,11 +726,17 @@ leaves the purchase `Frozen`.
 1. Require a `Frozen` purchase with an open dispute and `height >=
 authority_unavailable_height` (§Data Structures); otherwise the replacement is
    refused with `TransitionNotAllowed` and writes nothing.
-2. Verify `proof` as an RFC-0968 `GovernanceProof`: exactly
-   `GOVERNANCE_QUORUM = 3` distinct active signers at `snapshot`, the signatures
-   valid, and `governance_set_hash ==
-GovernanceRegistry::active_set_digest(snapshot)`. An invalid proof is refused
-   with `GovernanceProofInvalid` and writes nothing.
+2. Recompute `authority_replacement_digest` as specified in §Authority, then
+   verify `proof` as a `GovernanceActionProof`: exactly `GOVERNANCE_QUORUM = 3` distinct
+   `GovernanceSigner`s sorted ascending by `pubkey`, each active at `snapshot`
+   via `GovernanceRegistry::lookup_at_snapshot`, each signature valid over the
+   recomputed digest through `verify_governance_signature`, and
+   `replacement.governance_set_hash == proof.governance_set_hash ==
+GovernanceRegistry::active_set_digest(snapshot)`. A stale or future snapshot
+   (`proof.snapshot.block_height > height` or `height -
+proof.snapshot.block_height > governance_snapshot_max_age_blocks`) is refused
+   `GovernanceSnapshotStale`; any other proof failure is refused
+   `GovernanceProofInvalid`; both write nothing.
 3. Require `previous == active AuthorityRef` and that the active authority has
    not already resolved the dispute; a `previous` mismatch is refused
    `AuthorityMismatch` and an already-resolved dispute is refused
@@ -635,12 +748,16 @@ GovernanceRegistry::active_set_digest(snapshot)`. An invalid proof is refused
 #### Correction
 
 1. Require `height >= released_height` and `height <= correction_close_height`
-   and a valid `GovernanceProof` as above; a correction outside the window is
-   refused with `CorrectionWindowClosed`, an invalid proof with
-   `GovernanceProofInvalid`.
+   and a valid `GovernanceActionProof` over `transfer_correction_digest` per
+   §Authority, with the same quorum, active-set, signature and height-freshness
+   rules as authority replacement; a correction outside the window is refused
+   `CorrectionWindowClosed`, a stale or future snapshot
+   `GovernanceSnapshotStale`, and any other invalid proof `GovernanceProofInvalid`.
 2. Append the RFC-0960 `TransferCorrected` event referencing the original
-   transfer event; the original stays and the terminal outcome is never
-   rewritten.
+   transfer event with the `TransferCorrection` fields; the original stays and
+   the terminal outcome is never rewritten. A pre-settlement `Invalid` transfer
+   has `settlement_ref = None`, so its correction carries `settlement_ref = None`
+   and encodes the Option `None` byte in `transfer_correction_digest`.
 
 #### Balance
 
@@ -661,10 +778,15 @@ No value moves until all of the following hold. Each is a fail-closed check
 with a typed refusal; a failure produces no release, no refund, no slash and no
 audit row.
 
-1. **Cost bound to the settlement hash.** The live settlement hash preimage
-   includes the settled cost, the capability root hash, the ask id and the
-   invocation hash. A record whose hash does not commit to the cost is
-   refused.
+1. **Settlement receipt bound to the purchase and to cost.** For a settlement
+   receipt attached to a purchase, the live settlement event MUST satisfy
+   `event.ask_id == purchase.listing_ref`, `event.cost ==
+purchase.amount_micro_octo_w`, `event.cap_root_hash ==
+purchase.buyer_cap_root_hash`, and the settlement chain equals
+   `purchase.chain_id`; the live settlement hash preimage includes the settled
+   cost, the capability root hash, the ask id and the invocation hash. A
+   mismatch or a hash that does not commit to cost is refused
+   `SettlementPreconditionFailed`.
 2. **Persistent replay rejection.** A settlement verdict requires a persistent
    replay index. If the store is unavailable or the CLI is not configured for
    persistence, the operation is refused rather than treated as fresh.
@@ -689,18 +811,19 @@ audit row.
    consumption on the dispute branch, where RFC-0960 §2.4/§4 leaves the receipt
    unconsumed on `Frozen → Dispute → Rollback` and this RFC supersedes that
    rule for marketplace purchases (I11). The reconciliation MUST also resolve
-   the shared `ReceiptId` carrier: RFC-0959/RFC-0014 text and this RFC use
-   `[u8; 32]`, while landed `octo-settlement-core` carries `u64`; the selected
-   canonical carrier governs the receipt id in the replay index. The
-   purchase-to-reservation mapping MUST be stated as a table. **While check 5
-   is closed** — no reconciled canonical machine exists — every operation whose
-   side effect requires a reservation transition (hold creation, hold release,
-   hold refund and reservation `Released`) is refused with
-   `SettlementPreconditionFailed` before any state change, and no reservation
-   transition executes. Once the reconciliation lands, that mapping table is
-   normative and a purchase or reservation transition the canonical machine
-   does not permit is refused with `TransitionNotAllowed`. No reservation
-   transition appends a `TransferApplied` event.
+   the shared `ReceiptId` carrier: RFC-0959 and RFC-0014 base text use
+   `[u8; 32]`, RFC-0014-v2 §S3 pins `ReceiptId(pub u64)`, and landed
+   `octo-settlement-core` carries `u64`; the selected canonical carrier governs
+   the receipt id in the replay index. The purchase-to-reservation mapping MUST
+   be stated as a table. **While check 5 is closed** — no reconciled canonical
+   machine exists — every operation whose side effect requires a reservation
+   transition (hold creation, settlement attachment `Executing → Settled`,
+   `Settled → Auditable`, hold release, hold refund and reservation `Released`)
+   is refused with `SettlementPreconditionFailed` before any state change, and
+   no reservation transition executes. Once the reconciliation lands, that
+   mapping table is normative and a purchase or reservation transition the
+   canonical machine does not permit is refused with `TransitionNotAllowed`. No
+   reservation transition appends a `TransferApplied` event.
 6. **Audit trail written after checks.** The settlement audit row is appended
    only after checks 1–5 pass, so the canonical record never records an
    unverified settlement.
@@ -711,20 +834,20 @@ result.
 
 ### §Ledger Invariants
 
-| ID  | Invariant                                                                                                                                                     |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| I1  | Held value exists only as a vault position plus an active reservation. No struct field is custody.                                                            |
-| I2  | At most one active hold exists per purchase, and at most one `TransferApplied` exists per `settlement_ref`.                                                   |
-| I3  | Every release, refund, partial split and slash is explained by events; the projection equals the log.                                                         |
-| I4  | Unknown authority, unknown chain, missing vault, invalid amount or unconfigured replay store refuses; silence never moves funds.                              |
-| I5  | History is append-only. Corrections are new `TransferCorrected` events referencing the corrected event; originals stay.                                       |
-| I6  | No path other than the event-log projector updates the balance projection cache.                                                                              |
-| I7  | Every value-affecting transition is idempotent under its stable key (`purchase_id`, `settlement_ref`, `dispute_id`).                                          |
-| I8  | Every value-affecting transition is authorized against the party and role recorded on the purchase.                                                           |
-| I9  | Amounts are scale-0, positive and policy-bounded before any hold is created.                                                                                  |
-| I10 | A window close is decided by a deterministic trigger, not a node-local wall clock.                                                                            |
-| I11 | Every terminal resolution consumes the settlement receipt and records `settlement_ref` once in the replay index, including `Valid` with no `TransferApplied`. |
-| I12 | A hold is created only when the buyer's available balance (RFC-0960 §2.5) is at least `amount_micro_octo_w`; available balance never goes negative.           |
+| ID  | Invariant                                                                                                                                                                                                                                       |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| I1  | Held value exists only as a vault position plus an active reservation. No struct field is custody.                                                                                                                                              |
+| I2  | At most one active hold exists per purchase, and at most one `TransferApplied` exists per `settlement_ref`.                                                                                                                                     |
+| I3  | Every release, refund, partial split and slash is explained by events; the projection equals the log.                                                                                                                                           |
+| I4  | Unknown authority, unknown chain, missing vault, invalid amount or unconfigured replay store refuses; silence never moves funds.                                                                                                                |
+| I5  | History is append-only. Corrections are new `TransferCorrected` events referencing the corrected event; originals stay.                                                                                                                         |
+| I6  | No path other than the event-log projector updates the balance projection cache.                                                                                                                                                                |
+| I7  | Every value-affecting transition is idempotent under its stable key (`purchase_id`, `settlement_ref`, `dispute_id`).                                                                                                                            |
+| I8  | Every value-affecting transition is authorized against the party and role recorded on the purchase.                                                                                                                                             |
+| I9  | Amounts are scale-0, positive and policy-bounded before any hold is created.                                                                                                                                                                    |
+| I10 | A window close is decided by a deterministic trigger, not a node-local wall clock.                                                                                                                                                              |
+| I11 | Every terminal resolution of a purchase that has a settlement receipt consumes it and records `settlement_ref` once in the replay index, including `Valid` with no `TransferApplied`; a pre-settlement dispute has no receipt and records none. |
+| I12 | A hold is created only when the buyer's available balance (RFC-0960 §2.5) is at least `amount_micro_octo_w`; available balance never goes negative.                                                                                             |
 
 ### §Authority
 
@@ -732,16 +855,46 @@ result.
   `authority_history`. The active `AuthorityRef` is the last entry's
   `replacement`, or `authority` when the history is empty. A resolution MUST
   match the active authority: `resolution.authority_id ==
-active.authority_id` and `resolution.policy_version ==
-active.policy_version`; a mismatch is refused with `AuthorityMismatch`.
-- RFC-0900 §Dispute Evidence Challenge classes map to authority kinds:
-  `Timeout`, `ProviderError`, `LatencyHigh` and `FailedResponse` are
-  automatic; `GarbageResponse` requires the manual or governance authority.
-- Governance is the authority set identified by an RFC-0968 `GovernanceProof`:
-  exactly `GOVERNANCE_QUORUM = 3` distinct active signers at a recorded
-  `snapshot`, with `governance_set_hash` equal to
+active.authority_id`, `resolution.policy_version ==
+active.policy_version`, and the active `AuthorityRef.kind` admits the dispute
+  reason class; a mismatch is refused with `AuthorityMismatch` or
+  `ReasonClassNotAllowed`.
+- RFC-0900 §Dispute Evidence Challenge classes map to authority kinds: an
+  `Automatic` authority may resolve `Timeout`, `ProviderError`, `LatencyHigh`
+  and `FailedResponse`; a `ManualOrGovernance` authority may resolve any class,
+  including `GarbageResponse`. The kind is resolved from the configured
+  authority at `(authority_id, policy_version)` and stored on `AuthorityRef`;
+  a resolution whose class is not admissible for the active kind is refused
+  `ReasonClassNotAllowed`.
+- Governance authorization uses `GovernanceActionProof`: a signer set of
+  exactly `GOVERNANCE_QUORUM = 3` distinct `GovernanceSigner`s sorted
+  lexicographically ascending by `pubkey`, active at `snapshot`,
+  `governance_algorithm_id` per RFC-0009, and `governance_set_hash` equal to
   `GovernanceRegistry::active_set_digest(snapshot)`; governance proposal and
   policy types are RFC-0013 `GovernanceProposal` / `GovernancePolicy`.
+- The signed digests bind the action with domain separation and the exact §Data
+  Structures element encodings; `AuthorityKind` is one byte (`Automatic = 0`,
+  `ManualOrGovernance = 1`):
+  - `authority_replacement_digest = BLAKE3("cipherocto/marketplace/authority-replacement/v1" || encode((purchase_id, dispute_id, chain_id, previous.authority_id, previous.policy_version, previous.kind, replacement.authority_id, replacement.policy_version, replacement.kind, governance_set_hash, replaced_at_height)))`
+  - `transfer_correction_digest = BLAKE3("cipherocto/marketplace/transfer-correction/v1" || encode((purchase_id, chain_id, settlement_ref, original_event_id, from_vault_id, to_vault_id, amount_micro_octo_w, corrected_at_height, governance_set_hash)))`
+
+  Each signer signs the recomputed digest; verification calls
+  `verify_governance_signature(governance_algorithm_id, signer.pubkey, digest,
+signer.signature)` for each signer. A proof minted for another action or
+  purchase fails because the digest is recomputed from this action. When the
+  corrected transfer is a pre-settlement `Invalid` transfer, `settlement_ref`
+  is `None` and the correction tuple encodes the RFC-0126 Option `0x00` byte.
+
+- `GovernanceActionProof` snapshot freshness is height-based:
+  `proof.snapshot.block_height <= height` and `height -
+proof.snapshot.block_height <= governance_snapshot_max_age_blocks`, where
+  `height` is the purchase/action height source; a future or stale snapshot is
+  refused `GovernanceSnapshotStale`. `finalized_at_unix` and `epoch` identify
+  the snapshot but are not compared with a wall clock by this RFC; for
+  marketplace governance actions this height rule supersedes RFC-0968's
+  `now_unix` snapshot-freshness comparison, while
+  `GovernanceRegistry::active_set_digest(snapshot)` and `lookup_at_snapshot`
+  still apply.
 - The recorded authority is **available** until `authority_unavailable_height`
   and **unavailable** at and after `authority_unavailable_height` when no
   `AuthorityReplacement` has been appended. Before that height, a caller that
@@ -751,15 +904,19 @@ active.policy_version`; a mismatch is refused with `AuthorityMismatch`.
   `Frozen` and no automatic release, refund or slash occurs.
 - Once unavailable, an authorized governance event may replace the authority
   for that purchase. The replacement event is `AuthorityReplacement` (embedded
-  `GovernanceProof`, `previous`, `replacement`, `governance_set_hash`,
+  `GovernanceActionProof`, `previous`, `replacement`, `governance_set_hash`,
   `replaced_at_height`) and is authorized only at
   `height >= authority_unavailable_height`; its `previous` MUST equal the
-  currently active `AuthorityRef`, otherwise it is refused `AuthorityMismatch`.
-  An invalid proof is refused with `GovernanceProofInvalid`.
-- `Correct an applied transfer` is authorized only by a valid `GovernanceProof`
-  inside the correction window `released_height <= height <=
-correction_close_height`; outside the window it is refused with
-  `CorrectionWindowClosed`.
+  currently active `AuthorityRef` and its `governance_set_hash` MUST equal
+  `proof.governance_set_hash`, otherwise it is refused `AuthorityMismatch` or
+  `GovernanceProofInvalid`. An invalid proof is refused with
+  `GovernanceProofInvalid`; a stale or future snapshot is refused
+  `GovernanceSnapshotStale`.
+- `Correct an applied transfer` is authorized only by a valid
+  `GovernanceActionProof` over `transfer_correction_digest` inside the
+  correction window `released_height <= height <= correction_close_height`;
+  outside the window it is refused with `CorrectionWindowClosed`, and proof
+  failures use `GovernanceProofInvalid` / `GovernanceSnapshotStale`.
 - A resolution records the deciding authority identity, policy version and
   `resolved_height` with the outcome.
 
@@ -790,12 +947,15 @@ stake_micro_octo_w') * PCT_SCALE / initial_stake_micro_octo_w)`, computed in
     refused with `SellerBanned`, and a `Valid` resolution against an
     already-banned seller applies the buyer refund and consumes the receipt but
     records no further slash.
-- Hold creation requires the seller's chain-scoped stake row; absence is
-  refused with `SellerStakeMissing`. A `Valid` resolution re-checks the row and
-  refuses atomically with `SellerStakeMissing` (the refund is not written and
+- Hold creation requires the seller's chain-scoped stake row on
+  `purchase.chain_id` with `stake_micro_octo_w > 0` and
+  `initial_stake_micro_octo_w > 0`; absence is refused with
+  `SellerStakeMissing` and a zero-stake row with `SellerStakeInvalid`. A
+  `Valid` resolution re-checks the row and refuses atomically with
+  `SellerStakeMissing` / `SellerStakeInvalid` (the refund is not written and
   the purchase remains `Frozen`).
-- A seller with no stake row is refused for slashing rather than treated as a
-  zero-stake participant.
+- A seller with no stake row or a zero-stake row is refused admission rather
+  than treated as an un-slashable participant.
 - `Partial` components are strictly positive (`> 0`) and must sum to the held
   amount; a zero or non-positive component is refused with
   `SplitComponentInvalid` and a non-conserving split with
@@ -806,17 +966,17 @@ stake_micro_octo_w') * PCT_SCALE / initial_stake_micro_octo_w)`, computed in
 
 ### §Determinism Requirements
 
-| Requirement            | Mechanism                                                                                                                                                                                                                                                                                                                                                |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Height source          | `height` is chain block height for chain-backed settlement or the recorded ledger sequence for the off-chain MVE; `block_interval_secs > 0` and `ceil_div(a, b) = (a + b - 1) / b` are policy parameters and integer arithmetic                                                                                                                          |
-| Window close           | `audit_close_height = settled_height + ceil_div(audit_window_secs, block_interval_secs)`; recorded at `Settled`; two nodes holding identical records compare only heights                                                                                                                                                                                |
-| Expiry                 | `hold_deadline_height = reserved_height + ceil_div(hold_window_secs, block_interval_secs)` and `execution_deadline_height = executing_height + ceil_div(execution_window_secs, block_interval_secs)`; recorded at hold creation and execution begin; `Reserved → Expired` and `Executing → Expired` fire at `height >= deadline` when no dispute is open |
-| Evidence window        | `evidence_close_height = filed_height + ceil_div(evidence_window_secs, block_interval_secs)`; recorded at filing; resolution refused below `evidence_close_height`                                                                                                                                                                                       |
-| Correction window      | `correction_close_height = released_height + ceil_div(correction_window_secs, block_interval_secs)`; recorded at release; corrections refused above it                                                                                                                                                                                                   |
-| Authority availability | `authority_unavailable_height = evidence_close_height + ceil_div(authority_unavailable_secs, block_interval_secs)`; governance replacement refused below it                                                                                                                                                                                              |
-| Wall-clock fields      | Observability only; never compared on a value-affecting branch                                                                                                                                                                                                                                                                                           |
-| Canonical encoding     | RFC-0126 canonical serialization for every hashed preimage                                                                                                                                                                                                                                                                                               |
-| Amount arithmetic      | Scale-0 `Dqa` (RFC-0105) and the integer micro-percent slash formula above; no `f64` on the value path                                                                                                                                                                                                                                                   |
+| Requirement            | Mechanism                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Height source          | `height` is chain block height for chain-backed settlement or the recorded ledger sequence for the off-chain MVE; `block_interval_secs > 0`; `ceil_div(a, b) = ((a as u128 + b as u128 - 1) / b as u128)` computed in `u128` and refused `PolicyInvalid` if the quotient or height sum exceeds `u64`, or if `block_interval_secs` or `governance_snapshot_max_age_blocks` is zero                                                                                                          |
+| Window close           | `audit_close_height = settled_height + ceil_div(audit_window_secs, block_interval_secs)`; recorded at `Settled`; at `height == audit_close_height` the close takes precedence and a dispute requires `height < audit_close_height`; two nodes holding identical records compare only heights                                                                                                                                                                                               |
+| Expiry                 | `hold_deadline_height = reserved_height + ceil_div(hold_window_secs, block_interval_secs)` and `execution_deadline_height = executing_height + ceil_div(execution_window_secs, block_interval_secs)`; recorded at hold creation and execution begin; `Reserved → Expired` and `Executing → Expired` fire at `height >= deadline` and take precedence at the deadline; begin/cancel require `height < hold_deadline_height` and settle/dispute require `height < execution_deadline_height` |
+| Evidence window        | `evidence_close_height = max(filed_height + ceil_div(evidence_window_secs, block_interval_secs), execution_deadline_height)` for a dispute filed from `Executing`, and `filed_height + ceil_div(evidence_window_secs, block_interval_secs)` from `Auditable`; recorded at filing; resolution refused below `evidence_close_height`                                                                                                                                                         |
+| Correction window      | `correction_close_height = released_height + ceil_div(correction_window_secs, block_interval_secs)`; recorded at release; corrections refused above it                                                                                                                                                                                                                                                                                                                                     |
+| Authority availability | `authority_unavailable_height = evidence_close_height + ceil_div(authority_unavailable_secs, block_interval_secs)`; governance replacement refused below it; governance action snapshot freshness is the height rule `snapshot.block_height <= height` and `height - snapshot.block_height <= governance_snapshot_max_age_blocks` (`GovernanceSnapshotStale`)                                                                                                                              |
+| Wall-clock fields      | Observability only; never compared on a value-affecting branch. `GovernanceSnapshot.finalized_at_unix` and `epoch` identify the snapshot but are not compared with a wall clock; this supersedes RFC-0968's `now_unix` freshness comparison for marketplace actions (`GovernanceSnapshotStale` is height-based)                                                                                                                                                                            |
+| Canonical encoding     | RFC-0126 canonical serialization for every hashed preimage                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Amount arithmetic      | Scale-0 `Dqa` (RFC-0105) and the integer micro-percent slash formula above; no `f64` on the value path                                                                                                                                                                                                                                                                                                                                                                                     |
 
 ### §RFC-0008 Execution Class Mapping
 
@@ -831,28 +991,32 @@ stake_micro_octo_w') * PCT_SCALE / initial_stake_micro_octo_w)`, computed in
 
 Refusals are typed and fail closed:
 
-| Error                          | Trigger                                                                                                                                                                                                                                                                                                                                                     |
-| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `AmountInvalid`                | `amount_micro_octo_w` has non-zero scale, is non-positive, or is above the policy cap                                                                                                                                                                                                                                                                       |
-| `AuthorityMissing`             | Purchase creation without a resolvable authority                                                                                                                                                                                                                                                                                                            |
-| `AuthorityMismatch`            | Resolution authority id or policy version differs from the active `AuthorityRef`, or an `AuthorityReplacement.previous` differs from the active `AuthorityRef`                                                                                                                                                                                              |
-| `AuthorityUnavailable`         | A resolution is attempted at or after `authority_unavailable_height` while no `AuthorityReplacement` has been appended; the purchase stays `Frozen`                                                                                                                                                                                                         |
-| `CorrectionWindowClosed`       | A correction is attempted at `height < released_height` or `height > correction_close_height`                                                                                                                                                                                                                                                               |
-| `DuplicateDispute`             | A new dispute is filed for a purchase that already has a dispute; a repeat with the same derived `dispute_id` returns the existing dispute instead                                                                                                                                                                                                          |
-| `DuplicatePurchase`            | The derived `purchase_id` already exists, active or terminal                                                                                                                                                                                                                                                                                                |
-| `GovernanceProofInvalid`       | A replacement or correction `GovernanceProof` fails RFC-0968 verification                                                                                                                                                                                                                                                                                   |
-| `InsufficientBalance`          | Buyer's available balance per RFC-0960 §2.5 is below `amount_micro_octo_w` at hold creation                                                                                                                                                                                                                                                                 |
-| `PartyInvalid`                 | Buyer or seller DID fails canonical parse                                                                                                                                                                                                                                                                                                                   |
-| `ReplayDetected`               | The persistent replay index already holds the `settlement_ref`                                                                                                                                                                                                                                                                                              |
-| `SellerBanned`                 | Hold creation for a seller whose chain-scoped stake row has `cumulative_loss_pct_micro >= PERMANENT_BAN_AT_MICRO`                                                                                                                                                                                                                                           |
-| `SellerStakeMissing`           | The seller has no chain-scoped stake row at hold creation, or the row is absent for a required slash                                                                                                                                                                                                                                                        |
-| `SettlementPreconditionFailed` | Any check in §Settlement Preconditions fails, including check 5 while the reconciliation is closed                                                                                                                                                                                                                                                          |
-| `SplitComponentInvalid`        | A `Partial` split component is negative, zero, non-scale-0, or exceeds the held amount                                                                                                                                                                                                                                                                      |
-| `SplitDoesNotConserve`         | A `Partial` split does not sum to the held amount                                                                                                                                                                                                                                                                                                           |
-| `TransitionNotAllowed`         | A purchase or dispute transition not listed in §Lifecycle Requirements, an `AuthorityReplacement` attempted on a non-`Frozen` purchase, without an open dispute, before `authority_unavailable_height`, or after the active authority resolved the dispute, or a reservation transition the reconciled canonical machine forbids after check 5 is satisfied |
-| `UnauthorizedActor`            | Caller is not the recorded party for the transition                                                                                                                                                                                                                                                                                                         |
-| `VaultOrChainInvalid`          | Buyer vault, seller vault or chain does not exist or does not match                                                                                                                                                                                                                                                                                         |
-| `WindowNotClosed`              | Resolution attempted while the dispute is `Filed` or while `height < evidence_close_height`                                                                                                                                                                                                                                                                 |
+| Error                          | Trigger                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AmountInvalid`                | `amount_micro_octo_w` has non-zero scale, is non-positive, or is above the policy cap                                                                                                                                                                                                                                                                                                                                                                                |
+| `AuthorityMissing`             | Purchase creation without a resolvable authority                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `AuthorityMismatch`            | Resolution authority id or policy version differs from the active `AuthorityRef`, a stored `AuthorityRef.kind` differs from the configured authority resolution, or an `AuthorityReplacement.previous` differs from the active `AuthorityRef`                                                                                                                                                                                                                        |
+| `AuthorityUnavailable`         | A resolution is attempted at or after `authority_unavailable_height` while no `AuthorityReplacement` has been appended; the purchase stays `Frozen`                                                                                                                                                                                                                                                                                                                  |
+| `CorrectionWindowClosed`       | A correction is attempted at `height < released_height` or `height > correction_close_height`                                                                                                                                                                                                                                                                                                                                                                        |
+| `DuplicateDispute`             | A new dispute is filed for a purchase that already has a dispute; a repeat with the same derived `dispute_id` returns the existing dispute instead                                                                                                                                                                                                                                                                                                                   |
+| `DuplicatePurchase`            | The derived `purchase_id` already exists, active or terminal                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `GovernanceProofInvalid`       | A replacement or correction `GovernanceActionProof` fails digest, quorum, active-set, signature or `governance_set_hash` verification                                                                                                                                                                                                                                                                                                                                |
+| `GovernanceSnapshotStale`      | An `AuthorityReplacement` or correction `snapshot.block_height` is greater than `height` or older than `governance_snapshot_max_age_blocks`                                                                                                                                                                                                                                                                                                                          |
+| `PolicyInvalid`                | A policy window is not representable in `u64` through the deadline formulas, or `block_interval_secs` or `governance_snapshot_max_age_blocks` is zero                                                                                                                                                                                                                                                                                                                |
+| `InsufficientBalance`          | Buyer's available balance per RFC-0960 §2.5 is below `amount_micro_octo_w` at hold creation                                                                                                                                                                                                                                                                                                                                                                          |
+| `PartyInvalid`                 | Buyer or seller DID fails canonical parse                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `ReasonClassNotAllowed`        | The dispute reason class is not admissible for the active `AuthorityRef.kind`                                                                                                                                                                                                                                                                                                                                                                                        |
+| `ReplayDetected`               | The persistent replay index already holds the `settlement_ref`                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `SellerBanned`                 | Hold creation for a seller whose chain-scoped stake row has `cumulative_loss_pct_micro >= PERMANENT_BAN_AT_MICRO`                                                                                                                                                                                                                                                                                                                                                    |
+| `SellerStakeMissing`           | The seller has no chain-scoped stake row at hold creation, or the row is absent for a required slash                                                                                                                                                                                                                                                                                                                                                                 |
+| `SellerStakeInvalid`           | The seller chain-scoped stake row has zero `stake_micro_octo_w` or zero `initial_stake_micro_octo_w` at hold creation or is re-checked as invalid at a `Valid` resolution                                                                                                                                                                                                                                                                                            |
+| `SettlementPreconditionFailed` | Any check in §Settlement Preconditions fails, including check 5 while the reconciliation is closed                                                                                                                                                                                                                                                                                                                                                                   |
+| `SplitComponentInvalid`        | A `Partial` split component is negative, zero, non-scale-0, or exceeds the held amount                                                                                                                                                                                                                                                                                                                                                                               |
+| `SplitDoesNotConserve`         | A `Partial` split does not sum to the held amount                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| `TransitionNotAllowed`         | A purchase or dispute transition not listed in §Lifecycle Requirements, an `AuthorityReplacement` attempted on a non-`Frozen` purchase, without an open dispute, before `authority_unavailable_height`, or after the active authority resolved the dispute, or a reservation transition the reconciled canonical machine forbids after check 5 is satisfied, or a transition attempted at a boundary height where the deterministic close or expiry takes precedence |
+| `UnauthorizedActor`            | Caller is not the recorded party for the transition                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `VaultOrChainInvalid`          | Buyer vault, seller vault or chain does not exist or does not match                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `WindowNotClosed`              | Resolution attempted while the dispute is `Filed` or while `height < evidence_close_height`                                                                                                                                                                                                                                                                                                                                                                          |
 
 ### §Observability and Operations
 
@@ -878,9 +1042,12 @@ Refusals are typed and fail closed:
   `Confidential`, `Private`) defaulting to `Private`. A record's visibility MUST
   be no broader than the narrowest visibility of its `transfer_events` rows.
 - Access to the buyer and seller DIDs on a purchase or dispute record is
-  restricted to the buyer, the seller, the active authority and a
-  `GovernanceProof` holder; public or aggregate views redact both DIDs. The
-  purchase record therefore links buyer and seller only through the fields the
+  restricted to the buyer, the seller, the active authority, and an
+  authenticated governance signer presenting a valid `GovernanceActionProof`
+  bound to that purchase or dispute (action digest, snapshot and active-set
+  hash verified for this record); public or aggregate views redact both DIDs.
+  A copied proof from an audit event does not authorize access. The purchase
+  record therefore links buyer and seller only through the fields the
   transaction requires, and those fields are not broadly readable.
 - `Purchase` and `Dispute` state records are retained while non-terminal and
   for a policy `audit_retention_secs` after terminal; archive exposes
@@ -906,69 +1073,79 @@ Categories considered: operator trust (governance set, IA-7), platform trust
 (vault/chain substrate, IA-9), time source (wall clock is observability only,
 IA-5), network partition (unavailable stores refuse, IA-3/IA-9), upgrade
 safety (pre-production clean break; no mixed-version contract in this RFC),
-configuration (policy parameters such as `block_interval_secs > 0` and the
-amount cap are validated at creation), identity stability (DID parse and
+configuration (policy parameters such as `block_interval_secs > 0`,
+`governance_snapshot_max_age_blocks > 0` and the amount cap are validated at
+creation, `PolicyInvalid`), identity stability (DID parse and
 recorded parties; key rotation belongs to RFC-0010/RFC-0968), and resource
 availability (buyer balance IA-8, seller stake IA-6, replay store IA-3).
 
-| #     | Assumption                                                                                     | Where Relied Upon                                  | Blast Radius if False                                     | Mitigation / Status                                                                                                                                                                                                                                             |
-| ----- | ---------------------------------------------------------------------------------------------- | -------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| IA-1  | The vault substrate enforces at most one `TransferApplied` per `settlement_ref`                | §Settlement Preconditions check 4; §Lifecycle      | A retry can release twice                                 | Check 4 refuses until the constraint is landed; tracked to closure by Phase 1; TV-0986-1, TV-0986-2                                                                                                                                                             |
-| IA-2  | The settlement hash binds cost and identities                                                  | §Settlement Preconditions check 1; §Lifecycle      | An arbitrary amount is recorded as verified               | Check 1 refuses until fixed; tracked to closure by Phase 1; TV-0986-1                                                                                                                                                                                           |
-| IA-3  | A persistent replay index exists                                                               | §Settlement Preconditions check 2; §Algorithms     | A replayed receipt is accepted                            | Check 2 refuses without persistence; tracked to closure by Phase 1; TV-0986-2, TV-0986-11                                                                                                                                                                       |
-| IA-4  | One reservation machine exists                                                                 | §Settlement Preconditions check 5; §Lifecycle      | Two implementations disagree on a transition              | Check 5 is closed and refuses until reconciliation; tracked to closure by Phase 1; TV-0986-26                                                                                                                                                                   |
-| IA-5  | A block height/sequence is available for every window                                          | §Determinism Requirements                          | Two nodes close differently                               | Off-chain MVE uses its recorded ledger sequence; wall clock is not a fallback; TV-0986-10, TV-0986-13                                                                                                                                                           |
-| IA-6  | The seller has a chain-scoped stake row for a slash                                            | §Algorithms hold creation; §Amount                 | Slash silently does nothing                               | Hold creation refused with `SellerStakeMissing`; resolution rechecks atomically; TV-0986-21                                                                                                                                                                     |
-| IA-7  | The governance quorum is honest/uncaptured and at least `GOVERNANCE_QUORUM` signers are active | §Authority; §Algorithms authority replacement      | Frozen value or a released transfer is redirected         | RFC-0968 `GovernanceProof` quorum 3 + snapshot binding + height gates + audit elevation; ACCEPTED RISK for quorum compromise owned by RFC-0013/RFC-0968, closure tracked by monitoring every `AuthorityReplacement`/`TransferCorrected`; TV-0986-18, TV-0986-25 |
-| IA-8  | The buyer vault enforces available balance sufficiency and never goes negative                 | §Algorithms hold creation; §Balance; I12           | Over-spend or value creation                              | Hold creation refuses with `InsufficientBalance`; release reuses the event-log projection; TV-0986-22                                                                                                                                                           |
-| IA-9  | The vault/chain substrate is available and final enough for the recorded height                | §Settlement Preconditions checks 2–3; §Determinism | Release/refund at an unstable height or unavailable store | Checks 2–3 refuse on unavailable replay store or vault/chain mismatch; finality is a substrate precondition; tracked to closure by Phase 1 integration test                                                                                                     |
-| IA-10 | Node wall clocks may be skewed without affecting value decisions                               | §Determinism Requirements; §Lifecycle              | Nodes disagree on release or refund                       | Wall-clock fields are observability only; all value branches compare stored heights; TV-0986-10, TV-0986-13                                                                                                                                                     |
+| #     | Assumption                                                                                                   | Where Relied Upon                                  | Blast Radius if False                                     | Mitigation / Status                                                                                                                                                                                                                                                                                                                                                   |
+| ----- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| IA-1  | The vault substrate enforces at most one `TransferApplied` per `settlement_ref`                              | §Settlement Preconditions check 4; §Lifecycle      | A retry can release twice                                 | Check 4 refuses until the constraint is landed; tracked to closure by Phase 1; TV-0986-1, TV-0986-2                                                                                                                                                                                                                                                                   |
+| IA-2  | The settlement hash binds cost and the receipt is bound to the purchase (ask id, cost, cap root hash, chain) | §Settlement Preconditions check 1; §Lifecycle      | An unrelated or cheaper receipt settles the purchase      | Check 1 refuses on any mismatch (`SettlementPreconditionFailed`); tracked to closure by Phase 1; TV-0986-1, TV-0986-32                                                                                                                                                                                                                                                |
+| IA-3  | A persistent replay index exists                                                                             | §Settlement Preconditions check 2; §Algorithms     | A replayed receipt is accepted                            | Check 2 refuses without persistence; tracked to closure by Phase 1; TV-0986-2, TV-0986-11                                                                                                                                                                                                                                                                             |
+| IA-4  | One reservation machine exists                                                                               | §Settlement Preconditions check 5; §Lifecycle      | Two implementations disagree on a transition              | Check 5 is closed and refuses until reconciliation; tracked to closure by Phase 1; TV-0986-26                                                                                                                                                                                                                                                                         |
+| IA-5  | A block height/sequence is available for every window                                                        | §Determinism Requirements                          | Two nodes close differently                               | Off-chain MVE uses its recorded ledger sequence; wall clock is not a fallback; TV-0986-10, TV-0986-13                                                                                                                                                                                                                                                                 |
+| IA-6  | The seller has a chain-scoped stake row with positive stake on `purchase.chain_id`                           | §Algorithms hold creation; §Amount                 | Slash silently does nothing                               | Hold creation refuses `SellerStakeMissing` for an absent row and `SellerStakeInvalid` for a zero-stake row; resolution rechecks atomically; TV-0986-21, TV-0986-35                                                                                                                                                                                                    |
+| IA-7  | The governance quorum is honest/uncaptured and at least `GOVERNANCE_QUORUM` signers are active               | §Authority; §Algorithms authority replacement      | Frozen value or a released transfer is redirected         | `GovernanceActionProof` quorum 3 over the domain-separated action digest + height-fresh snapshot + height gates + audit elevation; ACCEPTED RISK for quorum compromise owned by RFC-0013/RFC-0968, closure deadline Phase 5 governance integration review, tracked by monitoring every `AuthorityReplacement`/`TransferCorrected`; TV-0986-18, TV-0986-25, TV-0986-34 |
+| IA-8  | The buyer vault enforces available balance sufficiency and never goes negative                               | §Algorithms hold creation; §Balance; I12           | Over-spend or value creation                              | Hold creation refuses with `InsufficientBalance`; release reuses the event-log projection; TV-0986-22                                                                                                                                                                                                                                                                 |
+| IA-9  | The vault/chain substrate is available and final enough for the recorded height                              | §Settlement Preconditions checks 2–3; §Determinism | Release/refund at an unstable height or unavailable store | Checks 2–3 refuse on unavailable replay store or vault/chain mismatch; finality is a substrate precondition; tracked to closure by Phase 1 integration test                                                                                                                                                                                                           |
+| IA-10 | Node wall clocks may be skewed without affecting value decisions                                             | §Determinism Requirements; §Lifecycle              | Nodes disagree on release or refund                       | Wall-clock fields are observability only; all value branches compare stored heights; governance snapshot freshness is height-based; TV-0986-10, TV-0986-13, TV-0986-34                                                                                                                                                                                                |
 
 ## Security Considerations
 
-| Threat                            | Class         | Mitigation                                                                                                                                                                                                                                                                                     |
-| --------------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Consensus attacks                 | Consensus     | No marketplace consensus path of its own; settlement depends on chain finality and the recorded height trigger; cost/identities are bound to the settlement hash and a chain/vault mismatch refuses before any transfer (IA-9)                                                                 |
-| Economic exploits                 | Economic      | Scale-0, positive, policy-capped amounts; strict-positive `Partial` components with exact conservation; buyer balance sufficiency (I12); seller stake precondition; audit/reconciliation; open bond policy tracked in Open Question 4                                                          |
-| Proof forgery                     | Proof         | Settlement hash binds cost and transaction identities (check 1); receipt verification and persistent replay index; `GovernanceProof` verified against RFC-0968 active-set digest and quorum; evidence is an opaque commitment and manual classes still require a recorded authority resolution |
-| Replay attacks                    | Replay        | Persistent replay index, one `TransferApplied` per `settlement_ref`, idempotent transition keys; refuse without the store                                                                                                                                                                      |
-| Determinism violations            | Determinism   | Stored height/deadline fields with integer `ceil_div` formulas; wall clocks observability only; RFC-0126 canonical encoding; RFC-0105 `Dqa` and the integer slash formula; TV-0986-10, TV-0986-13, TV-0986-24                                                                                  |
-| Double release                    | Integrity     | One hold per purchase, one `TransferApplied` per `settlement_ref`, idempotent retries                                                                                                                                                                                                          |
-| Party impersonation               | Authorization | Authorization predicate on every transition against the recorded party; DID parse at creation                                                                                                                                                                                                  |
-| Arbitrator capture or abandonment | Authority     | Authority recorded at creation; explicit `GovernanceProof` replacement with height gate; no automatic outcome                                                                                                                                                                                  |
-| Governance capture or proof abuse | Authority     | RFC-0968 quorum-3 active-set proof; replacement only after `authority_unavailable_height`; correction only inside `correction_close_height`; every action alerted (IA-7)                                                                                                                       |
-| Griefing by dispute / seller DoS  | Economic      | Bounded evidence window and authority review; policy bond/fee is an open parameter; a false-dispute reputation signal is not specified by this RFC (Open Question 7)                                                                                                                           |
-| Missing seller stake / evasion    | Admission     | Hold creation refuses a seller without a chain-scoped stake row (`SellerStakeMissing`); resolution rechecks atomically                                                                                                                                                                         |
-| Timeout theft                     | Liveness      | Deterministic execution deadline; `Executing → Expired` releases the hold; `Timeout` dispute is filed from `Executing`; refund requires an authorized resolution                                                                                                                               |
-| Amount or split abuse             | Amount        | Scale-0, positive, policy-bounded validation at creation; strictly positive conserving split components                                                                                                                                                                                        |
-| Chain or vault mismatch           | Integrity     | Fail-closed vault/chain check before any transfer                                                                                                                                                                                                                                              |
-| Operator error                    | Correctness   | Append-only `TransferCorrected` inside the correction window with `GovernanceProof`; original event retained; projection rebuilt from log                                                                                                                                                      |
+| Threat                            | Class         | Mitigation                                                                                                                                                                                                                                                                                                           |
+| --------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Consensus attacks                 | Consensus     | No marketplace consensus path of its own; settlement depends on chain finality and the recorded height trigger; cost/identities are bound to the settlement hash and a chain/vault mismatch refuses before any transfer (IA-9)                                                                                       |
+| Economic exploits                 | Economic      | Scale-0, positive, policy-capped amounts; strict-positive `Partial` components with exact conservation; buyer balance sufficiency (I12); seller stake precondition; audit/reconciliation; open bond policy tracked in Open Question 4                                                                                |
+| Proof forgery                     | Proof         | Settlement receipt bound to the purchase (check 1) and persistent replay index; `GovernanceActionProof` verified against the recomputed action digest, RFC-0968 active-set digest and quorum; evidence is an opaque commitment and manual classes still require a recorded authority resolution                      |
+| Replay attacks                    | Replay        | Persistent replay index, one `TransferApplied` per `settlement_ref`, idempotent transition keys; refuse without the store                                                                                                                                                                                            |
+| Determinism violations            | Determinism   | Stored height/deadline fields with checked `u128` `ceil_div` formulas; disjoint window boundaries; wall clocks observability only; governance snapshot freshness height-based; RFC-0126 canonical encoding; RFC-0105 `Dqa` and the integer slash formula; TV-0986-10, TV-0986-13, TV-0986-24, TV-0986-30, TV-0986-31 |
+| Double release                    | Integrity     | One hold per purchase, one `TransferApplied` per `settlement_ref`, idempotent retries                                                                                                                                                                                                                                |
+| Party impersonation               | Authorization | Authorization predicate on every transition against the recorded party; DID parse at creation                                                                                                                                                                                                                        |
+| Arbitrator capture or abandonment | Authority     | Authority recorded at creation; explicit `GovernanceActionProof` replacement with height gate and action digest; no automatic outcome                                                                                                                                                                                |
+| Governance capture or proof abuse | Authority     | `GovernanceActionProof` quorum-3 active-set proof over the action digest; replacement only after `authority_unavailable_height`; correction only inside `correction_close_height`; every action alerted (IA-7)                                                                                                       |
+| Griefing by dispute / seller DoS  | Economic      | Bounded evidence window and authority review; policy bond/fee is an open parameter; a false-dispute reputation signal is not specified by this RFC (Open Question 7)                                                                                                                                                 |
+| Missing seller stake / evasion    | Admission     | Hold creation refuses an absent stake row (`SellerStakeMissing`) and a zero-stake row (`SellerStakeInvalid`); resolution rechecks atomically                                                                                                                                                                         |
+| Timeout theft                     | Liveness      | Deterministic execution deadline; `Executing → Expired` releases the hold; `Timeout` dispute is filed from `Executing`; refund requires an authorized resolution                                                                                                                                                     |
+| Amount or split abuse             | Amount        | Scale-0, positive, policy-bounded validation at creation; strictly positive conserving split components                                                                                                                                                                                                              |
+| Chain or vault mismatch           | Integrity     | Fail-closed vault/chain check before any transfer                                                                                                                                                                                                                                                                    |
+| Operator error                    | Correctness   | Append-only `TransferCorrected` inside the correction window with `GovernanceActionProof`; original event retained; projection rebuilt from log                                                                                                                                                                      |
 
 ## Adversarial Review
 
-| Failure Mode                                                       | Impact                                                        | Mitigation                                                                                                                               |
-| ------------------------------------------------------------------ | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Duplicate release with the same `settlement_ref`                   | Buyer is debited twice or seller paid twice                   | Persistent replay index; `transfer_events` event-type discriminator and partial unique index on `settlement_ref`; `ReplayDetected`       |
-| Valid dispute does not consume the receipt                         | The same receipt is released after a full refund              | Every terminal resolution consumes the receipt and records `settlement_ref` in the replay index (I11); supersession recorded in check 5  |
-| Refund writes a `TransferApplied`                                  | Buyer is “refunded” while the seller also receives the hold   | `Valid` releases the hold with no `TransferApplied`; separate stake slash; TV-0986-3                                                     |
-| Partial split does not conserve or has an invalid component        | Value is created or destroyed                                 | Exact sum (`SplitDoesNotConserve`), strictly positive bounds (`SplitComponentInvalid`); TV-0986-6, TV-0986-7, TV-0986-12                 |
-| Unauthorized or mismatched authority resolves                      | Held value is redirected                                      | Active `AuthorityRef` recorded; id and policy version must match; `UnauthorizedActor` / `AuthorityMismatch`                              |
-| Resolution before the evidence window closes                       | Authority rules without evidence                              | Resolution refused while `Filed` or below `evidence_close_height` (`WindowNotClosed`); no authority override of close                    |
-| Wall-clock-driven close on skewed nodes                            | Nodes disagree on release or refund                           | Stored height/deadline fields with deterministic formulas; wall-clock fields are observability only; TV-0986-10, TV-0986-13              |
-| Executing has no exit when a seller aborts                         | Buyer hold locked forever; `Timeout` unreachable              | `Executing → Expired` at `execution_deadline_height`; dispute filing from `Executing`; `Timeout` reachable; TV-0986-16, TV-0986-17       |
-| Deterministic trigger inputs absent from records                   | Two nodes cannot compute the same close                       | `settled_height`, deadlines and window closes stored in `Purchase`/`Dispute`; TV-0986-13                                                 |
-| Receipt consumption conflicts with RFC-0960                        | Implementations diverge on replay state after a Valid dispute | RFC-0986 supersedes RFC-0960 §2.4/§4 for marketplace purchases; check 5 lists the reconciliation; I11, TV-0986-3, TV-0986-11             |
-| Correction authority expires before a wrong release can occur      | A wrong release is not correctable                            | Correction authorized inside `[released_height, correction_close_height]` by `GovernanceProof`; `CorrectionWindowClosed`; TV-0986-25     |
-| Non-atomic multi-effect resolution                                 | Half-applied refund/slash or consumed receipt on refusal      | Terminal resolutions validate before writing and commit all effects in one transaction; a refusal leaves `Frozen`; TV-0986-3, TV-0986-21 |
-| Missing seller stake row at resolution                             | Slash/refund outcome undefined                                | Hold creation refuses `SellerStakeMissing`; resolution rechecks and refuses atomically; TV-0986-21                                       |
-| Buyer balance below the held amount                                | Over-spend or negative balance                                | Hold creation refuses `InsufficientBalance`; I12; TV-0986-22                                                                             |
-| Degenerate `Partial` endpoints or non-scale-0 component            | Zero-value transfer or slash-free full refund                 | Components must be scale-0 and strictly positive; `SplitComponentInvalid`; TV-0986-7, TV-0986-12                                         |
-| Governance replacement unspecified or unauthenticated              | Frozen value redirected or never recoverable                  | `GovernanceProof` quorum 3, `AuthorityReplacement`, `authority_unavailable_height`; TV-0986-18                                           |
-| Authority unavailable has no triggering operation                  | Error variant unreachable                                     | A resolution attempt while unavailable returns `AuthorityUnavailable` and leaves `Frozen`; TV-0986-18                                    |
-| Purchase or dispute identifier reuse                               | Idempotency collision or duplicate dispute                    | Exact domain-separated derivations, `purchase_nonce`, `DuplicatePurchase` / `DuplicateDispute`; TV-0986-19, TV-0986-20                   |
-| Check 5 gate undecidable while no canonical machine exists         | Hold creation cannot be implemented safely                    | Check 5 is closed and refuses with `SettlementPreconditionFailed` until reconciliation; `TransitionNotAllowed` after it; TV-0986-26      |
-| Privacy linkage claim with no record-level rule                    | Buyer-seller DIDs exposed beyond the transaction              | `Visibility` field, access restriction and retention rule; public views redact DIDs; TV-0986-27                                          |
-| Purchase transition executes an unpermitted reservation transition | Two reservation machines disagree on state                    | §Settlement Preconditions check 5 closed gate; mapping table after reconciliation; TV-0986-26                                            |
+| Failure Mode                                                       | Impact                                                        | Mitigation                                                                                                                                                                                           |
+| ------------------------------------------------------------------ | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Duplicate release with the same `settlement_ref`                   | Buyer is debited twice or seller paid twice                   | Persistent replay index; `transfer_events` event-type discriminator and partial unique index on `settlement_ref`; `ReplayDetected`                                                                   |
+| Valid dispute does not consume the receipt                         | The same receipt is released after a full refund              | Every terminal resolution of a purchase with a receipt consumes it and records `settlement_ref` in the replay index (I11); pre-settlement disputes have no receipt; supersession recorded in check 5 |
+| Refund writes a `TransferApplied`                                  | Buyer is “refunded” while the seller also receives the hold   | `Valid` releases the hold with no `TransferApplied`; separate stake slash; TV-0986-3                                                                                                                 |
+| Partial split does not conserve or has an invalid component        | Value is created or destroyed                                 | Exact sum (`SplitDoesNotConserve`), strictly positive bounds (`SplitComponentInvalid`); TV-0986-6, TV-0986-7, TV-0986-12                                                                             |
+| Unauthorized or mismatched authority resolves                      | Held value is redirected                                      | Active `AuthorityRef` recorded; id and policy version must match; `UnauthorizedActor` / `AuthorityMismatch`                                                                                          |
+| Resolution before the evidence window closes                       | Authority rules without evidence                              | Resolution refused while `Filed` or below `evidence_close_height` (`WindowNotClosed`); no authority override of close                                                                                |
+| Wall-clock-driven close on skewed nodes                            | Nodes disagree on release or refund                           | Stored height/deadline fields with deterministic formulas; wall-clock fields are observability only; TV-0986-10, TV-0986-13                                                                          |
+| Executing has no exit when a seller aborts                         | Buyer hold locked forever; `Timeout` unreachable              | `Executing → Expired` at `execution_deadline_height`; dispute filing from `Executing`; `Timeout` reachable; TV-0986-16, TV-0986-17                                                                   |
+| Deterministic trigger inputs absent from records                   | Two nodes cannot compute the same close                       | `settled_height`, deadlines and window closes stored in `Purchase`/`Dispute`; TV-0986-13                                                                                                             |
+| Receipt consumption conflicts with RFC-0960                        | Implementations diverge on replay state after a Valid dispute | RFC-0986 supersedes RFC-0960 §2.4/§4 for marketplace purchases; check 5 lists the reconciliation; I11, TV-0986-3, TV-0986-11                                                                         |
+| Correction authority expires before a wrong release can occur      | A wrong release is not correctable                            | Correction authorized inside `[released_height, correction_close_height]` by `GovernanceActionProof`; `CorrectionWindowClosed`; TV-0986-25                                                           |
+| Non-atomic multi-effect resolution                                 | Half-applied refund/slash or consumed receipt on refusal      | Terminal resolutions validate before writing and commit all effects in one transaction; a refusal leaves `Frozen`; TV-0986-3, TV-0986-21                                                             |
+| Missing seller stake row at resolution                             | Slash/refund outcome undefined                                | Hold creation refuses `SellerStakeMissing` / `SellerStakeInvalid`; resolution rechecks and refuses atomically; TV-0986-21, TV-0986-35                                                                |
+| Buyer balance below the held amount                                | Over-spend or negative balance                                | Hold creation refuses `InsufficientBalance`; I12; TV-0986-22                                                                                                                                         |
+| Degenerate `Partial` endpoints or non-scale-0 component            | Zero-value transfer or slash-free full refund                 | Components must be scale-0 and strictly positive; `SplitComponentInvalid`; TV-0986-7, TV-0986-12                                                                                                     |
+| Governance replacement unspecified or unauthenticated              | Frozen value redirected or never recoverable                  | `GovernanceActionProof` quorum 3 over the action digest, `AuthorityReplacement`, `authority_unavailable_height`; TV-0986-18, TV-0986-34                                                              |
+| Authority unavailable has no triggering operation                  | Error variant unreachable                                     | A resolution attempt while unavailable returns `AuthorityUnavailable` and leaves `Frozen`; TV-0986-18                                                                                                |
+| Purchase or dispute identifier reuse                               | Idempotency collision or duplicate dispute                    | Exact domain-separated derivations, `purchase_nonce`, `DuplicatePurchase` / `DuplicateDispute`; TV-0986-19, TV-0986-20                                                                               |
+| Check 5 gate undecidable while no canonical machine exists         | Hold creation cannot be implemented safely                    | Check 5 is closed and refuses with `SettlementPreconditionFailed` until reconciliation; `TransitionNotAllowed` after it; TV-0986-26                                                                  |
+| Privacy linkage claim with no record-level rule                    | Buyer-seller DIDs exposed beyond the transaction              | `Visibility` field, access restriction and retention rule; public views redact DIDs; TV-0986-27                                                                                                      |
+| Purchase transition executes an unpermitted reservation transition | Two reservation machines disagree on state                    | §Settlement Preconditions check 5 closed gate; mapping table after reconciliation; TV-0986-26                                                                                                        |
+| Settlement receipt is not bound to the purchase                    | Another or cheaper settlement releases the held amount        | Check 1 requires ask id, cost, cap root hash and chain to match the purchase; `SettlementPreconditionFailed`; TV-0986-32                                                                             |
+| Window boundary admits two competing transitions at one height     | Two nodes reach different outcomes at the boundary            | Audit dispute `< audit_close_height`; execution/settlement `< deadline`; close/expiry takes precedence at the boundary; TV-0986-31                                                                   |
+| Executing-origin dispute has no settlement receipt                 | I11 makes a pre-settlement resolution unimplementable         | Pre-settlement disputes have `settlement_ref = None` and consume no receipt; effects bounded by `dispute_id`; TV-0986-33                                                                             |
+| Timeout ruling precedes the execution deadline                     | Seller slashed while still within the contractual deadline    | Executing-origin `evidence_close_height` is at least `execution_deadline_height`; TV-0986-36                                                                                                         |
+| Chain not recorded on the purchase                                 | Slash targets an indeterminate chain-scoped stake row         | Purchase stores `chain_id`; vaults, stake row and settlement must match it; `purchase_id` includes `chain_id`; TV-0986-35                                                                            |
+| Governance proof minted for another action or stale snapshot       | Frozen value redirected with an unrelated quorum proof        | Domain-separated action digest recomputed from the action; height snapshot freshness; `GovernanceProofInvalid`/`GovernanceSnapshotStale`; TV-0986-34                                                 |
+| Zero-stake seller row defeats the slash                            | Seller transacts un-slashable                                 | Hold creation refuses zero `stake_micro_octo_w` / `initial_stake_micro_octo_w` with `SellerStakeInvalid`; TV-0986-35                                                                                 |
+| Deadline arithmetic overflows `u64`                                | Debug/release nodes diverge or panic                          | Checked `u128` `ceil_div` and height addition; overflow refused `PolicyInvalid`; TV-0986-31                                                                                                          |
+| Authority kind admits a class it cannot resolve                    | Automatic authority resolves manual-only garbage evidence     | Authority kind recorded; class admissibility predicate; `ReasonClassNotAllowed`; TV-0986-35                                                                                                          |
 
 ## Adversary Analysis
 
@@ -976,18 +1153,19 @@ Each row answers the 5-Question Adversary Test: who benefits, what it costs
 them, what they gain, the defense and its cost/false-positive rate, and whether
 the residual risk is acceptable and what monitoring detects it.
 
-| ID  | Decision                                             | Q1 Beneficiary                          | Q2 Cost to Attacker                                                                                   | Q3 Gain if Successful                                     | Q4 Defense (cost to legit op; false-positive rate)                                                                                                                                                                                               | Q5 Residual Risk (acceptable? monitoring)                                                                                                                             |
-| --- | ---------------------------------------------------- | --------------------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A1  | Buyer may file a dispute that freezes payment        | Malicious buyer                         | DID identity + evidence commitment + dispute bond/fee (open) + reputation signal (not yet specified)  | Avoid payment up to the policy-capped amount              | Evidence window + authority review; cost: one window and one review; false-positive rate not measured, bounded by correction path                                                                                                                | Bond policy unresolved (Open Question 4); acceptable only as a bounded freeze; monitor dispute rate per buyer and reversed outcomes                                   |
-| A2  | Seller may begin execution and abort                 | Malicious seller                        | Chain-scoped stake slash (escalating to 50% cap) + DID identity + hold lock during deadline           | Payment without delivery, or lock buyer funds             | `Executing → Expired` at `execution_deadline_height`; buyer dispute from `Executing`; `Valid` refunds and slashes; cost: one deadline window; false-positive rate depends on policy window (slow-but-honest sellers must settle before deadline) | Quality disputes rely on manual authority; acceptable with deadline + dispute + slash; monitor aged `Executing` and expiry rate                                       |
-| A3  | Compromised authority resolves a dispute             | Compromised authority key holder        | Key compromise cost in identity layer; resolution must match active `AuthorityRef` and policy version | Redirect held value up to the policy cap                  | Recorded authority + version match; governance replacement requires quorum proof; correction window + audit; cost: one resolution review; false-positive rate low                                                                                | Authority key compromise is out of scope for the marketplace layer; not acceptable alone — requires monitoring of resolutions/corrections and identity-layer rotation |
-| A4  | Relayer re-submits a settlement receipt              | Replaying relayer or buyer              | Transaction fee/time; no new credential cost                                                          | Double release of the held amount                         | Persistent replay index + unique `TransferApplied` per `settlement_ref`; cost per submission negligible; false-positive rate zero for unique refs                                                                                                | Requires the relay path to call the same guard; acceptable; monitor `ReplayDetected` and transport warnings                                                           |
-| A5  | Governance replaces authority or corrects a transfer | Captured governance quorum (≥3 signers) | Compromise of 3 distinct active signers at a recorded snapshot (no marketplace stake cost)            | Redirect frozen value or alter a released transfer        | RFC-0968 quorum-3 snapshot-bound `GovernanceProof`; replacement only at/after `authority_unavailable_height`; correction only inside correction window; cost: proof verification per action, low; false-positive rate not applicable             | Not acceptable alone on quorum compromise; owned by RFC-0013/RFC-0968; monitor and alert every `AuthorityReplacement`, `TransferCorrected` and refused proof          |
-| A6  | Buyer spams disputes to deny seller service          | Malicious buyer                         | Policy dispute bond/fee (open) + DID + bounded evidence window                                        | Freeze seller payment for one evidence window per dispute | Bounded evidence window + authority review; cost: one window and review per dispute; false-positive rate not measured                                                                                                                            | Without a bond the cost is near zero; acceptable only as bounded-duration freeze; monitor dispute frequency per buyer                                                 |
-| A7  | Seller without a stake row transacts                 | Stake-evading seller                    | Must hold a seller DID and a listing; no stake locked at entry                                        | Avoid slash collateral                                    | Hold creation refuses `SellerStakeMissing`; resolution rechecks atomically; cost: one lookup; false-positive rate zero for registered sellers                                                                                                    | Acceptable on the marketplace path; registration/listing gate remains with RFC-0900/RFC-0918; monitor `SellerStakeMissing` refusals                                   |
-| A8  | Buyer and seller collude to wash-trade               | Colluding buyer/seller pair             | Two DIDs + settlement fees + stake at risk                                                            | Inflate reputation/volume up to the per-purchase cap      | Per-purchase policy cap, audit trail, event-log reconciliation; cost: fees per trade and cap-limited volume; false-positive rate unknown (repeat buyers limited by cap)                                                                          | Reputation farming only partly mitigated; no reputation signal is specified in this RFC — Open Question 7; acceptable only with monitoring and RFC-0968 work          |
-| A9  | Forged dispute evidence or settlement proof          | Malicious party                         | Hash preimage or signature forgery; evidence commitment alone does not prove truth for manual class   | False dispute or refund                                   | Settlement hash binds cost/identities; receipt verification; `GovernanceProof` active-set digest; manual authority judges evidence; cost: verification per resolution; false-positive rate depends on manual review                              | Off-chain evidence for `GarbageResponse` is manually judged; acceptable with recorded authority resolution and audit monitoring                                       |
-| A10 | Buyer or seller DID key is compromised               | Key thief                               | Compromise of a party DID key (identity-layer cost)                                                   | Redirect payment or lock funds                            | DID authentication on transitions; unique ids/nonces; cost: none extra; false-positive rate not applicable                                                                                                                                       | Identity key compromise is outside this RFC (RFC-0010/RFC-0968); not acceptable alone — requires identity-layer key rotation and audit monitoring                     |
+| ID  | Decision                                             | Q1 Beneficiary                          | Q2 Cost to Attacker                                                                                                                                                                          | Q3 Gain if Successful                                                                                     | Q4 Defense (cost to legit op; false-positive rate)                                                                                                                                                                                                                                                                           | Q5 Residual Risk (acceptable? monitoring)                                                                                                                                     |
+| --- | ---------------------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A1  | Buyer may file a dispute that freezes payment        | Malicious buyer                         | DID identity + evidence commitment + dispute bond/fee (open) + reputation signal (not yet specified)                                                                                         | Avoid payment up to the policy-capped amount                                                              | Evidence window + authority review; cost: one window and one review; false-positive rate not measured, bounded by correction path                                                                                                                                                                                            | Bond policy unresolved (Open Question 4); acceptable only as a bounded freeze; monitor dispute rate per buyer and reversed outcomes                                           |
+| A2  | Seller may begin execution and abort                 | Malicious seller                        | Chain-scoped stake slash only if the buyer files a dispute resolved `Valid` (per-offense pct capped at 100%; permanent ban at 50% cumulative loss) + DID identity + hold lock until deadline | Lock buyer funds until `execution_deadline_height`; payment without delivery requires an `Invalid` ruling | `Executing → Expired` at `execution_deadline_height` releases the hold; buyer dispute from `Executing`; `Valid` refunds and slashes; cost: one deadline window; false-positive rate depends on policy window (slow-but-honest sellers must settle before deadline)                                                           | Quality disputes rely on manual authority; acceptable with deadline + dispute + slash; monitor aged `Executing` and expiry rate                                               |
+| A3  | Compromised authority resolves a dispute             | Compromised authority key holder        | Key compromise cost in identity layer; resolution must match active `AuthorityRef` and policy version                                                                                        | Redirect held value up to the policy cap                                                                  | Recorded authority + version match; governance replacement requires quorum proof; correction window + audit; cost: one resolution review; false-positive rate low                                                                                                                                                            | Authority key compromise is out of scope for the marketplace layer; not acceptable alone — requires monitoring of resolutions/corrections and identity-layer rotation         |
+| A4  | Relayer re-submits a settlement receipt              | Replaying relayer or buyer              | Transaction fee/time; no new credential cost                                                                                                                                                 | Double release of the held amount                                                                         | Persistent replay index + unique `TransferApplied` per `settlement_ref`; cost per submission negligible; false-positive rate zero for unique refs                                                                                                                                                                            | Requires the relay path to call the same guard; acceptable; monitor `ReplayDetected` and transport warnings                                                                   |
+| A5  | Governance replaces authority or corrects a transfer | Captured governance quorum (≥3 signers) | Compromise of 3 distinct active signers at a recorded snapshot (no marketplace stake cost)                                                                                                   | Redirect frozen value or alter a released transfer                                                        | `GovernanceActionProof` quorum-3 over the recomputed action digest, height-fresh snapshot and active-set digest; replacement only at/after `authority_unavailable_height`; correction only inside correction window; cost: proof verification per action, low; false-positive rate not applicable                            | Not acceptable alone on quorum compromise; owned by RFC-0013/RFC-0968; monitor and alert every `AuthorityReplacement`, `TransferCorrected` and refused proof                  |
+| A6  | Buyer spams disputes to deny seller service          | Malicious buyer                         | Policy dispute bond/fee (open) + DID + bounded evidence window                                                                                                                               | Freeze seller payment for one evidence window per dispute                                                 | Bounded evidence window + authority review; cost: one window and review per dispute; false-positive rate not measured                                                                                                                                                                                                        | Without a bond the cost is near zero; acceptable only as bounded-duration freeze; monitor dispute frequency per buyer                                                         |
+| A7  | Seller without a positive stake row transacts        | Stake-evading seller                    | Must hold a seller DID, a listing and a chain-scoped stake row with positive `stake_micro_octo_w` and `initial_stake_micro_octo_w`                                                           | Avoid slash collateral                                                                                    | Hold creation refuses `SellerStakeMissing` and `SellerStakeInvalid`; resolution rechecks atomically; cost: one lookup; false-positive rate zero for registered positive-stake sellers                                                                                                                                        | Acceptable on the marketplace path; registration/listing gate remains with RFC-0900/RFC-0918; monitor `SellerStakeMissing` / `SellerStakeInvalid` refusals                    |
+| A8  | Buyer and seller collude to wash-trade               | Colluding buyer/seller pair             | Two DIDs + settlement fees + stake at risk                                                                                                                                                   | Inflate reputation/volume up to the per-purchase cap                                                      | Per-purchase policy cap, audit trail, event-log reconciliation; cost: fees per trade and cap-limited volume; false-positive rate unknown (repeat buyers limited by cap)                                                                                                                                                      | Reputation farming only partly mitigated; no reputation signal is specified in this RFC — Open Question 7; acceptable only with monitoring and RFC-0968 work                  |
+| A9  | Forged dispute evidence or settlement proof          | Malicious party                         | Hash preimage or signature forgery; evidence commitment alone does not prove truth for manual class                                                                                          | False dispute or refund                                                                                   | Settlement receipt bound to the purchase fields (check 1), cost bound into the settlement hash, receipt verification, persistent replay index; `GovernanceActionProof` digest and active-set verification; manual authority judges evidence; cost: verification per resolution; false-positive rate depends on manual review | Off-chain evidence for `GarbageResponse` is manually judged; acceptable with recorded authority resolution and audit monitoring                                               |
+| A10 | Buyer or seller DID key is compromised               | Key thief                               | Compromise of a party DID key (identity-layer cost)                                                                                                                                          | Redirect payment or lock funds                                                                            | DID authentication on transitions; unique ids/nonces; cost: none extra; false-positive rate not applicable                                                                                                                                                                                                                   | Identity key compromise is outside this RFC (RFC-0010/RFC-0968); not acceptable alone — requires identity-layer key rotation and audit monitoring                             |
+| A11 | Authority abandons or becomes unavailable            | Absent or malicious authority           | Authority can simply not rule; no marketplace stake or bond cost                                                                                                                             | Buyer funds and seller payment stay locked in `Frozen` indefinitely                                       | Recorded `authority_unavailable_height`; governance replacement with `GovernanceActionProof` quorum 3; observable alerts on `AuthorityUnavailable` and aged `Frozen`; no automatic release; cost: one quorum proof; false-positive rate not applicable                                                                       | Residual indefinite freeze until governance acts; acceptable only while governance is responsive; monitor aged `Frozen`, `AuthorityUnavailable` and failed replacement proofs |
 
 ## Economic Analysis
 
@@ -1027,37 +1205,44 @@ alias.
 
 Property-level test vectors for the implementation:
 
-| ID         | Property                                                    | Expected                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ---------- | ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| TV-0986-1  | Hold then release                                           | Projected balance decreases by the amount; one `TransferApplied` exists                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| TV-0986-2  | Duplicate release with the same `settlement_ref`            | Refused by `ReplayDetected`; still one `TransferApplied`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| TV-0986-3  | Valid dispute                                               | Buyer hold released with no `TransferApplied`; receipt consumed and `settlement_ref` in replay index; slash appended to seller stake ledger; outcome `Refunded`                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| TV-0986-4  | Invalid dispute                                             | One `TransferApplied` to seller; receipt consumed; outcome `CompletedAfterDispute`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| TV-0986-5  | Partial dispute                                             | One transfer of `seller_amount_micro_octo_w`; receipt consumed; remainder released; sum equals held amount; outcome `PartiallyRefunded`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| TV-0986-6  | Partial split sum mismatch                                  | Refused by `SplitDoesNotConserve`; no transfer, hold release or receipt consumption                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| TV-0986-7  | Unauthorized transition caller                              | Refused by `UnauthorizedActor`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| TV-0986-8  | Resolution before the evidence window closes                | Refused by `WindowNotClosed` while the dispute is `Filed` and while `height < evidence_close_height`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| TV-0986-9  | Authority missing at purchase creation                      | Refused by `AuthorityMissing`; no hold created                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| TV-0986-10 | Two nodes with skewed wall clocks at the window boundary    | Same close decision; only stored heights compared                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| TV-0986-11 | Valid dispute, then release with the same `settlement_ref`  | Refused by `ReplayDetected`; no second transfer, refund or slash                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| TV-0986-12 | Partial component negative, zero, non-scale-0 or above held | Refused by `SplitComponentInvalid`; no write occurs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| TV-0986-13 | Deterministic close formula                                 | `settled_height = 100`, `audit_window_secs = 86400`, `block_interval_secs = 12` gives `audit_close_height = 100 + ceil_div(86400, 12) = 7300`; both nodes read not-closed at height 7299 and closed at height 7300                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| TV-0986-14 | Hold expiry and cancellation outcomes                       | `Reserved` at `hold_deadline_height` becomes `Expired` with hold released and outcome `Expired`; `Initiated → Cancelled` sets outcome `Cancelled`; `Reserved → Cancelled` releases hold and sets outcome `Cancelled`                                                                                                                                                                                                                                                                                                                                                                                                               |
-| TV-0986-15 | Zero audit window                                           | `audit_window_secs = 0` gives `Settled → Released` at `settled_height`, outcome `Completed`, no `Auditable` phase and no dispute window                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| TV-0986-16 | Execution expiry                                            | `Executing` with no dispute filed at `execution_deadline_height` becomes `Expired`, releases the hold, outcome `Expired`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| TV-0986-17 | `Timeout` dispute from `Executing`                          | Buyer files `Timeout` before `execution_deadline_height`; purchase becomes `Frozen` with dispute `Filed` and `evidence_close_height`; `Valid` refunds and slashes                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| TV-0986-18 | Authority replacement and unavailability                    | At/after `authority_unavailable_height` with no replacement, a resolution is refused `AuthorityUnavailable`, purchase stays `Frozen`, receipt unconsumed; below that height a replacement is refused `TransitionNotAllowed`; invalid proof refused `GovernanceProofInvalid`; `previous` mismatch refused `AuthorityMismatch`; a replacement after the active authority already resolved is refused `TransitionNotAllowed`; valid `GovernanceProof` at/after `authority_unavailable_height` appends `AuthorityReplacement`; subsequent resolution matches the replacement and the original authority is refused `AuthorityMismatch` |
-| TV-0986-19 | Duplicate purchase and identifier reuse                     | Same `purchase_id` active or terminal is refused `DuplicatePurchase`; a new `purchase_nonce` derives a distinct `purchase_id`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| TV-0986-20 | Duplicate dispute filing                                    | Repeat filing yielding the same `dispute_id` returns the existing dispute idempotently; a new dispute for a purchase with an existing dispute is refused `DuplicateDispute`                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| TV-0986-21 | Seller stake row missing                                    | Hold creation without a chain-scoped stake row is refused `SellerStakeMissing`; a forced resolution without the row is refused `SellerStakeMissing` atomically: no receipt consumption, transfer, refund or slash, purchase remains `Frozen`                                                                                                                                                                                                                                                                                                                                                                                       |
-| TV-0986-22 | Buyer balance below hold amount                             | Hold creation is refused `InsufficientBalance`; no hold created and available balance unchanged (I12)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| TV-0986-23 | Invalid party, vault or chain                               | Unparseable buyer/seller DID refused `PartyInvalid`; missing vault or chain mismatch refused `VaultOrChainInvalid`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| TV-0986-24 | Slash arithmetic rounding                                   | Stake `1_000_001` micro-octo-w, `offense_count = 0` gives `pct_micro = 100_000`, `penalty = floor(1_000_001 * 100_000 / 1_000_000) = 100_000`, remaining `900_001`, `offense_count = 1`, `cumulative_loss_pct_micro = floor(100_000 * 1_000_000 / 1_000_001) = 99_999`; next `pct_micro = 150_000`; truncated toward zero                                                                                                                                                                                                                                                                                                          |
-| TV-0986-25 | Correction window                                           | Valid `GovernanceProof` correction at `released_height <= height <= correction_close_height` appends `TransferCorrected` and leaves the outcome unchanged; at `height < released_height` or `height > correction_close_height` refused `CorrectionWindowClosed`; invalid proof refused `GovernanceProofInvalid`                                                                                                                                                                                                                                                                                                                    |
-| TV-0986-26 | Check 5 closed gate and post-reconciliation refusal         | While reservation reconciliation is unresolved, hold creation is refused `SettlementPreconditionFailed` with no state change; after reconciliation, an unpermitted reservation/purchase transition is refused `TransitionNotAllowed`                                                                                                                                                                                                                                                                                                                                                                                               |
-| TV-0986-27 | Record visibility, redaction and retention                  | `Purchase` and `Dispute` default to `Private`; public/aggregate views redact buyer and seller DIDs; no prompt content is stored; archive exposes `evidence_hash` only                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| TV-0986-28 | Authority mismatch before any replacement                   | Resolution naming a different authority id or policy version than the active `AuthorityRef` is refused `AuthorityMismatch`; no value moves; an `AuthorityReplacement` whose `previous` differs from the active `AuthorityRef` is refused `AuthorityMismatch`                                                                                                                                                                                                                                                                                                                                                                       |
-| TV-0986-29 | Slash cumulative loss and permanent ban                     | Initial stake `1_000_000`; offenses 0–2 leave `900_000`, `765_000`, `592_875` with cumulative `100_000`, `235_000`, `407_125`; offense 3 has `pct_micro = 337_500`, `penalty = floor(592_875 * 337_500 / 1_000_000) = 200_095`, remaining `392_780`, `cumulative_loss_pct_micro = 607_220 >= PERMANENT_BAN_AT_MICRO`, so the seller is permanently banned; hold creation is refused `SellerBanned` and a `Valid` resolution applies the buyer refund and records no further slash                                                                                                                                                  |
+| ID         | Property                                                    | Expected                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ---------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TV-0986-1  | Hold then release                                           | Projected balance decreases by the amount; one `TransferApplied` exists                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| TV-0986-2  | Duplicate release with the same `settlement_ref`            | Refused by `ReplayDetected`; still one `TransferApplied`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| TV-0986-3  | Valid dispute                                               | Buyer hold released with no `TransferApplied`; receipt consumed and `settlement_ref` in replay index; slash appended to seller stake ledger; outcome `Refunded`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| TV-0986-4  | Invalid dispute                                             | One `TransferApplied` to seller; receipt consumed; outcome `CompletedAfterDispute`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| TV-0986-5  | Partial dispute                                             | One transfer of `seller_amount_micro_octo_w`; receipt consumed; remainder released; sum equals held amount; outcome `PartiallyRefunded`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| TV-0986-6  | Partial split sum mismatch                                  | Refused by `SplitDoesNotConserve`; no transfer, hold release or receipt consumption                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| TV-0986-7  | Unauthorized transition caller                              | Refused by `UnauthorizedActor`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| TV-0986-8  | Resolution before the evidence window closes                | Refused by `WindowNotClosed` while the dispute is `Filed` and while `height < evidence_close_height`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| TV-0986-9  | Authority missing at purchase creation                      | Refused by `AuthorityMissing`; no hold created                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| TV-0986-10 | Two nodes with skewed wall clocks at the window boundary    | Same close decision; only stored heights compared                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| TV-0986-11 | Valid dispute, then release with the same `settlement_ref`  | Refused by `ReplayDetected`; no second transfer, refund or slash                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| TV-0986-12 | Partial component negative, zero, non-scale-0 or above held | Refused by `SplitComponentInvalid`; no write occurs                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| TV-0986-13 | Deterministic close formula                                 | `settled_height = 100`, `audit_window_secs = 86400`, `block_interval_secs = 12` gives `audit_close_height = 100 + ceil_div(86400, 12) = 7300`; both nodes read not-closed at height 7299 and closed at height 7300                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| TV-0986-14 | Hold expiry and cancellation outcomes                       | `Reserved` at `hold_deadline_height` becomes `Expired` with hold released and outcome `Expired`; `Initiated → Cancelled` sets outcome `Cancelled`; `Reserved → Cancelled` releases hold and sets outcome `Cancelled`                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| TV-0986-15 | Zero audit window                                           | `audit_window_secs = 0` gives `Settled → Released` at `settled_height`, outcome `Completed`, no `Auditable` phase and no dispute window                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| TV-0986-16 | Execution expiry                                            | `Executing` with no dispute filed at `execution_deadline_height` becomes `Expired`, releases the hold, outcome `Expired`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| TV-0986-17 | `Timeout` dispute from `Executing`                          | Buyer files `Timeout` at `height < execution_deadline_height`; purchase becomes `Frozen` with dispute `Filed`, `settlement_ref = None`, and `evidence_close_height = max(filed_height + ceil_div(evidence_window_secs, block_interval_secs), execution_deadline_height)`; `Valid` refunds and slashes with no receipt consumption                                                                                                                                                                                                                                                                                                                                                            |
+| TV-0986-18 | Authority replacement and unavailability                    | At/after `authority_unavailable_height` with no replacement, a resolution is refused `AuthorityUnavailable`, purchase stays `Frozen`, receipt unconsumed; below that height a replacement is refused `TransitionNotAllowed`; invalid proof refused `GovernanceProofInvalid`; stale/future snapshot refused `GovernanceSnapshotStale`; `previous` mismatch refused `AuthorityMismatch`; replacement after the active authority already resolved refused `TransitionNotAllowed`; valid `GovernanceActionProof` at/after `authority_unavailable_height` appends `AuthorityReplacement`; subsequent resolution matches the replacement and the original authority is refused `AuthorityMismatch` |
+| TV-0986-19 | Duplicate purchase and identifier reuse                     | Same `purchase_id` active or terminal is refused `DuplicatePurchase`; a new `purchase_nonce` derives a distinct `purchase_id`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| TV-0986-20 | Duplicate dispute filing                                    | Repeat filing yielding the same `dispute_id` returns the existing dispute idempotently; a new dispute for a purchase with an existing dispute is refused `DuplicateDispute`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| TV-0986-21 | Seller stake row missing or zero                            | Hold creation without a chain-scoped stake row is refused `SellerStakeMissing`; a zero `stake_micro_octo_w` or `initial_stake_micro_octo_w` row is refused `SellerStakeInvalid`; a forced resolution without the row is refused `SellerStakeMissing` atomically: no receipt consumption, transfer, refund or slash, purchase remains `Frozen`                                                                                                                                                                                                                                                                                                                                                |
+| TV-0986-22 | Buyer balance below hold amount                             | Hold creation is refused `InsufficientBalance`; no hold created and available balance unchanged (I12)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| TV-0986-23 | Invalid party, vault or chain                               | Unparseable buyer/seller DID refused `PartyInvalid`; missing vault or chain mismatch refused `VaultOrChainInvalid`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| TV-0986-24 | Slash arithmetic rounding                                   | Stake `1_000_001` micro-octo-w, `offense_count = 0` gives `pct_micro = 100_000`, `penalty = floor(1_000_001 * 100_000 / 1_000_000) = 100_000`, remaining `900_001`, `offense_count = 1`, `cumulative_loss_pct_micro = floor(100_000 * 1_000_000 / 1_000_001) = 99_999`; next `pct_micro = 150_000`; truncated toward zero                                                                                                                                                                                                                                                                                                                                                                    |
+| TV-0986-25 | Correction window                                           | Valid `GovernanceActionProof` correction at `released_height <= height <= correction_close_height` appends `TransferCorrected` and leaves the outcome unchanged; a pre-settlement `Invalid` transfer with `settlement_ref = None` is corrected using the Option `None` byte in the digest; at `height < released_height` or `height > correction_close_height` refused `CorrectionWindowClosed`; invalid proof refused `GovernanceProofInvalid`; stale/future snapshot refused `GovernanceSnapshotStale`                                                                                                                                                                                     |
+| TV-0986-26 | Check 5 closed gate and post-reconciliation refusal         | While reservation reconciliation is unresolved, hold creation is refused `SettlementPreconditionFailed` with no state change; after reconciliation, an unpermitted reservation/purchase transition is refused `TransitionNotAllowed`                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| TV-0986-27 | Record visibility, redaction and retention                  | `Purchase` and `Dispute` default to `Private`; public/aggregate views redact buyer and seller DIDs; no prompt content is stored; archive exposes `evidence_hash` only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| TV-0986-28 | Authority mismatch before any replacement                   | Resolution naming a different authority id or policy version than the active `AuthorityRef` is refused `AuthorityMismatch`; no value moves; an `AuthorityReplacement` whose `previous` differs from the active `AuthorityRef` is refused `AuthorityMismatch`                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| TV-0986-29 | Slash cumulative loss and permanent ban                     | Initial stake `1_000_000`; offenses 0–2 leave `900_000`, `765_000`, `592_875` with cumulative `100_000`, `235_000`, `407_125`; offense 3 has `pct_micro = 337_500`, `penalty = floor(592_875 * 337_500 / 1_000_000) = 200_095`, remaining `392_780`, `cumulative_loss_pct_micro = 607_220 >= PERMANENT_BAN_AT_MICRO`, so the seller is permanently banned; hold creation is refused `SellerBanned` and a `Valid` resolution applies the buyer refund and records no further slash                                                                                                                                                                                                            |
+| TV-0986-30 | Byte-exact identifier vectors                               | `listing_ref = 0x11` repeated 32 bytes, `chain_id = 0x22` repeated 32 bytes, `buyer = "did:octo:buyer"`, `seller = "did:octo:seller"`, `authority.authority_id = "did:octo:authority"`, `policy_version = 1`, `amount_micro_octo_w = Dqa(1_000_000, 0)`, `purchase_nonce = 1` encode to 185 bytes and hash to `purchase_id = 66824c1ca507a5053a925e4a9c749c6b27ee328a436d99ec1fcb8b9151071569`; a `Timeout` dispute with `raised_by = "did:octo:buyer"` and `evidence_hash = 0x33` repeated 32 bytes encodes to 116 bytes and hashes to `dispute_id = 2b0c9d5313f2ca87be7c76592e4d0070292744d983919f3855be3bbe7771ade5`                                                                      |
+| TV-0986-31 | Window boundaries and checked deadlines                     | At `height == audit_close_height` a dispute is refused `TransitionNotAllowed` and the deterministic release proceeds; at `height == hold_deadline_height` expiry takes precedence and begin/cancel are refused `TransitionNotAllowed`; at `height == execution_deadline_height` expiry takes precedence and settle/dispute are refused `TransitionNotAllowed`; a window or height sum that exceeds `u64`, or zero `block_interval_secs` or `governance_snapshot_max_age_blocks`, is refused `PolicyInvalid`                                                                                                                                                                                  |
+| TV-0986-32 | Settlement receipt bound to the purchase                    | A receipt whose `ask_id`, `cost`, `cap_root_hash` or chain differs from `purchase.listing_ref`, `purchase.amount_micro_octo_w`, `purchase.buyer_cap_root_hash` or `purchase.chain_id` is refused `SettlementPreconditionFailed`; the matching receipt settles                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| TV-0986-33 | Pre-settlement dispute                                      | A dispute filed from `Executing` has `settlement_ref = None`; `Valid` refunds and slashes with no receipt and no replay-index entry; `Invalid` appends one `TransferApplied` with `settlement_ref = None`; `Partial` splits with `settlement_ref = None`; a second resolution is refused `TransitionNotAllowed`                                                                                                                                                                                                                                                                                                                                                                              |
+| TV-0986-34 | Governance action binding and snapshot freshness            | A proof minted for another purchase or action, a non-quorum signer set, a wrong `governance_set_hash` or a signature over another digest is refused `GovernanceProofInvalid`; a `snapshot.block_height > height` or older than `governance_snapshot_max_age_blocks` is refused `GovernanceSnapshotStale`; the matching proof is accepted                                                                                                                                                                                                                                                                                                                                                     |
+| TV-0986-35 | Chain scope, zero stake and reason class                    | The same tuple with a different `chain_id` derives a different `purchase_id`; a zero-stake row is refused `SellerStakeInvalid`; an `Automatic` authority resolving `GarbageResponse` is refused `ReasonClassNotAllowed`; a `ManualOrGovernance` authority may resolve it                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| TV-0986-36 | Timeout evidence close bound                                | An `Executing`-origin `Timeout` dispute with `filed_height + ceil_div(evidence_window_secs, block_interval_secs) < execution_deadline_height` has `evidence_close_height = execution_deadline_height`; a resolution attempt before that height is refused `WindowNotClosed`                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 ## Alternatives Considered
 
@@ -1097,10 +1282,10 @@ Property-level test vectors for the implementation:
    audit window.
 4. **Phase 3 — disputes and slashing.** Add the investigation window, `Partial`
    with strictly positive components, reason classes, evidence commitments,
-   `Timeout` filing from `Executing`, `GovernanceProof` authority replacement,
+   `Timeout` filing from `Executing`, `GovernanceActionProof` authority replacement,
    authority resolution and the integer micro-percent chain-scoped slash.
 5. **Phase 4 — operations and corrections.** Telemetry, reconciliation, the
-   correction-window `TransferCorrected` workflow with `GovernanceProof`,
+   correction-window `TransferCorrected` workflow with `GovernanceActionProof`,
    visibility/access/retention rules, and alerts for frozen purchases, aged
    holds and executions.
 6. **Phase 5 — facade entry points.** Expose purchase entry points from the CLI
@@ -1117,7 +1302,7 @@ Property-level test vectors for the implementation:
 | `crates/quota-router-core/src/task_market/`                                 | Reuse the purchase record for task-market settlement                                                                                                                                                                             |
 | `crates/quota-router-sm-engine/src/`                                        | Reconcile the reservation machine with RFC-0014 and RFC-0960                                                                                                                                                                     |
 | `crates/octo-settlement-core/src/reservation.rs`                            | Align the canonical reservation state with RFC-0960 and RFC-0014                                                                                                                                                                 |
-| `crates/octo-settlement-core/src/receipt.rs`                                | Reconcile the landed `u64` `ReceiptId` carrier with the `[u8; 32]` text required by check 5                                                                                                                                      |
+| `crates/octo-settlement-core/src/receipt.rs`                                | Reconcile the `ReceiptId` carrier with the RFC-0014-v2 `u64` pin named in check 5                                                                                                                                                |
 | `crates/quota-router-storage/src/settlement_verify.rs` and settlement paths | Wire the settlement preconditions into the live path                                                                                                                                                                             |
 | `crates/octo-vault/migrations/`                                             | Enforce transfer-event invariants and persist reservations                                                                                                                                                                       |
 | `crates/octo-vault/src/`                                                    | Provide vault, reservation and transfer-event primitives                                                                                                                                                                         |
@@ -1149,10 +1334,11 @@ effect. That keeps the balance formula and the append-only record in one place.
 
 ## Version History
 
-| Version | Date       | Status | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------- | ---------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.1.0   | 2026-12-21 | Draft  | Initial Draft: custody boundary, purchase and dispute state machines, ledger invariants, settlement preconditions, authority, amount validation, determinism, security, privacy and implementation phases.                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| 0.2.0   | 2026-12-21 | Draft  | Round-1 adversarial review fixes: `Executing → Expired` and `Timeout` dispute path; stored height/deadline fields and formulas; RFC-0960 receipt-consumption supersession recorded in check 5; post-release correction window; atomic terminal resolutions; typed errors; exact purchase/dispute id derivations and duplicate semantics; integer slash formula and rounding; RFC-0968 `GovernanceProof` authority replacement and correction; seller stake-row and buyer balance preconditions; 5-question adversary analysis; mandatory security topics; privacy visibility/access/retention rules; expanded test vectors and token economics reference. |
+| Version | Date       | Status | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------- | ---------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.1.0   | 2026-12-21 | Draft  | Initial Draft: custody boundary, purchase and dispute state machines, ledger invariants, settlement preconditions, authority, amount validation, determinism, security, privacy and implementation phases.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 0.2.0   | 2026-12-21 | Draft  | Round-1 adversarial review fixes: `Executing → Expired` and `Timeout` dispute path; stored height/deadline fields and formulas; RFC-0960 receipt-consumption supersession recorded in check 5; post-release correction window; atomic terminal resolutions; typed errors; exact purchase/dispute id derivations and duplicate semantics; integer slash formula and rounding; RFC-0968 `GovernanceProof` authority replacement and correction; seller stake-row and buyer balance preconditions; 5-question adversary analysis; mandatory security topics; privacy visibility/access/retention rules; expanded test vectors and token economics reference.                                                                       |
+| 0.3.0   | 2026-12-21 | Draft  | Round-2 adversarial review fixes: disjoint window boundaries and expiry precedence; `GovernanceActionProof` with domain-separated action digests and height-based snapshot freshness; settlement receipt bound to the purchase; pre-settlement dispute effects with no receipt; checked `u128` deadlines and `PolicyInvalid`; `chain_id`, vault ids and buyer capability hash recorded on `Purchase`; zero-stake refusal (`SellerStakeInvalid`); `ReasonClassNotAllowed`; exact identifier element encodings and byte-exact vectors; closed-gate list covers settlement/audit transitions; privacy proof-holder access authenticated; corrected adversary rows and authority-abandonment row; dependency and title corrections. |
 
 ## Related RFCs
 
@@ -1162,7 +1348,9 @@ effect. That keeps the balance formula and the append-only record in one place.
 - RFC-0959-A1 — Market Delivery Envelope (Amendment)
 - RFC-0960 — Grand Design — Vaults, Capabilities, Reservations
 - RFC-0014 — Settlement Substrate
-- RFC-0862 — Writer Election Bootstrap (spend-ledger atomicity)
+- RFC-0014-v2 — Settlement Substrate Amendment
+- RFC-0010 — Canonical OctoID Identifier Codec
+- RFC-0862 v1.4.0 — Writer Election + Bootstrap Integration
 - RFC-0126 — Deterministic Serialization
 - RFC-0105 — Deterministic Quant Arithmetic (DQA)
 - RFC-0013 — Governance Substrate

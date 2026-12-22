@@ -1,0 +1,1577 @@
+id: 2026-12-21-rfc-0986-round-2-review-fixes
+kind: mechanism
+object: >-
+  The round-2 adversarial-review mechanism fixes to RFC-0986: disjoint window
+  boundaries and deterministic close/expiry precedence; an Executing-origin
+  dispute evidence-close lower bound; pre-settlement dispute outcomes with no
+  settlement receipt; a purchase-bound settlement receipt check; a generic
+  GovernanceActionProof with domain-separated action digests and height-based
+  snapshot freshness; Purchase chain/vault/buyer-capability fields and
+  chain-inclusive purchase_id; exact tuple element encodings and byte-exact
+  identifier vectors; positive seller stake and SellerStakeInvalid; recorded
+  AuthorityKind with ReasonClassNotAllowed; checked u128 deadline arithmetic
+  with PolicyInvalid; a pre-settlement Invalid transfer correction with an
+  Option settlement_ref; authenticated governance proof-holder DID access; the
+  expanded check 5 closed-gate operation list; corrected adversary rows and the
+  authority-abandonment row; dependency, role-table, template and record
+  metadata corrections.
+acceptance: >-
+  Every finding that failed round 2 has a determinate rule an implementer can
+  build: window boundaries are disjoint with deterministic close/expiry
+  precedence and a competing action at the boundary is refused
+  TransitionNotAllowed; an Executing-origin dispute cannot close before the
+  execution deadline; a pre-settlement dispute has settlement_ref None and
+  consumes no receipt under scoped I11; a settlement receipt must match the
+  purchase listing, cost, buyer capability root and chain; governance
+  replacement and correction are authorized by a GovernanceActionProof over
+  domain-separated action digests with a height-fresh snapshot and otherwise
+  refused GovernanceProofInvalid or GovernanceSnapshotStale; Purchase stores
+  chain_id, vault ids and buyer_cap_root_hash and purchase_id includes
+  chain_id; tuple element encodings are exact and pinned by byte-exact vectors;
+  a zero-stake seller row is refused SellerStakeInvalid; an authority kind
+  that does not admit the reason class is refused ReasonClassNotAllowed;
+  deadline arithmetic is checked in u128 and overflow is refused PolicyInvalid;
+  a pre-settlement Invalid transfer correction carries settlement_ref None and
+  encodes the RFC-0126 Option 0x00 byte;
+  DID access requires an authenticated governance signer whose valid proof is
+  bound to the record; check 5's closed-gate list names settlement and audit
+  transitions; the adversary rows and template metadata are corrected. Drift
+  findings in Accepted RFCs remain recorded in the round-1 drift note and are
+  not edited; the drift note D-3 wording was corrected for citation accuracy.
+acceptance_test: >-
+  Read the edited RFC against RFC-0900, RFC-0959, RFC-0960, RFC-0014,
+  RFC-0014-v2, RFC-0105, RFC-0126, RFC-0013, RFC-0968, RFC-0010 and RFC-0862,
+  and against crates/quota-router-core/src/marketplace/slashing.rs; re-ran
+  verify-quotes (no ABSENT or UNREAD quote for the round-2 record), fix-protocol
+  check, fix-protocol self-test, Prettier check, all 14 Python document linters
+  and 3 shell linters, cargo fmt --check -p quota-router-core, cargo test -p
+  quota-router-core --lib and default-feature clippy; re-derived the closure
+  with difflib changing lines to headings (33 RFC headings plus 10 other changed
+  record locations, 43 total); ran one independent read-only lens before
+  committing.
+documents:
+  - rfcs/draft/economics/0986-marketplace-fund-custody.md
+  - docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml
+  - docs/05-process/2026-12-21-rfc-0986-round-1-drift-notes.md
+cases:
+  - id: window-boundaries
+    trigger: a buyer files a dispute or the seller begins execution or settles at exactly a window boundary height
+    rule: Window boundaries are disjoint with deterministic close and expiry precedence; a dispute from Auditable requires height < audit_close_height, begin or cancel from Reserved requires height < hold_deadline_height, and settle or an Executing dispute requires height < execution_deadline_height; at a boundary the deterministic close or expiry takes precedence with the competing action refused TransitionNotAllowed
+    scope: applies to every Auditable, Reserved and Executing boundary; a release, expiry or close is never blocked by a same-height competing action
+    symbols:
+      - symbol: disjoint boundary precedence
+        kind: predicate
+        resolves_to: decision
+        resolution: at audit_close_height the deterministic close takes precedence and a dispute is refused TransitionNotAllowed; at hold_deadline_height expiry takes precedence and Reserved to Executing and Reserved to Cancelled are refused TransitionNotAllowed; at execution_deadline_height expiry takes precedence and Executing to Settled and a dispute from Executing are refused TransitionNotAllowed
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          Window boundaries are disjoint: at `height == audit_close_height` the deterministic
+          `Auditable → Released` close takes precedence and a dispute is refused
+          `TransitionNotAllowed`; at `height == hold_deadline_height` the deterministic `Reserved →
+          Expired` expiry takes precedence and `Reserved → Executing` and `Reserved → Cancelled`
+          are refused `TransitionNotAllowed`; at `height == execution_deadline_height` the
+          deterministic `Executing → Expired` expiry takes precedence and `Executing → Settled`
+          and a dispute from `Executing` are refused `TransitionNotAllowed`.
+      - symbol: no same-height blocking
+        kind: predicate
+        resolves_to: decision
+        resolution: a release, expiry or close is never blocked by a same-height competing action
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: A release, expiry or close is never blocked by a same-height competing action.
+      - symbol: audit dispute trigger
+        kind: predicate
+        resolves_to: decision
+        resolution: a dispute from Auditable requires height strictly below audit_close_height
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          A dispute is filed from `Auditable` at `height < audit_close_height`, or from
+          `Executing` at `height < execution_deadline_height`; a zero-window settlement has no
+          audit dispute window.
+      - symbol: execution begin and settle bounds
+        kind: predicate
+        resolves_to: decision
+        resolution: begin requires height below hold_deadline_height and settlement requires height below execution_deadline_height
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "seller begins work at `height < hold_deadline_height`"
+  - id: executing-dispute-close
+    trigger: a buyer files a Timeout dispute from Executing before the execution deadline and the evidence window would close earlier
+    rule: For an Executing-origin dispute evidence_close_height is the maximum of the filed close and execution_deadline_height, so a Timeout ruling never precedes the execution deadline and resolution before that height is refused WindowNotClosed
+    scope: applies to every dispute filed from Executing before execution_deadline_height
+    symbols:
+      - symbol: executing evidence close formula
+        kind: construction
+        resolves_to: value
+        resolution: evidence_close_height for an Executing-origin dispute is the larger of the filed close and execution_deadline_height
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          `evidence_close_height = max(filed_height + ceil_div(evidence_window_secs,
+          block_interval_secs), execution_deadline_height)` for a dispute filed from `Executing`
+      - symbol: timeout ruling bound
+        kind: predicate
+        resolves_to: decision
+        resolution: the Executing form cannot close before the execution deadline, so a Timeout ruling never precedes that deadline
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          the `Executing` form cannot close before the execution deadline, so a `Timeout` ruling
+          never precedes that deadline.
+      - symbol: resolution before close refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: a resolution while Filed or below evidence_close_height is refused WindowNotClosed
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          A resolution attempted while the dispute is `Filed` or while `height <
+          evidence_close_height` is refused with `WindowNotClosed`.
+  - id: pre-settlement-dispute
+    trigger: a dispute is filed from Executing before settlement and resolves Valid, Invalid or Partial
+    rule: The purchase has settlement_ref None and no settlement receipt exists; none is consumed and no replay-index entry is written; Valid releases the hold and slashes for outcome Refunded, Invalid appends one TransferApplied with settlement_ref None for CompletedAfterDispute, Partial appends the seller amount with settlement_ref None and releases the remainder for PartiallyRefunded, and a second resolution is refused TransitionNotAllowed
+    scope: applies to every purchase whose dispute was filed from Executing before settlement; purchases with a receipt follow the receipt-consuming path
+    symbols:
+      - symbol: absent settlement reference
+        kind: construction
+        resolves_to: value
+        resolution: a purchase with an Executing-origin dispute has settlement_ref None and no settlement receipt exists
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: the purchase has `settlement_ref = None` and no settlement receipt exists.
+      - symbol: valid pre-settlement effect
+        kind: predicate
+        resolves_to: decision
+        resolution: a Valid pre-settlement resolution releases the hold, consumes no receipt, writes no replay-index entry, slashes and sets outcome Refunded
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          `Valid`: release the hold back to the buyer without a `TransferApplied`; no settlement
+          receipt exists, so none is consumed and no replay-index entry is written; append the
+          chain-scoped slash; outcome `Refunded`.
+      - symbol: invalid pre-settlement effect
+        kind: predicate
+        resolves_to: decision
+        resolution: an Invalid pre-settlement resolution appends one TransferApplied with settlement_ref None and sets outcome CompletedAfterDispute
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          `Invalid`: append one `TransferApplied` from the buyer vault to the seller vault for
+          `amount_micro_octo_w` with `settlement_ref = None`, authorized by the recorded
+          `Resolution`; outcome `CompletedAfterDispute`.
+      - symbol: pre-settlement idempotence
+        kind: predicate
+        resolves_to: decision
+        resolution: idempotence is bounded by the unique dispute_id and the Frozen to Released transition; a second resolution is refused TransitionNotAllowed
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          Idempotence for these effects is bounded by the unique `dispute_id` and the `Frozen →
+          Released` transition; a second resolution is refused `TransitionNotAllowed`.
+      - symbol: scoped I11 invariant
+        kind: predicate
+        resolves_to: decision
+        resolution: I11 consumes the receipt only when a settlement receipt exists; a pre-settlement dispute has no receipt and records none
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          Every terminal resolution of a purchase that has a settlement receipt consumes it and
+          records `settlement_ref` once in the replay index, including `Valid` with no
+          `TransferApplied`; a pre-settlement dispute has no receipt and records none.
+  - id: settlement-receipt-binding
+    trigger: a settlement receipt is attached to or resolves a purchase whose listing, cost, buyer capability root or chain differs from the receipt event
+    rule: Check 1 requires event.ask_id equal to purchase.listing_ref, event.cost equal to purchase.amount_micro_octo_w, event.cap_root_hash equal to purchase.buyer_cap_root_hash, and the settlement chain equal to purchase.chain_id; a mismatch or a hash not committing to cost is refused SettlementPreconditionFailed
+    scope: applies to every settlement receipt attached to a purchase
+    symbols:
+      - symbol: receipt purchase binding predicate
+        kind: predicate
+        resolves_to: decision
+        resolution: check 1 binds the live settlement event ask_id, cost, cap_root_hash and chain to the purchase fields
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          For a settlement receipt attached to a purchase, the live settlement event MUST satisfy
+          `event.ask_id == purchase.listing_ref`, `event.cost ==
+          purchase.amount_micro_octo_w`, `event.cap_root_hash ==
+          purchase.buyer_cap_root_hash`, and the settlement chain equals `purchase.chain_id`
+      - symbol: receipt mismatch refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: a receipt field mismatch or a hash that does not commit to cost is refused SettlementPreconditionFailed
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          A mismatch or a hash that does not commit to cost is refused
+          `SettlementPreconditionFailed`.
+      - symbol: release receipt precondition
+        kind: predicate
+        resolves_to: decision
+        resolution: release requires a verified receipt bound to the purchase by check 1
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          Require a verified receipt bound to the purchase by §Settlement Preconditions check 1
+  - id: governance-action-proof
+    trigger: governance replaces an authority or orders a transfer correction
+    rule: Governance authorization uses GovernanceActionProof with exactly GOVERNANCE_QUORUM equal to 3 distinct GovernanceSigners sorted ascending by pubkey, active at snapshot, governance_algorithm_id per RFC-0009 and governance_set_hash equal to the active-set digest; signers sign a domain-separated action digest recomputed from the action fields and verified through verify_governance_signature; invalid proof is refused GovernanceProofInvalid
+    scope: applies to every AuthorityReplacement and TransferCorrected action
+    symbols:
+      - symbol: governance action proof shape
+        kind: construction
+        resolves_to: value
+        resolution: GovernanceActionProof carries governance_algorithm_id, exactly three sorted active GovernanceSigners, snapshot and governance_set_hash
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          Governance authorization uses `GovernanceActionProof`: a signer set of exactly
+          `GOVERNANCE_QUORUM = 3` distinct `GovernanceSigner`s sorted lexicographically ascending
+          by `pubkey`, active at `snapshot`, `governance_algorithm_id` per RFC-0009, and
+          `governance_set_hash` equal to `GovernanceRegistry::active_set_digest(snapshot)`
+      - symbol: authority replacement digest
+        kind: construction
+        resolves_to: value
+        resolution: authority_replacement_digest is BLAKE3 over the replacement domain and the encoded replacement tuple
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          `authority_replacement_digest =
+          BLAKE3("cipherocto/marketplace/authority-replacement/v1" || encode((purchase_id,
+          dispute_id, chain_id, previous.authority_id, previous.policy_version, previous.kind,
+          replacement.authority_id, replacement.policy_version, replacement.kind,
+          governance_set_hash, replaced_at_height)))`
+      - symbol: transfer correction digest
+        kind: construction
+        resolves_to: value
+        resolution: transfer_correction_digest is BLAKE3 over the correction domain and the encoded correction tuple
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          `transfer_correction_digest =
+          BLAKE3("cipherocto/marketplace/transfer-correction/v1" || encode((purchase_id, chain_id,
+          settlement_ref, original_event_id, from_vault_id, to_vault_id,
+          amount_micro_octo_w, corrected_at_height, governance_set_hash)))`
+      - symbol: pre-settlement correction option
+        kind: construction
+        resolves_to: value
+        resolution: a correction of a pre-settlement Invalid transfer carries settlement_ref None and encodes the RFC-0126 Option 0x00 byte in the correction digest
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          When the corrected transfer is a pre-settlement `Invalid` transfer, `settlement_ref`
+          is `None` and the correction tuple encodes the RFC-0126 Option `0x00` byte.
+      - symbol: action signature verification
+        kind: predicate
+        resolves_to: decision
+        resolution: each signer signs the recomputed digest and verification calls verify_governance_signature for each signer
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          Each signer signs the recomputed digest; verification calls
+          `verify_governance_signature(governance_algorithm_id, signer.pubkey, digest,
+          signer.signature)` for each signer.
+      - symbol: replacement verification path
+        kind: predicate
+        resolves_to: decision
+        resolution: replacement recomputes authority_replacement_digest and verifies the proof as a GovernanceActionProof
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          Recompute `authority_replacement_digest` as specified in §Authority, then
+          verify `proof` as a `GovernanceActionProof`
+      - symbol: governance set hash equality
+        kind: predicate
+        resolves_to: decision
+        resolution: replacement and proof governance_set_hash must both equal the active-set digest at snapshot
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          `replacement.governance_set_hash == proof.governance_set_hash ==
+          GovernanceRegistry::active_set_digest(snapshot)`.
+      - symbol: action binding replay refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: a proof minted for another action or purchase fails because the digest is recomputed from this action
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: A proof minted for another action or purchase fails because the digest is recomputed from this action.
+      - symbol: invalid governance proof refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: any other proof failure is refused GovernanceProofInvalid and writes nothing
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: any other proof failure is refused `GovernanceProofInvalid`; both write nothing.
+  - id: governance-snapshot-freshness
+    trigger: a replacement or correction proof carries a snapshot whose block height is later than the action height or older than the configured age
+    rule: Snapshot freshness is height-based with snapshot.block_height <= height and height - snapshot.block_height <= governance_snapshot_max_age_blocks; a future or stale snapshot is refused GovernanceSnapshotStale; wall-clock snapshot fields are not compared and this height rule supersedes RFC-0968's now_unix comparison for marketplace governance actions
+    scope: applies to every AuthorityReplacement and correction proof
+    symbols:
+      - symbol: height freshness predicate
+        kind: predicate
+        resolves_to: decision
+        resolution: snapshot block height must be at or before the action height and within the maximum age in blocks
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          `proof.snapshot.block_height <= height` and `height -
+          proof.snapshot.block_height <= governance_snapshot_max_age_blocks`
+      - symbol: stale snapshot refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: a future or stale snapshot is refused GovernanceSnapshotStale
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: a future or stale snapshot is refused `GovernanceSnapshotStale`
+      - symbol: wall clock supersession
+        kind: predicate
+        resolves_to: decision
+        resolution: finalized_at_unix and epoch identify the snapshot but are not compared with a wall clock; height rule supersedes RFC-0968 now_unix comparison for marketplace actions
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          `finalized_at_unix` and `epoch` identify the snapshot but are not compared with a wall
+          clock by this RFC; for marketplace governance actions this height rule supersedes
+          RFC-0968's `now_unix` snapshot-freshness comparison
+      - symbol: snapshot stale error trigger
+        kind: predicate
+        resolves_to: decision
+        resolution: the error trigger is a snapshot block height greater than height or older than governance_snapshot_max_age_blocks
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          An `AuthorityReplacement` or correction `snapshot.block_height` is greater than `height`
+          or older than `governance_snapshot_max_age_blocks`
+  - id: purchase-chain-binding
+    trigger: a purchase is created on a chain and later settled, released or slashed
+    rule: Purchase stores chain_id, buyer_vault_id, seller_vault_id and buyer_cap_root_hash; purchase_id includes chain_id; vaults must belong to chain_id; the chain-scoped stake row is keyed on chain_id; settlement chain and release vault chain must equal purchase.chain_id
+    scope: applies to every purchase creation, settlement, release and slash
+    symbols:
+      - symbol: chain in purchase identifier
+        kind: construction
+        resolves_to: value
+        resolution: purchase_id tuple includes listing_ref, chain_id, buyer, seller, authority id and policy version, amount and nonce
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          canonical serialization of the ordered tuple `(listing_ref, chain_id, buyer,
+          seller, authority.authority_id, authority.policy_version, amount_micro_octo_w,
+          purchase_nonce)`, and the tuple order is normative.
+      - symbol: chain field on purchase
+        kind: construction
+        resolves_to: value
+        resolution: Purchase stores chain_id, buyer and seller vault ids and buyer capability root hash
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "pub chain_id: [u8; 32],        // chain the vaults and chain-scoped stake row live on"
+      - symbol: vault chain validation
+        kind: predicate
+        resolves_to: decision
+        resolution: hold creation requires buyer and seller vaults and the chain to exist and vaults to belong to chain_id
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          the buyer vault, seller vault and chain exist and the vaults belong to `chain_id`
+      - symbol: slash chain scope
+        kind: predicate
+        resolves_to: decision
+        resolution: the seller stake row is on purchase.chain_id with positive current and initial stake
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          the seller has a chain-scoped stake row on `chain_id` with `stake_micro_octo_w > 0` and
+          `initial_stake_micro_octo_w > 0`
+      - symbol: release chain check
+        kind: predicate
+        resolves_to: decision
+        resolution: release refuses when the vault chain does not equal purchase.chain_id
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          if the vault row does not exist or its chain does not equal `purchase.chain_id`
+  - id: identifier-element-encodings
+    trigger: purchase_id or dispute_id is computed from its canonical tuple
+    rule: Tuple element encodings are exact and inline with raw 32-byte fixed arrays, RFC-0126 String length prefix, big-endian fixed-width integers, the 16-byte RFC-0105 DqaEncoding, the RFC-0126 Option tag and one raw reason tag byte; the domain is concatenated without a length prefix; byte-exact vectors pin both identifiers
+    scope: applies to every purchase_id and dispute_id derivation, and to the transfer_correction_digest settlement_ref option
+    symbols:
+      - symbol: exact element encodings
+        kind: construction
+        resolves_to: value
+        resolution: each tuple element has an explicit inline encoding, with fixed arrays raw, strings length-prefixed, integers big-endian, Dqa 16-byte, Option 0x00 None or 0x01 followed by T, and reason tag one byte
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          Tuple element encodings are exact and inline: a `[u8; 32]` field is raw 32 bytes with no
+          length prefix; a `String` is RFC-0126 `u32_be(utf8_len) || utf8`; `u32` and `u64` are
+          big-endian fixed width; a `Dqa` is the 16-byte RFC-0105 `DqaEncoding`
+          `[value:i64_be][scale:u8][0x00;7]`; an `Option<T>` is the RFC-0126 `0x00` `None` byte or
+          `0x01` followed by `T`; a `reason_class_tag` is one raw byte.
+      - symbol: domain concatenation
+        kind: predicate
+        resolves_to: decision
+        resolution: the domain bytes are concatenated directly without a length prefix
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: The domain bytes are concatenated directly without a length prefix.
+      - symbol: byte exact dispute vector
+        kind: construction
+        resolves_to: value
+        resolution: the Timeout dispute tuple encodes to 116 bytes and hashes to the pinned dispute_id
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          a `Timeout` dispute with `raised_by = "did:octo:buyer"` and `evidence_hash = 0x33`
+          repeated 32 bytes encodes to 116 bytes and hashes to `dispute_id =
+          2b0c9d5313f2ca87be7c76592e4d0070292744d983919f3855be3bbe7771ade5`
+  - id: zero-stake-seller
+    trigger: a seller stake row has zero current stake or zero initial stake, or is absent, at hold creation or a Valid resolution
+    rule: Hold creation requires stake_micro_octo_w > 0 and initial_stake_micro_octo_w > 0; an absent row is refused SellerStakeMissing and a zero-stake row SellerStakeInvalid; a Valid resolution rechecks atomically and refuses without writing the refund
+    scope: applies to every hold creation and Valid resolution for a chain-scoped seller stake row
+    symbols:
+      - symbol: positive seller stake precondition
+        kind: predicate
+        resolves_to: decision
+        resolution: hold creation requires positive current and initial stake on the purchase chain, refusing missing and zero-stake rows with distinct typed errors
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          Hold creation requires the seller's chain-scoped stake row on
+          `purchase.chain_id` with `stake_micro_octo_w > 0` and
+          `initial_stake_micro_octo_w > 0`; absence is refused with
+          `SellerStakeMissing` and a zero-stake row with `SellerStakeInvalid`.
+      - symbol: resolution stake recheck
+        kind: predicate
+        resolves_to: decision
+        resolution: a Valid resolution rechecks the row and refuses atomically with SellerStakeMissing or SellerStakeInvalid
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          A `Valid` resolution re-checks the row and refuses atomically with `SellerStakeMissing` /
+          `SellerStakeInvalid` (the refund is not written and the purchase remains `Frozen`).
+      - symbol: zero-stake refusal trigger
+        kind: predicate
+        resolves_to: decision
+        resolution: SellerStakeInvalid triggers on zero stake_micro_octo_w or zero initial_stake_micro_octo_w at hold creation
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          The seller chain-scoped stake row has zero `stake_micro_octo_w` or zero
+          `initial_stake_micro_octo_w` at hold creation
+      - symbol: zero-stake admission refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: a seller with no stake row or a zero-stake row is refused admission rather than treated as un-slashable
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          A seller with no stake row or a zero-stake row is refused admission rather
+          than treated as an un-slashable participant.
+  - id: reason-class-authority-kind
+    trigger: a resolution is attempted by an authority whose stored kind does not admit the dispute reason class, or a stored kind differs from the configured authority
+    rule: AuthorityRef.kind is resolved from the configured authority at its authority id and policy version and stored; an Automatic authority admits Timeout, ProviderError, LatencyHigh and FailedResponse; ManualOrGovernance admits any class; a stored kind mismatch is refused AuthorityMismatch and an inadmissible class ReasonClassNotAllowed
+    scope: applies to every resolution against the active AuthorityRef
+    symbols:
+      - symbol: authority kind stored
+        kind: construction
+        resolves_to: value
+        resolution: the configured kind is stored on AuthorityRef
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          The kind is resolved from the configured authority at `(authority_id, policy_version)`
+          and stored on `AuthorityRef`
+      - symbol: stored kind mismatch refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: a stored kind differing from the configured resolution is refused AuthorityMismatch
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: a stored kind that differs from the configured resolution is refused `AuthorityMismatch`
+      - symbol: admissible reason classes
+        kind: predicate
+        resolves_to: decision
+        resolution: Automatic admits four automatic classes; ManualOrGovernance admits any class including GarbageResponse
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          an `Automatic` authority may resolve `Timeout`, `ProviderError`, `LatencyHigh` and
+          `FailedResponse`; a `ManualOrGovernance` authority may resolve any class, including
+          `GarbageResponse`.
+      - symbol: reason class refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: a class not admissible for the active kind is refused ReasonClassNotAllowed
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: a resolution whose class is not admissible for the active kind is refused `ReasonClassNotAllowed`.
+  - id: checked-deadline-arithmetic
+    trigger: a policy window is not representable in u64, or block_interval_secs or governance_snapshot_max_age_blocks is zero, or a quotient or height sum does not fit in u64
+    rule: ceil_div is computed in u128 with checked quotient and height addition; an unrepresentable deadline, zero block_interval_secs or zero governance_snapshot_max_age_blocks is refused PolicyInvalid before any state change
+    scope: applies to every deadline formula at purchase creation, execution begin, dispute filing and release
+    symbols:
+      - symbol: checked ceil div
+        kind: construction
+        resolves_to: value
+        resolution: ceil_div is computed in u128 and overflow of the quotient or height addition is refused PolicyInvalid
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          `ceil_div(a, b) = ((a as u128 + b as u128 - 1) / b as u128)` computed in
+          `u128` and a policy `block_interval_secs > 0`, `governance_snapshot_max_age_blocks > 0`:
+          if a quotient or the subsequent height addition does not fit in `u64`, the
+          creation or action is refused with `PolicyInvalid` before any state change.
+      - symbol: policy invalid refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: PolicyInvalid is also refused at purchase creation when a policy window is not representable or block_interval_secs or governance_snapshot_max_age_blocks is zero
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          `PolicyInvalid` is also refused at purchase creation when any policy window
+          is not representable in `u64` through the formulas above or `block_interval_secs`
+          or `governance_snapshot_max_age_blocks` is zero.
+      - symbol: policy invalid trigger
+        kind: predicate
+        resolves_to: decision
+        resolution: the error trigger covers a policy window not representable through the deadline formulas, or zero block_interval_secs or governance_snapshot_max_age_blocks
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          A policy window is not representable in `u64` through the deadline formulas, or
+          `block_interval_secs` or `governance_snapshot_max_age_blocks` is zero
+  - id: privacy-proof-access
+    trigger: a requester attempts to read buyer or seller DIDs from a purchase or dispute record
+    rule: Access is restricted to the buyer, the seller, the active authority and an authenticated governance signer presenting a valid GovernanceActionProof bound to that record with its action digest, snapshot and active-set hash verified; a copied proof from an audit event does not authorize access
+    scope: applies to every buyer/seller DID read on a purchase or dispute record
+    symbols:
+      - symbol: governance signer access predicate
+        kind: predicate
+        resolves_to: decision
+        resolution: governance access requires an authenticated signer with a valid proof bound to that purchase or dispute
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          Access to the buyer and seller DIDs on a purchase or dispute record is
+          restricted to the buyer, the seller, the active authority, and an
+          authenticated governance signer presenting a valid `GovernanceActionProof`
+          bound to that purchase or dispute (action digest, snapshot and active-set
+          hash verified for this record)
+      - symbol: copied proof refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: a copied proof from an audit event does not authorize access
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: A copied proof from an audit event does not authorize access.
+      - symbol: record read restriction
+        kind: predicate
+        resolves_to: decision
+        resolution: reads expose buyer and seller DIDs only to the parties, active authority and authenticated governance signer with a bound proof
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          reads expose the buyer and seller DIDs only to those two parties,
+          the active authority, and an authenticated governance signer presenting a
+          valid `GovernanceActionProof` bound to that purchase or dispute (§Privacy).
+  - id: check5-closed-list
+    trigger: hold creation, settlement attachment, audit-phase entry, hold release or refunded while the check 5 reconciliation is unresolved
+    rule: While check 5 is closed, every operation whose side effect requires a reservation transition including settlement attachment Executing to Settled and Settled to Auditable is refused SettlementPreconditionFailed before any state change and no reservation transition executes; after reconciliation an unpermitted transition is refused TransitionNotAllowed
+    scope: applies to every operation whose side effect requires a reservation transition
+    symbols:
+      - symbol: closed gate operation list
+        kind: predicate
+        resolves_to: decision
+        resolution: the closed-gate list includes hold creation, settlement attachment, audit-phase entry, hold release, hold refund and reservation Released
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          every operation whose side effect requires a reservation
+          transition (hold creation, settlement attachment `Executing → Settled`,
+          `Settled → Auditable`, hold release, hold refund and reservation `Released`)
+          is refused with `SettlementPreconditionFailed` before any state change
+      - symbol: closed gate refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: no reservation transition executes while closed; after reconciliation an unpermitted transition is refused TransitionNotAllowed
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          no reservation transition executes. Once the reconciliation lands, that
+          mapping table is normative and a purchase or reservation transition the
+          canonical machine does not permit is refused with `TransitionNotAllowed`.
+      - symbol: check 5 failure trigger
+        kind: predicate
+        resolves_to: decision
+        resolution: SettlementPreconditionFailed covers any settlement precondition failure including check 5 while closed
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: Any check in §Settlement Preconditions fails, including check 5 while the reconciliation is closed
+  - id: template-and-record-conformance
+    trigger: a reviewer checks the RFC template fields, dependency list, adversary rows and the round-1 record
+    rule: Adversary rows A2, A5, A7 and A9 are corrected and A11 records authority abandonment; RFC-0010 and RFC-0014-v2 are dependencies; the custody orchestrator is named CustodyOrchestrator; Role Transitions is a transition table; IA-7 carries a closure deadline; RFC-0862 uses its accepted title; Author and Maintainer are handles; the round-1 record sweep marks unchanged sections unchanged; drift note D-3 attributes its quoted phrase to line 623 only
+    scope: applies to the RFC metadata, adversary analysis and the round-1 record and drift note
+    symbols:
+      - symbol: authority abandonment row
+        kind: predicate
+        resolves_to: decision
+        resolution: A11 names the absent authority beneficiary, no stake cost, indefinite freeze gain, governance replacement defense and monitoring
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          Recorded `authority_unavailable_height`; governance replacement with
+          `GovernanceActionProof` quorum 3; observable alerts on `AuthorityUnavailable` and aged
+          `Frozen`; no automatic release; cost: one quorum proof; false-positive rate not
+          applicable
+      - symbol: seller abort cost correction
+        kind: predicate
+        resolves_to: decision
+        resolution: A2 states the slash is conditional on a Valid dispute and describes the per-offense and cumulative ban caps correctly
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          Chain-scoped stake slash only if the buyer files a dispute resolved `Valid` (per-offense
+          pct capped at 100%; permanent ban at 50% cumulative loss)
+      - symbol: custody orchestrator identifier
+        kind: construction
+        resolves_to: value
+        resolution: the custody orchestrator role names the CustodyOrchestrator component that owns the custody records
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "`CustodyOrchestrator` (Layer C component; owns `Purchase`, `Dispute`, `AuthorityRef` records)"
+      - symbol: IA-7 closure deadline
+        kind: predicate
+        resolves_to: decision
+        resolution: the accepted-risk IA-7 entry names a closure deadline in Phase 5
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: closure deadline Phase 5 governance integration review
+      - symbol: rfc0014v2 dependency
+        kind: predicate
+        resolves_to: source
+        resolution: RFC-0014-v2 is a dependency and names the ReceiptId u64 parser pin
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: >-
+          RFC-0014-v2 — settlement substrate amendment pinning the `ReceiptId(pub u64)`
+          parser form named in the check 5 reconciliation.
+      - symbol: template handles
+        kind: predicate
+        resolves_to: source
+        resolution: Author and Maintainer are template handles rather than a team name
+        authority: rfcs/draft/economics/0986-marketplace-fund-custody.md
+        authority_quote: "## Authors - Author: @cipherocto"
+closure:
+  universe: >-
+    Every section of RFC-0986 changed in this round, plus every other document
+    location changed by this commit (the round-1 fix record and the round-1
+    drift note).
+  derivation: >-
+    Use difflib between HEAD:RFC-0986 and the edited RFC, map each changed line
+    to its enclosing heading; then from git diff take each changed top-level key
+    of the round-1 fix record and each changed section of the round-1 drift note.
+  result: >-
+    The derivation yielded 43 locations: 33 RFC-0986 section headings, 9 changed
+    top-level keys of the round-1 fix record, and 1 changed section of the
+    round-1 drift note. Every derived location is a member and no derived
+    location is outside the members; the non-members list is empty.
+  members:
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Status"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Authors"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Maintainers"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Summary"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Dependencies"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role/Authority Coverage Table"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Authority Actions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role Transitions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Data Structures"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Lifecycle Requirements"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Liveness, Recovery and Time Bounds"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Pre-settlement disputes"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Hold creation"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Release"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Refund and partial split"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Authority replacement"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Correction"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Settlement Preconditions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Ledger Invariants"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Authority"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Amount and Economic Rules"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Determinism Requirements"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Error Handling"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Privacy"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Implicit Assumptions Audit"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Security Considerations"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Adversarial Review"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Adversary Analysis"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Test Vectors"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Implementation Phases"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Key Files to Modify"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Version History"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Related RFCs"
+    - "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml acceptance"
+    - "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml acceptance_test"
+    - "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml cases"
+    - "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml claims"
+    - "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml closure"
+    - "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml conflicts_checked"
+    - "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml falsification"
+    - "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml surface_added"
+    - "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml sweep"
+    - "docs/05-process/2026-12-21-rfc-0986-round-1-drift-notes.md §D-3"
+  count: 43
+  derivation_output:
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Status"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Authors"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Maintainers"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Summary"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Dependencies"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role/Authority Coverage Table"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Authority Actions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role Transitions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Data Structures"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Lifecycle Requirements"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Liveness, Recovery and Time Bounds"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Pre-settlement disputes"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Hold creation"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Release"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Refund and partial split"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Authority replacement"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Correction"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Settlement Preconditions"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Ledger Invariants"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Authority"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Amount and Economic Rules"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Determinism Requirements"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Error Handling"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Privacy"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Implicit Assumptions Audit"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Security Considerations"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Adversarial Review"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Adversary Analysis"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Test Vectors"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Implementation Phases"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Key Files to Modify"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Version History"
+    - "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Related RFCs"
+    - "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml acceptance"
+    - "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml acceptance_test"
+    - "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml cases"
+    - "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml claims"
+    - "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml closure"
+    - "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml conflicts_checked"
+    - "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml falsification"
+    - "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml surface_added"
+    - "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml sweep"
+    - "docs/05-process/2026-12-21-rfc-0986-round-1-drift-notes.md §D-3"
+  non_members: []
+  layers:
+    - layer: value-affecting marketplace transitions and records
+      binds: every custody orchestrator implementation implementing RFC-0986
+      shared_mechanism: rfcs/draft/economics/0986-marketplace-fund-custody.md §Data Structures / §Lifecycle Requirements / §Settlement Preconditions / §Authority
+  layers_note: >-
+    RFC-0986 is Draft and no custody orchestrator implementation exists in the
+    tree, so this record binds no landed implementation; the target mechanism is
+    the RFC specification itself.
+claims:
+  - claim: >-
+      RFC-0968 GovernanceProof is recorder-shaped and carries recorder_id and
+      reason_hash, so RFC-0986 defines a separate generic GovernanceActionProof
+      for marketplace replacement and correction actions.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/accepted/economics/0968-reputation-registry.md
+    authority_quote: "pub recorder_id: RecorderId, pub reason_hash: [u8; 32], pub snapshot: GovernanceSnapshot,"
+    document_quote: >-
+      Governance authorization uses `GovernanceActionProof`: a signer set of exactly
+      `GOVERNANCE_QUORUM = 3` distinct `GovernanceSigner`s sorted lexicographically ascending
+      by `pubkey`, active at `snapshot`, `governance_algorithm_id` per RFC-0009, and
+      `governance_set_hash` equal to `GovernanceRegistry::active_set_digest(snapshot)`
+    measurement: >-
+      Read RFC-0968 GovernanceProof struct definition and its verify-path comments;
+      grepped RFC-0986 for GovernanceActionProof and GovernanceProof after the edit.
+  - claim: >-
+      RFC-0968 validates snapshot freshness against an explicit now_unix and
+      MAX_GOVERNANCE_SNAPSHOT_AGE_SECS, while RFC-0986 supersedes that comparison
+      for marketplace governance actions with a height-block rule.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/accepted/economics/0968-reputation-registry.md
+    authority_quote: >-
+      The receiving API validates freshness against its explicit `now_unix` and returns
+      `GovernanceSnapshotStale` before calling `GovernanceRegistry::lookup_at_snapshot`
+      when the snapshot is too old.
+    document_quote: >-
+      for marketplace governance actions this height rule supersedes RFC-0968's
+      `now_unix` snapshot-freshness comparison
+    measurement: >-
+      Read RFC-0968 GovernanceProof freshness comments and §28 Open Question text;
+      read RFC-0986 §Authority and §Determinism Requirements after the edit.
+  - claim: >-
+      RFC-0959 binds only version_tag, cap_root_hash, ask_id, invocation_hash,
+      canonical_axes_consumed and cost into its settlement hash preimage; RFC-0986
+      check 1 additionally requires the receipt fields to equal the purchase fields.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/accepted/economics/0959-ask-settlement-chain.md
+    authority_quote: "Hash = `BLAKE3(version_tag || cap_root_hash || ask_id || invocation_hash || canonical_axes_consumed || cost)`."
+    document_quote: >-
+      For a settlement receipt attached to a purchase, the live settlement event MUST satisfy
+      `event.ask_id == purchase.listing_ref`, `event.cost ==
+      purchase.amount_micro_octo_w`, `event.cap_root_hash ==
+      purchase.buyer_cap_root_hash`, and the settlement chain equals `purchase.chain_id`
+    measurement: >-
+      Read RFC-0959 SettlementEvent definition and settlement hash section; read
+      RFC-0986 §Settlement Preconditions check 1 and §Lifecycle Release after the edit.
+  - claim: >-
+      RFC-0014-v2 §S3 forward-pins ReceiptId(pub u64) while RFC-0959 and RFC-0014
+      base text use the 32-byte form, and RFC-0986 check 5 names all three carriers
+      including the landed u64.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/accepted/process/0014-v2-settlement-substrate-amendment.md
+    authority_quote: "DEFERRED — lands at paired acceptance with the substrate amendment that adds `ReceiptId(pub u64)`"
+    document_quote: >-
+      The reconciliation MUST also resolve the shared `ReceiptId` carrier: RFC-0959 and RFC-0014
+      base text use `[u8; 32]`, RFC-0014-v2 §S3 pins `ReceiptId(pub u64)`, and landed
+      `octo-settlement-core` carries `u64`
+    measurement: >-
+      Read RFC-0014-v2 §S3 heading and blockquote; read RFC-0986 check 5 and
+      Dependencies after the edit.
+  - claim: >-
+      RFC-0900 keys the slash ledger by (chain_id, provider_id) with one row per
+      chain per provider, and RFC-0986 records chain_id on Purchase and requires the
+      stake row and settlement chain to match it.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: RFC-0900
+    authority_quote: "Primary key = `(chain_id, provider_id)`. Same provider may carry one slash_ledger row per chain"
+    document_quote: >-
+      the buyer vault, seller vault and chain exist and the vaults belong to `chain_id`
+    measurement: >-
+      Read RFC-0900 §Slash Ledger Substrate invariants; read RFC-0986 §Data
+      Structures, Hold creation and §Settlement Preconditions check 1 after the edit.
+  - claim: >-
+      RFC-0126 encodes fixed-width integers big-endian with no length prefix and
+      prefixes variable-length strings with u32_be; RFC-0986 states those exact
+      inline tuple encodings.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: RFC-0126
+    authority_quote: "Fixed width, big-endian, no length prefix."
+    document_quote: >-
+      a `String` is RFC-0126 `u32_be(utf8_len) || utf8`; `u32` and `u64` are
+      big-endian fixed width
+    measurement: >-
+      Read RFC-0126 integer and string encoding rules; read RFC-0986 §Data
+      Structures tuple element encoding bullet after the edit.
+  - claim: >-
+      RFC-0010 is the accepted Canonical OctoID Identifier Codec, and RFC-0986 lists
+      it as a dependency for DID parsing and party identity.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/accepted/process/0010-canonical-did-codec.md
+    authority_quote: "# RFC-0010: Canonical OctoID Identifier Codec"
+    document_quote: "- RFC-0010 — canonical OctoID identifier codec and DID parsing."
+    measurement: >-
+      Read RFC-0010 heading; grepped RFC-0986 for RFC-0010 after adding the
+      Dependencies entry.
+  - claim: >-
+      RFC-0862's accepted heading is "RFC-0862 v1.4.0 — Writer Election + Bootstrap
+      Integration", and RFC-0986 Related RFCs uses that title.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: rfcs/accepted/networking/0862-writer-election-bootstrap-v130.md
+    authority_quote: "RFC-0862 v1.4.0 — Writer Election + Bootstrap Integration (concrete impl amendment)"
+    document_quote: "- RFC-0862 v1.4.0 — Writer Election + Bootstrap Integration"
+    measurement: >-
+      Read RFC-0862 first heading; grepped RFC-0986 Related RFCs after the edit.
+  - claim: >-
+      The landed slashing.rs deliberately permits a zero stake and notes that a
+      zero-stake provider can never be banned, while RFC-0986 refuses a zero-stake
+      seller row with SellerStakeInvalid.
+    document: rfcs/draft/economics/0986-marketplace-fund-custody.md
+    authority: crates/quota-router-core/src/marketplace/slashing.rs
+    authority_quote: "Zero is deliberately permitted."
+    document_quote: "a zero-stake row with `SellerStakeInvalid`"
+    measurement: >-
+      Read slashing.rs zero-stake comment and prior mission reference; read
+      RFC-0986 Hold creation and §Amount after the edit.
+  - claim: >-
+      The round-1 fix record now marks its unchanged RFC-0986 sweep sites
+      unchanged, matching its closure result.
+    document: docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml
+    authority: docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml
+    authority_quote: "Every derived location is a member and the non-members list is empty."
+    document_quote: "section is unchanged between v0.1.0 and v0.2.0; no round-1 rule edit"
+    measurement: >-
+      Compared the 15 sweep entries status and asserts against the closure
+      non_members entries and difflib output for v0.1.0 to v0.2.0.
+  - claim: >-
+      Drift note D-3 attributes "requires governance RFC (F2)" to line 623 of
+      0855p-b and describes line 879 separately as the F5 spec heading.
+    document: docs/05-process/2026-12-21-rfc-0986-round-1-drift-notes.md
+    authority: rfcs/accepted/networking/0855p-b-coordinator-lifecycle.md
+    authority_quote: "### F5 spec (governance RFC)"
+    document_quote: "the heading `### F5 spec (governance RFC)`"
+    measurement: >-
+      Read 0855p-b lines 623 and 879 and the edited D-3 text after the round-2
+      meta fix.
+falsification:
+  - case: window-boundaries
+    check: Read RFC-0986 §Lifecycle Requirements and §Determinism Requirements against a dispute or begin/settle at the boundary height.
+    witness: At audit_close_height the deterministic close takes precedence and a dispute is refused TransitionNotAllowed; at hold_deadline_height expiry takes precedence and begin/cancel are refused TransitionNotAllowed; at execution_deadline_height expiry takes precedence and settle/Executing dispute are refused TransitionNotAllowed.
+    outcome: Specification-level witness; TV-0986-31 requires the implementation test.
+  - case: executing-dispute-close
+    check: Read §Data Structures evidence-close formula and §Lifecycle resolution rule against a Timeout dispute with a short evidence window.
+    witness: evidence_close_height takes the maximum with execution_deadline_height, so a ruling cannot precede that deadline; resolution below evidence_close_height is refused WindowNotClosed.
+    outcome: Specification-level witness; TV-0986-36 requires the implementation test.
+  - case: pre-settlement-dispute
+    check: Read §Pre-settlement disputes and I11 against Valid, Invalid and Partial resolutions of an Executing-origin dispute with no receipt.
+    witness: settlement_ref is None, no receipt is consumed or recorded, each outcome has its stated effect, and a second resolution is refused TransitionNotAllowed.
+    outcome: Specification-level witness; TV-0986-33 requires the implementation test.
+  - case: settlement-receipt-binding
+    check: Read §Settlement Preconditions check 1 and §Lifecycle Release against a receipt with a different ask id, cost, capability root or chain.
+    witness: Check 1 requires all four to equal the purchase fields and refuses a mismatch SettlementPreconditionFailed.
+    outcome: Specification-level witness; TV-0986-32 requires the implementation test.
+  - case: governance-action-proof
+    check: Read §Authority digests and verification and §Algorithms replacement/correction steps against a proof minted for another action or a non-quorum signer set.
+    witness: The digest is recomputed from the action, quorum and active-set hash are checked, and any other failure is refused GovernanceProofInvalid writing nothing.
+    outcome: Specification-level witness; TV-0986-34 requires the implementation test.
+  - case: governance-snapshot-freshness
+    check: Read §Authority snapshot freshness, §Determinism Requirements and §Error Handling against a future or stale snapshot.
+    witness: A snapshot block height greater than height or older than governance_snapshot_max_age_blocks is refused GovernanceSnapshotStale, and wall-clock fields are not compared.
+    outcome: Specification-level witness; TV-0986-34 requires the implementation test.
+  - case: purchase-chain-binding
+    check: Read §Data Structures, Hold creation, Release and §Settlement Preconditions check 1 against a chain or vault mismatch and the purchase_id tuple.
+    witness: The purchase stores chain_id and vault ids, purchase_id includes chain_id, vaults and stake row must be on that chain, and release refuses a vault chain mismatch.
+    outcome: Specification-level witness; TV-0986-35 requires the implementation test.
+  - case: identifier-element-encodings
+    check: Re-derived the TV-0986-30 byte-exact purchase_id and dispute_id with an independent Python RFC-0126 encoder and compared against the RFC text.
+    witness: The purchase tuple encodes to 185 bytes and hashes to 66824c1ca507a5053a925e4a9c749c6b27ee328a436d99ec1fcb8b9151071569; the Timeout dispute encodes to 116 bytes and hashes to 2b0c9d5313f2ca87be7c76592e4d0070292744d983919f3855be3bbe7771ade5.
+    outcome: Byte-exact vectors pin the derivation in the RFC; TV-0986-30 requires the implementation test.
+  - case: zero-stake-seller
+    check: Read §Algorithms Hold creation, §Amount and §Error Handling against a seller row with zero current or initial stake.
+    witness: Hold creation refuses SellerStakeInvalid for a zero-stake row and SellerStakeMissing for an absent row; a Valid resolution rechecks atomically without writing the refund.
+    outcome: Specification-level witness; TV-0986-21 and TV-0986-35 require implementation tests.
+  - case: reason-class-authority-kind
+    check: Read §Data Structures authority kind, §Authority class admissibility and §Error Handling against an Automatic authority resolving GarbageResponse.
+    witness: The stored kind admits only the four automatic classes, an inadmissible class is refused ReasonClassNotAllowed, and a stored kind mismatch is refused AuthorityMismatch.
+    outcome: Specification-level witness; TV-0986-35 requires the implementation test.
+  - case: checked-deadline-arithmetic
+    check: Read §Data Structures and §Determinism Requirements against a policy window or height sum that does not fit in u64 and a zero policy parameter.
+    witness: ceil_div is computed in u128 with a checked height addition; an overflow or unrepresentable window, or zero block_interval_secs or governance_snapshot_max_age_blocks, is refused PolicyInvalid before any state change.
+    outcome: Specification-level witness; TV-0986-31 requires the implementation test.
+  - case: privacy-proof-access
+    check: Read §Data Structures record read rule and §Privacy against a requester presenting a copied audit-event proof.
+    witness: Access requires an authenticated governance signer with a valid GovernanceActionProof bound to the record, and a copied proof does not authorize access.
+    outcome: Specification-level witness; TV-0986-27 requires the implementation test.
+  - case: check5-closed-list
+    check: Read §Settlement Preconditions check 5 against settlement attachment and audit-phase entry while the reconciliation is unresolved.
+    witness: The closed-gate list names Executing to Settled and Settled to Auditable and refuses them SettlementPreconditionFailed before any state change; after reconciliation an unpermitted transition is refused TransitionNotAllowed.
+    outcome: Specification-level witness; TV-0986-26 requires the implementation test.
+defect_class: >-
+  A value-affecting boundary, record field, authorization predicate or encoding
+  is specified without an exact disjoint comparison, bound action digest, bound
+  record field or refusal point, so two conforming implementations can choose
+  different branches at the same height, accept an unrelated or stale
+  authorization, or encode the same identifier differently.
+class_sweep:
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Lifecycle Requirements"
+    method: Checked every window boundary comparison and the outgoing edges of Reserved, Executing and Auditable for overlap at the boundary height.
+    finding: Audit close and dispute both admitted audit_close_height; begin/settle had no deadline bound while expiry fired at the deadline.
+    class: overlapping window boundary
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Data Structures"
+    method: Checked every identifier tuple element against RFC-0126 encoding rules and re-derived the TV-30 vectors.
+    finding: Fixed-array, string, integer, Dqa and reason-tag encodings were not pinned inline and no byte-exact vector existed.
+    class: under-specified canonical encoding
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Authority"
+    method: Read the governance proof requirement against RFC-0968 GovernanceProof fields and signed digests.
+    finding: The recorder-shaped RFC-0968 proof carried no preimage binding a purchase, replacement or correction, and set hashes were not equated.
+    class: unbound action authorization
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Determinism Requirements"
+    method: Checked every value-affecting governance branch for a wall-clock comparison.
+    finding: RFC-0968 snapshot freshness forced now_unix comparison while the RFC said wall clocks never decide value.
+    class: non-deterministic freshness comparison
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Settlement Preconditions"
+    method: Compared the settlement hash preimage and receipt fields against the purchase record.
+    finding: Check 1 did not require the receipt ask id, cost, capability root or chain to equal the purchase.
+    class: unbound settlement precondition
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Pre-settlement disputes"
+    method: Traced Executing-origin disputes through every terminal outcome and checked I11.
+    finding: A reachable pre-settlement dispute had no receipt while I11 and every outcome required one, and receipt consumed versus recorded was ambiguous.
+    class: unreachable outcome for a reachable state
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Data Structures"
+    method: Checked the chain-scoped stake row lookup and vault check against Purchase fields.
+    finding: Purchase stored no chain_id or vault ids and purchase_id omitted chain_id.
+    class: missing chain context
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Amount and Economic Rules"
+    method: Checked admission and slash arithmetic against a zero current or initial stake row.
+    finding: A zero-stake seller row passed admission and could never be slashed or banned.
+    class: zero-boundary admission gap
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Authority"
+    method: Checked the reason-class-to-authority-kind mapping against AuthorityRef fields and the resolution predicate.
+    finding: No kind was stored and no refusal checked class admissibility.
+    class: unenforced class-to-authority predicate
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Data Structures"
+    method: Checked the ceil_div arithmetic and policy parameter bounds.
+    finding: Unbounded u64 addition overflowed without a defined refusal.
+    class: unbounded integer arithmetic
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Privacy"
+    method: Checked every DID-access predicate for authentication and scope to the record.
+    finding: A mere GovernanceProof holder could read DIDs using a copied audit proof.
+    class: unauthenticated access predicate
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Settlement Preconditions"
+    method: Compared the broad closed-gate rule with its parenthesized operation list.
+    finding: The list omitted Executing to Settled and Settled to Auditable.
+    class: incomplete refusal list
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Adversary Analysis"
+    method: Re-checked each adversary row against the slash and expiry rules and the authority-abandonment case.
+    finding: A2/A5/A7/A9 misstated costs or proof shape and no row covered authority abandonment.
+    class: inaccurate or missing adversary row
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Dependencies"
+    method: Matched every dependency and related title against body use and RFC source headings.
+    finding: RFC-0010 was used but absent, RFC-0014-v2 was omitted from check 5, unused dependencies remained in Requires, and RFC-0862's title was wrong.
+    class: dependency metadata drift
+    disposition: superseded
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Test Vectors"
+    method: Mapped the round-2 rules to vectors.
+    finding: Boundary, receipt binding, pre-settlement, proof binding, chain scope and Timeout close had no vectors.
+    class: incomplete test vectors
+    disposition: superseded
+  - site: "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml sweep"
+    method: Compared the sweep statuses with closure.non_members and difflib output.
+    finding: Fifteen unchanged RFC-0986 sweep entries were marked changed and contradicted the closure result.
+    class: record internal contradiction
+    disposition: superseded
+  - site: "docs/05-process/2026-12-21-rfc-0986-round-1-drift-notes.md §D-3"
+    method: Read the quoted phrase at both cited lines.
+    finding: Line 879 is the F5 heading, not the line containing requires governance RFC (F2).
+    class: mislocated quote attribution
+    disposition: superseded
+  - site: crates/quota-router-core/src/marketplace/slashing.rs
+    method: Compared landed ProviderStake and slash arithmetic with RFC-0900 and RFC-0986 integer rules.
+    finding: Landed helpers still use f64 and permit zero stake; recorded as Drift D-2, not edited in this documentation round.
+    class: drift outside the edited documents
+    disposition: out_of_scope
+surface_added:
+  - surface: Disjoint window boundary predicates and deterministic close/expiry precedence
+    purpose: make the value-affecting boundary height decide exactly one transition
+    kind: precondition
+    bypass_attempted: >-
+      Tried to have both Auditable to Released and Auditable to Frozen enabled at
+      audit_close_height, or begin/settle enabled at the expiry height; the RFC now
+      requires height strictly below the boundary for the competing action and
+      refuses it TransitionNotAllowed at the boundary.
+  - surface: Pre-settlement dispute outcome path with settlement_ref None
+    purpose: make Executing-origin resolutions implementable with no receipt to consume
+    kind: state
+    bypass_attempted: >-
+      Tried to require receipt consumption on a pre-settlement dispute or leave
+      Invalid without a settlement event; the RFC defines settlement_ref None,
+      omits the receipt step, authorizes Invalid payment by the recorded
+      Resolution, and bounds idempotence by dispute_id and the transition.
+  - surface: GovernanceActionProof with domain-separated action digests
+    purpose: bind governance signatures to the exact replacement or correction they authorize
+    kind: must
+    party: governance authority set
+    party_holds: a valid GovernanceActionProof over the recomputed action digest
+    party_holds_object: RFC-0986 governance action proof and snapshot freshness
+    bypass_attempted: >-
+      Tried to reuse an RFC-0968 recorder proof or a proof minted for another
+      purchase/action; the RFC defines a separate Generic action proof, recomputes
+      the domain-separated digest from the action fields, verifies each of three
+      sorted active signers through verify_governance_signature, equates both set
+      hashes and refuses other failures GovernanceProofInvalid.
+  - surface: Height-based governance snapshot freshness
+    purpose: remove wall-clock comparison from a value-affecting governance branch
+    kind: precondition
+    bypass_attempted: >-
+      Tried to accept a snapshot using RFC-0968 now_unix or to reject by wall
+      clock; the RFC requires snapshot.block_height at or before height and within
+      governance_snapshot_max_age_blocks, refuses stale/future snapshots
+      GovernanceSnapshotStale, and states the height rule supersedes RFC-0968's
+      comparison for marketplace actions.
+  - surface: Purchase-bound settlement receipt check
+    purpose: prevent an unrelated or cheaper settlement receipt from releasing a purchase
+    kind: precondition
+    bypass_attempted: >-
+      Tried to attach a valid receipt whose ask id, cost, capability root or chain
+      differs from the purchase; check 1 requires all four equal the purchase and
+      refuses a mismatch SettlementPreconditionFailed.
+  - surface: Purchase chain, vault and buyer capability fields
+    purpose: make the vault, stake-row and settlement chain determinate from the purchase
+    kind: construction
+    bypass_attempted: >-
+      Tried to slash or settle a purchase without a recorded chain or with vaults on
+      another chain; the RFC stores chain_id, buyer_vault_id, seller_vault_id and
+      buyer_cap_root_hash, includes chain_id in purchase_id, and requires vaults,
+      stake row, settlement chain and release vault chain to match chain_id.
+  - surface: Exact tuple element encodings and byte-exact identifier vectors
+    purpose: make purchase_id and dispute_id identical across independent encoders
+    kind: construction
+    bypass_attempted: >-
+      Tried to emit a fixed array with a length prefix or a different integer byte
+      order; the RFC states exact inline encodings for every element and pins
+      byte-exact TV-0986-30 values.
+  - surface: SellerStakeInvalid zero-stake refusal
+    purpose: prevent a zero-stake seller from transacting un-slashable
+    kind: error_variant
+    bypass_attempted: >-
+      Tried to admit a seller row with zero current or initial stake; hold creation
+      requires both positive and refuses a zero-stake row SellerStakeInvalid, while
+      a Valid resolution rechecks atomically.
+  - surface: AuthorityKind and ReasonClassNotAllowed
+    purpose: enforce the RFC-0900 automatic-versus-manual class boundary
+    kind: error_variant
+    bypass_attempted: >-
+      Tried to let an Automatic authority resolve GarbageResponse without a stored
+      kind; AuthorityRef stores the resolved kind, the resolution predicate checks
+      admissibility and refuses an inadmissible class ReasonClassNotAllowed and a
+      stored kind mismatch AuthorityMismatch.
+  - surface: Checked u128 deadline arithmetic and PolicyInvalid
+    purpose: give overflow and zero policy parameters a deterministic refusal
+    kind: precondition
+    bypass_attempted: >-
+      Tried to compute ceil_div or a height sum in unchecked u64 near u64::MAX;
+      the RFC computes in u128, refuses an unrepresentable quotient, height sum or
+      zero policy parameter PolicyInvalid before any state change.
+  - surface: Authenticated governance proof-holder DID access
+    purpose: prevent a copied audit proof from exposing buyer and seller DIDs
+    kind: precondition
+    bypass_attempted: >-
+      Tried to read DIDs with a proof copied from an AuthorityReplacement event; the
+      RFC requires an authenticated governance signer with a valid proof bound to
+      that record (action digest, snapshot and active-set verified) and says a
+      copied proof does not authorize access.
+  - surface: Expanded check 5 closed-gate operation list
+    purpose: keep settlement attachment and audit-phase entry from executing while the reservation machine is unreconciled
+    kind: precondition
+    bypass_attempted: >-
+      Tried to read the parenthetical list as exhaustive and attach settlement while
+      check 5 is closed; the list now names Executing to Settled and Settled to
+      Auditable and refuses them SettlementPreconditionFailed before any change.
+  - surface: Executing-origin evidence-close lower bound
+    purpose: prevent a Timeout ruling before the contractual execution deadline
+    kind: precondition
+    bypass_attempted: >-
+      Tried to resolve a Timeout dispute Valid before execution_deadline_height;
+      evidence_close_height takes the maximum with execution_deadline_height, so a
+      resolution before it is refused WindowNotClosed.
+  - surface: Corrected adversary rows and A11 authority-abandonment analysis
+    purpose: make the adversary analysis match the slash, proof and authority rules
+    kind: other
+    bypass_attempted: >-
+      Tried to keep the 50 percent per-offense slash claim and the unconditional
+      slash cost in A2 or omit authority abandonment; A2, A5, A7 and A9 are
+      corrected and A11 records the indefinite-freeze residual and governance
+      replacement cost.
+  - surface: Dependency, role-table and template metadata corrections
+    purpose: align the RFC metadata with the template and the cited accepted sources
+    kind: other
+    bypass_attempted: >-
+      Tried to keep an unnamed custody orchestrator, prose Role Transitions, a
+      wrong RFC-0862 title, team-name author fields or missing RFC-0010/RFC-0014-v2
+      dependencies; the role table names CustodyOrchestrator, Role Transitions is a
+      transition table, the title matches the source, handles are used, and both
+      dependencies are listed.
+sweep_method: >-
+  Derived the changed section set with difflib between HEAD:RFC-0986 and the
+  edited RFC, mapped each changed line to its enclosing heading, listed the other
+  changed files from git status, then read each changed section against its cited
+  accepted RFCs and landed source and grepped the corpus for the touched objects
+  (window boundary, GovernanceActionProof, governance snapshot freshness,
+  settlement receipt binding, pre-settlement dispute, chain_id, identifier
+  encodings, SellerStakeInvalid, ReasonClassNotAllowed, PolicyInvalid,
+  GovernanceSnapshotStale, the round-1 record sweep and drift note D-3) to find
+  sites asserting or consuming the same claims. The sweep is bounded to the
+  changed documents, the RFC sources cited by RFC-0986 and the sites listed in
+  sweep; it is not a whole-corpus audit.
+objects_touched:
+  - RFC-0986 window boundaries and pre-settlement outcomes
+  - RFC-0986 governance action proof and snapshot freshness
+  - RFC-0986 settlement receipt binding and check 5 gate
+  - RFC-0986 purchase chain binding and identifier encodings
+  - RFC-0986 authority kind, seller stake and policy arithmetic
+  - RFC-0986 privacy access, adversary analysis and test vectors
+  - RFC-0986 dependency, role and template metadata
+  - round-1 fix record metadata
+  - round-1 drift note
+sweep:
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Status"
+    asserts: Status is Draft (v0.3.0), matching the added 0.3.0 Version History row
+    method: read the edited section against the Version History row and the version/status linters
+    object: RFC-0986 dependency, role and template metadata
+    rule_subject: Status
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Authors"
+    asserts: Author is the template handle @cipherocto
+    method: read the edited section against the template and Prettier check
+    object: RFC-0986 dependency, role and template metadata
+    rule_subject: Authors
+    qualifiers_present: "yes"
+    status: changed
+    note: sweep finding D9
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Maintainers"
+    asserts: Maintainer is the template handle @mmacedoeu
+    method: read the edited section against the template and Prettier check
+    object: RFC-0986 dependency, role and template metadata
+    rule_subject: Maintainers
+    qualifiers_present: "yes"
+    status: changed
+    note: sweep finding D9
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Summary"
+    asserts: the build-on sentence no longer names RFC-0918 among its base documents
+    method: compared the Summary sentence with the Requires list after editing
+    object: RFC-0986 dependency, role and template metadata
+    rule_subject: Summary
+    qualifiers_present: "yes"
+    status: changed
+    note: dependency list narrowed
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Dependencies"
+    asserts: RFC-0010 and RFC-0014-v2 are Requires entries; unused RFC-0918 and RFC-0959-A1 are removed; RFC-0968 names the symbols used
+    method: checked each Requires entry against body use and the cited accepted RFC headings
+    object: RFC-0986 dependency, role and template metadata
+    rule_subject: Dependencies
+    qualifiers_present: "yes"
+    status: changed
+    note: Meta findings D2/D6 and A-M1
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role/Authority Coverage Table"
+    asserts: custody orchestrator is CustodyOrchestrator; AuthorityRef carries an AuthorityKind; governance uses GovernanceActionProof
+    method: read the role table against the template identifier requirement and the Authority section
+    object: RFC-0986 dependency, role and template metadata
+    rule_subject: Role/Authority Coverage Table
+    qualifiers_present: "yes"
+    status: changed
+    note: Meta finding D3 and governance proof correction
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Authority Actions"
+    asserts: replacement and correction are authorized by a GovernanceActionProof
+    method: read the action table against §Authority and §Algorithms
+    object: RFC-0986 dependency, role and template metadata
+    rule_subject: Authority Actions
+    qualifiers_present: "yes"
+    status: changed
+    note: governance proof correction
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### Role Transitions"
+    asserts: Role Transitions is a transition table with trigger, deterministic flag, side effects and signing requirement
+    method: read the table columns against the template transition requirement
+    object: RFC-0986 dependency, role and template metadata
+    rule_subject: Role Transitions
+    qualifiers_present: "yes"
+    status: changed
+    note: Meta finding D4
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Data Structures"
+    asserts: AuthorityKind, GovernanceActionProof, TransferCorrection and Purchase chain/vault/capability fields are defined; purchase_id includes chain_id; element encodings are exact; ceil_div is checked in u128; record reads require a bound governance proof
+    method: read the structs and rules against the lifecycle, algorithms and privacy sections
+    object: RFC-0986 purchase chain binding and identifier encodings
+    rule_subject: §Data Structures
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Lifecycle Requirements"
+    asserts: window boundaries are disjoint with close/expiry precedence; check 5 closed list includes settlement and audit transitions; pre-settlement disputes are described; atomicity requires positive stake on the purchase chain
+    method: read the state diagrams and transition tables against §Data Structures and §Settlement Preconditions
+    object: RFC-0986 window boundaries and pre-settlement outcomes
+    rule_subject: §Lifecycle Requirements
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Liveness, Recovery and Time Bounds"
+    asserts: resolution requires the evidence window closed and refuses WindowNotClosed while Filed or below evidence_close_height
+    method: read the liveness section against the resolution rule and error table
+    object: RFC-0986 window boundaries and pre-settlement outcomes
+    rule_subject: Liveness, Recovery and Time Bounds
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Pre-settlement disputes"
+    asserts: an Executing-origin dispute has settlement_ref None, consumes no receipt, defines Valid/Invalid/Partial effects and bounds idempotence
+    method: traced each outcome against I11, §Algorithms and §Data Structures
+    object: RFC-0986 window boundaries and pre-settlement outcomes
+    rule_subject: Pre-settlement disputes
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Hold creation"
+    asserts: hold creation validates policy parameters, authority kind, vault chain, buyer capability root and positive seller stake on chain_id
+    method: read the numbered validation list against §Data Structures and §Error Handling
+    object: RFC-0986 authority kind, seller stake and policy arithmetic
+    rule_subject: Hold creation
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Release"
+    asserts: release requires a purchase-bound receipt, uses purchase.chain_id and handles pre-settlement Invalid with settlement_ref None
+    method: read the release steps against §Settlement Preconditions check 1 and §Pre-settlement disputes
+    object: RFC-0986 settlement receipt binding and check 5 gate
+    rule_subject: Release
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Refund and partial split"
+    asserts: receipt consumption applies only when a settlement receipt exists; pre-settlement disputes follow the pre-settlement path
+    method: read the outcome effects against I11 and §Pre-settlement disputes
+    object: RFC-0986 window boundaries and pre-settlement outcomes
+    rule_subject: Refund and partial split
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Authority replacement"
+    asserts: replacement recomputes the action digest, verifies a GovernanceActionProof over sorted active signers, checks snapshot freshness and set hashes
+    method: read the replacement steps against §Authority and RFC-0968
+    object: RFC-0986 governance action proof and snapshot freshness
+    rule_subject: Authority replacement
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md #### Correction"
+    asserts: correction verifies a GovernanceActionProof over transfer_correction_digest with height-fresh snapshot and refuses stale/invalid proofs
+    method: read the correction steps against §Authority and §Error Handling
+    object: RFC-0986 governance action proof and snapshot freshness
+    rule_subject: Correction
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Settlement Preconditions"
+    asserts: check 1 binds receipt ask id, cost, cap root hash and chain to the purchase; check 5 names RFC-0014-v2 and the expanded closed-gate list
+    method: read each check against §Data Structures and the cited accepted RFCs
+    object: RFC-0986 settlement receipt binding and check 5 gate
+    rule_subject: §Settlement Preconditions
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Ledger Invariants"
+    asserts: I11 consumes a receipt only for a purchase that has one and records none for a pre-settlement dispute
+    method: read I11 against §Pre-settlement disputes and §Lifecycle
+    object: RFC-0986 settlement receipt binding and check 5 gate
+    rule_subject: §Ledger Invariants
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Authority"
+    asserts: AuthorityRef.kind is stored and checked; class admissibility refuses ReasonClassNotAllowed; governance uses GovernanceActionProof with domain-separated digests and height-based snapshot freshness
+    method: read the authority rules against RFC-0900, RFC-0968, RFC-0013 and §Data Structures
+    object: RFC-0986 governance action proof and snapshot freshness
+    rule_subject: §Authority
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Amount and Economic Rules"
+    asserts: seller stake row is on purchase.chain_id with positive current and initial stake; zero-stake rows are refused SellerStakeInvalid
+    method: read the amount rules against §Algorithms Hold creation and §Error Handling
+    object: RFC-0986 authority kind, seller stake and policy arithmetic
+    rule_subject: §Amount and Economic Rules
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Determinism Requirements"
+    asserts: ceil_div is checked in u128 with PolicyInvalid on overflow; boundaries are disjoint; snapshot freshness is height-based and supersedes RFC-0968 now_unix
+    method: read each row against §Data Structures and §Authority
+    object: RFC-0986 window boundaries and pre-settlement outcomes
+    rule_subject: §Determinism Requirements
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Error Handling"
+    asserts: GovernanceProofInvalid, GovernanceSnapshotStale, PolicyInvalid, ReasonClassNotAllowed and SellerStakeInvalid have trigger rows; TransitionNotAllowed covers boundary refusals
+    method: matched every new refusal to a row and to its triggering operation
+    object: RFC-0986 authority kind, seller stake and policy arithmetic
+    rule_subject: §Error Handling
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ### §Privacy"
+    asserts: DID access is restricted to parties, active authority and an authenticated governance signer with a proof bound to the record; a copied proof does not authorize
+    method: read the privacy access rule against §Data Structures and the audit event fields
+    object: RFC-0986 privacy access, adversary analysis and test vectors
+    rule_subject: §Privacy
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Implicit Assumptions Audit"
+    asserts: IA-2 binds the receipt to the purchase, IA-6 requires positive stake on the purchase chain, IA-7 uses GovernanceActionProof with a Phase 5 closure deadline and IA-10 notes height-based snapshot freshness
+    method: read each assumption and mitigation against the edited normative sections
+    object: RFC-0986 privacy access, adversary analysis and test vectors
+    rule_subject: Implicit Assumptions Audit
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Security Considerations"
+    asserts: threat mitigations name purchase-bound receipt, GovernanceActionProof action digest, height-based freshness, checked ceil_div and SellerStakeInvalid
+    method: read each mitigation against the edited normative sections
+    object: RFC-0986 privacy access, adversary analysis and test vectors
+    rule_subject: Security Considerations
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Adversarial Review"
+    asserts: the failure-mode table adds purchase-bound receipt, boundary competition, pre-settlement dispute, Timeout close, chain binding, proof action binding, overflow and reason-class rows
+    method: mapped each new failure mode to its rule and vector
+    object: RFC-0986 privacy access, adversary analysis and test vectors
+    rule_subject: Adversarial Review
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Adversary Analysis"
+    asserts: A2, A5, A7 and A9 are corrected and A11 records authority abandonment
+    method: read every row against the slash, proof, stake and authority rules
+    object: RFC-0986 privacy access, adversary analysis and test vectors
+    rule_subject: Adversary Analysis
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Test Vectors"
+    asserts: TV-0986-17/18/21/25 are updated and TV-0986-30..36 pin identifiers, boundaries, receipt binding, pre-settlement, proof binding, chain scope and Timeout close
+    method: checked each vector against its rule and re-derived the byte-exact and arithmetic values
+    object: RFC-0986 privacy access, adversary analysis and test vectors
+    rule_subject: Test Vectors
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Implementation Phases"
+    asserts: phases 3 and 4 name GovernanceActionProof
+    method: read the phase descriptions against §Authority
+    object: RFC-0986 governance action proof and snapshot freshness
+    rule_subject: Implementation Phases
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Key Files to Modify"
+    asserts: receipt.rs note names the RFC-0014-v2 u64 pin instead of the 32-byte check 5 text
+    method: read the key-file row against check 5 and RFC-0014-v2
+    object: RFC-0986 settlement receipt binding and check 5 gate
+    rule_subject: Key Files to Modify
+    qualifiers_present: "yes"
+    status: changed
+    note: Meta finding D6
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Version History"
+    asserts: version 0.3.0 row records the round-2 changes; Status matches
+    method: read the version rows and checked status/version-history consistency
+    object: RFC-0986 dependency, role and template metadata
+    rule_subject: Version History
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 adversarial review fix
+  - site: "rfcs/draft/economics/0986-marketplace-fund-custody.md ## Related RFCs"
+    asserts: RFC-0014-v2 and RFC-0010 are listed; RFC-0862 uses its accepted title
+    method: compared each entry with the cited source heading and the Dependencies list
+    object: RFC-0986 dependency, role and template metadata
+    rule_subject: Related RFCs
+    qualifiers_present: "yes"
+    status: changed
+    note: Meta findings D2/D6/D8
+  - site: "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml acceptance"
+    asserts: the round-1 acceptance quotes and resolutions match the edited RFC
+    method: compared the acceptance text with the round-2 RFC rules and re-ran verify-quotes
+    object: round-1 fix record metadata
+    rule_subject: round-1 record acceptance
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 reconciliation
+  - site: "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml acceptance_test"
+    asserts: the round-1 acceptance_test describes the pending-quote check and the landed-record drift accurately
+    method: re-read the acceptance_test against verify-quotes output for the pending and landed records
+    object: round-1 fix record metadata
+    rule_subject: round-1 record acceptance_test
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 reconciliation
+  - site: "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml cases"
+    asserts: the round-1 cases and symbols quote the edited RFC text and resolve to the stated values
+    method: read each case symbol against the current RFC and re-ran verify-quotes
+    object: round-1 fix record metadata
+    rule_subject: round-1 record cases
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 reconciliation
+  - site: "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml claims"
+    asserts: the round-1 claims quote the edited RFC text and match the current measurements
+    method: read each claim document_quote and authority_quote against the current RFC and re-ran verify-quotes
+    object: round-1 fix record metadata
+    rule_subject: round-1 record claims
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 reconciliation
+  - site: "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml closure"
+    asserts: the round-1 closure result and empty non_members match its 39-heading derivation
+    method: re-derived the closure headings with difflib and compared against closure members and derivation_output
+    object: round-1 fix record metadata
+    rule_subject: round-1 record closure
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 reconciliation
+  - site: "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml conflicts_checked"
+    asserts: the round-1 conflicts_checked counterexamples match the edited RFC and cited accepted RFCs
+    method: read each conflict counterexample against the current RFC rules and the cited sources
+    object: round-1 fix record metadata
+    rule_subject: round-1 record conflicts_checked
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 reconciliation
+  - site: "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml falsification"
+    asserts: the round-1 falsification witnesses match the edited RFC branches
+    method: read each falsification check and witness against the current RFC text
+    object: round-1 fix record metadata
+    rule_subject: round-1 record falsification
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 reconciliation
+  - site: "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml surface_added"
+    asserts: the round-1 surface_added bypass attempts match the edited RFC constraints
+    method: read each surface purpose and bypass_attempted against the current RFC text
+    object: round-1 fix record metadata
+    rule_subject: round-1 record surface_added
+    qualifiers_present: "yes"
+    status: changed
+    note: round-2 reconciliation
+  - site: "docs/05-process/fix-records/2026-12-21-rfc-0986-round-1-review-fixes.yaml sweep"
+    asserts: the 15 unchanged RFC-0986 sweep entries have status unchanged and asserts matching closure result
+    method: compared every sweep status with closure non_members and difflib v0.1.0 to v0.2.0, then ran fix-protocol check
+    object: round-1 fix record metadata
+    rule_subject: round-1 record sweep
+    qualifiers_present: "yes"
+    status: changed
+    note: Meta finding C1
+  - site: "docs/05-process/2026-12-21-rfc-0986-round-1-drift-notes.md §D-3"
+    asserts: D-3 attributes requires governance RFC (F2) to line 623 and describes line 879 as the F5 spec heading
+    method: read lines 623 and 879 of the cited file and re-ran Prettier on the drift note
+    object: round-1 drift note
+    rule_subject: drift note D-3
+    qualifiers_present: "yes"
+    status: changed
+    note: Meta finding C3
+conflicts_checked:
+  - rule: RFC-0968 GovernanceProof is recorder-shaped with recorder_id, reason_hash and slash fields and signs recorder/slash/stake digests.
+    verdict: compatible
+    counterexample: >-
+      Tried to verify a recorder-shaped RFC-0968 proof for an authority
+      replacement; its fields cannot bind a purchase, replacement or correction.
+      RFC-0986 defines a separate generic GovernanceActionProof over domain-separated
+      action digests, states it is not the recorder-shaped RFC-0968 proof, and keeps
+      the RFC-0968 quorum, active-set digest and signature verification symbols.
+  - rule: RFC-0968 requires snapshot freshness against now_unix and MAX_GOVERNANCE_SNAPSHOT_AGE_SECS.
+    verdict: compatible
+    counterexample: >-
+      Tried to accept or reject a marketplace snapshot by wall clock; RFC-0986 states
+      for marketplace governance actions the height rule supersedes RFC-0968's
+      now_unix comparison while active_set_digest and lookup_at_snapshot still apply,
+      and refuses a future/stale snapshot GovernanceSnapshotStale.
+  - rule: RFC-0959 settlement hash preimage commits to version_tag, cap_root_hash, ask_id, invocation_hash, axes and cost but not purchase_id.
+    verdict: compatible
+    counterexample: >-
+      Tried to settle a purchase with a valid receipt from another listing or a
+      cheaper cost; check 1 requires ask_id, cost, cap_root_hash and chain to equal
+      the purchase and refuses a mismatch SettlementPreconditionFailed.
+  - rule: RFC-0960 §2.3/§4 attaches the settlement receipt at settlement and RFC-0986 previously said recorded while release required the replay index not to hold it.
+    verdict: compatible
+    counterexample: >-
+      Tried to read Executing to Settled as receipt consumption; the transition
+      table now says the receipt is attached and not yet consumed, and terminal
+      resolution consumes it once. A pre-settlement dispute has no receipt and
+      follows the no-receipt path.
+  - rule: RFC-0959 and RFC-0014 base text use a 32-byte ReceiptId while RFC-0014-v2 §S3 pins ReceiptId(pub u64) and landed octo-settlement-core carries u64.
+    verdict: compatible
+    counterexample: >-
+      Tried to keep the 32-byte form as the only text-side statement; check 5 names
+      both base texts, the RFC-0014-v2 pin and the landed u64 and makes the selected
+      canonical carrier govern the replay index.
+  - rule: RFC-0900 keys the slash ledger by (chain_id, provider_id) and partitions stake per chain.
+    verdict: compatible
+    counterexample: >-
+      Tried to slash a pre-settlement Valid dispute without a settlement chain;
+      Purchase now stores chain_id, purchase_id includes it, and the stake row,
+      vaults and settlement chain must match that chain.
+  - rule: RFC-0126 encodes fixed-width integers big-endian with no length prefix and strings with u32_be length.
+    verdict: compatible
+    counterexample: >-
+      Tried to encode a 32-byte array as length-prefixed bytes or a Dqa differently;
+      RFC-0986 states each element's exact inline encoding and pins byte-exact
+      vectors, consistent with RFC-0126 and the RFC-0105 DqaEncoding.
+  - rule: RFC-0900 §Dispute Evidence Challenge maps automatic classes to an automatic authority and requires manual/governance review for GarbageResponse.
+    verdict: compatible
+    counterexample: >-
+      Tried to let an Automatic authority resolve GarbageResponse; AuthorityRef
+      stores the resolved kind and the resolution predicate refuses an inadmissible
+      class ReasonClassNotAllowed.
+  - rule: RFC-0960 §2.1/§2.5 defines Visibility classes and the event-log balance formula.
+    verdict: compatible
+    counterexample: >-
+      Tried to read DIDs from a copied audit-event proof; the RFC requires an
+      authenticated governance signer with a valid proof bound to the record and
+      public or aggregate views redact the DIDs.
+divergence:
+  answer: "no"
+  evidence: >-
+    Every value-affecting branch now compares stored integer heights with disjoint
+    boundary predicates and deterministic close/expiry precedence; all deadline
+    arithmetic is checked in u128 with a typed refusal; a receipt must bind to the
+    purchase fields; pre-settlement outcomes define their effects with
+    settlement_ref None; governance actions use a recomputed domain-separated
+    digest, a sorted active quorum and height-based snapshot freshness; purchase
+    identifiers use exact inline encodings pinned by byte-exact vectors; authority
+    kind, positive seller stake and reason-class admissibility are stored and
+    checked with typed refusals. Two implementations holding identical records and
+    events therefore reach the same outcome and balance.
+out_of_scope:
+  - site: crates/quota-router-core/src/marketplace/slashing.rs
+    reason: >-
+      landed f64 ProviderStake/slash arithmetic and zero-stake permission are Drift
+      outside the RFC; recorded in the round-1 drift note D-2, not edited in this
+      documentation round
+  - site: crates/quota-router-core/tests/marketplace_e2e.rs module header and missions/deferred/marketplace-escrow-is-not-wired-into-the-marketplace-facade.md §Consequence for the test suite
+    reason: the test-census wording drift is recorded in round-1 drift note D-1, not edited in this documentation round
+  - site: rfcs/accepted/economics/0105-v35-payment-caveat-asset-generality.md and rfcs/accepted/networking/0855p-b-coordinator-lifecycle.md
+    reason: unnamed governance references in Accepted RFCs are recorded in round-1 drift note D-3; the Accepted RFCs are not edited and only the D-3 citation wording was corrected
+  - site: crates/quota-router-core/src/marketplace/escrow.rs, crates/octo-settlement-core/src/reservation.rs, crates/octo-settlement-core/src/receipt.rs, migrations and the new custody orchestrator
+    reason: implementation and accepted-text changes are a future mission after RFC acceptance; this round changes only the Draft specification and its records
+  - site: RFC-0986 §Open Questions 4, 7, 8
+    reason: policy cap, dispute bond/fee, false-dispute reputation signal and window parameter values remain owner decisions recorded as open questions

@@ -137,8 +137,13 @@ pub struct TrustState {
 }
 
 impl TrustState {
-    /// Build and commit an epoch's trust state. Duplicate gateways and
+    /// Build an epoch trust state locally. Duplicate gateways and
     /// out-of-range composites are refused.
+    ///
+    /// This constructor commits to the entries it was given; a verifier that
+    /// receives entries from the network MUST use [`Self::from_entries_with_root`]
+    /// (or call [`Self::verify_commitment`]) against the consensus-carried
+    /// `TrustRoot` (RFC-0856 §9.2).
     pub fn from_entries(entries: Vec<TrustEntry>, epoch: u64) -> Result<Self, DrsError> {
         let root = compute_trust_root(&entries, epoch)?;
         let mut map = BTreeMap::new();
@@ -146,6 +151,39 @@ impl TrustState {
             map.insert(entry.gateway_id, entry);
         }
         Ok(Self { entries: map, root })
+    }
+
+    /// Build an epoch trust state and verify its root against the
+    /// consensus-carried commitment (RFC-0856 §9.2).
+    ///
+    /// A root or epoch disagreement is refused `TrustRootMismatch`.
+    pub fn from_entries_with_root(
+        entries: Vec<TrustEntry>,
+        epoch: u64,
+        expected_root: &TrustRoot,
+    ) -> Result<Self, DrsError> {
+        let state = Self::from_entries(entries, epoch)?;
+        state.verify_commitment(expected_root)?;
+        Ok(state)
+    }
+
+    /// Verify this state's root against an expected commitment (RFC-0856 §9.2).
+    pub fn verify_commitment(&self, expected_root: &TrustRoot) -> Result<(), DrsError> {
+        if expected_root.trust_root != self.root.trust_root
+            || expected_root.epoch != self.root.epoch
+        {
+            return Err(DrsError::TrustRootMismatch {
+                expected: expected_root.trust_root,
+                actual: self.root.trust_root,
+            });
+        }
+        if expected_root.entry_count != self.root.entry_count {
+            return Err(DrsError::TrustRootMismatch {
+                expected: expected_root.trust_root,
+                actual: self.root.trust_root,
+            });
+        }
+        Ok(())
     }
 
     /// The Merkle commitment for this state.
@@ -190,6 +228,31 @@ mod tests {
     use super::*;
     use crate::drs::domain::RouteDomain;
     use crate::drs::route::{compute_transport_vector_root, RouteHop, TransportVector};
+
+    #[test]
+    fn test_trust_state_commitment_requires_expected_root() {
+        let entries = vec![TrustEntry {
+            gateway_id: [0x11; 32],
+            composite: 4_750_000,
+        }];
+        let state = TrustState::from_entries(entries.clone(), 7).unwrap();
+        let root = state.root();
+        assert!(state.verify_commitment(&root).is_ok());
+        assert!(TrustState::from_entries_with_root(entries.clone(), 7, &root).is_ok());
+
+        let mut forged_root = root;
+        forged_root.trust_root[0] ^= 1;
+        assert!(matches!(
+            TrustState::from_entries_with_root(entries.clone(), 7, &forged_root),
+            Err(DrsError::TrustRootMismatch { .. })
+        ));
+        let mut wrong_epoch = root;
+        wrong_epoch.epoch = 8;
+        assert!(matches!(
+            TrustState::from_entries_with_root(entries, 7, &wrong_epoch),
+            Err(DrsError::TrustRootMismatch { .. })
+        ));
+    }
 
     #[test]
     fn test_trust_score_bounds() {

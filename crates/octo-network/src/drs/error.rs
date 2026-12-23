@@ -22,11 +22,26 @@ pub enum DrsError {
     #[error("Invalid route domain: {domain:?}")]
     InvalidRouteDomain { domain: RouteDomain },
 
+    #[error("Route domain mismatch: route {route_domain:?}, receiving {receiving_domain:?}")]
+    DomainMismatch {
+        route_domain: RouteDomain,
+        receiving_domain: RouteDomain,
+    },
+
     #[error("Signature verification failed")]
     SignatureVerificationFailed,
 
     #[error("Unsupported signature algorithm: {algorithm:?}")]
     UnsupportedAlgorithm { algorithm: [u8; 16] },
+
+    #[error("Signature algorithm unavailable: {algorithm:?}")]
+    AlgorithmUnavailable { algorithm: [u8; 16] },
+
+    #[error("Trust root mismatch: expected {expected:?}, got {actual:?}")]
+    TrustRootMismatch {
+        expected: [u8; 32],
+        actual: [u8; 32],
+    },
 
     #[error("Relay composite score {composite} exceeds maximum {max}")]
     TrustScoreOutOfRange { composite: u64, max: u64 },
@@ -55,8 +70,14 @@ pub enum DrsError {
     #[error("Route replay detected: {route_id:?}")]
     ReplayDetected { route_id: [u8; 32] },
 
+    #[error("Route revoked: {route_id:?}")]
+    RouteRevoked { route_id: [u8; 32] },
+
     #[error("Invalid mission route policy — field: {field}")]
     InvalidMissionPolicy { field: String },
+
+    #[error("Mission policy rejected route {route_id:?}: {reason}")]
+    MissionPolicyRejected { route_id: [u8; 32], reason: String },
 
     #[error("Invalid revocation — reason: {reason}")]
     InvalidRevocation { reason: String },

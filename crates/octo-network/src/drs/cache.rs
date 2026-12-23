@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use crate::drs::admission::AdmittedRoute;
 use crate::drs::error::DrsError;
 use crate::drs::route::DeterministicRoute;
 
@@ -60,12 +61,22 @@ impl RouteCache {
     /// When full, the worst entry is selected by the total eviction order. A
     /// new route is refused `CacheFull` when its full eviction key is strictly
     /// less than the current worst key; otherwise the worst entry is evicted.
+    /// A zero-capacity cache refuses every insertion.
+    ///
+    /// The route is structurally validated before insertion. Full admission
+    /// (signature, domain, freshness, expiry, trust, revocation, mission
+    /// policy) is performed by [`crate::drs::admit_route`]; production callers
+    /// insert the returned [`AdmittedRoute`] via [`Self::insert_admitted`].
     pub fn insert(
         &mut self,
         route: DeterministicRoute,
         route_score: u64,
         current_epoch: u64,
     ) -> Result<bool, DrsError> {
+        route.validate_structure()?;
+        if self.max_entries == 0 {
+            return Err(DrsError::CacheFull { max_entries: 0 });
+        }
         let route_id = route.route_id;
 
         if let Some(old) = self.by_id.get(&route_id) {
@@ -110,6 +121,16 @@ impl RouteCache {
         self.by_score.insert(new_key, route_id);
         self.by_id.insert(route_id, entry);
         Ok(true)
+    }
+
+    /// Insert a route that has passed the full admission pipeline (RFC-0856 §8.3).
+    pub fn insert_admitted(
+        &mut self,
+        admitted: AdmittedRoute,
+        route_score: u64,
+        current_epoch: u64,
+    ) -> Result<bool, DrsError> {
+        self.insert(admitted.into_route(), route_score, current_epoch)
     }
 
     /// Look up a route by id and update `last_accessed_epoch`.
@@ -256,6 +277,17 @@ mod tests {
     }
 
     #[test]
+    fn test_zero_capacity_cache_refuses_every_insert() {
+        let mut cache = RouteCache::new(0);
+        let r = make_route(1, 100);
+        assert!(matches!(
+            cache.insert(r, 5000, 100),
+            Err(DrsError::CacheFull { max_entries: 0 })
+        ));
+        assert!(cache.is_empty());
+    }
+
+    #[test]
     fn test_cache_require_reports_missing_route() {
         let mut cache = RouteCache::new(100);
         let missing = [0x55u8; 32];
@@ -369,6 +401,7 @@ mod tests {
         let mut cache = RouteCache::new(100);
         let mut r = make_route(1, 100);
         r.valid_until_epoch = 200;
+        r.route_id = r.compute_route_id();
         let id = r.route_id;
         cache.insert(r, 5000, 100).unwrap();
         // valid through epoch 200; expired at 201 even within max_age

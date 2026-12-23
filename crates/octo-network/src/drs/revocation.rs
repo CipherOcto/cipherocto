@@ -56,20 +56,45 @@ impl RouteRevocation {
 
     /// Verify the revocation signature under `public_key` and `algorithm`.
     pub fn verify_signature(&self, algorithm: &octo_ident::AlgorithmId, public_key: &[u8]) -> bool {
+        self.validate_signature(algorithm, public_key).is_ok()
+    }
+
+    /// Verify the revocation signature, naming the failed condition on
+    /// refusal (RFC-0856 §14.2, §19).
+    pub fn validate_signature(
+        &self,
+        algorithm: &octo_ident::AlgorithmId,
+        public_key: &[u8],
+    ) -> Result<(), DrsError> {
         if algorithm.as_bytes() != &self.signing_algorithm {
-            return false;
+            return Err(DrsError::UnsupportedAlgorithm {
+                algorithm: self.signing_algorithm,
+            });
         }
-        octo_algo_ed25519::verify_dispatch(
+        match octo_algo_ed25519::verify_dispatch(
             algorithm,
             public_key,
             &self.to_signing_bytes(),
             &self.signature,
-        )
-        .is_ok()
+        ) {
+            Ok(()) => Ok(()),
+            Err(octo_algo_ed25519::DispatchError::Unknown(_)) => {
+                Err(DrsError::UnsupportedAlgorithm {
+                    algorithm: self.signing_algorithm,
+                })
+            }
+            Err(octo_algo_ed25519::DispatchError::Bootstrap(_)) => {
+                Err(DrsError::AlgorithmUnavailable {
+                    algorithm: self.signing_algorithm,
+                })
+            }
+            Err(_) => Err(DrsError::SignatureVerificationFailed),
+        }
     }
 
     /// Validate the structural invariants of a revocation (RFC-0856 §14.1).
     pub fn validate_structure(&self) -> Result<(), DrsError> {
+        self.domain.validate()?;
         if self.version != REVOCATION_VERSION {
             return Err(DrsError::InvalidRevocation {
                 reason: format!("unsupported revocation version {}", self.version),
@@ -135,7 +160,14 @@ impl RevocationRegistry {
     ///
     /// Returns `Ok(true)` if the record changed, `Ok(false)` if it was an
     /// identical replay. A stale epoch refuses `InvalidRevocation`.
-    pub fn apply(&mut self, revocation: &RouteRevocation) -> Result<bool, DrsError> {
+    ///
+    /// This is the post-verification merge step; receipt processing MUST go
+    /// through [`crate::drs::apply_revocation`], which verifies the signature
+    /// and receiving domain first (RFC-0856 §14.3).
+    pub(crate) fn apply_verified(
+        &mut self,
+        revocation: &RouteRevocation,
+    ) -> Result<bool, DrsError> {
         revocation.validate_structure()?;
         let key = (revocation.gateway_id, revocation.domain);
         let record = self.records.entry(key).or_default();
@@ -290,19 +322,19 @@ mod tests {
         let r6 = route(domain, 6);
         let mut registry = RevocationRegistry::new();
         let rev5 = revocation(vec![], 5);
-        assert!(registry.apply(&rev5).unwrap());
-        assert!(!registry.apply(&rev5).unwrap());
+        assert!(registry.apply_verified(&rev5).unwrap());
+        assert!(!registry.apply_verified(&rev5).unwrap());
         assert!(registry.is_revoked(&r5));
         assert!(!registry.is_revoked(&r6));
 
         let rev6 = revocation(vec![r6.route_id], 6);
-        assert!(registry.apply(&rev6).unwrap());
+        assert!(registry.apply_verified(&rev6).unwrap());
         assert!(registry.is_revoked(&r6));
 
         // A stale epoch is refused and does not change state.
         let stale = revocation(vec![], 4);
         assert!(matches!(
-            registry.apply(&stale),
+            registry.apply_verified(&stale),
             Err(DrsError::InvalidRevocation { .. })
         ));
         assert!(registry.is_revoked(&r5));
@@ -324,5 +356,16 @@ mod tests {
             &[0x42; 32]
         ));
         assert!(!rev.verify_signature(&octo_algo_ed25519::ed25519_algorithm_id(), &[0x42; 32]));
+        assert!(matches!(
+            rev.validate_signature(
+                &octo_ident::AlgorithmId::from_bytes([0x77; 16]),
+                &[0x42; 32]
+            ),
+            Err(DrsError::UnsupportedAlgorithm { .. })
+        ));
+        assert!(matches!(
+            rev.validate_signature(&octo_algo_ed25519::ed25519_algorithm_id(), &[0x42; 32]),
+            Err(DrsError::SignatureVerificationFailed)
+        ));
     }
 }

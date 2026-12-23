@@ -107,7 +107,7 @@ pub struct DeterministicRoute {
     pub latency_class: u16,
     /// Censorship resistance class (0..=65535)
     pub censorship_resistance_class: u16,
-    /// Route cost (micro OCTO-B per hop)
+    /// Total route cost (micro OCTO-B)
     pub route_cost: u64,
     /// Route epoch (consensus-derived)
     pub route_epoch: u64,
@@ -266,6 +266,11 @@ impl DeterministicRoute {
                     algorithm: self.signing_algorithm,
                 })
             }
+            Err(octo_algo_ed25519::DispatchError::Bootstrap(_)) => {
+                Err(DrsError::AlgorithmUnavailable {
+                    algorithm: self.signing_algorithm,
+                })
+            }
             Err(_) => Err(DrsError::SignatureVerificationFailed),
         }
     }
@@ -399,15 +404,19 @@ impl ReplayGuard {
         self.window
     }
 
-    /// Drop accepted entries whose route epoch is older than the window at
-    /// `current_epoch`, then admit `route`.
-    pub fn admit(
+    fn prune(&mut self, current_epoch: u64) {
+        self.accepted
+            .retain(|_, route_epoch| current_epoch.saturating_sub(*route_epoch) <= self.window);
+    }
+
+    /// Check freshness and replay without committing `route` to the accepted
+    /// set (RFC-0856 §8.3 step 4, §8.4). Aged accepted entries are pruned.
+    pub fn check(
         &mut self,
         route: &DeterministicRoute,
         current_epoch: u64,
     ) -> Result<(), DrsError> {
-        self.accepted
-            .retain(|_, route_epoch| current_epoch.saturating_sub(*route_epoch) <= self.window);
+        self.prune(current_epoch);
         if route.route_epoch > current_epoch
             || current_epoch.saturating_sub(route.route_epoch) > self.window
         {
@@ -421,7 +430,27 @@ impl ReplayGuard {
                 route_id: route.route_id,
             });
         }
+        Ok(())
+    }
+
+    /// Record an admitted route in the accepted set (RFC-0856 §8.4).
+    ///
+    /// The composed admission pipeline calls this only after every §8.3 step
+    /// has passed, so a route refused at a later step never burns its id.
+    pub(crate) fn commit(&mut self, route: &DeterministicRoute) {
         self.accepted.insert(route.route_id, route.route_epoch);
+    }
+
+    /// Standalone check-and-commit convenience for a route that has already
+    /// passed the other admission steps; full admission uses
+    /// [`crate::drs::admit_route`].
+    pub fn admit(
+        &mut self,
+        route: &DeterministicRoute,
+        current_epoch: u64,
+    ) -> Result<(), DrsError> {
+        self.check(route, current_epoch)?;
+        self.commit(route);
         Ok(())
     }
 
@@ -660,6 +689,16 @@ mod tests {
         r.transport_vector_root = compute_transport_vector_root(&r.hops);
         r.route_id = r.compute_route_id();
         assert!(r.validate_structure().is_err());
+    }
+
+    #[test]
+    fn test_replay_check_does_not_commit() {
+        let mut guard = ReplayGuard::new(10);
+        let fresh = make_route(1, 90);
+        assert!(guard.check(&fresh, 100).is_ok());
+        assert_eq!(guard.len(), 0);
+        guard.commit(&fresh);
+        assert!(guard.check(&fresh, 100).is_err());
     }
 
     #[test]

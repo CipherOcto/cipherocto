@@ -136,13 +136,19 @@ impl MissionRoutePolicy {
         Ok(())
     }
 
+    /// Whether a route hop count fits this policy's `max_hops` (RFC-0856 §13.3).
+    pub fn hop_count_permitted(&self, hop_count: u16) -> bool {
+        hop_count >= 1 && hop_count <= self.max_hops
+    }
+
     /// Evaluate a relay against this policy (RFC-0856 §13.3).
     ///
-    /// All comparisons are explicit: trust `>= min_trust_score`; region is
-    /// allowed when `allowed_regions` contains `Global` or the relay's region;
-    /// bandwidth class `>= min_bandwidth`; when a stealth configuration is
-    /// present, censorship resistance `>= min_censorship_resistance` and the
-    /// relay ASN is not in `blocked_asns`.
+    /// An invalid policy returns false. All comparisons are explicit: trust
+    /// `>= min_trust_score`; region is allowed when `allowed_regions` contains
+    /// `Global` or the relay's region; bandwidth class `>= min_bandwidth`;
+    /// when a stealth configuration is present, censorship resistance
+    /// `>= min_censorship_resistance` and the relay ASN is not in
+    /// `blocked_asns`.
     pub fn relay_permitted(
         &self,
         relay_trust: u64,
@@ -151,6 +157,9 @@ impl MissionRoutePolicy {
         relay_censorship_resistance: u16,
         relay_asn: u32,
     ) -> bool {
+        if self.validate().is_err() {
+            return false;
+        }
         if relay_trust < self.min_trust_score {
             return false;
         }
@@ -282,6 +291,8 @@ impl RouteCostBreakdown {
         geo_distance_penalty: u32,
         trust_discount_bps: u16,
     ) -> Self {
+        // The signed `route_cost` field is a total route cost (RFC-0856 §17.2);
+        // this helper returns the total across `hop_count`.
         let base_cost_per_hop: u64 = 100;
         let bw_mult: u64 = match bandwidth_class {
             BandwidthClass::VeryLow => 5000,
@@ -342,6 +353,18 @@ mod tests {
     #[test]
     fn test_policy_validate_accepts() {
         assert!(policy().validate().is_ok());
+    }
+
+    #[test]
+    fn test_hop_count_permitted_and_invalid_policy_relay_false() {
+        let p = policy();
+        assert!(p.hop_count_permitted(1));
+        assert!(p.hop_count_permitted(5));
+        assert!(!p.hop_count_permitted(0));
+        assert!(!p.hop_count_permitted(6));
+        let mut invalid = policy();
+        invalid.max_hops = 0;
+        assert!(!invalid.relay_permitted(100, GeoRegion::Global, BandwidthClass::High, 500, 64500,));
     }
 
     #[test]

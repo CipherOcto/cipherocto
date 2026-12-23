@@ -1,7 +1,7 @@
 ---
 title: "RFC-0856: Deterministic Route Selection (DRS)"
 status: Draft
-version: 2.0.0
+version: 2.1.0
 created: 2026-05-25
 updated: 2026-12-23
 authors:
@@ -64,6 +64,7 @@ DRS builds on RFC-0850 (DOT) overlay transport, RFC-0851 (GDP) gateway discovery
 - RFC-0852 (Networking): Deterministic Gossip Protocol — `GossipObjectType::RouteUpdate` propagation
 - RFC-0853 (Networking): Overlay Cryptography — hash and signature substrate
 - RFC-0855 (Networking): Mission Overlay Networks — mission-scoped routing
+- RFC-0860 (Networking): Proof-of-Relay — `RelayScore.composite` trust input and stake eligibility
 - RFC-0126 (Numeric): Deterministic Serialization — big-endian declared-order encoding
 - RFC-0008 (Process): Deterministic AI Execution Boundary — execution classes
 - RFC-0009 (Process): Identity Evolution — identity keys and signature algorithm dispatch
@@ -72,7 +73,6 @@ DRS builds on RFC-0850 (DOT) overlay transport, RFC-0851 (GDP) gateway discovery
 
 - RFC-0854 (Networking): Deterministic Proof Substrate — future route attestation
 - RFC-0858 (Networking): Onion Relay Routing — onion route construction consumer
-- RFC-0860 (Networking): Proof-of-Relay — `RelayScore.composite` trust input
 - RFC-0843 (Networking): OCTO-Network Protocol — native P2P routing primitives
 - RFC-0102 (Numeric): Wallet Cryptography — key format
 - RFC-0001 (Process): Mission Lifecycle — mission lifecycle reference for mission policies
@@ -214,10 +214,13 @@ The consensus-relevant input tuple is:
 
 ```text
 (route advertisements, active ScoringWeights entry, TrustState at trust_epoch,
- current_epoch, MissionRoutePolicy, revocation state)
+ current_epoch, MissionRoutePolicy, revocation state, admission replay state)
 ```
 
-All algorithms in this document are pure functions of that tuple except where a rule explicitly names a local Class C input.
+All consensus algorithms in this document are pure functions of that tuple. Cache
+contents, `last_accessed_epoch`, `first_seen_epoch` and the `route_score` captured
+at insertion are local operational state (Class C); they govern eviction only and
+MUST NOT change route validity, canonical ordering or the selected best route.
 
 ### 3. Route Domains
 
@@ -313,7 +316,7 @@ pub struct DeterministicRoute {
     pub latency_class: u16,
     /// Censorship resistance class (0..=65535)
     pub censorship_resistance_class: u16,
-    /// Route cost (micro OCTO-B per hop)
+    /// Total route cost (micro OCTO-B)
     pub route_cost: u64,
     /// Route epoch (from the DOT logical clock)
     pub route_epoch: u64,
@@ -516,6 +519,8 @@ Route scoring, route identity, admission and ordering MUST NOT depend on:
 - random number generation;
 - platform-native delivery metrics or interface statistics.
 
+The route-level `bandwidth_class`, `latency_class`, `censorship_resistance_class` and `route_cost` are signed gateway claims, not committed measurements; admission validates their widths and bounds but does not independently measure them (§Implicit Assumptions Audit). Scoring uses the signed values.
+
 Local latency, platform availability, geographic estimates and partition reachability MAY be used for local Class C behavior (UI, hints, local failover), but MUST NOT enter any consensus-relevant input tuple in §2.
 
 ### 7. Route Ordering
@@ -552,7 +557,7 @@ pub fn select_best_route<'a>(
 }
 ```
 
-One definition of order is used for selection, multi-path secondary ordering (§12), and cache tie-break key construction (§15.2); no other ordering is canonical.
+One definition of order is used for route selection and multi-path secondary ordering (§12); no other route ordering is canonical. Cache eviction has its own total order (§15.2), which shares only the final `route_id` ascending tie-break.
 
 ### 8. Route Discovery and Admission
 
@@ -572,18 +577,19 @@ Route advertisements and revocations travel in RFC-0852 `GossipObjectType::Route
 
 #### 8.3 Admission Validation
 
-A route is admitted only if all steps pass, in this order:
+`admit_route(route, &AdmissionInput, &mut replay)` is the enforcement entry point. A route is admitted only if all steps pass, in this order:
 
-1. **Structure** — `validate_structure()` (§4.4).
-2. **Signature** — algorithm dispatch and verification (§4.3).
-3. **Domain** — `route.domain` equals the receiving domain.
-4. **Freshness and replay** — `ReplayGuard::admit(route, current_epoch)` (§8.4).
-5. **Expiry** — `route.is_expired(current_epoch)` must be false; expiry is `valid_until_epoch != 0 && valid_until_epoch < current_epoch`.
-6. **Trust** — `TrustState::verify_route_trust(route)` must pass (§9.2).
-7. **Revocation** — the revocation registry must not report the route revoked (§14.3).
-8. **Mission policy** — for a mission-scoped domain, the published policy must permit every hop's relay (§13.3).
+1. **Structure** — `route.validate_structure()` (§4.4).
+2. **Signature** — `route.validate_signature(algorithm, public_key)` (§4.3).
+3. **Domain** — `route.domain` equals `receiving_domain`, else `DomainMismatch`.
+4. **Freshness and replay** — `replay.check(route, current_epoch)` (§8.4); this checks without committing the accepted set.
+5. **Expiry** — `route.check_not_expired(current_epoch)`; expiry is `valid_until_epoch != 0 && valid_until_epoch < current_epoch`.
+6. **Trust** — `trust_state.verify_route_trust(route)` (§9.2).
+7. **Revocation** — `revocations.is_revoked(route)` must be false, else `RouteRevoked`.
+8. **Mission policy** — for a mission-scoped domain a policy MUST be supplied; a valid policy MUST satisfy `policy.hop_count_permitted(route.hops.len())` and `policy.relay_permitted(...)` for every hop against the hop's RFC-0851 relay metadata, else `MissionPolicyRejected`. A supplied policy that fails validation is refused `InvalidMissionPolicy`.
+9. **Commit** — only after steps 1–8 pass, `replay.commit(route)` records the route id and the function returns an `AdmittedRoute`.
 
-Refusal returns the corresponding `DrsError` variant (§19). A rejected route MUST NOT enter the cache or influence selection.
+A route refused at any step 1–8 MUST NOT enter the cache, commit a replay entry, or influence selection. `RouteCache::insert_admitted` accepts only an `AdmittedRoute`; `RouteCache::insert` is the structural cache primitive, validates `route_id`/structure, and MUST be called for an already-admitted route. Refusal returns the corresponding `DrsError` variant (§19).
 
 #### 8.4 Freshness and Replay
 
@@ -594,9 +600,15 @@ pub struct ReplayGuard {
     window: u64,
     accepted: std::collections::BTreeMap<[u8; 32], u64>, // route_id -> route_epoch
 }
+
+impl ReplayGuard {
+    pub fn check(&mut self, route: &DeterministicRoute, current_epoch: u64) -> Result<(), DrsError>;
+    pub(crate) fn commit(&mut self, route: &DeterministicRoute);
+    pub fn admit(&mut self, route: &DeterministicRoute, current_epoch: u64) -> Result<(), DrsError>;
+}
 ```
 
-A route is fresh iff `route_epoch <= current_epoch` and `current_epoch - route_epoch <= window`. `ReplayGuard::admit` first drops accepted entries older than `window` at `current_epoch`, then refuses a non-fresh route with `RouteNotFresh { route_epoch, current_epoch }`, then refuses an already-accepted `route_id` with `ReplayDetected { route_id }`. A route's `valid_until_epoch = 0` disables only the expiry field; it does not bypass the freshness window. The accepted-set retention is `window` epochs after `route_epoch`; persistence of the accepted-set is a deployment concern (Future Work F8).
+A route is fresh iff `route_epoch <= current_epoch` and `current_epoch - route_epoch <= window`. `check` first drops accepted entries older than `window` at `current_epoch`, then refuses a non-fresh route with `RouteNotFresh { route_epoch, current_epoch }`, then refuses an already-accepted `route_id` with `ReplayDetected { route_id }`; it does not insert `route`. `commit` inserts the accepted entry and is called by `admit_route` only after every §8.3 step passes. `admit` is the standalone check-and-commit convenience for a route already known to satisfy the other steps; full admission MUST use `admit_route`, so a route refused at a later step never burns its id. A route's `valid_until_epoch = 0` disables only the expiry field; it does not bypass the freshness window. The accepted-set retention is `window` epochs after `route_epoch`; the accepted set is part of the §2 admission replay state and its persistence is a deployment concern (Future Work F8).
 
 ### 9. Trust-Weighted Routing
 
@@ -624,7 +636,7 @@ pub fn compute_trust_score(composite: u64) -> Result<u64, DrsError> {
 }
 ```
 
-`proof_of_relay` counts are not a DRS input; only the committed composite is. RFC-0860 §7.3/§10 remain authoritative for the composite's construction.
+`proof_of_relay` counts are not a DRS input; only the committed composite is. RFC-0860 §4 is the single home for constructing `RelayScore.composite`. RFC-0860 v1.6.0 amended its §7.3 and §10 statements that previously described RFC-0856 as reading the capped `proof_of_relay` count, so both documents now state the composite input.
 
 #### 9.2 Committed Trust State
 
@@ -661,9 +673,11 @@ An odd node is promoted unchanged. The empty-state commitment is the labelled em
 
 A gateway therefore cannot self-declare a trust score: the score is accepted only when it equals the normalization of the gateway's committed composite for that epoch. The `TrustRoot` is derived from the epoch's RFC-0860 composite set; it is not signed by the advertising gateway and is distinct from RFC-0851's per-advertisement `trust_root` field. An implementation MUST NOT substitute the advertisement field for the epoch trust state.
 
+The epoch `TrustRoot` is a consensus-carried commitment. `TrustState::from_entries` is a local constructor that commits to the entries it was given; a verifier receiving entries from the network MUST construct the state with `TrustState::from_entries_with_root(entries, epoch, expected_root)` or call `verify_commitment(&expected_root)` against the consensus-carried root. A root, epoch or entry-count disagreement is refused `TrustRootMismatch`. A state built with `from_entries` alone MUST NOT be used to accept network routes.
+
 #### 9.3 Stake, Slashing, and RFC-0860 Alignment
 
-Stake eligibility is governed upstream: a gateway appears in the epoch `TrustState` only when the RFC-0860 eligibility process includes it. RFC-0860's fixed `MINIMUM_STAKE = 1000 OCTO-B` for reward eligibility MUST NOT be reduced by DRS; the dual-stake model (1,000 OCTO global plus role-specific OCTO-B stake, `docs/04-tokenomics/token-design.md`) is enforced upstream, not re-checked by route admission. DRS defines no slashing formula, slash amount, or adjudicator: route forgery is refused at admission (signature or trust mismatch), and any slashing follows the network governance and RFC-0860 processes. DRS MUST NOT accept an advertisement on the basis of an unverified stake claim.
+Stake eligibility is governed upstream: a gateway appears in the epoch `TrustState` only when the RFC-0860 eligibility process includes it. RFC-0860's fixed `MINIMUM_STAKE = 1000 OCTO-B` for reward eligibility MUST NOT be reduced by DRS. Scope-specific gateway dual-stake amounts are owned by RFC-0851 §11.1 (Local 0 OCTO + 0 OCTO-B; Regional 500 OCTO + 50 OCTO-B; Global 1,000 OCTO + 100 OCTO-B; Consensus 1,000 OCTO + 200 OCTO-B; Mission per MON governance; Private invite-defined), with the 1,000 OCTO global floor also recorded in `docs/03-technology/blockchain-integration.md`; the dual-stake model itself is described in `docs/04-tokenomics/token-design.md` §10–§11. Eligibility is enforced upstream, not re-checked by route admission. DRS defines no slashing formula, slash amount, or adjudicator: route forgery is refused at admission (signature or trust mismatch), and any slashing follows the network governance and RFC-0860 processes. DRS MUST NOT accept an advertisement on the basis of an unverified stake claim.
 
 #### 9.4 RFC-0858 Consumer Boundary
 
@@ -704,11 +718,11 @@ DRS computes the ordered hop list; RFC-0858 wraps it in onion layers. The RFC-08
 
 #### 11.2 Privacy Limits of Deterministic Selection
 
-DRS uses only public inputs (§2) and defines no secret selection input. Deterministic selection therefore makes the hop list computable by any observer who holds the input tuple and knows the source, destination and epoch. DRS makes **no** route-correlation or topology-concealment claim; RFC-0858 §2.3 and its assumption A13 record this unlinkability cost. Mission isolation is an admission property (§3.5), not a traffic-concealment property. A deployment that needs unlinkability against a passive observer must supply a secret selection input outside this document (Future Work F9). Cover traffic, participant enumeration resistance and topological hiding are not provided by DRS.
+DRS uses only public inputs (§2) and defines no secret selection input. Deterministic selection therefore makes the hop list computable by any observer who holds the input tuple and knows the source, destination and epoch. Route advertisements additionally carry `hops` in cleartext over DGP (§8.2), so an observer of an advertisement learns the hop list without performing the derivation. DRS makes **no** route-correlation or topology-concealment claim; RFC-0858 §2.3 and its assumption A13 record this unlinkability cost. Mission isolation is an admission property (§3.5), not a traffic-concealment property. A deployment that needs unlinkability against a passive observer must supply a secret selection input outside this document (Future Work F9). Cover traffic, participant enumeration resistance and topological hiding are not provided by DRS.
 
 #### 11.3 Onion Route Integration
 
-DRS supplies the ordered hop list; RFC-0858 §3.1 derives keys and nonces by BLAKE3 extract-and-expand from `source_onion_secret` or X25519 shared secrets, with the RFC-0858 `route_id` and `message_id` in the derivation info string; per-message freshness is the source's `message_id`/counter and `route_nonce`. Validation remains deterministic. DRS's `route_id` (§4.2) is not the RFC-0858 `route_id` and MUST NOT be substituted for it in any onion key derivation.
+DRS supplies the ordered hop list; RFC-0858 §3.1 derives keys and nonces by BLAKE3 extract-and-expand from `source_onion_secret` or X25519 shared secrets, with the RFC-0858 `route_id` and `message_id` in the derivation info string; `route_nonce` makes the RFC-0858 route id unique per `(source, route instance)`, and per-message freshness/ordering is the source's `freshness_witness`/`message_id` counter. Validation remains deterministic. DRS's `route_id` (§4.2) is not the RFC-0858 `route_id` and MUST NOT be substituted for it in any onion key derivation.
 
 ### 12. Multi-Path Routing
 
@@ -797,14 +811,14 @@ pub struct MissionRoutePolicy {
 
 #### 13.3 Relay Evaluation
 
-`relay_permitted(relay_trust, relay_region, relay_bandwidth, relay_censorship_resistance, relay_asn)` requires all of:
+`hop_count_permitted(hop_count)` is true iff `1 <= hop_count <= max_hops`. `relay_permitted(relay_trust, relay_region, relay_bandwidth, relay_censorship_resistance, relay_asn)` returns false for an invalid policy and otherwise requires all of:
 
 1. `relay_trust >= min_trust_score` (normalized DRS score).
 2. `allowed_regions` contains `GeoRegion::Global` or contains `relay_region`.
 3. `relay_bandwidth >= min_bandwidth` under the `BandwidthClass` ordering.
 4. When `stealth` is present: `relay_censorship_resistance >= stealth.min_censorship_resistance`, and `relay_asn` is not in `stealth.blocked_asns`.
 
-`relay_satisfies_constraints` returns `policy.validate().is_ok() && policy.relay_permitted(...)`. A policy is applied to each hop's relay metadata from RFC-0851 gateway advertisements before canonical ordering; candidates with a rejected hop are excluded. `StealthConfig` is a censorship floor, not a randomization or topology-hiding mechanism.
+`relay_satisfies_constraints` returns `policy.validate().is_ok() && policy.relay_permitted(...)`. Admission step 8 (§8.3) applies `hop_count_permitted` and evaluates every hop's relay metadata from RFC-0851 gateway advertisements before canonical ordering; candidates with a rejected hop are excluded. `StealthConfig` is a censorship floor, not a randomization or topology-hiding mechanism.
 
 #### 13.4 No Mission Weight Override
 
@@ -850,7 +864,7 @@ revocation_signing_bytes =
     signing_algorithm[16]
 ```
 
-`signature` is excluded. The signing key is `gateway_id`'s RFC-0009 identity key; algorithm dispatch follows §4.3. `validate_structure()` refuses `version != 1` and any `route_ids` pair that is not strictly ascending (`InvalidRevocation`).
+`signature` is excluded. The signing key is `gateway_id`'s RFC-0009 identity key; algorithm dispatch follows §4.3. `RouteRevocation::validate_signature(algorithm, public_key)` returns `SignatureVerificationFailed`, `UnsupportedAlgorithm` or `AlgorithmUnavailable`; `verify_signature` is the boolean convenience. `validate_structure()` validates the domain (§3.4) and refuses `version != 1` or any `route_ids` pair that is not strictly ascending (`InvalidRevocation`).
 
 #### 14.3 Processing and State
 
@@ -866,14 +880,14 @@ pub struct RevocationRegistry {
 }
 ```
 
-`RevocationRegistry::apply(revocation)` validates structure, refuses `revocation_epoch < record.max_epoch` with `InvalidRevocation` (stale replay), merges equal epochs idempotently, advances `max_epoch`, inserts explicit ids into `revoked_ids`, and for an empty `route_ids` list advances `all_through_epoch = max(existing, revocation_epoch)`.
+`RevocationRegistry::apply_verified(revocation)` is the crate-internal post-verification merge: it validates structure, refuses `revocation_epoch < record.max_epoch` with `InvalidRevocation` (stale replay), merges equal epochs idempotently, advances `max_epoch`, inserts explicit ids into `revoked_ids`, and for an empty `route_ids` list advances `all_through_epoch = max(existing, revocation_epoch)`. Receipt processing MUST use `apply_revocation(revocation, receiving_domain, algorithm, public_key, &mut registry)`: it verifies the signature with `validate_signature`, refuses a domain mismatch with `DomainMismatch`, then merges via `apply_verified`. `apply_verified` is not a public receipt entry point.
 
 `is_revoked(route)` or `RouteRevocation::revokes(route)` requires `route.domain == domain` and `route.source_gateway == gateway_id`, then:
 
 - explicit list non-empty: the route is revoked iff `route.route_id` is in `route_ids` — effective permanently, independent of `route_epoch`;
 - explicit list empty: the route is revoked iff `route_epoch <= revocation_epoch`.
 
-Processing order on receipt: verify signature, verify domain match, `apply` to the registry, remove matching entries from the local cache, propagate the revocation in DGP `RouteUpdate` kind `0x02` (§8.2), and log for audit. A revoked `route_id` cannot be un-revoked. Because `route_id` binds route content (§4.2), re-advertising the same content yields the same id and remains revoked; a replacement route must change content (including `route_epoch`) to obtain a new id, and when revoked by an empty list its `route_epoch` must exceed the revocation epoch.
+Processing order on receipt: `apply_revocation` verifies the signature, verifies the domain match and merges into the registry; the caller then removes matching entries from the local cache, propagates the revocation in DGP `RouteUpdate` kind `0x02` (§8.2), and logs for audit. A revoked `route_id` cannot be un-revoked. Because `route_id` binds route content (§4.2), re-advertising the same content yields the same id and remains revoked; a replacement route must change content (including `route_epoch`) to obtain a new id, and when revoked by an empty list its `route_epoch` must exceed the revocation epoch.
 
 ### 15. Route Persistence
 
@@ -892,7 +906,7 @@ pub struct RouteCacheEntry {
 }
 ```
 
-The cache is keyed by `route_id`, which already binds the domain. `get` updates `last_accessed_epoch`; `insert` on an existing id preserves `first_seen_epoch` and updates the score, route and `last_accessed_epoch`.
+The cache is keyed by `route_id`, which already binds the domain. `get` updates `last_accessed_epoch`; `insert` on an existing id preserves `first_seen_epoch` and updates the score, route and `last_accessed_epoch`. Cache contents, access epochs and the score captured at insertion are local operational state (Class C), not a consensus output. `insert` structurally validates the route and refuses a zero-capacity cache; `insert_admitted` is the post-admission entry point accepting only an `AdmittedRoute`.
 
 #### 15.2 Deterministic Eviction and Expiry
 
@@ -902,7 +916,9 @@ Eviction order is the total order:
 (route_score ASC, last_accessed_epoch ASC, route_cost DESC, route_id ASC)
 ```
 
-Equivalently, the map key uses `u64::MAX - route_cost` for the cost component because the map iterates ascending. The first entry in this order is the worst and is evicted first. When the cache is at capacity, a new route is refused with `CacheFull { max_entries }` if its full key is strictly less than the current worst key; otherwise the worst entry is evicted and the new entry is inserted.
+Equivalently, the map key uses `u64::MAX - route_cost` for the cost component because the map iterates ascending. The first entry in this order is the worst and is evicted first. When the cache is at capacity, a new route is refused with `CacheFull { max_entries }` if its full key is strictly less than the current worst key; otherwise the worst entry is evicted and the new entry is inserted. A zero-capacity cache (`max_entries == 0`) refuses every insertion with `CacheFull { max_entries: 0 }`.
+
+Given identical cache entries, access history, capacity and max age, two nodes evict and expire the same entries. Because access history and capacity are local operational state (Class C), nodes with different local access histories or capacities may retain different subsets; the retained cache is not a consensus output.
 
 Expiry rules:
 
@@ -934,14 +950,13 @@ pub enum PartitionState {
 
 #### 16.2 Partitioned Operation and Reconciliation
 
-A partitioned segment MAY continue using cached routes. On reconnection, nodes exchange route summaries through DGP anti-entropy. Reconciliation is deterministic:
+A partitioned segment MAY continue using cached routes. On reconnection, nodes exchange route summaries through DGP anti-entropy. Reconciliation of admitted candidates is deterministic:
 
 1. Each received route re-enters the §8.3 admission pipeline independently.
-2. The candidate set is the union keyed by `route_id`; an identical `route_id` carries identical signed content, so duplicate delivery is idempotent (replay rules in §8.4 still apply to fresh admissions).
+2. The admitted candidate set is the union keyed by `route_id`; an identical `route_id` carries identical signed content, so duplicate delivery is idempotent (replay rules in §8.4 still apply to fresh admissions).
 3. Revocation registries merge by the epoch rule in §14.3.
-4. Cache convergence uses the §15.2 total eviction order, assuming identical network capacity and max age.
 
-Given identical shared inputs and cache parameters, reconciled caches hold identical route sets. Different capacities may retain different subsets; the RFC defines no capacity normalization beyond the network parameter. Local failover is not a consensus transition (§10.2), and this document states no wall-clock failover bound.
+Given identical shared inputs (the §2 tuple), reconciled nodes hold identical admitted candidate sets and select the same best route. Local caches are Class C operational state: capacity, access history and insertion history can differ, so retained cache subsets are not required to be identical and no capacity normalization is defined beyond the network parameter. Local failover is not a consensus transition (§10.2), and this document states no wall-clock failover bound.
 
 ### 17. Token Economics Integration
 
@@ -957,7 +972,7 @@ Given identical shared inputs and cache parameters, reconciled caches hold ident
 
 #### 17.2 Route Cost Field
 
-`DeterministicRoute.route_cost` is a signed, route-bound value in micro OCTO-B per hop. A gateway computes its own advertised cost; the signed field is authoritative for scoring and admission. The optional `RouteCostBreakdown` helper (base cost per hop, bandwidth multiplier, geographic penalty, trust discount) is a local Class C pricing convenience and MUST NOT override the signed `route_cost`. DRS mints no token and defines no trust premium token.
+`DeterministicRoute.route_cost` is a signed, route-bound **total** route cost in micro OCTO-B across all hops. A gateway computes its own advertised cost; the signed field is authoritative for scoring and admission. The optional `RouteCostBreakdown` helper (base cost per hop, bandwidth multiplier, geographic penalty, trust discount) returns a total across `hop_count` for populating `route_cost`; it is a local Class C pricing convenience and MUST NOT override the signed `route_cost`. DRS mints no token and defines no trust premium token.
 
 #### 17.3 Stake Eligibility
 
@@ -989,40 +1004,50 @@ pub enum DrsError {
     InvalidWeightSchedule { reason: String },
     CacheFull { max_entries: u32 },
     InvalidRouteDomain { domain: RouteDomain },
+    DomainMismatch { route_domain: RouteDomain, receiving_domain: RouteDomain },
     SignatureVerificationFailed,
     UnsupportedAlgorithm { algorithm: [u8; 16] },
+    AlgorithmUnavailable { algorithm: [u8; 16] },
     TrustScoreOutOfRange { composite: u64, max: u64 },
     TrustScoreMismatch { expected: u64, actual: u64 },
     TrustEntryMissing { gateway_id: [u8; 32], epoch: u64 },
     TrustRootUnavailable { epoch: u64 },
+    TrustRootMismatch { expected: [u8; 32], actual: [u8; 32] },
     InvalidRoute { field: String },
     RouteExpired,
     RouteNotFresh { route_epoch: u64, current_epoch: u64 },
     ReplayDetected { route_id: [u8; 32] },
+    RouteRevoked { route_id: [u8; 32] },
     InvalidMissionPolicy { field: String },
+    MissionPolicyRejected { route_id: [u8; 32], reason: String },
     InvalidRevocation { reason: String },
 }
 ```
 
-| Variant                                        | Raised when                                                                                                                                                                                         |
-| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `RouteNotFound { route_id }`                   | a required cache lookup misses for `route_id`                                                                                                                                                       |
-| `InvalidWeights { field }`                     | a weight is outside `0..=1_000_000` or the five weights do not sum to `1_000_000` (§6.2)                                                                                                            |
-| `InvalidWeightSchedule { reason }`             | a schedule lacks genesis at epoch 0, repeats an activation epoch, has an invalid entry, or no active entry (§6.3)                                                                                   |
-| `CacheFull { max_entries }`                    | insertion of a new route would exceed `max_entries` and its full eviction key is worse than the worst cached key (§15.2)                                                                            |
-| `InvalidRouteDomain { domain }`                | the domain carries zero, unknown or multiple scope-flag bits, or Mission-bit/`mission_id` disagree (§3.4)                                                                                           |
-| `SignatureVerificationFailed`                  | the signature does not verify over `to_signing_bytes()` under the route's algorithm and key (§4.3)                                                                                                  |
-| `UnsupportedAlgorithm { algorithm }`           | `signing_algorithm` is not a supported RFC-0009 algorithm or the supplied verifier algorithm differs (§4.3)                                                                                         |
-| `TrustScoreOutOfRange { composite, max }`      | an RFC-0860 composite exceeds `9_500_000` (§9.1)                                                                                                                                                    |
-| `TrustScoreMismatch { expected, actual }`      | `trust_score` is not the normalized committed composite for `source_gateway` (§9.2)                                                                                                                 |
-| `TrustEntryMissing { gateway_id, epoch }`      | the committed trust state has no entry for `gateway_id` at `epoch` (§9.2)                                                                                                                           |
-| `TrustRootUnavailable { epoch }`               | no committed trust state exists for `trust_epoch` (§9.2)                                                                                                                                            |
-| `InvalidRoute { field }`                       | a structural invariant fails: hop count, `hop_count`, `hop_index`, transport score, last hop, trust range, expiry ordering, transport root, route id, or a duplicate trust entry (§4.4, §5.3, §9.2) |
-| `RouteExpired`                                 | admission expiry check sees `valid_until_epoch != 0 && valid_until_epoch < current_epoch` (§8.3)                                                                                                    |
-| `RouteNotFresh { route_epoch, current_epoch }` | `route_epoch > current_epoch` or the age exceeds the replay window (§8.4)                                                                                                                           |
-| `ReplayDetected { route_id }`                  | `route_id` is already in the accepted set (§8.4)                                                                                                                                                    |
-| `InvalidMissionPolicy { field }`               | a mission policy fails §13.2 validation (non-mission domain, regions, thresholds, hops, blocked ASNs)                                                                                               |
-| `InvalidRevocation { reason }`                 | a revocation has a wrong version, non-ascending ids, or a stale epoch (§14.2, §14.3)                                                                                                                |
+| Variant                                             | Raised when                                                                                                                                                                                         |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `RouteNotFound { route_id }`                        | a required cache lookup misses for `route_id`                                                                                                                                                       |
+| `InvalidWeights { field }`                          | a weight is outside `0..=1_000_000` or the five weights do not sum to `1_000_000` (§6.2)                                                                                                            |
+| `InvalidWeightSchedule { reason }`                  | a schedule lacks genesis at epoch 0, repeats an activation epoch, has an invalid entry, or no active entry (§6.3)                                                                                   |
+| `CacheFull { max_entries }`                         | insertion of a new route would exceed `max_entries` and its full eviction key is worse than the worst cached key, or `max_entries == 0` (§15.2)                                                     |
+| `InvalidRouteDomain { domain }`                     | the domain carries zero, unknown or multiple scope-flag bits, or Mission-bit/`mission_id` disagree (§3.4)                                                                                           |
+| `DomainMismatch { route_domain, receiving_domain }` | an admission route or revocation carries a domain different from the receiving domain (§8.3 step 3, §14.3)                                                                                          |
+| `SignatureVerificationFailed`                       | the signature does not verify over the signing bytes under the route's or revocation's algorithm and key (§4.3, §14.2)                                                                              |
+| `UnsupportedAlgorithm { algorithm }`                | `signing_algorithm` is not a registered RFC-0009 algorithm or the supplied verifier algorithm differs (§4.3, §14.2)                                                                                 |
+| `AlgorithmUnavailable { algorithm }`                | the signature algorithm registry failed to bootstrap (§4.3, §14.2)                                                                                                                                  |
+| `TrustScoreOutOfRange { composite, max }`           | an RFC-0860 composite exceeds `9_500_000` (§9.1)                                                                                                                                                    |
+| `TrustScoreMismatch { expected, actual }`           | `trust_score` is not the normalized committed composite for `source_gateway` (§9.2)                                                                                                                 |
+| `TrustEntryMissing { gateway_id, epoch }`           | the committed trust state has no entry for `gateway_id` at `epoch` (§9.2)                                                                                                                           |
+| `TrustRootUnavailable { epoch }`                    | no committed trust state exists for `trust_epoch` (§9.2)                                                                                                                                            |
+| `TrustRootMismatch { expected, actual }`            | a `TrustState` root, epoch or entry count differs from the consensus-carried `TrustRoot` (§9.2)                                                                                                     |
+| `InvalidRoute { field }`                            | a structural invariant fails: hop count, `hop_count`, `hop_index`, transport score, last hop, trust range, expiry ordering, transport root, route id, or a duplicate trust entry (§4.4, §5.3, §9.2) |
+| `RouteExpired`                                      | admission expiry check sees `valid_until_epoch != 0 && valid_until_epoch < current_epoch` (§8.3)                                                                                                    |
+| `RouteNotFresh { route_epoch, current_epoch }`      | `route_epoch > current_epoch` or the age exceeds the replay window (§8.4)                                                                                                                           |
+| `ReplayDetected { route_id }`                       | `route_id` is already in the accepted set (§8.4)                                                                                                                                                    |
+| `RouteRevoked { route_id }`                         | admission step 7 finds the route revoked in the registry (§8.3, §14.3)                                                                                                                              |
+| `InvalidMissionPolicy { field }`                    | a mission policy fails §13.2 validation (invalid or non-mission domain, regions, thresholds, hops, blocked ASNs)                                                                                    |
+| `MissionPolicyRejected { route_id, reason }`        | admission step 8 has no policy for a mission domain, the hop count exceeds `max_hops`, relay metadata is missing, or a hop's relay is rejected (§8.3, §13.3)                                        |
+| `InvalidRevocation { reason }`                      | a revocation has a wrong version, non-ascending ids, or a stale epoch (§14.2, §14.3)                                                                                                                |
 
 ## Lifecycle Requirements
 
@@ -1077,27 +1102,28 @@ stateDiagram-v2
 
 ## RFC-0008 Execution Class Mapping
 
-| DRS Operation                                                       | Class | Rationale                            |
-| ------------------------------------------------------------------- | ----- | ------------------------------------ |
-| Route scoring (§6)                                                  | A     | Consensus-critical scoring           |
-| Weight schedule lookup (§6.3)                                       | A     | Determines every node's weights      |
-| Route ID derivation (§4.2)                                          | A     | Consensus-critical commitment        |
-| Canonical route ordering (§7)                                       | A     | Determines best route                |
-| Route admission (§8.3)                                              | A     | Determines accepted set              |
-| Trust normalization and trust-root commitment (§9)                  | A     | Consensus-critical trust input       |
-| Route trust verification (§9.2)                                     | A     | Prevents self-declared trust         |
-| Revocation validation and registry merge (§14)                      | A     | Consensus-critical route state       |
-| Mission policy validation and relay evaluation (§13)                | A     | Consensus-critical candidate filter  |
-| Route cache eviction order (§15.2)                                  | A     | Deterministic retained set           |
-| Multi-path packet mapping given policy and `primary_failed` (§12.2) | A     | Deterministic packet target          |
-| Partition reconciliation set union and eviction (§16.2)             | A     | Deterministic convergence            |
-| Route discovery from network sources                                | C     | Non-deterministic network conditions |
-| Local partition diagnostics (§16.1)                                 | C     | Local reachability observation       |
-| Local failover trigger `primary_failed`                             | C     | Local observation                    |
-| Route pricing helper (§17.2)                                        | C     | Signed `route_cost` is authoritative |
-| AI advisory output (§18)                                            | C     | Not a selection input                |
-| Latency measurement and probing                                     | C     | Non-deterministic timing/transport   |
-| Onion route construction (RFC-0858)                                 | C     | ORR layer consumer                   |
+| DRS Operation                                                       | Class | Rationale                                                                    |
+| ------------------------------------------------------------------- | ----- | ---------------------------------------------------------------------------- |
+| Route scoring (§6)                                                  | A     | Consensus-critical scoring                                                   |
+| Weight schedule lookup (§6.3)                                       | A     | Determines every node's weights                                              |
+| Route ID derivation (§4.2)                                          | A     | Consensus-critical commitment                                                |
+| Canonical route ordering (§7)                                       | A     | Determines best route                                                        |
+| Route admission (§8.3)                                              | A     | Determines accepted set                                                      |
+| Trust normalization and trust-root commitment (§9)                  | A     | Consensus-critical trust input                                               |
+| Route trust verification (§9.2)                                     | A     | Prevents self-declared trust                                                 |
+| Revocation validation and registry merge (§14)                      | A     | Consensus-critical route state                                               |
+| Mission policy validation and relay evaluation (§13)                | A     | Consensus-critical candidate filter                                          |
+| Route cache eviction order (§15.2)                                  | C     | Local cache state; deterministic given identical contents and access history |
+| Multi-path packet mapping given policy and `primary_failed` (§12.2) | A     | Deterministic packet target                                                  |
+| Partition reconciliation candidate union and admission (§16.2)      | A     | Deterministic convergence of admitted candidates                             |
+| Cache retained-set convergence (§16.2)                              | C     | Depends on local capacity and access history                                 |
+| Route discovery from network sources                                | C     | Non-deterministic network conditions                                         |
+| Local partition diagnostics (§16.1)                                 | C     | Local reachability observation                                               |
+| Local failover trigger `primary_failed`                             | C     | Local observation                                                            |
+| Route pricing helper (§17.2)                                        | C     | Signed `route_cost` is authoritative                                         |
+| AI advisory output (§18)                                            | C     | Not a selection input                                                        |
+| Latency measurement and probing                                     | C     | Non-deterministic timing/transport                                           |
+| Onion route construction (RFC-0858)                                 | C     | ORR layer consumer                                                           |
 
 ## Performance Targets
 
@@ -1113,18 +1139,19 @@ stateDiagram-v2
 
 ## Implicit Assumptions Audit
 
-| Assumption                                                                                                  | Where Relied Upon | Blast Radius if False                                    | Mitigation / Status                                                       |
-| ----------------------------------------------------------------------------------------------------------- | ----------------- | -------------------------------------------------------- | ------------------------------------------------------------------------- |
-| The epoch trust state is derived from RFC-0860 composites without compromise                                | §9.2, §8.3        | Critical: forged composites pass admission               | `TrustState` commitment and verification; tracked to RFC-0860             |
-| `source_gateway`'s RFC-0009 identity key is the correct signer key and key rotation is visible to verifiers | §4.3              | High: stale key accepts/rejects wrongly                  | Resolve from current identity record; rotation per RFC-0009               |
-| Relay metadata used by mission policies comes from signed RFC-0851 advertisements                           | §13.3             | High: inconsistent candidate filtering                   | Policy evaluation uses advertised metadata; tracked to RFC-0851           |
-| All nodes share the same weight schedule and cache parameters                                               | §6.3, §15.2       | High: divergent selection or retention                   | Parameter validation; pre-production clean break                          |
-| `current_epoch` is the DOT consensus logical clock                                                          | §8.4, §15.2       | High: divergent freshness and expiry                     | Epoch from RFC-0850 logical clock; no wall clock                          |
-| A partition heals with identical shared inputs and cache capacity                                           | §16.2             | Medium: different retained subsets                       | Deterministic union and eviction; capacity is a network parameter         |
-| Upstream discovery/PoRelay enforces dual-stake and minimum-stake eligibility                                | §9.3              | High: ineligible gateway could be present in trust state | Trust state is the gate; DRS refuses missing entries; tracked to RFC-0860 |
-| The DRS input tuple is public to a passive observer                                                         | §11.2             | High: route correlation and hop-list derivation          | Documented limitation; no concealment claimed; Future Work F9             |
-| Persistence of `ReplayGuard` and `RevocationRegistry` across restarts is a deployment responsibility        | §8.4, §14.3       | Medium: replay after restart                             | Documented; Future Work F8                                                |
-| Transport vector scores are gateway claims bound by the signed root, not measured truth                     | §5.3              | Medium: misleading carrier quality                       | Signed and root-bound; disputes are an economic/reputation matter         |
+| Assumption                                                                                                  | Where Relied Upon | Blast Radius if False                                    | Mitigation / Status                                                                                                         |
+| ----------------------------------------------------------------------------------------------------------- | ----------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| The epoch trust state is derived from RFC-0860 composites without compromise                                | §9.2, §8.3        | Critical: forged composites pass admission               | Consensus-carried `TrustRoot` checked by `from_entries_with_root`/`verify_commitment`; entry provenance tracked to RFC-0860 |
+| `source_gateway`'s RFC-0009 identity key is the correct signer key and key rotation is visible to verifiers | §4.3              | High: stale key accepts/rejects wrongly                  | Resolve from current identity record; rotation per RFC-0009                                                                 |
+| Relay metadata used by mission policies comes from signed RFC-0851 advertisements                           | §13.3             | High: inconsistent candidate filtering                   | Policy evaluation uses advertised metadata; tracked to RFC-0851                                                             |
+| All nodes share the same weight schedule and cache parameters                                               | §6.3, §15.2       | High: divergent selection; differing local retention     | Weight schedule is consensus-level and validated; cache state is Class C and affects retention only                         |
+| `current_epoch` is the DOT consensus logical clock                                                          | §8.4, §15.2       | High: divergent freshness and expiry                     | Epoch from RFC-0850 logical clock; no wall clock                                                                            |
+| A partition heals with identical shared inputs and cache capacity                                           | §16.2             | Medium: different retained cache subsets                 | Admitted candidate union and registry merge are deterministic; retained caches are Class C                                  |
+| Upstream discovery/PoRelay enforces dual-stake and minimum-stake eligibility                                | §9.3              | High: ineligible gateway could be present in trust state | Trust state is the gate; DRS refuses missing entries; tracked to RFC-0860                                                   |
+| The DRS input tuple is public to a passive observer                                                         | §11.2             | High: route correlation and hop-list derivation          | Documented limitation; no concealment claimed; Future Work F9                                                               |
+| Persistence of `ReplayGuard` and `RevocationRegistry` across restarts is a deployment responsibility        | §8.4, §14.3       | Medium: replay after restart                             | Documented; Future Work F8                                                                                                  |
+| Transport vector scores are gateway claims bound by the signed root, not measured truth                     | §5.3              | Medium: misleading carrier quality                       | Signed and root-bound; disputes are an economic/reputation matter                                                           |
+| Route-level scoring classes and `route_cost` are gateway claims, not measured or committed values           | §6.1, §6.4        | Medium: a gateway advertises favourable classes/cost     | Signed and bound into `route_id`; trust is committed; independent measurement is future work                                |
 
 ## Security Considerations
 
@@ -1190,7 +1217,7 @@ DRS creates a market for overlay routing:
 
 - **Supply:** gateways providing relay bandwidth;
 - **Demand:** missions requiring cross-platform routing;
-- **Price:** advertised `route_cost` in micro OCTO-B per hop, with quality signaled by committed trust and transport classes.
+- **Price:** advertised total `route_cost` in micro OCTO-B, with quality signaled by committed trust and transport classes.
 
 ### Route Pricing Model
 
@@ -1198,7 +1225,7 @@ DRS does not mandate a pricing formula. A gateway prices its own advertisement; 
 
 ### Token Economics Reference
 
-> Participants MUST satisfy dual-stake requirements: 1,000 OCTO global stake + role-specific stake per `docs/04-tokenomics/token-design.md`.
+> Participants MUST satisfy the scope-specific dual-stake requirements of RFC-0851 §11.1 and the dual-stake model described in `docs/04-tokenomics/token-design.md` §10–§11. DRS re-checks no stake claim; eligibility is enforced upstream.
 
 ## Compatibility
 
@@ -1275,6 +1302,72 @@ Input:
 
 Expected encoding (44 bytes):
   01 02 03 04 || AB × 32 || 00 00 00 00 00 00 00 04
+```
+
+### Independent Wire Vectors
+
+The digests below were computed independently of the Rust implementation with
+BLAKE3-256 over the exact byte strings this specification defines. They pin the
+labels, field order, big-endian widths and length prefixes in §4.2, §4.3, §5.3,
+§9.2 and §14.2, and are asserted by `test_independent_wire_vectors`.
+
+```text
+AlgorithmId (ed25519): ca2694013a675a39986f60270097d5b9
+
+Domain global(1) encoding (44 bytes):
+  00000001 || 00 × 32 || 0000000000000001
+domain_hash = BLAKE3-256("octo:drs:domain:v1" || encoding)
+            = 0c29b80157b54e895531e407fc1ce9231bcd24513796f982d533ff4834df5d75
+
+Transport vector (one hop; 16 bytes):
+  transport_type = 1
+  transport_class = 1
+  reliability_score = 900000
+  censorship_score = 700000
+  cost_class = 3
+
+Route:
+  domain = global(1)
+  source_gateway = [0x11; 32]
+  destination_gateway = [0x33; 32]
+  hop_count = 3
+  hop 0: hop_index = 0, gateway_id = [0x21; 32], transport = above
+  hop 1: hop_index = 1, gateway_id = [0x22; 32], transport = above
+  hop 2: hop_index = 2, gateway_id = [0x23; 32], transport = above
+  trust_score = 500000
+  trust_epoch = 7
+  bandwidth_class = 50000
+  latency_class = 30000
+  censorship_resistance_class = 60000
+  route_cost = 1500
+  route_epoch = 42
+  valid_until_epoch = 100
+
+transport_vector_root = 00ef8a2deecd9057b238c3a7b66ca0f372857ecc8eff8c2d144fec6488cd3ab7
+transport_vector_root (empty hop list) = 788e5c9decd6def5ab75a3e5e89160f2ca0092503ecd01c2fc5925af2b2b74b6
+
+route-id input length = 359 bytes
+route_id = faa532b87a924ed6f1f70afdfc4f3fc24333c8358cfb0fe3aee80a42f7619697
+
+signing bytes length = 412 bytes
+BLAKE3-256(signing bytes) = c61563f4d954a6bbb1fdc73830861fccac8387e8816f5eeab3a5e6fe18a42815
+
+Trust state entries (epoch 7), sorted by gateway_id:
+  [0x21; 32] composite 4750000
+  [0x22; 32] composite 1000000
+  [0x23; 32] composite 9500000
+trust_root = 135b59d0e5304f1635e98b6c3df02b0856724f63641508e90a1d16605e95ea20
+trust_root (empty entry list) = b71a8b8f95791d3ed3cf497cf6a2a28bc47f8afa782770836bf520a1f5fc2649
+
+Revocation:
+  version = 1
+  gateway_id = [0x11; 32]
+  domain = global(1)
+  route_ids = [[0x01; 32], [0x02; 32]]
+  revocation_epoch = 50
+  signing_algorithm = ed25519 AlgorithmId
+signing bytes length = 196 bytes
+BLAKE3-256(signing bytes) = 010ecea1c906e06acf83825284b7ab3ae26f6627d8bec7bf1fd20bafe100da31
 ```
 
 ## Alternatives Considered
@@ -1414,6 +1507,7 @@ The tree is pre-production: no DID exists, no route table is deployed, and no ar
 | 1.5.0   | 2026-11-25 | **Amendment — the Topology Leakage participant-enumeration row is corrected, and `MissionRoutePolicy::stealth_mode` is given a statement of what it is.** The row credited a stealth mode this RFC does not define; it now says so. No field, weight, route, byte or wire format changed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | 1.5.1   | 2026-11-25 | **Amendment — the Version History is put back in order and a stale version pin is unpinned.** Rows are ordered by version; the revision-1.1.0 entry's version pin is replaced by "as it stood when this revision was made". No DRS scoring, weighting or selection rule changed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | 2.0.0   | 2026-12-23 | **Clean break — DRS specification corrected end to end.** Adds `RouteDomain::validate`; replaces `next_hop`/`ttl_hops` with an ordered `RouteHop` list, `hop_count`, `signing_algorithm` and `trust_epoch`; binds domain, every route field and the algorithm into a labelled `route_id` and signing preimage; defines the labelled transport-vector root with hop-ordered leaves; makes route ordering single and best-first (score DESC, epoch DESC, route id ASC) with `select_best_route`; makes trust the normalized committed RFC-0860 `RelayScore.composite` verified against the labelled `TrustRoot`/`TrustState` (no self-declared trust); validates weights to sum `1_000_000` with an epoch schedule; specifies admission order, replay window and accepted-set; defines revocation on RFC-0852 `RouteUpdate` with a distinct signing preimage and monotonic `RevocationRegistry`; fixes cache eviction to a total key with full-key refusal and `valid_until_epoch = 0` semantics; defines `MultiPathRoute` policy mappings and class consistency; replaces bitmask mission constraints with a validated domain-bound `MissionRoutePolicy` and no weight override; corrects RFC-0858/0860/0851/0852 alignment and privacy claims (six public facts, no concealment claim); updates error variants, test vectors, frontmatter and all template sections. No compatibility window; v1.5.1 shapes are deleted. |
+| 2.1.0   | 2026-12-23 | **Admission, trust-root provenance, revocation gating and error-surface amendment.** Adds the single `admit_route` enforcement pipeline (`admission.rs`) whose replay commit happens only after every step passes; `ReplayGuard::check` no longer commits and `commit`/`admit` are explicit; adds `Session`-free `apply_revocation` receipt gating (signature, receiving domain, then `apply_verified`); adds `TrustState::from_entries_with_root`/`verify_commitment` against the consensus-carried `TrustRoot`; validates the receiving domain on revocations and makes route-level scoring classes and `route_cost` an explicit signed gateway claim; enforces `MissionRoutePolicy.max_hops` and invalid-policy refusal in `relay_permitted`; makes `RouteCache::insert` validate structure and refuse zero capacity, with `insert_admitted` accepting only an `AdmittedRoute`; expands the error enum so every refusal names a reachable variant; adds independently computed wire vectors; corrects RFC-0860 alignment to read `RelayScore.composite` (RFC-0860 v1.6.0).                                                                                                                                                                                                                                                                                                                                            |
 
 ## Related RFCs
 

@@ -8,12 +8,13 @@ use octo_network::drs::mission_routing::{
     relay_satisfies_constraints, BandwidthClass, GeoRegion, MissionRoutePolicy, PartitionMetrics,
     PartitionState, StealthConfig,
 };
+use octo_network::drs::revocation::RouteRevocation;
 use octo_network::drs::route::{
     compare_routes, compute_transport_vector_root, DeterministicRoute, ReplayGuard, RouteHop,
     TransportVector,
 };
 use octo_network::drs::scoring::{compute_route_score, ScoringWeights};
-use octo_network::drs::trust::{compute_trust_score, TrustEntry, TrustState};
+use octo_network::drs::trust::{compute_trust_root, compute_trust_score, TrustEntry, TrustState};
 
 fn make_route(
     id_byte: u8,
@@ -422,4 +423,135 @@ fn test_route_domain_hash_different_networks() {
     let d1 = RouteDomain::global(1);
     let d2 = RouteDomain::global(2);
     assert_ne!(d1.domain_hash(), d2.domain_hash());
+}
+
+// ── Independent wire vectors (RFC-0856 §Test Vectors) ──
+
+#[test]
+fn test_independent_wire_vectors() {
+    use octo_network::drs::route::compute_transport_vector_root;
+
+    let alg = *octo_algo_ed25519::ed25519_algorithm_id().as_bytes();
+    assert_eq!(hex::encode(alg), "ca2694013a675a39986f60270097d5b9");
+
+    let domain = RouteDomain::global(1);
+    let mut encoded = Vec::new();
+    domain.encode(&mut encoded);
+    assert_eq!(encoded.len(), 44);
+    assert_eq!(
+        blake3::hash(&{
+            let mut b = Vec::new();
+            b.extend_from_slice(b"octo:drs:domain:v1");
+            b.extend_from_slice(&encoded);
+            b
+        })
+        .to_hex()
+        .to_string(),
+        "0c29b80157b54e895531e407fc1ce9231bcd24513796f982d533ff4834df5d75"
+    );
+
+    let transport = TransportVector {
+        transport_type: 1,
+        transport_class: 1,
+        reliability_score: 900_000,
+        censorship_score: 700_000,
+        cost_class: 3,
+    };
+    let hops = vec![
+        RouteHop {
+            hop_index: 0,
+            gateway_id: [0x21; 32],
+            transport: transport.clone(),
+        },
+        RouteHop {
+            hop_index: 1,
+            gateway_id: [0x22; 32],
+            transport: transport.clone(),
+        },
+        RouteHop {
+            hop_index: 2,
+            gateway_id: [0x23; 32],
+            transport,
+        },
+    ];
+    let mut route = DeterministicRoute {
+        route_id: [0u8; 32],
+        domain,
+        source_gateway: [0x11; 32],
+        destination_gateway: [0x33; 32],
+        hop_count: 3,
+        hops,
+        transport_vector_root: [0u8; 32],
+        trust_score: 500_000,
+        trust_epoch: 7,
+        bandwidth_class: 50_000,
+        latency_class: 30_000,
+        censorship_resistance_class: 60_000,
+        route_cost: 1_500,
+        route_epoch: 42,
+        valid_until_epoch: 100,
+        signing_algorithm: alg,
+        signature: vec![],
+    };
+    route.transport_vector_root = compute_transport_vector_root(&route.hops);
+    assert_eq!(
+        hex::encode(route.transport_vector_root),
+        "00ef8a2deecd9057b238c3a7b66ca0f372857ecc8eff8c2d144fec6488cd3ab7"
+    );
+    assert_eq!(
+        hex::encode(compute_transport_vector_root(&[])),
+        "788e5c9decd6def5ab75a3e5e89160f2ca0092503ecd01c2fc5925af2b2b74b6"
+    );
+
+    route.route_id = route.compute_route_id();
+    assert_eq!(
+        hex::encode(route.route_id),
+        "faa532b87a924ed6f1f70afdfc4f3fc24333c8358cfb0fe3aee80a42f7619697"
+    );
+    let signing = route.to_signing_bytes();
+    assert_eq!(signing.len(), 412);
+    assert_eq!(
+        blake3::hash(&signing).to_hex().to_string(),
+        "c61563f4d954a6bbb1fdc73830861fccac8387e8816f5eeab3a5e6fe18a42815"
+    );
+
+    let entries = vec![
+        TrustEntry {
+            gateway_id: [0x21; 32],
+            composite: 4_750_000,
+        },
+        TrustEntry {
+            gateway_id: [0x22; 32],
+            composite: 1_000_000,
+        },
+        TrustEntry {
+            gateway_id: [0x23; 32],
+            composite: 9_500_000,
+        },
+    ];
+    let root = compute_trust_root(&entries, 7).unwrap();
+    assert_eq!(
+        hex::encode(root.trust_root),
+        "135b59d0e5304f1635e98b6c3df02b0856724f63641508e90a1d16605e95ea20"
+    );
+    assert_eq!(
+        hex::encode(compute_trust_root(&[], 7).unwrap().trust_root),
+        "b71a8b8f95791d3ed3cf497cf6a2a28bc47f8afa782770836bf520a1f5fc2649"
+    );
+
+    let revocation = RouteRevocation {
+        version: 1,
+        gateway_id: [0x11; 32],
+        domain,
+        route_ids: vec![[0x01; 32], [0x02; 32]],
+        revocation_epoch: 50,
+        signing_algorithm: alg,
+        signature: vec![],
+    };
+    let rev_signing = revocation.to_signing_bytes();
+    assert_eq!(rev_signing.len(), 196);
+    assert_eq!(
+        blake3::hash(&rev_signing).to_hex().to_string(),
+        "010ecea1c906e06acf83825284b7ab3ae26f6627d8bec7bf1fd20bafe100da31"
+    );
 }

@@ -5,7 +5,9 @@
 
 use std::sync::{Arc, Mutex};
 
-use octo_network::drs::DeterministicRoute;
+use octo_network::drs::{
+    compute_transport_vector_root, DeterministicRoute, RouteDomain, RouteHop, TransportVector,
+};
 
 use crate::discovery::TransportDiscovery;
 use crate::node_transport::NodeTransport;
@@ -120,22 +122,39 @@ mod tests {
     }
 
     fn make_route() -> DeterministicRoute {
-        DeterministicRoute {
-            route_id: [0xAA; 32],
+        let hops = vec![RouteHop {
+            hop_index: 0,
+            gateway_id: [0x02; 32],
+            transport: TransportVector {
+                transport_type: 1,
+                transport_class: 1,
+                reliability_score: 900_000,
+                censorship_score: 800_000,
+                cost_class: 100,
+            },
+        }];
+        let mut route = DeterministicRoute {
+            route_id: [0u8; 32],
+            domain: RouteDomain::global(1),
             source_gateway: [0x01; 32],
             destination_gateway: [0x02; 32],
-            next_hop: [0x03; 32],
+            hop_count: 1,
+            hops,
             transport_vector_root: [0u8; 32],
             trust_score: 500,
+            trust_epoch: 0,
             bandwidth_class: 100,
             latency_class: 50,
             censorship_resistance_class: 200,
             route_cost: 1000,
             route_epoch: 100,
             valid_until_epoch: 0,
-            ttl_hops: 10,
-            signature: [0u8; 64],
-        }
+            signing_algorithm: [0u8; 16],
+            signature: vec![0u8; 64],
+        };
+        route.transport_vector_root = compute_transport_vector_root(&route.hops);
+        route.route_id = route.compute_route_id();
+        route
     }
 
     #[tokio::test]

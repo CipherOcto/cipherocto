@@ -3,6 +3,7 @@
 //! Selects optimal routes across deterministic overlay networks
 //! using trust-weighted scoring and deterministic eviction.
 
+pub mod admission;
 pub mod cache;
 pub mod domain;
 pub mod error;
@@ -13,6 +14,7 @@ pub mod route;
 pub mod scoring;
 pub mod trust;
 
+pub use admission::{admit_route, apply_revocation, AdmissionInput, AdmittedRoute, RelayMetadata};
 pub use cache::{RouteCache, RouteCacheEntry};
 pub use domain::{route_scope_from_discovery, RouteDomain, RouteScopeFlag};
 pub use error::DrsError;

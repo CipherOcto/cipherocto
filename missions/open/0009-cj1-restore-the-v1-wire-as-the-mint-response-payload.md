@@ -1,6 +1,6 @@
 ---
 name: 0009-cj1-restore-the-v1-wire-as-the-mint-response-payload
-description: "Implements draft RFC-0009-A1. The mint handlers respond with a CapabilityBundleV2 descriptor that contains no macaroon, while ProductionCapabilityVerifier and the attenuate handler consume the v1 macaroon wire. Measured: 2 production consumers of the v1 wire, 0 of the V2 bundle, every V2 canonical_de call site in a test. The capability lifecycle has no join because the cutover moved the issuing end and left both consumers alone. Blocked on RFC-0009-A1 acceptance, because the fix is a semver-major edit to a frozen Layer A wire form and the decision belongs to the RFC, not to a mission."
+description: "Implements RFC-0009-A1. The mint handlers respond with a CapabilityBundleV2 descriptor that contains no macaroon, while ProductionCapabilityVerifier and the attenuate handler consume the v1 macaroon wire. Measured: 2 production consumers of the v1 wire, 0 of the V2 bundle, every V2 canonical_de call site in a test. The capability lifecycle has no join because the cutover moved the issuing end and left both consumers alone. RFC-0009-A1 is Accepted (2026-12-19): it restores the v1 macaroon wire as the mint response payload and demotes the V2 bundle to a descriptor."
 metadata:
   node_type: mission
   type: implementation
@@ -14,18 +14,17 @@ metadata:
 
 # Mission `0009-cj1-restore-the-v1-wire-as-the-mint-response-payload`
 
-> **DEFERRED — blocked on RFC-0009-A1 acceptance.**
+> **OPEN — RFC-0009-A1 was Accepted on 2026-12-19.**
 >
-> The work below is specified and ready. It must not be implemented while the RFC
-> is Draft, because the decision it encodes is a semver-major change to a frozen
-> Layer A wire form and belongs to the RFC review, not to a mission. Per
-> `docs/BLUEPRINT.md` §Mission Lifecycle, "Deferred" is the state for an upstream
-> blocker, and an RFC pending is one of the three named triggers.
+> The RFC restores the v1 macaroon wire as the mint response payload and
+> demotes `CapabilityBundleV2` to a descriptor, resolving the direction this
+> mission was deferred for. Per `docs/BLUEPRINT.md` §Mission Lifecycle, the
+> upstream blocker is gone and the work below is ready to implement.
 
 ## Status
 
-Deferred (2026-10-12) — pending RFC-0009-A1 acceptance. Move to `missions/open/`
-when the RFC is Accepted.
+Open (2026-12-22) — RFC-0009-A1 was Accepted on 2026-12-19, clearing the
+deferral; moved from `missions/deferred/` to `missions/open/`.
 
 ## The blocker, measured
 
@@ -42,13 +41,14 @@ Attenuate accepts a wire token. Verify accepts a wire token. **No test spans the
 join**, which is why the disconnect survived a cutover mission that had tests for
 every component it touched.
 
-## Why this is deferred rather than filed open
+## Why this was deferred until the RFC decided
 
 RFC-0009 §Forward compatibility defines `CapabilityTokenV2` with six fields, none
 of them a capability. The implementation matches that schema field for field, so
 this is an RFC defect rather than an implementation slip. RFC-0009 is RFC-frozen
 and moves only by semver-major amendment. A mission that quietly reverted the
-payload would be making the decision the RFC process exists to make.
+payload would have been making the decision the RFC process exists to make;
+RFC-0009-A1 was Accepted on 2026-12-19 and made it.
 
 ## Scope
 
@@ -112,11 +112,9 @@ payload would be making the decision the RFC process exists to make.
 
 ## What must not happen
 
-**Do not implement this before the RFC is Accepted.** The direction is not the
-only question — option (a) in RFC-0009-A1 §Alternatives Considered puts the
-macaroon inside the V2 bundle instead, and it is a legitimate reading of the same
-defect. Choosing between them without review is the failure this deferral exists
-to prevent.
+**Do not implement option (a).** RFC-0009-A1 §Alternatives Considered rejected
+putting the macaroon inside the V2 bundle; the RFC's decision is to restore the
+v1 macaroon wire as the mint response payload.
 
 **Do not add the capability to the descriptor and call it fixed.** A descriptor
 carrying the macaroon it describes is the alternative the RFC rejects, and

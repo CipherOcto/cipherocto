@@ -1,0 +1,78 @@
+id: 2026-12-22-open-missions-after-rfc-promotions
+kind: editorial
+object: >
+  Mission state left stale by recent RFC promotions: `0009-cj1` still filed as
+  Deferred after RFC-0009-A1 was accepted, the `0009-cj` pointer to the deferred
+  path and draft RFC wording, the `0137-a` dependency line still labelling
+  RFC-0137 Draft, and the RFC-0860 band-B bookkeeping where `0860a` carried two
+  deferrals that `0860a1` fulfilled and `0860a1` carried a deferred golden
+  fixture with no follow-up mission.
+acceptance: >
+  `0009-cj1` is in `missions/open/` with its status Open and no wording claims
+  the RFC is Draft or the mission is blocked; `0009-cj` points at the open path
+  and states RFC-0009-A1 is Accepted; `0137-a` cites RFC-0137 without a Draft
+  label; `0860a`'s two deferred ACs are checked with grounding to `0860a1` and
+  a version-history row records the reconciliation; `0860a1`'s deferred fixture
+  AC names `missions/open/0860a2-monthly-earnings-golden-fixture.md`, which
+  exists and is Open.
+documents:
+  - missions/open/0009-cj1-restore-the-v1-wire-as-the-mint-response-payload.md
+  - missions/open/0009-cj-v2-wire-form-carries-no-capability-proof.md
+  - missions/open/0137-a-the-registry-accepts-a-placeholder-pair-no-write-path-produces.md
+  - missions/claimed/0860a-porelay-registry-anti-sybil.md
+  - missions/claimed/0860a1-dps-integration-and-economics.md
+  - missions/open/0860a2-monthly-earnings-golden-fixture.md
+sweep_method: >
+  Re-ran the survey over `missions/{open,claimed,deferred}` for references to
+  the newly accepted RFCs, then grepped each edited document for stale
+  deferral/draft wording and for the old `missions/deferred/0009-cj1` path.
+objects_touched:
+  - 0009-cj1 mission status and deferral wording
+  - 0009-cj RFC-0009-A1 routing pointer
+  - 0137-a RFC-0137 dependency line
+  - 0860a deferred acceptance criteria reconciliation
+  - 0860a1 golden-fixture follow-up pointer
+  - 0860a2 follow-up mission file
+sweep:
+  - site: missions/open/0009-cj1-restore-the-v1-wire-as-the-mint-response-payload.md frontmatter, DEFERRED blockquote, Status, deferral heading and What must not happen
+    asserts: The mission is Open after RFC-0009-A1 acceptance, its description implements the accepted RFC, and no sentence says to wait for acceptance or calls the RFC Draft.
+    method: Read the file and grepped for defer/draft/before the RFC/pending; rewrote the six stale blocks and re-grepped.
+    object: 0009-cj1 mission status and deferral wording
+    status: changed
+  - site: missions/open/0009-cj-v2-wire-form-carries-no-capability-proof.md Routed, not finished paragraph and the Layer A amendment sentence
+    asserts: The pointer resolves to missions/open/0009-cj1, states RFC-0009-A1 is Accepted on 2026-12-19, and no wording still calls the amendment a draft.
+    method: Read the paragraph and the Layer A sentence, replaced the path and the draft/deferred wording, and grepped the old path and "draft" to confirm both are gone.
+    object: 0009-cj RFC-0009-A1 routing pointer
+    status: changed
+  - site: missions/open/0137-a-the-registry-accepts-a-placeholder-pair-no-write-path-produces.md Dependencies bullet
+    asserts: RFC-0137 is cited without a Draft status label.
+    method: Read the Dependencies list and replaced the line; grepped for "RFC-0137 (Draft)" and found no remaining hit.
+    object: 0137-a RFC-0137 dependency line
+    status: changed
+  - site: missions/claimed/0860a-porelay-registry-anti-sybil.md two deferred AC rows, Version History and footer
+    asserts: Both deferred ACs are checked with grounding to 0860a1 (commit 9c5fc73ff), v0.4 records 13/13 green, and the footer reads Version 0.4 / Last Updated 2026-12-22.
+    method: Verified the cited functions in aggregation.rs and economics.rs, edited the rows, counted 13 checked / 0 unchecked, and updated the footer.
+    object: 0860a deferred acceptance criteria reconciliation
+    status: changed
+  - site: missions/claimed/0860a1-dps-integration-and-economics.md deferred fixture AC and Version History
+    asserts: The deferred fixture AC names missions/open/0860a2-monthly-earnings-golden-fixture.md, and v0.4 records the pointer.
+    method: Replaced the "future mission" wording with the existing path and grepped the new path in the mission tree.
+    object: 0860a1 golden-fixture follow-up pointer
+    status: changed
+  - site: missions/open/0860a2-monthly-earnings-golden-fixture.md new mission file
+    asserts: A follow-up Open mission exists for the deferred golden fixture with three acceptance criteria.
+    method: Wrote the mission file and ran lint-mission-paths, lint-markdown-links, lint-markdown-tables and Prettier.
+    object: 0860a2 follow-up mission file
+    status: changed
+out_of_scope:
+  - site: RFC-0854 Draft status and its review rounds
+    reason: The RFC is still Draft at v1.1.7; its promotion is a process decision, not part of this mission-state cleanup.
+  - site: RFC-0130 and RFC-0980 with no dedicated implementation mission
+    reason: RFC-0130's enforcement point already landed in determin/src/dcs.rs and RFC-0980's phases are checked in the accepted text; no code work was found to route.
+divergence:
+  answer: "no"
+  evidence: >
+    These edits change mission tracking state, stale status labels and reference
+    pointers only. No rule, refusal condition, wire shape, comparison or required
+    output changes: the implementer's specification in each mission is unchanged,
+    and 0009-cj1's contents were already specified under the deferred state.

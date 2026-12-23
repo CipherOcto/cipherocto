@@ -26,7 +26,7 @@ takes the key and derives the row's key from it.
 
 ## Dependencies
 
-- RFC-0137 (Draft): §Conformance names the acceptance site, §Statements corrected in
+- RFC-0137: §Conformance names the acceptance site, §Statements corrected in
   place records RFC-0873 among the eleven documents that stated the payload.
 - RFC-0873 (Accepted): §A5 is the rule this predicate implements; its amended
   text (v1.14, 2026-12-15) requires only the mint pair, so the code changes next.

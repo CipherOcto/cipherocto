@@ -1,9 +1,9 @@
 ---
 title: "RFC-0854: Deterministic Proof Substrate (DPS)"
-status: Draft
-version: 1.1.7
+status: Accepted
+version: 1.1.8
 created: 2026-05-25
-updated: 2026-12-20
+updated: 2026-12-22
 authors:
   - CipherOcto Core Team
 related:
@@ -19,7 +19,13 @@ related:
 
 ## Status
 
-Draft
+Accepted (2026-12-22) — Ratified v1.1.8 (2026-12-22)
+
+Promoted from Draft after the adversarial review rounds of 2026-12-20 closed the
+substantive findings; the residual items were LOW/Meta citation and wording
+corrections recorded in the 2026-12-20 fix records. This revision records only the
+acceptance; no proof-suite identifier, envelope, verifier-registry, aggregation,
+witness shape, field, byte, wire-format or verification rule changed.
 
 ## Authors
 
@@ -795,6 +801,7 @@ A single global proof system forces all missions to accept the same tradeoffs. M
 | 1.1.5   | 2026-12-20 | **Round 3 adversarial review fixes.** §9 now documents the shipped `AggregationMethod`, `AggregationRole`, `AggregatedProof` and `RecursiveAggregator` types that §1's interface list names, and §1's list says "includes" and covers `ProofExecutionClass`, `ProofCircuitModel`, `AggregationMethod`, `AggregationRole` and `AggregationRegistry` as well. **No wire format, proof suite identifier or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | 1.1.6   | 2026-12-20 | **Round 4 adversarial review fixes.** §9 documents the shipped `AggregationRegistry` fields and first-seen-wins API, and §3's `ProofSuiteId` snippet drops the non-existent `#[repr(C)]` and adds the shipped `Hash` derive. **No wire format, proof suite identifier or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | 1.1.7   | 2026-12-20 | **Round 5 adversarial review fix.** §7's `CryptoSuiteId` reference now cites RFC-0853 §1.1, where the struct is defined, instead of RFC-0853 Section 3. **No wire format, proof suite identifier or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| 1.1.8   | 2026-12-22 | **Promoted from Draft to Accepted — Ratified v1.1.8.** The adversarial review rounds on 2026-12-20 closed the substantive findings; the residual items were LOW/Meta citation and wording corrections. **No proof-suite identifier, envelope, verifier-registry, aggregation, witness shape, field, byte, wire-format or verification rule changed** — this revision records the status change and the acceptance.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 ## Related RFCs
 

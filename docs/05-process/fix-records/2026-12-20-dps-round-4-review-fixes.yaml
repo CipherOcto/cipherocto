@@ -24,7 +24,7 @@ acceptance: >
   History records the correction. The architecture document pins
   RFC-0854 v1.1.6 and RFC-0859 v1.1.5 at every record.
 documents:
-  - rfcs/draft/networking/0854-deterministic-proof-substrate.md
+  - rfcs/accepted/networking/0854-deterministic-proof-substrate.md
   - rfcs/draft/networking/0859-proof-carrying-envelopes.md
   - docs/architecture/octo-network-architecture.md
   - docs/research/octo-sync-database-adapter-trait.md
@@ -45,7 +45,7 @@ objects_touched:
   - PCE and DPS envelope section citations
   - guide envelope section citations
 sweep:
-  - site: rfcs/draft/networking/0854-deterministic-proof-substrate.md
+  - site: rfcs/accepted/networking/0854-deterministic-proof-substrate.md
     asserts: v1.1.6's §3 ProofSuiteId snippet derives Hash with no repr(C), its §9 documents the shipped AggregationRegistry fields and first-seen-wins API, and its Version History records the correction.
     method: Read dps/suite.rs and dps/recursive.rs, edited the two Rust blocks and added the 1.1.6 row; ran Prettier and the document lints.
     object: RFC-0854 aggregation registry and suite snippet, version 1.1.6

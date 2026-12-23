@@ -26,7 +26,7 @@ acceptance: >
   first-seen-wins eviction implementation.
 documents:
   - rfcs/draft/networking/0859-proof-carrying-envelopes.md
-  - rfcs/draft/networking/0854-deterministic-proof-substrate.md
+  - rfcs/accepted/networking/0854-deterministic-proof-substrate.md
   - docs/architecture/octo-network-architecture.md
   - docs/research/octo-sync-database-adapter-trait.md
   - docs/07-developers/networking-implementation-guide.md
@@ -52,7 +52,7 @@ sweep:
     method: Read dot/pce/aggregate.rs and dot/pce/proof_type.rs, edited the affected blocks and row, added the 1.1.6 Version History row; ran Prettier and the document lints.
     object: RFC-0859 proof type and aggregation snippets, version 1.1.6
     status: changed
-  - site: rfcs/draft/networking/0854-deterministic-proof-substrate.md
+  - site: rfcs/accepted/networking/0854-deterministic-proof-substrate.md
     asserts: v1.1.7's §7 CryptoSuiteId reference cites RFC-0853 §1.1 and the Version History records the citation correction.
     method: Read RFC-0853 §1.1's headings, edited the sentence and added the 1.1.7 row; ran Prettier and the document lints.
     object: RFC-0854 CryptoSuiteId cite, version 1.1.7

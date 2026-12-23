@@ -487,7 +487,7 @@ Each step is a separate PR. The trait itself (step 2a) is the smallest possible 
 - RFC-0850 §8 ext — `CoordinatorAdmin` trait (the `default = Unimplemented` pattern). **(Accepted)**
 - RFC-0852 — DGP envelope types. **(Draft)**
 - RFC-0853 — OCrypt `MissionKeyHierarchy` (where `mission_id()` comes from). **(Draft)**
-- RFC-0854 — DPS `Witness` trait (sync-trait pattern). **(Draft)**
+- RFC-0854 — DPS `Witness` trait (sync-trait pattern). **(Accepted)**
 - RFC-0862 — the wire protocol that motivates the trait. **(Accepted)**
 - RFC-0863 (proposed) — the future RFC that will formalize this trait.
 - `docs/research/stoolap-dep-on-cipherocto-circular-avoidance.md` — the Phase 1 research that this Phase 2 builds on. **(Draft)**

@@ -26,7 +26,7 @@ acceptance: >
   tree; mission 0858e states the 1686-byte H=2 threshold, wire version 0x0106,
   the RFC-0850/RFC-0859 proof-submission ownership and depends on RFC-0859.
 documents:
-  - rfcs/draft/networking/0854-deterministic-proof-substrate.md
+  - rfcs/accepted/networking/0854-deterministic-proof-substrate.md
   - rfcs/draft/networking/0859-proof-carrying-envelopes.md
   - rfcs/accepted/networking/0862-stoolap-data-sync.md
   - docs/07-developers/networking-implementation-guide.md
@@ -62,7 +62,7 @@ objects_touched:
   - network architecture version pins and DPS record
   - link and RFC type-ref baselines
 sweep:
-  - site: rfcs/draft/networking/0854-deterministic-proof-substrate.md
+  - site: rfcs/accepted/networking/0854-deterministic-proof-substrate.md
     asserts: DPS defines no backend trait; §1 documents DpsError, §2/§3/§6/§7/§9 cite shipped types and values, test vectors use DpsError and the shipped refusal, Future Work and Key Files no longer name removed items, and the Version History records v1.1.2.
     method: Rewrote the stale sections from the shipped source; grepped the file for the removed names; ran Prettier and the RFC/document lints.
     object: RFC-0854 DPS body and version history

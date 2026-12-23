@@ -23,7 +23,7 @@ acceptance: >
   ProofError scope (including the hidden RFC-0200 occurrence); the Round 1
   record records the link retirement and wording change.
 documents:
-  - rfcs/draft/networking/0854-deterministic-proof-substrate.md
+  - rfcs/accepted/networking/0854-deterministic-proof-substrate.md
   - rfcs/draft/networking/0859-proof-carrying-envelopes.md
   - docs/architecture/octo-network-architecture.md
   - missions/deferred/0858e-orr-protocol-features.md
@@ -46,7 +46,7 @@ objects_touched:
   - prior fix record corrections
   - round-1 record correction
 sweep:
-  - site: rfcs/draft/networking/0854-deterministic-proof-substrate.md
+  - site: rfcs/accepted/networking/0854-deterministic-proof-substrate.md
     asserts: v1.1.4 adds the non-empty private_inputs precondition to the witness vector, sets the non-zero public_input_root in the round-trip vector, and names the allocated ProofSystemId values instead of zkVM.
     method: Rewrote the two vectors and the compatibility bullet; added the 1.1.4 Version History row; ran Prettier and the document lints.
     object: RFC-0854 Round 2 vectors and wording

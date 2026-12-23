@@ -137,7 +137,7 @@ graph TD
     GDP[GDP<br/>RFC-0851<br/>v1.1.4]
     DGP[DGP<br/>RFC-0852<br/>v1.0.1]
     OCrypt[OCrypt<br/>RFC-0853<br/>v1.7.0]
-    DPS[DPS<br/>RFC-0854<br/>v1.1.7]
+    DPS[DPS<br/>RFC-0854<br/>v1.1.8]
     MON[MON<br/>RFC-0855<br/>v1.3.0]
     DRS[DRS<br/>RFC-0856<br/>v1.5.1]
     DOM[DOM<br/>RFC-0857<br/>v1.2.1]
@@ -189,7 +189,7 @@ graph TD
 | **OCrypt**  | 0853 | v1.7.0   | 10    | Encryption: session handshake, onion layers, mission keys                                                                                                                                  |
 | **GDP**     | 0851 | v1.1.4   | 11    | Gateway discovery: advertisements, heartbeat, anti-sybil                                                                                                                                   |
 | **PoRelay** | 0860 | v1.5.0   | 13    | Proof-of-relay: bandwidth, uptime, availability, scoring                                                                                                                                   |
-| **DPS**     | 0854 | v1.1.7   | 7     | Proof substrate: suite IDs, proof-carrying envelopes, verifier registry, recursive aggregation                                                                                             |
+| **DPS**     | 0854 | v1.1.8   | 7     | Proof substrate: suite IDs, proof-carrying envelopes, verifier registry, recursive aggregation                                                                                             |
 | **PCE**     | 0859 | v1.1.8   | 9     | Proof-carrying envelopes: proof attachment, verification pipeline, aggregation                                                                                                             |
 | **MON**     | 0855 | v1.3.0   | 34    | Mission networks: lifecycle, membership, topology, governance                                                                                                                              |
 | **DRS**     | 0856 | v1.5.1   | 8     | Route selection: trust scoring, multi-path, domain routing                                                                                                                                 |
@@ -217,7 +217,7 @@ graph TD
 > RFC-0850, RFC-0853, RFC-0855 and RFC-0856 and left these four standing).
 >
 > **The pins read**: RFC-0850 **v2.2.0**, RFC-0851 **v1.1.4**, RFC-0852 **v1.0.1**,
-> RFC-0853 **v1.7.0**, RFC-0854 **v1.1.7**, RFC-0855 **v1.3.0**, RFC-0856 **v1.5.1**,
+> RFC-0853 **v1.7.0**, RFC-0854 **v1.1.8**, RFC-0855 **v1.3.0**, RFC-0856 **v1.5.1**,
 > RFC-0857 **v1.2.1**, RFC-0858 **v1.115.0**, RFC-0859 **v1.1.8** and RFC-0860 **v1.5.0**. **The three places that record them — the
 > Mermaid module table, the Module Summary table and the per-section headings — now
 > agree**, and `scripts/lint-version-record-consistency.py` is the check that keeps them
@@ -431,7 +431,7 @@ pub struct MissionKeyHierarchy {
 
 ## 7. DPS — Deterministic Proof Substrate
 
-**RFC:** 0854 | **Version:** v1.1.7 | **Files:** 7
+**RFC:** 0854 | **Version:** v1.1.8 | **Files:** 7
 
 ### 7.1 Proof System Identifiers
 

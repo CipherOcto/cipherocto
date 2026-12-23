@@ -27,7 +27,7 @@ acceptance: >
   record attributes only the link baseline to that commit. The line-ref
   baseline no longer carries the three stale `trait_def.rs:15` entries.
 documents:
-  - rfcs/draft/networking/0854-deterministic-proof-substrate.md
+  - rfcs/accepted/networking/0854-deterministic-proof-substrate.md
   - rfcs/draft/networking/0859-proof-carrying-envelopes.md
   - docs/architecture/octo-network-architecture.md
   - docs/research/octo-sync-database-adapter-trait.md
@@ -51,7 +51,7 @@ objects_touched:
   - Round 1 fix record sweep_method correction
   - line-ref baseline refresh
 sweep:
-  - site: rfcs/draft/networking/0854-deterministic-proof-substrate.md
+  - site: rfcs/accepted/networking/0854-deterministic-proof-substrate.md
     asserts: v1.1.5's §1 list says "includes" and names ProofExecutionClass, ProofCircuitModel, AggregationMethod, AggregationRole, AggregationRegistry, RecursiveAggregator and AggregatedProof, and §9 defines the shipped AggregationMethod, AggregationRole, AggregatedProof and RecursiveAggregator shapes with the verify, compute_aggregation_commitment and AggregationRegistry behaviour.
     method: Read dps/recursive.rs, added the shipped aggregation-type block and the §1 bullets, added the 1.1.5 Version History row; ran Prettier and the document lints.
     object: RFC-0854 aggregation types and version 1.1.5

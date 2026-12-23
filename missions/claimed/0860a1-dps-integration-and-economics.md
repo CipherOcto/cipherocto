@@ -9,7 +9,7 @@ Closed (Band A — 2026-08-07; audit-closure rolled up 2026-08-07). Implementati
 ## RFC
 
 RFC-0860 (Networking): Proof-of-Relay — §7 (Anti-Sybil), §8 (Economic Integration)
-RFC-0854 (Networking): Deterministic Proof Substrate (DPS) — Draft
+RFC-0854 (Networking): Deterministic Proof Substrate (DPS) — Accepted
 
 ## Summary
 

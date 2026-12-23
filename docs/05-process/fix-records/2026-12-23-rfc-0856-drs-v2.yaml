@@ -1,0 +1,837 @@
+# Fix record for the RFC-0856 DRS v2.0.0 clean-break mechanism rewrite.
+# Filled per docs/05-process/fix-protocol.md; `scripts/fix-protocol.py check`
+# validates the model of the fix.
+id: 2026-12-23-rfc-0856-drs-v2
+kind: mechanism
+object:
+  "The RFC-0856 DRS v2.0.0 clean-break correction: a single canonical route
+  identifier binding every route field, domain and the RFC-0009 signing
+  algorithm; one best-first route ordering (score DESC, route_epoch DESC,
+  route_id ASC) with select_best_route; an ordered RouteHop list with a
+  labelled transport-vector root; trust as the normalized committed
+  RFC-0860 RelayScore.composite verified through a labelled TrustState root;
+  weighted scoring with validated weights summing to 1,000,000 and an
+  epoch schedule; a deterministic admission pipeline with a freshness window
+  and accepted-set; domain- and gateway-bound monotonic revocation carried in
+  RFC-0852 RouteUpdate; a total cache eviction key with consistent
+  valid_until_epoch = 0 semantics; multi-path packet mappings per policy;
+  domain-bound MissionRoutePolicy with no weight override; corrected
+  RFC-0858/0860/0851/0852 boundaries and privacy claims; and an error enum
+  matching every refusal condition."
+acceptance:
+  "Two conforming implementations holding the same route advertisements,
+  active weight schedule, TrustState, current epoch, mission policy and
+  revocation state MUST produce identical route ids, signatures verification
+  results, scores, admission decisions, canonical ordering, selected best
+  route, cache eviction order, multi-path packet targets and revocation
+  outcomes. No route can be accepted with a self-declared trust score, across
+  domains, after revocation, outside the freshness window, with a mismatched
+  hop/root/ID, or under a weight set that does not validate. Every refusal
+  names a DrsError variant with a reachable condition, and the shipped
+  crates/octo-network/src/drs module compiles and implements the shapes and
+  rules it defines for this RFC."
+acceptance_test:
+  "Read the edited RFC against RFC-0850, RFC-0851, RFC-0852, RFC-0853,
+  RFC-0855, RFC-0858, RFC-0860, RFC-0126, RFC-0008, RFC-0009, RFC-0001,
+  RFC-0102, RFC-0843 and the edited crate files; ran
+  python3 scripts/fix-protocol.py check, verify-quotes and self-test;
+  crates/octo-network/src/drs unit and integration tests
+  (cargo test -p octo-network --lib drs, --test drs_routing, --test drs_deep);
+  cargo fmt --check -p octo-network; default-feature clippy
+  (cargo clippy -p octo-network --all-targets -- -D warnings); Prettier on
+  changed markdown; the document linters including lint-rule-copies.py,
+  lint-version-pins.py, lint-version-row-copies.py, lint-line-refs.py and
+  lint_status_vh_sync.sh; and independent read-only adversarial review lenses
+  before committing."
+documents:
+  - rfcs/draft/networking/0856-deterministic-route-selection.md
+  - docs/architecture/octo-network-architecture.md
+cases:
+  - id: canonical-route-ordering
+    trigger: two or more scored routes are compared, a best route is selected, multi-path secondaries are validated, or cache keys tie
+    rule: compare_routes orders route_score descending, then route_epoch descending, then route_id ascending, with Ordering::Less meaning the first argument is better; select_best_route returns the minimum under that order; no other ordering is canonical.
+    scope: applies to RFC-0856 §7.1, §7.2, §12.1 multi-path secondary validation and §15.2 cache tie-break key
+    symbols:
+      - symbol: canonical best-first order
+        kind: predicate
+        resolves_to: decision
+        resolution: a route with higher score sorts first; equal scores sort by higher route_epoch then lower route_id
+        evaluated_at: when routes are compared, selected, validated as ordered secondaries, or keyed in the cache map
+        reads: route_score, route_epoch and route_id of both candidate routes
+        when_absent: select_best_route returns None for an empty candidate set; a single route is its own best route
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "`Ordering::Less` means `a` sorts before `b` and is better. `route_id` comparison is lexicographic over 32 bytes."
+      - symbol: compare_routes implementation
+        kind: construction
+        resolves_to: reference
+        resolution: compare_routes returns score_b.cmp(score_a), then b.route_epoch.cmp(a.route_epoch), then a.route_id.cmp(b.route_id)
+        authority: crates/octo-network/src/drs/route.rs
+        authority_quote: "score_b\n        .cmp(&score_a)\n        .then_with(|| b.route_epoch.cmp(&a.route_epoch))\n        .then_with(|| a.route_id.cmp(&b.route_id))"
+  - id: route-id-and-signing-preimage
+    trigger: a route identifier is derived, a route is signed or verified, or any bound route field changes
+    rule: route_id is BLAKE3-256 under octo:drs:route-id:v1 over the protocol version, domain, endpoints, hop_count, ordered hops, transport root, trust score and epoch, classes, cost, route epoch, expiry and 16-byte signing algorithm, excluding only signature; signing bytes include the derived route_id and exclude signature.
+    scope: applies to RFC-0856 §4.2, §4.3, §4.4 step 8, §8.3 step 2 and §14.3 replacement reasoning
+    symbols:
+      - symbol: route_id preimage
+        kind: construction
+        resolves_to: bytes
+        resolution: BLAKE3-256 of the labelled versioned field sequence excluding signature
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "`route_id` excludes only `signature`; it binds every other field, including the domain, ordered hop list, trust score and epoch, scoring classes, cost, expiry and signing algorithm."
+      - symbol: signing preimage
+        kind: predicate
+        resolves_to: decision
+        resolution: the signature covers the route-id-prefixed field sequence without signature and must match the route's signing_algorithm
+        evaluated_at: at admission step 2 and whenever the route is revalidated
+        reads: route_id, every route field except signature, signing_algorithm and the source gateway identity key
+        when_absent: the route is refused SignatureVerificationFailed or UnsupportedAlgorithm
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "The derived `route_id` is included; `signature` is excluded, so signing is not circular."
+  - id: transport-vector-root-and-hops
+    trigger: a route's hop list or transport_vector_root is constructed, validated or verified at admission
+    rule: hops is a single ordered list of one..=eight RouteHop entries with hop_index equal to position and the last gateway equal to destination_gateway; the root uses labelled leaves over RouteHop encoding, labelled internal nodes, odd-node promotion and a labelled empty hash; a root mismatch is refused.
+    scope: applies to RFC-0856 §4.4, §5.2 and §5.3
+    symbols:
+      - symbol: transport-vector root
+        kind: construction
+        resolves_to: bytes
+        resolution: Merkle root of labelled leaves over ordered RouteHop encodings with odd promotion and a labelled empty hash
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "The tree pairs adjacent leaves left-to-right; an odd node at any level is promoted unchanged to the next level."
+      - symbol: hop structure check
+        kind: predicate
+        resolves_to: decision
+        resolution: refuse a route whose hop count is outside 1..=8, whose hop_count differs from hops.len(), or whose hop_index differs from position
+        evaluated_at: in validate_structure before admission and again on cache revalidation
+        reads: hops.len(), hop_count and each RouteHop.hop_index
+        when_absent: an empty hop list is refused InvalidRoute
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "`InvalidRoute` when `hops.len()` is outside `1..=8`, `hop_count != hops.len()`, or any `hop_index` differs from its position."
+      - symbol: transport root verification
+        kind: predicate
+        resolves_to: decision
+        resolution: recompute the root from the carried hops and refuse any mismatch
+        evaluated_at: validate_structure step 7 and admission step 1
+        reads: route.hops and route.transport_vector_root
+        when_absent: a missing or mismatched root is refused InvalidRoute
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "Admission recomputes the root from the carried hops and refuses a mismatch."
+  - id: route-domain-validation
+    trigger: a route domain or mission policy is validated or a route is admitted into a domain
+    rule: a domain has exactly one known scope flag bit and the Mission bit set iff mission_id is non-zero; encoding is 44 bytes big-endian; the domain is bound into route_id and signature and admission requires equality with the receiving domain.
+    scope: applies to RFC-0856 §3.2, §3.4, §3.5 and §8.3 step 3
+    symbols:
+      - symbol: domain validation predicate
+        kind: predicate
+        resolves_to: decision
+        resolution: refuse a domain with zero/unknown/multiple flag bits or Mission-bit/mission_id disagreement
+        evaluated_at: when validate_structure runs and when a MissionRoutePolicy is validated
+        reads: domain.scope_flags and domain.mission_id
+        when_absent: an invalid domain is refused InvalidRouteDomain
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "`scope_flags` contains only bits from `RouteScopeFlag` and has exactly one bit set."
+      - symbol: domain encoding
+        kind: construction
+        resolves_to: bytes
+        resolution: "44 bytes: u32_be network_id, 32-byte mission_id, u64_be scope_flags"
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "A domain encodes to 44 bytes as `u32_be(network_id) || mission_id || u64_be(scope_flags)`."
+  - id: committed-trust-verification
+    trigger: a route advertisement claims trust_score at trust_epoch and admission or revalidation verifies it
+    rule: trust is RFC-0860 RelayScore.composite normalized to 0..=1,000,000; TrustState commits entries in a labelled Merkle root; verification requires epoch equality, a committed entry for source_gateway, and normalized composite equality with trust_score.
+    scope: applies to RFC-0856 §9.1, §9.2, §8.3 step 6 and §9.4 RFC-0858 composite threshold boundary
+    symbols:
+      - symbol: trust score normalization
+        kind: construction
+        resolves_to: value
+        resolution: min(composite, 9_500_000) * 1_000_000 / 9_500_000 with integer floor division, refusing composite above 9_500_000
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "DRS defines no parallel relay-trust formula. The trust input is RFC-0860 §4 `RelayScore.composite`, bounded by `9_500_000`"
+      - symbol: committed trust check
+        kind: predicate
+        resolves_to: decision
+        resolution: a route's trust_score is accepted only when it equals the normalization of the committed composite for source_gateway at trust_epoch
+        evaluated_at: at admission step 6 and on cache revalidation
+        reads: route.trust_score, route.trust_epoch, route.source_gateway and the TrustState for that epoch
+        when_absent: epoch mismatch is refused TrustRootUnavailable and a missing gateway entry TrustEntryMissing; a score mismatch is refused TrustScoreMismatch
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "A gateway therefore cannot self-declare a trust score: the score is accepted only when it equals the normalization of the gateway's committed composite for that epoch."
+      - symbol: trust root construction
+        kind: construction
+        resolves_to: bytes
+        resolution: labelled Merkle root over entries sorted by gateway_id ascending, refusing duplicate gateways and out-of-range composites
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "Entries are sorted by `gateway_id` ascending; a duplicate `gateway_id` or composite above `9_500_000` is refused."
+  - id: scoring-weight-validation-and-schedule
+    trigger: scoring weights are validated, a route is scored, or an epoch's weights are looked up
+    rule: each of five weights is 0..=1,000,000 and their sum is exactly 1,000,000; the schedule has genesis at activation 0, no duplicate activation epochs, all entries valid, and the active entry is the greatest activation epoch <= current epoch.
+    scope: applies to RFC-0856 §6.1, §6.2, §6.3 and §8.3
+    symbols:
+      - symbol: weight validation predicate
+        kind: predicate
+        resolves_to: decision
+        resolution: refuse any weight above scale or any sum other than 1_000_000 with InvalidWeights naming the field
+        evaluated_at: before scoring and when validating every schedule entry
+        reads: the five weights and WEIGHT_SCALE
+        when_absent: invalid weights are refused before any score is computed
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "Each of the five weights MUST be in `0..=1_000_000` and the five weights MUST sum to exactly `1_000_000`."
+      - symbol: active weight schedule lookup
+        kind: predicate
+        resolves_to: decision
+        resolution: sort by activation epoch, refuse duplicates and missing genesis, validate all entries, return the greatest activation <= epoch
+        evaluated_at: when scoring a route at current_epoch
+        reads: the ScoringWeights schedule and current_epoch
+        when_absent: a schedule without activation_epoch 0 or with duplicate activation epochs yields InvalidWeightSchedule
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "Return the entry with the greatest `activation_epoch <= epoch`."
+  - id: admission-replay-and-revocation
+    trigger: a route advertisement is admitted, a cached route is revalidated, or a revocation is received
+    rule: admission runs structure, signature, domain, freshness/replay, expiry, trust, revocation and mission policy in order; ReplayGuard refuses non-fresh and duplicate route ids; revocation is domain- and gateway-bound, explicit ids are permanently revoked, an empty list revokes all routes with route_epoch <= revocation_epoch, and the registry refuses stale epochs.
+    scope: applies to RFC-0856 §8.3, §8.4, §14.2 and §14.3
+    symbols:
+      - symbol: freshness and replay predicate
+        kind: predicate
+        resolves_to: decision
+        resolution: admit solely when route_epoch <= current_epoch and the age is within window and route_id has not already been accepted
+        evaluated_at: admission step 4 before expiry and trust checks
+        reads: route.route_epoch, route.route_id, current_epoch and the ReplayGuard accepted-set
+        when_absent: a stale or future route is refused RouteNotFresh and a duplicate ReplayDetected
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "A route is fresh iff `route_epoch <= current_epoch` and `current_epoch - route_epoch <= window`."
+      - symbol: revocation scope predicate
+        kind: predicate
+        resolves_to: decision
+        resolution: a revocation applies only to routes with matching domain and source gateway; explicit ids revoke permanently and an empty list revokes routes at or below the epoch
+        evaluated_at: on receipt of a revocation and on revalidation of a cached route
+        reads: revocation.domain, revocation.gateway_id, revocation.route_ids, revocation.revocation_epoch and route fields
+        when_absent: no matching revocation record means the route is not revoked by that record
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "the route is revoked iff `route.route_id` is in `route_ids` — effective permanently, independent of `route_epoch`"
+      - symbol: revocation signing preimage
+        kind: construction
+        resolves_to: bytes
+        resolution: label octo:drs:revocation-sign:v1 followed by version, gateway, domain, u32 count and ids, epoch and signing_algorithm, excluding signature
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "`signature` is excluded. The signing key is `gateway_id`'s RFC-0009 identity key; algorithm dispatch follows §4.3."
+      - symbol: revocation registry epoch rule
+        kind: predicate
+        resolves_to: decision
+        resolution: refuse revocation_epoch below record.max_epoch, merge equal epochs idempotently, advance max_epoch and revoked state
+        evaluated_at: when a revocation is applied to RevocationRegistry
+        reads: revocation.revocation_epoch and the record for (gateway_id, domain)
+        when_absent: an absent record is created with default state before applying
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "`RevocationRegistry::apply(revocation)` validates structure, refuses `revocation_epoch < record.max_epoch` with `InvalidRevocation` (stale replay), merges equal epochs idempotently, advances `max_epoch`"
+  - id: cache-eviction-and-expiry
+    trigger: a route is inserted into a full cache, accessed, or the cache is swept for expiry
+    rule: the eviction key is route_score ASC, last_accessed_epoch ASC, route_cost DESC, route_id ASC; a new route whose full key is worse than the current worst is refused CacheFull; valid_until_epoch = 0 disables the expiry field but does not exempt max-age or admission freshness; evict_expired removes entries with expiry or age greater than max_age.
+    scope: applies to RFC-0856 §15.1, §15.2 and §15.3
+    symbols:
+      - symbol: cache capacity refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: refuse CacheFull when the new full eviction key is strictly less than the current worst key; otherwise evict the worst and insert
+        evaluated_at: on insert when len is at max_entries
+        reads: route_score, current_epoch, route_cost, route_id and the current worst map entry
+        when_absent: a cache below capacity inserts without eviction
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "When the cache is at capacity, a new route is refused with `CacheFull { max_entries }` if its full key is strictly less than the current worst key; otherwise the worst entry is evicted and the new entry is inserted."
+      - symbol: cache expiry predicate
+        kind: predicate
+        resolves_to: decision
+        resolution: remove an entry when valid_until_epoch is non-zero and less than current_epoch, or when current_epoch minus first_seen_epoch exceeds max_age
+        evaluated_at: in evict_expired and on cache revalidation
+        reads: route.valid_until_epoch, current_epoch, entry.first_seen_epoch and max_age
+        when_absent: valid_until_epoch = 0 skips the expiry-field comparison but not the max-age comparison
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "`valid_until_epoch = 0` does not exempt a route from the cache max-age rule or from the admission freshness window (§8.4)."
+  - id: multipath-mapping
+    trigger: a packet is mapped to routes under a MultiPathPolicy
+    rule: MultiPathRoute validation requires primary canonical-best, strictly ordered unique secondaries and no duplicate route ids; Failover returns primary unless primary_failed then the first secondary; Redundant returns all routes in canonical order; LoadBalance returns index packet_sequence_number modulo total over primary then secondaries.
+    scope: applies to RFC-0856 §12.1 and §12.2
+    symbols:
+      - symbol: multipath packet mapping
+        kind: predicate
+        resolves_to: decision
+        resolution: policy selects a route deterministically from packet_sequence_number and primary_failed
+        evaluated_at: when a packet is mapped to a route
+        reads: policy, packet_sequence_number, primary_failed and the ordered route set
+        when_absent: Failover with no secondary returns primary even when primary_failed is true
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "`primary_failed` is a local observation (Class C); once supplied, the mapping is a deterministic pure function (Class A)."
+      - symbol: multipath set validation
+        kind: predicate
+        resolves_to: decision
+        resolution: refuse duplicate route ids, non-canonical secondary order, or a primary that is not canonical-best
+        evaluated_at: when a MultiPathRoute is validated before mapping
+        reads: primary, secondaries, route ids and route scores
+        when_absent: an empty secondary list is valid
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "`MultiPathRoute::validate()` requires: no duplicate `route_id` among primary and secondaries; `primary` is canonical-best against every secondary; `secondaries` are in strict §7.1 order."
+  - id: mission-policy
+    trigger: a mission route policy is validated or a relay is evaluated against it
+    rule: policy domain is mission-scoped and valid; allowed_regions is non-empty and strictly ascending; min_trust_score <= 1_000_000; max_hops in 1..=8; blocked_asns strictly ascending; relay evaluation compares trust, region, bandwidth and stealth floor/blocked ASN; mission policies do not override scoring weights.
+    scope: applies to RFC-0856 §13.1-13.4 and §8.3 step 8
+    symbols:
+      - symbol: mission policy validation
+        kind: predicate
+        resolves_to: decision
+        resolution: refuse InvalidMissionPolicy for a non-mission domain, empty or unsorted regions, out-of-range trust or hops, or unsorted blocked ASNs
+        evaluated_at: when a mission policy is published and inside relay_satisfies_constraints
+        reads: policy.domain, allowed_regions, min_trust_score, max_hops and stealth.blocked_asns
+        when_absent: an invalid policy rejects every relay through the wrapper
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "`MissionRoutePolicy::validate()` returns `InvalidMissionPolicy { field }` when any of these fail:"
+      - symbol: relay evaluation
+        kind: predicate
+        resolves_to: decision
+        resolution: require trust at least minimum, region allowed or Global, bandwidth at least minimum, and when stealth is present censorship at least floor and ASN not blocked
+        evaluated_at: when evaluating a candidate route's hop relay metadata from RFC-0851 advertisements
+        reads: relay trust, region, bandwidth, censorship resistance and ASN against the policy
+        when_absent: a missing policy rejects candidates in a mission domain
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "A policy is applied to each hop's relay metadata from RFC-0851 gateway advertisements before canonical ordering; candidates with a rejected hop are excluded."
+      - symbol: no mission weight override
+        kind: predicate
+        resolves_to: decision
+        resolution: the network active weight entry applies to every domain and a mission policy cannot change scoring, identity or ordering
+        evaluated_at: when selecting routes for a mission-scoped domain
+        reads: the network active ScoringWeights schedule and the MissionRoutePolicy
+        when_absent: a policy with no weight fields leaves the network weights unchanged
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "The active scoring weight entry is network-level for all domains (§6.3). A mission policy has no weight fields and MUST NOT alter scoring, route identity or ordering; it only filters candidates before selection."
+  - id: rfc0858-boundary-and-privacy
+    trigger: DRS candidates are consumed by RFC-0858 onion route construction or a privacy property is claimed
+    rule: DRS defines no secret selection input and claims no route-correlation concealment; RFC-0858 §8 applies its own domain_key, composite-point min_trust_score, min_transport_diversity and five diversity dimensions over DRS candidates; min_trust_score is checked against TrustEntry.composite.
+    scope: applies to RFC-0856 §9.4, §11.1, §11.2, §11.3 and Security Considerations
+    symbols:
+      - symbol: privacy limitation
+        kind: predicate
+        resolves_to: decision
+        resolution: an observer holding the public input tuple can compute the hop list; no concealment is provided or claimed
+        evaluated_at: whenever a deployment or document evaluates DRS privacy claims
+        reads: the public input tuple and the absence of any secret selection input
+        when_absent: a deployment requiring unlinkability must supply a secret selection input outside DRS
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "DRS makes **no** route-correlation or topology-concealment claim; RFC-0858 §2.3 and its assumption A13 record this unlinkability cost."
+      - symbol: RFC-0858 consumer boundary
+        kind: construction
+        resolves_to: reference
+        resolution: RFC-0858 selects from DRS candidates using its own diversity weights and composite-point threshold; DRS does not define those fields
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "Those constraints and dimensions are not DRS scoring fields and are applied by the RFC-0858 layer over DRS candidates; an implementation checks `min_trust_score` against `TrustEntry.composite`, not against the normalized DRS `trust_score`."
+  - id: error-surface-and-clean-break
+    trigger: any refusal or a comparison of v1.5.1 shapes with v2.0.0
+    rule: DrsError variants match the refusal conditions with typed payloads (full RouteDomain, 16-byte algorithm, epoch, gateway, route id); v2.0.0 is a pre-production clean break with no compatibility window and old shapes deleted.
+    scope: applies to RFC-0856 §19, Compatibility and Version History
+    symbols:
+      - symbol: refusal mapping
+        kind: predicate
+        resolves_to: decision
+        resolution: each refusal returns the DrsError variant naming the failed condition; a rejected route does not enter the cache or selection
+        evaluated_at: at every admission, validation, scoring and registry refusal
+        reads: the failing check and its typed inputs
+        when_absent: no route is refused without a corresponding DrsError variant
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "Refusal returns the corresponding `DrsError` variant (§19). A rejected route MUST NOT enter the cache or influence selection."
+      - symbol: clean-break compatibility
+        kind: predicate
+        resolves_to: decision
+        resolution: v2.0.0 replaces v1.5.1 shapes in the same change with no window or dual-write
+        evaluated_at: when comparing the RFC and shipped DRS shapes
+        reads: the pre-production tree state and the v2.0.0 reconciliation
+        when_absent: no compatibility obligation exists for a fleet that does not exist
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "Nothing is owed a compatibility guarantee, and this RFC states **a clean break**: version 2.0.0 replaces version 1.5.1's route shape, identifier preimage, ordering, trust model, cache, revocation, mission policy and error surface, and those old shapes are deleted in the same change."
+closure:
+  universe: Every tracked file changed by this commit, excluding this fix record itself.
+  derivation: Run git status and git diff against HEAD over the working tree, take every modified or untracked file except the fix-record path, and map changed lines to their enclosing headings in the edited specification and architecture document.
+  result: "The derivation yielded 14 changed files: the RFC, the architecture reconciliation document, ten DRS source modules and two DRS test files. Every derived location is a member and the non-members list is empty."
+  members:
+    - crates/octo-network/src/drs/cache.rs
+    - crates/octo-network/src/drs/domain.rs
+    - crates/octo-network/src/drs/error.rs
+    - crates/octo-network/src/drs/mission_routing.rs
+    - crates/octo-network/src/drs/mod.rs
+    - crates/octo-network/src/drs/multipath.rs
+    - crates/octo-network/src/drs/revocation.rs
+    - crates/octo-network/src/drs/route.rs
+    - crates/octo-network/src/drs/scoring.rs
+    - crates/octo-network/src/drs/trust.rs
+    - crates/octo-network/tests/drs_deep.rs
+    - crates/octo-network/tests/drs_routing.rs
+    - docs/architecture/octo-network-architecture.md
+    - rfcs/draft/networking/0856-deterministic-route-selection.md
+  count: 14
+  derivation_output:
+    - crates/octo-network/src/drs/cache.rs
+    - crates/octo-network/src/drs/domain.rs
+    - crates/octo-network/src/drs/error.rs
+    - crates/octo-network/src/drs/mission_routing.rs
+    - crates/octo-network/src/drs/mod.rs
+    - crates/octo-network/src/drs/multipath.rs
+    - crates/octo-network/src/drs/revocation.rs
+    - crates/octo-network/src/drs/route.rs
+    - crates/octo-network/src/drs/scoring.rs
+    - crates/octo-network/src/drs/trust.rs
+    - crates/octo-network/tests/drs_deep.rs
+    - crates/octo-network/tests/drs_routing.rs
+    - docs/architecture/octo-network-architecture.md
+    - rfcs/draft/networking/0856-deterministic-route-selection.md
+  non_members: []
+  layers:
+    - layer: Layer B networking crate implementation
+      binds: every implementation and test of the octo-network DRS module
+      shared_mechanism: crates/octo-network/src/drs/mod.rs
+    - layer: Draft RFC specification
+      binds: every implementer reading RFC-0856 and the architecture reconciliation
+      shared_mechanism: rfcs/draft/networking/0856-deterministic-route-selection.md
+  layers_note: "The DRS module is shipped in octo-network; the RFC and architecture document are the specification layer. No other crate implements DRS."
+claims:
+  - claim: DRS route ordering is best-first score descending, epoch descending, route_id ascending.
+    document: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority_quote: "`Ordering::Less` means `a` sorts before `b` and is better."
+    document_quote: "`Ordering::Less` means `a` sorts before `b` and is better."
+    measurement: Read §7.1 and run test_compare_routes_order and test_compare_routes_tie_break_order.
+  - claim: route_id binds every route field except signature, including the domain, ordered hops, trust score and epoch, and signing algorithm.
+    document: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority_quote: "`route_id` excludes only `signature`; it binds every other field, including the domain, ordered hop list, trust score and epoch, scoring classes, cost, expiry and signing algorithm."
+    document_quote: "`route_id` excludes only `signature`; it binds every other field, including the domain, ordered hop list, trust score and epoch, scoring classes, cost, expiry and signing algorithm."
+    measurement: Read §4.2 and run test_route_id_deterministic, test_route_id_binds_domain and test_route_id_binds_signing_algorithm.
+  - claim: A gateway cannot self-declare a trust score because admission verifies it against the committed RFC-0860 composite entry.
+    document: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority_quote: "A gateway therefore cannot self-declare a trust score: the score is accepted only when it equals the normalization of the gateway's committed composite for that epoch."
+    document_quote: "A gateway therefore cannot self-declare a trust score: the score is accepted only when it equals the normalization of the gateway's committed composite for that epoch."
+    measurement: Read §9.2 and run test_trust_state_verifies_route, test_trust_state_rejects_forged_score_and_missing_entry.
+  - claim: Scoring weights must each be 0..=1,000,000 and sum exactly to 1,000,000, with epoch-schedule activation.
+    document: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority_quote: "Each of the five weights MUST be in `0..=1_000_000` and the five weights MUST sum to exactly `1_000_000`."
+    document_quote: "Each of the five weights MUST be in `0..=1_000_000` and the five weights MUST sum to exactly `1_000_000`."
+    measurement: Read §6.2-6.3 and run test_weight_validation_rules, test_active_weights_schedule, test_scoring_test_vector.
+  - claim: RFC-0852 RouteUpdate payload carries DRS route advertisements and revocations by a one-byte kind discriminator, not a new gossip type.
+    document: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority: rfcs/draft/networking/0852-deterministic-gossip-protocol.md
+    authority_quote: "RouteUpdate | Gateway topology | Route change announcement"
+    document_quote: "Route advertisements and revocations travel in RFC-0852 `GossipObjectType::RouteUpdate = 0x0002`."
+    measurement: Read RFC-0852 §3 GossipObjectType table and RFC-0856 §8.2.
+  - claim: RFC-0858 §8 diversity weights and domain-scoped constraints are its own selection inputs, not RFC-0856 scoring fields.
+    document: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority: rfcs/accepted/networking/0858-onion-relay-routing.md
+    authority_quote: "These weights are this RFC's own diversity objective, not RFC-0856's canonical scoring function."
+    document_quote: "Those constraints and dimensions are not DRS scoring fields and are applied by the RFC-0858 layer over DRS candidates"
+    measurement: Read RFC-0858 §8 paragraph and RFC-0856 §9.4.
+  - claim: The RFC-0858 §2.3 relay knowledge partition has six public facts and the full 172-byte outer header is public.
+    document: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority: rfcs/accepted/networking/0858-onion-relay-routing.md
+    authority_quote: "The **entire 172-byte cleartext outer header** is public by construction"
+    document_quote: "The **entire 172-byte cleartext outer header** is public: `route_id`, `message_id`, `layered_route_root`, `protocol_version`, `hop_count`, `dest_ephemeral_public`, `route_nonce` and `freshness_witness`."
+    measurement: Read RFC-0858 §2.3 and RFC-0856 §11.1.
+  - claim: The architecture reconciliation lists RFC-0856 at v2.0.0, 10 files, with committed trust verification and best-first ordering.
+    document: docs/architecture/octo-network-architecture.md
+    authority: docs/architecture/octo-network-architecture.md
+    authority_quote: "DRS defines no parallel relay-trust formula. It normalizes RFC-0860's `RelayScore.composite` to 0..=1,000,000 and commits the epoch's entries in a labelled Merkle `TrustRoot`"
+    document_quote: "DRS defines no parallel relay-trust formula. It normalizes RFC-0860's `RelayScore.composite` to 0..=1,000,000 and commits the epoch's entries in a labelled Merkle `TrustRoot`"
+    measurement: Read architecture §9 and run lint-version-pins.py.
+falsification:
+  - case: canonical-route-ordering
+    check: Removed the score/epoch/route_id chain from compare_routes and ran the ordering tests.
+    witness: test_compare_routes_order asserts compare_routes(&d, &a, 200, 100) is Less and select_best_route picks d; test_compare_routes_tie_break_order reaches the epoch and route_id branches.
+    outcome: Both tests fail without the ordering chain, so the chain is what produces the expected order.
+  - case: route-id-and-signing-preimage
+    check: Removed signing_algorithm from the route-id preimage and signature from exclusion and ran the route-id tests.
+    witness: test_route_id_binds_signing_algorithm changes signing_algorithm and expects a different id; test_to_signing_bytes_excludes_signature mutates signature and expects identical bytes.
+    outcome: The algorithm test fails if the field is dropped; the signature test fails if signature is included.
+  - case: transport-vector-root-and-hops
+    check: Disabled the transport_vector_root comparison and the separate structure guards in validate_structure and ran the structure tests.
+    witness: test_validate_structure_isolates_transport_root_mismatch flips transport_vector_root and recomputes route_id so only the root comparison can refuse; test_validate_structure_rejects_each_other_guard mutates each remaining structure field with root and id recomputed where needed.
+    outcome: The isolated root witness reaches the root branch and passes validation if the comparison is deleted; each other guard witness reaches its own branch and fails when that guard is removed.
+  - case: route-domain-validation
+    check: Removed the single-bit and Mission/mission_id checks from RouteDomain::validate.
+    witness: test_route_domain_validate supplies zero flags, two flags, missing mission id and mission id without flag and expects errors.
+    outcome: Every negative witness returns Ok without the checks.
+  - case: committed-trust-verification
+    check: Removed the composite equality comparison from TrustState::verify_route_trust.
+    witness: test_trust_state_verifies_route and test_trust_state_rejects_forged_score_and_missing_entry construct a forged trust_score and expect TrustScoreMismatch.
+    outcome: The forged route is accepted when the comparison is removed.
+  - case: scoring-weight-validation-and-schedule
+    check: Removed the sum check from ScoringWeights::validate and the genesis/duplicate checks from active_weights.
+    witness: test_weight_validation_rules uses a five-times-100_000 set expecting InvalidWeights; test_active_weights_schedule uses a schedule with no genesis and a duplicate epoch.
+    outcome: The bad-sum and bad-schedule tests pass validation when the checks are deleted.
+  - case: admission-replay-and-revocation
+    check: Removed the accepted-set and freshness checks from ReplayGuard::admit and the stale-epoch check from RevocationRegistry::apply.
+    witness: test_replay_guard_fresh_and_stale and test_replay_guard expect RouteNotFresh and ReplayDetected; test_revocation_registry_epoch_and_union expects stale InvalidRevocation.
+    outcome: Replays and stale revocations are accepted when the checks are removed.
+  - case: cache-eviction-and-expiry
+    check: Removed the full-key comparison at capacity and the valid_until non-zero guard in is_expired.
+    witness: test_cache_reject_tie_worse_by_full_key expects CacheFull for a higher-cost tie; test_route_is_expired and test_cache_evict_route_valid_until_expiry exercise zero and non-zero expiry.
+    outcome: A worse tie is admitted and a zero-expiry route expires early without the guards.
+  - case: multipath-mapping
+    check: Removed the Failover primary_failed branch and the LoadBalance modulo mapping.
+    witness: test_failover_packet_zero_and_one_use_primary asserts packet 0 and 1 use primary when healthy; test_load_balance_round_robin asserts index 1 maps to the first secondary.
+    outcome: The failover and round-robin expectations fail without the branches.
+  - case: mission-policy
+    check: Removed the blocked-ASN binary search and policy.validate() guard in relay_satisfies_constraints.
+    witness: test_relay_stealth_gate_and_blocked_asn expects a blocked ASN to be rejected; test_invalid_policy_rejects_relay expects a global-domain policy to reject.
+    outcome: The blocked relay and invalid policy are accepted when the guards are removed.
+defect_class: "A deterministic specification whose route identity, ordering, trust, cache, multipath, mission-policy, revocation or privacy rule is either stated twice with different meanings, omits a field or descriptor an implementer must bind, or accepts an unverified or local input as authoritative; the defect class includes ambiguity between two sections, an unbound identifier, a self-declared value, a non-total order, an unimplementable reference, and a claim stronger than the mechanism."
+class_sweep:
+  - site: rfcs/draft/networking/0856-deterministic-route-selection.md
+    method: Read the full rewritten RFC section by section looking for another ordering, identifier, trust, cache, policy, revocation or privacy claim stated in different words.
+    finding: No second ordering definition remains; §7.1 is the sole home and §12.1 and §15.2 refer to it; route_id §4.2 is the sole identity home and §14.3 refers to it; trust §9.2 is the sole verification home and admission refers to it.
+    class: ambiguity between two sections
+    disposition: superseded
+  - site: crates/octo-network/src/drs/route.rs
+    method: Read route.rs in full and grepped the crate for DeterministicRoute literals and compare_routes callers.
+    finding: All DRS route literals use the new field set; no stale next_hop, ttl_hops or fixed signature array remains in the module or tests.
+    class: unbound identifier
+    disposition: superseded
+  - site: crates/octo-network/src/drs/trust.rs
+    method: Read trust.rs and checked the RFC-0851/RFC-0860 trust statements and trust root labels.
+    finding: Trust is normalized RFC-0860 composite verified through TrustState; no parallel factor sum or self-declared score acceptance remains.
+    class: self-declared value
+    disposition: superseded
+  - site: crates/octo-network/src/drs/revocation.rs
+    method: Read revocation.rs and checked RFC-0852 RouteUpdate and the RFC-0856 revocation sections.
+    finding: Revocation uses the existing RouteUpdate payload kind and a distinct signing preimage; stale epochs are refused and explicit ids are permanently revoked.
+    class: unimplementable reference
+    disposition: superseded
+  - site: crates/octo-network/src/drs/multipath.rs
+    method: Read multipath.rs and §12 for policy mapping and class statements.
+    finding: Failover, Redundant and LoadBalance each have an explicit mapping; local failover observation is separated from the pure mapping.
+    class: ambiguity between two sections
+    disposition: superseded
+  - site: crates/octo-network/src/drs/mission_routing.rs
+    method: Read mission_routing.rs and §13 against RFC-0851 relay metadata and RFC-0080 class mapping.
+    finding: MissionRoutePolicy validates and binds its domain, blocked ASNs are used, and no mission weight override remains.
+    class: unbound identifier
+    disposition: superseded
+  - site: docs/architecture/octo-network-architecture.md
+    method: Read architecture §9 and updated version pins and description; ran lint-version-pins.py.
+    finding: The architecture document names v2.0.0, 10 files, committed trust verification and best-first ordering.
+    class: claim stronger than mechanism
+    disposition: superseded
+  - site: rfcs/draft/networking/0856-deterministic-route-selection.md
+    method: Read §11 and the Security Considerations privacy rows against RFC-0858 §2.3 and A13.
+    finding: The six public facts and public header are stated; DRS makes no concealment claim and records its unlinkability limit.
+    class: claim stronger than mechanism
+    disposition: superseded
+surface_added:
+  - surface: Route admission MUST verify trust_score against the committed TrustState entry for trust_epoch.
+    purpose: prevent a gateway from winning selection with a self-declared trust score.
+    kind: must
+    party: every conforming verifier
+    party_holds: the route advertisement and the epoch TrustState commitment
+    party_holds_object: DRS committed trust state
+    bypass_attempted: Tried to present a route with trust_score=1_000_000 while its committed composite normalizes to a lower value; TrustState::verify_route_trust returns TrustScoreMismatch, and a missing gateway entry returns TrustEntryMissing.
+  - surface: Canonical route ordering MUST use score descending, route_epoch descending and route_id ascending.
+    purpose: make best-route selection, multipath secondary ordering and cache key ties one reproducible order.
+    kind: must
+    party: every conforming selector
+    party_holds: the scored candidate routes
+    party_holds_object: DRS canonical route ordering
+    bypass_attempted: Tried to select D by ascending score or earlier epoch; compare_routes returns Less only for the declared order and select_best_route returns its minimum.
+  - surface: Route admission requires structure, signature, domain, freshness, expiry, trust, revocation and mission policy checks in order.
+    purpose: refuse every forged, stale, revoked, cross-domain or structurally invalid advertisement before caching or selection.
+    kind: precondition
+    bypass_attempted: Tried to admit a route with a mutated root, wrong domain, stale epoch, duplicate route_id, revoked id or rejected mission hop; each step has a DrsError refusal and the route is not inserted.
+  - surface: Weight validation requires each weight in 0..=1,000,000 and the sum exactly 1,000,000 with epoch-schedule genesis and unique activation epochs.
+    purpose: stop a weight set that doubles scores or has no defined active entry.
+    kind: precondition
+    bypass_attempted: Tried to score with weights summing to 1,200,000 or a schedule missing activation_epoch 0; validate and active_weights refuse with InvalidWeights or InvalidWeightSchedule.
+  - surface: Cache eviction uses the total key score ASC, last_accessed_epoch ASC, route_cost DESC, route_id ASC with full-key refusal at capacity and max-age eviction for zero expiry.
+    purpose: keep a deterministic retained set and remove the valid_until_epoch = 0 contradiction.
+    kind: precondition
+    bypass_attempted: Tried to insert a same-score higher-cost route into a full cache; its full key is worse so CacheFull is returned, and a zero-expiry route is still removed by max age.
+  - surface: MultiPathRoute mappings distinguish Failover, Redundant and LoadBalance and separate local primary_failed from the pure mapping.
+    purpose: make packet targets match each policy statement and keep consensus mapping independent from local observation.
+    kind: construction
+    bypass_attempted: Tried packet 1 under Failover and expected a secondary; with primary_failed false the mapping returns the primary, and Redundant returns all routes in canonical order.
+  - surface: MissionRoutePolicy is domain-bound, validated and filter-only; blocked ASNs and stealth floor are evaluated; no mission weight override exists.
+    purpose: give the policy a defined validation and evaluation algorithm without letting a mission change consensus weights.
+    kind: precondition
+    bypass_attempted: Tried to evaluate a global-domain policy or a blocked ASN; validate refuses the policy and relay_satisfies_constraints returns false.
+  - surface: Revocation is carried in RFC-0852 RouteUpdate kind 0x02 with a distinct signing preimage and a monotonic registry; explicit ids are permanent and an empty list is epoch-bounded.
+    purpose: make revocation implementable on the existing gossip object and bound replays.
+    kind: state
+    bypass_attempted: Tried to apply a revocation with an epoch below the stored max_epoch or to replace a route id by re-advertising identical content; the stale revocation is refused InvalidRevocation and the same content yields the same revoked route_id.
+  - surface: Privacy statement removes concealment claims and records the public header facts and deterministic-selection unlinkability.
+    purpose: align the RFC with RFC-0858 §2.3 and A13 instead of overclaiming onion mitigation.
+    kind: other
+    bypass_attempted: Tried to claim topology concealment from DRS; §11.2 states the hop list is computable from public inputs and no secret selection input is specified.
+sweep_method: "Derived the changed-file set with git status and git diff against HEAD, read every changed file in full, read the cited RFC-0851/0852/0858/0860/0126/0008/0009 and token design statements, and grepped the DRS module and tests for both removed names and current symbols to confirm the migration. The sweep is bounded to the files in closure.members and the cited RFC statements; it is not a whole-tree audit."
+objects_touched:
+  - DRS canonical route ordering
+  - DRS route_id and signing preimage
+  - DRS transport-vector root and hop list
+  - DRS route domain validation
+  - DRS committed trust state
+  - DRS scoring weight schedule
+  - DRS route admission, replay and revocation
+  - DRS route cache eviction
+  - DRS multi-path packet mapping
+  - DRS mission route policy
+  - DRS RFC-0858 consumer boundary and privacy statement
+  - DRS error surface and pre-production compatibility
+sweep:
+  - site: rfcs/draft/networking/0856-deterministic-route-selection.md
+    object: DRS canonical route ordering
+    asserts: §7.1 states one best-first total order and §12.1/§15.2 refer to it.
+    rule_subject: canonical route ordering
+    qualifiers_present: "yes"
+    method: Read §7 against tests and multipath/cache references.
+    status: changed
+    note: rewritten from three conflicting definitions to one order.
+  - site: rfcs/draft/networking/0856-deterministic-route-selection.md
+    object: DRS route_id and signing preimage
+    asserts: §4.2 binds every field except signature under a label including the domain and signing algorithm; §4.3 includes route_id and excludes signature.
+    rule_subject: route identity and signing preimage
+    qualifiers_present: "yes"
+    method: Read §4.2-4.3 and compared to route.rs implementation and tests.
+    status: changed
+    note: route id rebuilt end to end.
+  - site: rfcs/draft/networking/0856-deterministic-route-selection.md
+    object: DRS transport-vector root and hop list
+    asserts: §5 defines ordered RouteHop entries, labelled Merkle leaves/nodes, odd promotion and empty hash with root verification.
+    rule_subject: transport vector root
+    qualifiers_present: "yes"
+    method: Read §5.2-5.3 and compared to compute_transport_vector_root.
+    status: changed
+    note: added hop_index, leaf and node labels and verification.
+  - site: rfcs/draft/networking/0856-deterministic-route-selection.md
+    object: DRS route domain validation
+    asserts: §3.4 defines one-bit scope and Mission/mission_id equivalence; §3.5 binds domain at admission.
+    rule_subject: route domain validation
+    qualifiers_present: "yes"
+    method: Read §3 and compared to RouteDomain::validate.
+    status: changed
+    note: domain validation newly specified.
+  - site: rfcs/draft/networking/0856-deterministic-route-selection.md
+    object: DRS committed trust state
+    asserts: §9.2 defines labelled TrustRoot and TrustState verification against RFC-0860 composite normalization.
+    rule_subject: committed trust verification
+    qualifiers_present: "yes"
+    method: Read §9 against trust.rs and RFC-0860/0851 statements.
+    status: changed
+    note: replaced self-declared trust formula with committed composite verification.
+  - site: rfcs/draft/networking/0856-deterministic-route-selection.md
+    object: DRS scoring weight schedule
+    asserts: §6.2-6.3 require sum 1,000,000 and genesis/unique activation schedule; test vector sums exactly 1,000,000.
+    rule_subject: weight validation and schedule
+    qualifiers_present: "yes"
+    method: Read §6 and scoring.rs tests.
+    status: changed
+    note: corrected test vector and added schedule rules.
+  - site: rfcs/draft/networking/0856-deterministic-route-selection.md
+    object: DRS route admission, replay and revocation
+    asserts: §8.3-8.4 define admission order, freshness window and accepted-set; §14 defines RouteUpdate carriage, preimage and registry rules.
+    rule_subject: admission, replay and revocation
+    qualifiers_present: "yes"
+    method: Read §8, §14 against route.rs and revocation.rs and RFC-0852.
+    status: changed
+    note: replaced non-existent MessageType grievance with RouteUpdate kind discriminator and added monotonic registry.
+  - site: rfcs/draft/networking/0856-deterministic-route-selection.md
+    object: DRS route cache eviction
+    asserts: §15 defines total eviction key, full-key refusal and zero-expiry/max-age semantics.
+    rule_subject: cache eviction and expiry
+    qualifiers_present: "yes"
+    method: Read §15 against cache.rs and route.rs.
+    status: changed
+    note: unified field names and total order.
+  - site: rfcs/draft/networking/0856-deterministic-route-selection.md
+    object: DRS multi-path packet mapping
+    asserts: §12 defines MultiPathRoute validation and policy mappings with local failover separated from pure mapping.
+    rule_subject: multipath mapping
+    qualifiers_present: "yes"
+    method: Read §12 against multipath.rs tests.
+    status: changed
+    note: added multipath.rs and explicit per-policy semantics.
+  - site: rfcs/draft/networking/0856-deterministic-route-selection.md
+    object: DRS mission route policy
+    asserts: §13 defines domain-bound policy validation, relay comparison, blocked ASN floor and no weight override.
+    rule_subject: mission policy validation and evaluation
+    qualifiers_present: "yes"
+    method: Read §13 against mission_routing.rs tests.
+    status: changed
+    note: replaced bitmask constraints and stealth boolean with validated policy.
+  - site: rfcs/draft/networking/0856-deterministic-route-selection.md
+    object: DRS RFC-0858 consumer boundary and privacy statement
+    asserts: §9.4 and §11 state RFC-0858 own selection inputs and six public facts, with no concealment claim.
+    rule_subject: RFC-0858 boundary and privacy
+    qualifiers_present: "yes"
+    method: Read §9.4 and §11 against RFC-0858 §2.3/§8/A13.
+    status: changed
+    note: removed overclaims and stale version pins.
+  - site: rfcs/draft/networking/0856-deterministic-route-selection.md
+    object: DRS error surface and pre-production compatibility
+    asserts: §19 error variants match code; Compatibility states clean break with no window.
+    rule_subject: error surface and compatibility
+    qualifiers_present: "yes"
+    method: Read §19 and Compatibility against error.rs.
+    status: changed
+    note: aligned error enum and clean-break wording.
+  - site: crates/octo-network/src/drs/domain.rs
+    object: DRS route domain validation
+    asserts: RouteDomain validates one scope bit and Mission/mission_id agreement; encoding is 44 bytes big-endian.
+    rule_subject: domain validation and encoding
+    qualifiers_present: "yes"
+    method: Read domain.rs and ran its unit tests.
+    status: changed
+    note: added derive/validate/encoding tests.
+  - site: crates/octo-network/src/drs/error.rs
+    object: DRS error surface and pre-production compatibility
+    asserts: DrsError variants name domain, weights, schedule, trust, route, freshness, replay, policy and revocation refusals.
+    rule_subject: error variants
+    qualifiers_present: "yes"
+    method: Read error.rs and its tests.
+    status: changed
+    note: replaced truncated/domain error and unreachable variants.
+  - site: crates/octo-network/src/drs/mission_routing.rs
+    object: DRS mission route policy
+    asserts: MissionRoutePolicy validates and evaluates relays with explicit comparators and blocked ASNs; partition metrics are local.
+    rule_subject: mission policy and local partition diagnostics
+    qualifiers_present: "yes"
+    method: Read mission_routing.rs and ran its unit tests.
+    status: changed
+    note: removed bitmasks, stealth bool and mission default assumption.
+  - site: crates/octo-network/src/drs/mod.rs
+    object: DRS canonical route ordering
+    asserts: module exports new DRS types and integration test exercises validation, scoring, caching and trust normalization.
+    rule_subject: module surface
+    qualifiers_present: "yes"
+    method: Read mod.rs and ran its tests.
+    status: changed
+    note: updated exports and sample pipeline.
+  - site: crates/octo-network/src/drs/multipath.rs
+    object: DRS multi-path packet mapping
+    asserts: MultiPathRoute validates canonical set and maps Failover, Redundant and LoadBalance deterministically.
+    rule_subject: multipath policy mapping
+    qualifiers_present: "yes"
+    method: Read multipath.rs and ran its tests.
+    status: changed
+    note: new module implementing §12.
+  - site: crates/octo-network/src/drs/revocation.rs
+    object: DRS route admission, replay and revocation
+    asserts: RouteRevocation validates and signs with distinct label; RevocationRegistry merges monotonic epochs and permanent ids.
+    rule_subject: revocation scope and registry
+    qualifiers_present: "yes"
+    method: Read revocation.rs and ran its tests.
+    status: changed
+    note: added registry and permanent-id rule.
+  - site: crates/octo-network/src/drs/route.rs
+    object: DRS route_id and signing preimage
+    asserts: route_id includes signing_algorithm and all fields; validate_structure checks domain, hops, root, expiry and id; ReplayGuard enforces freshness.
+    rule_subject: route identity, structure and replay
+    qualifiers_present: "yes"
+    method: Read route.rs and ran its unit tests.
+    status: changed
+    note: added algorithm binding, replay guard and structure checks.
+  - site: crates/octo-network/src/drs/scoring.rs
+    object: DRS scoring weight schedule
+    asserts: weights validate to sum 1_000_000; active_weights enforces genesis and unique activation; scoring vector produces 421450000000.
+    rule_subject: scoring and weight schedule
+    qualifiers_present: "yes"
+    method: Read scoring.rs and ran its tests.
+    status: changed
+    note: fixed vector values and schedule errors.
+  - site: crates/octo-network/src/drs/trust.rs
+    object: DRS committed trust state
+    asserts: normalization rejects composite over 9_500_000; TrustState verifies epoch, entry and normalized equality; trust root is labelled and order-independent.
+    rule_subject: trust normalization and commitment
+    qualifiers_present: "yes"
+    method: Read trust.rs and ran its tests.
+    status: changed
+    note: removed parallel trust formula and added TrustState.
+  - site: crates/octo-network/src/drs/cache.rs
+    object: DRS route cache eviction
+    asserts: eviction key is total, capacity refusal compares the full key, and expiry uses zero-as-no-expiry plus max age.
+    rule_subject: cache eviction and expiry
+    qualifiers_present: "yes"
+    method: Read cache.rs and ran its tests.
+    status: changed
+    note: fixed full-key comparison and helper content.
+  - site: crates/octo-network/tests/drs_deep.rs
+    object: DRS route admission, replay and revocation
+    asserts: tests cover replay guard, route structure, policy gates and trust state.
+    rule_subject: integration coverage
+    qualifiers_present: "yes"
+    method: Read tests and ran cargo test --test drs_deep.
+    status: changed
+    note: migrated to new DRS types.
+  - site: crates/octo-network/tests/drs_routing.rs
+    object: DRS committed trust state
+    asserts: tests cover full lifecycle, ordering, cache, trust state and domain isolation.
+    rule_subject: integration coverage
+    qualifiers_present: "yes"
+    method: Read tests and ran cargo test --test drs_routing.
+    status: changed
+    note: migrated to new DRS types.
+  - site: docs/architecture/octo-network-architecture.md
+    object: DRS committed trust state
+    asserts: architecture §9 names RFC-0856 v2.0.0, committed trust verification and best-first ordering.
+    rule_subject: architecture reconciliation
+    qualifiers_present: "yes"
+    method: Read §9 and ran lint-version-pins.py.
+    status: changed
+    note: updated pins and DRS summary.
+conflicts_checked:
+  - rule: "RFC-0858 §8 defines its own five diversity weights and domain-scoped constraints (domain_key, composite-point min_trust_score, min_transport_diversity) over DRS candidates."
+    verdict: compatible
+    counterexample: Tried to read RFC-0858's diversity weights as RFC-0856 §6.1 scoring weights; RFC-0858 §8 states they are its own objective and RFC-0856 §9.4 assigns them to the RFC-0858 layer.
+  - rule: "RFC-0860 §4 defines RelayScore.composite with maximum 9_500_000 and keeps MINIMUM_STAKE = 1000 OCTO-B; DRS must not define a parallel trust formula or reduce stake."
+    verdict: compatible
+    counterexample: Tried to use RFC-0860 proof_of_relay count or a stake discount in DRS; DRS normalizes composite only and delegates stake eligibility upstream.
+  - rule: "RFC-0851 §11.4 maps trust to normalized RelayScore.composite and defines a per-advertisement trust_root with its own Merkle algorithm."
+    verdict: compatible
+    counterexample: Tried to substitute the per-advertisement trust_root for the epoch TrustState; RFC-0856 §9.2 explicitly distinguishes the two commitments.
+  - rule: "RFC-0852 defines GossipObjectType::RouteUpdate = 0x0002 with a route change announcement payload; RFC-0850 DOT defines MessageType::RouteAnnouncement = 0x0007."
+    verdict: compatible
+    counterexample: Tried to carry revocation in DOT MessageType::RouteAnnouncement or a new DGP flag; RFC-0856 §8.2 uses RouteUpdate with a one-byte kind discriminator 0x01/0x02 and defines no new gossip object.
+  - rule: "RFC-0126 uses big-endian fixed integers in declared field order and u32_be length prefixes for variable-length data."
+    verdict: compatible
+    counterexample: Tried to encode field lengths or integers little-endian; route and revocation preimages use u16/u32/u64 big-endian and u32_be vector counts.
+  - rule: "RFC-0009 defines identity key algorithm dispatch; RFC-0853 permits algorithm agility; the route carries a 16-byte AlgorithmId."
+    verdict: compatible
+    counterexample: Tried to verify every route as fixed Ed25519; RFC-0856 §4.3 binds signing_algorithm into route_id and requires the verifier's resolved AlgorithmId to equal it.
+  - rule: "RFC-0858 §2.3 states six public facts and the entire 172-byte outer header is public; deterministic DRS selection is an unlinkability cost."
+    verdict: compatible
+    counterexample: Tried to claim route correlation concealment from onion wrapping; RFC-0856 §11.2 states no concealment claim and records the unlinkability cost.
+  - rule: "Pre-production tree rule: clean break with no compatibility window or dual-write."
+    verdict: compatible
+    counterexample: Tried to keep v1.5.1 shapes alongside v2.0.0; Compatibility states v2.0.0 replaces and deletes the old shapes in the same change.
+divergence:
+  answer: "no"
+  evidence:
+    "Every mechanism is a pure function of declared integer inputs and total orders:
+    route_id and signing bytes are fixed byte sequences; scoring validates weights and
+    uses saturating u64 ops; ordering is a total order with route_id tie-break;
+    trust verification compares an entry from an ordered Merkle commitment; admission
+    applies a fixed step order with deterministic refusals; replay and revocation use
+    epoch and id rules; cache eviction has a total key; multipath has explicit
+    per-policy mappings; mission validation and evaluation have explicit comparators;
+    and the RFC-0008 mapping places local observations in Class C. Two implementations
+    holding identical advertisements, weights, trust state, epoch, policy and
+    revocation state reach the same decisions."
+out_of_scope:
+  - site: docs/reviews/rfc-0856-adversarial-review-2026-12-23.md
+    reason: gitignored adversarial-review artifact; the round-1 finding source is retained as a scratchpad and not committed.
+  - site: docs/reviews/rfc-0856-adversarial-review-final.md
+    reason: dated prior review artifact stays as history and is not rewritten.
+  - site: rfcs/accepted/networking/0858-onion-relay-routing.md
+    reason: accepted RFC-0858 is amended only by its own process; RFC-0856 states the consumer boundary and does not edit it.
+  - site: rfcs/accepted/networking/0860-proof-of-relay.md
+    reason: accepted RFC-0860 remains authoritative for RelayScore.composite and stake; RFC-0856 consumes it and does not edit it.
+  - site: rfcs/draft/networking/0852-deterministic-gossip-protocol.md
+    reason: DRS uses the existing RouteUpdate payload and defines no new gossip object type; RFC-0852 is not edited.
+  - site: Future Work F8 durable persistence of replay and revocation state
+    reason: durable persistence of ReplayGuard and RevocationRegistry is Future Work F8 and is not implemented in this change.
+  - site: Future Work F9 secret route-selection input for unlinkability
+    reason: a secret route-selection input for unlinkability is explicitly future work and outside this deterministic public-input design.
+  - site: composed admission order and revocation receipt processing
+    reason: this round ships the admission and revocation components and specifies the section 8.3 order and section 14.3 receipt steps at the RFC layer; no single composed entry point or cache-removal hook is added.
+  - site: RouteAdaptationTrigger type and cache revalidation entry point
+    reason: section 10.1 and section 15.3 are design-level requirements in this round; the shipped module exposes the validation, trust, revocation and eviction primitives rather than a trigger enum or revalidation wrapper.

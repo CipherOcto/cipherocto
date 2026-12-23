@@ -1,20 +1,24 @@
-//! Route scoring (RFC-0856 Section 6)
+//! Route scoring (RFC-0856 §6)
 
 use crate::drs::error::DrsError;
 use crate::drs::route::DeterministicRoute;
 
-/// Scoring weights for route selection (RFC-0856 Section 6.1).
+/// Fixed-point scale for scoring weights: 1_000_000 = 1.0.
+/// Each weight is in 0..=1_000_000 and the five weights sum to this scale.
+pub const WEIGHT_SCALE: u64 = 1_000_000;
+
+/// Scoring weights for route selection (RFC-0856 §6.1).
 ///
-/// All weights are micro-units (0-1_000_000). Total must equal 1_000_000.
-/// `activation_epoch` ensures weight changes take effect at a deterministic future epoch.
-#[derive(Debug, Clone)]
+/// Each weight is in 0..=1_000_000 and the five weights MUST sum to
+/// 1_000_000. `activation_epoch` is the first epoch at which the set is active.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScoringWeights {
     pub trust_weight: u64,
     pub bandwidth_weight: u64,
     pub latency_weight: u64,
     pub censorship_weight: u64,
     pub cost_weight: u64,
-    /// Epoch at which these weights become active (RFC-0856 Section 6.1)
+    /// Epoch at which these weights become active (RFC-0856 §6.1)
     pub activation_epoch: u64,
 }
 
@@ -31,7 +35,7 @@ impl ScoringWeights {
         }
     }
 
-    /// Verify weights are valid: all non-zero, sum = 1_000_000.
+    /// Verify every weight is in range and the five weights sum to 1_000_000.
     pub fn validate(&self) -> Result<(), DrsError> {
         let weights = [
             ("trust_weight", self.trust_weight),
@@ -41,9 +45,9 @@ impl ScoringWeights {
             ("cost_weight", self.cost_weight),
         ];
         for (name, w) in &weights {
-            if *w == 0 {
+            if *w > WEIGHT_SCALE {
                 return Err(DrsError::InvalidWeights {
-                    field: format!("{} must be non-zero", name),
+                    field: format!("{name} exceeds {WEIGHT_SCALE}"),
                 });
             }
         }
@@ -53,21 +57,57 @@ impl ScoringWeights {
             .saturating_add(self.latency_weight)
             .saturating_add(self.censorship_weight)
             .saturating_add(self.cost_weight);
-        if sum != 1_000_000 {
+        if sum != WEIGHT_SCALE {
             return Err(DrsError::InvalidWeights {
-                field: format!("weights sum to {} (expected 1_000_000)", sum),
+                field: format!("weights sum to {sum} (expected {WEIGHT_SCALE})"),
             });
         }
         Ok(())
     }
 }
 
-/// Compute route score using saturating arithmetic (RFC-0856 Section 6).
+/// Select the scoring weights active at `epoch`.
 ///
-/// score = trust_component + bandwidth_component + latency_component
-///       + censorship_component - cost_component
+/// The schedule MUST contain one entry with `activation_epoch == 0`, MUST NOT
+/// contain duplicate activation epochs, and every entry MUST validate. The
+/// active entry is the one with the greatest `activation_epoch <= epoch`.
+pub fn active_weights(
+    schedule: &[ScoringWeights],
+    epoch: u64,
+) -> Result<&ScoringWeights, DrsError> {
+    let mut sorted: Vec<&ScoringWeights> = schedule.iter().collect();
+    sorted.sort_by_key(|w| w.activation_epoch);
+    for pair in sorted.windows(2) {
+        if pair[0].activation_epoch == pair[1].activation_epoch {
+            return Err(DrsError::InvalidWeightSchedule {
+                reason: format!("duplicate activation epoch {}", pair[0].activation_epoch),
+            });
+        }
+    }
+    if sorted.first().map(|w| w.activation_epoch) != Some(0) {
+        return Err(DrsError::InvalidWeightSchedule {
+            reason: "no genesis weights at activation_epoch 0".into(),
+        });
+    }
+    for weights in &sorted {
+        weights.validate()?;
+    }
+    sorted
+        .iter()
+        .rev()
+        .find(|w| w.activation_epoch <= epoch)
+        .copied()
+        .ok_or_else(|| DrsError::InvalidWeightSchedule {
+            reason: "no active weights for epoch".into(),
+        })
+}
+
+/// Compute the deterministic route score (RFC-0856 §6.1).
 ///
-/// Validates weights before scoring. All arithmetic is u64 saturating to prevent overflow.
+/// `score = trust_score × trust_weight + bandwidth_class × bandwidth_weight +
+/// latency_class × latency_weight + censorship_resistance_class ×
+/// censorship_weight − route_cost × cost_weight`, computed in `u64` with
+/// saturating arithmetic.
 pub fn compute_route_score(
     route: &DeterministicRoute,
     weights: &ScoringWeights,
@@ -91,103 +131,125 @@ pub fn compute_route_score(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::drs::domain::RouteDomain;
+    use crate::drs::route::{RouteHop, TransportVector};
 
     fn make_route(trust: u64, bw: u16, lat: u16, censor: u16, cost: u64) -> DeterministicRoute {
-        DeterministicRoute {
+        let hop = RouteHop {
+            hop_index: 0,
+            gateway_id: [0x03; 32],
+            transport: TransportVector {
+                transport_type: 1,
+                transport_class: 1,
+                reliability_score: 1_000_000,
+                censorship_score: 1_000_000,
+                cost_class: 1,
+            },
+        };
+        let mut route = DeterministicRoute {
             route_id: [0u8; 32],
-            source_gateway: [0u8; 32],
-            destination_gateway: [0u8; 32],
-            next_hop: [0u8; 32],
+            domain: RouteDomain::global(1),
+            source_gateway: [0x01; 32],
+            destination_gateway: [0x02; 32],
+            hop_count: 1,
+            hops: vec![hop],
             transport_vector_root: [0u8; 32],
             trust_score: trust,
+            trust_epoch: 0,
             bandwidth_class: bw,
             latency_class: lat,
             censorship_resistance_class: censor,
             route_cost: cost,
-            route_epoch: 0,
+            route_epoch: 1,
             valid_until_epoch: 0,
-            ttl_hops: 10,
-            signature: [0u8; 64],
-        }
+            signing_algorithm: [0u8; 16],
+            signature: vec![0u8; 64],
+        };
+        route.transport_vector_root = crate::drs::route::compute_transport_vector_root(&route.hops);
+        route.route_id = route.compute_route_id();
+        route
     }
 
     #[test]
-    fn test_scoring_weights_balanced() {
-        let w = ScoringWeights::balanced();
-        assert_eq!(w.trust_weight, 300_000);
-        assert_eq!(w.cost_weight, 100_000);
-        assert!(w.validate().is_ok());
+    fn test_scoring_higher_trust_higher_score() {
+        let weights = ScoringWeights::balanced();
+        let high = compute_route_score(&make_route(900_000, 100, 50, 100, 100), &weights).unwrap();
+        let low = compute_route_score(&make_route(100_000, 100, 50, 100, 100), &weights).unwrap();
+        assert!(high > low);
     }
 
     #[test]
-    fn test_scoring_weights_invalid_sum() {
-        let w = ScoringWeights {
-            trust_weight: 500_000,
-            bandwidth_weight: 500_000,
-            latency_weight: 500_000,
-            censorship_weight: 500_000,
-            cost_weight: 500_000,
+    fn test_scoring_higher_cost_lower_score() {
+        let weights = ScoringWeights::balanced();
+        let cheap = compute_route_score(&make_route(500_000, 100, 50, 100, 100), &weights).unwrap();
+        let exp =
+            compute_route_score(&make_route(500_000, 100, 50, 100, 10_000), &weights).unwrap();
+        assert!(cheap > exp);
+    }
+
+    #[test]
+    fn test_weight_validation_rules() {
+        assert!(ScoringWeights::balanced().validate().is_ok());
+
+        let over = ScoringWeights {
+            trust_weight: 1_000_001,
+            ..ScoringWeights::balanced()
+        };
+        assert!(over.validate().is_err());
+
+        let bad_sum = ScoringWeights {
+            trust_weight: 100_000,
+            bandwidth_weight: 100_000,
+            latency_weight: 100_000,
+            censorship_weight: 100_000,
+            cost_weight: 100_000,
             activation_epoch: 0,
         };
-        assert!(w.validate().is_err());
-    }
+        assert!(bad_sum.validate().is_err());
 
-    #[test]
-    fn test_scoring_weights_zero_weight_rejected() {
-        let w = ScoringWeights {
-            trust_weight: 0,
-            bandwidth_weight: 250_000,
-            latency_weight: 250_000,
-            censorship_weight: 250_000,
-            cost_weight: 250_000,
-            activation_epoch: 0,
+        let zero_cost = ScoringWeights {
+            trust_weight: 400_000,
+            cost_weight: 0,
+            ..ScoringWeights::balanced()
         };
-        let err = w.validate().unwrap_err();
-        assert!(format!("{}", err).contains("non-zero"));
+        // Zero is a legal weight; the remaining weights must still sum to 1_000_000.
+        assert!(zero_cost.validate().is_ok());
     }
 
     #[test]
-    fn test_compute_route_score_basic() {
-        let route = make_route(1000, 100, 50, 200, 10);
-        let weights = ScoringWeights::balanced();
-        let score = compute_route_score(&route, &weights).unwrap();
-        // trust: 1000*300000=300_000_000, bw: 100*250000=25_000_000,
-        // lat: 50*200000=10_000_000, censor: 200*150000=30_000_000,
-        // cost: 10*100000=1_000_000
-        // total: 300_000_000+25_000_000+10_000_000+30_000_000-1_000_000 = 364_000_000
-        assert_eq!(score, 364_000_000);
+    fn test_active_weights_schedule() {
+        let genesis = ScoringWeights::balanced();
+        let mut later = ScoringWeights::balanced();
+        later.trust_weight = 200_000;
+        later.bandwidth_weight = 350_000;
+        later.activation_epoch = 10;
+
+        let schedule = vec![later.clone(), genesis.clone()];
+        assert_eq!(active_weights(&schedule, 0).unwrap(), &genesis);
+        assert_eq!(active_weights(&schedule, 9).unwrap(), &genesis);
+        assert_eq!(active_weights(&schedule, 10).unwrap(), &later);
+
+        let no_genesis = vec![later.clone()];
+        assert!(active_weights(&no_genesis, 10).is_err());
+
+        let duplicate = vec![genesis.clone(), genesis];
+        assert!(active_weights(&duplicate, 0).is_err());
     }
 
     #[test]
-    fn test_compute_route_score_saturating() {
-        let route = make_route(u64::MAX, u16::MAX, u16::MAX, u16::MAX, 0);
-        let weights = ScoringWeights::balanced();
-        // Should not panic due to saturating arithmetic
-        let score = compute_route_score(&route, &weights).unwrap();
-        assert!(score > 0);
-    }
-
-    #[test]
-    fn test_compute_route_score_higher_trust_wins() {
-        let weights = ScoringWeights::balanced();
-        let r1 = make_route(1000, 100, 50, 200, 10);
-        let r2 = make_route(2000, 100, 50, 200, 10);
-        let s1 = compute_route_score(&r1, &weights).unwrap();
-        let s2 = compute_route_score(&r2, &weights).unwrap();
-        assert!(s2 > s1);
-    }
-
-    #[test]
-    fn test_compute_route_score_invalid_weights() {
-        let route = make_route(1000, 100, 50, 200, 10);
+    fn test_scoring_test_vector() {
         let weights = ScoringWeights {
-            trust_weight: 0,
+            trust_weight: 500_000,
             bandwidth_weight: 250_000,
-            latency_weight: 250_000,
-            censorship_weight: 250_000,
-            cost_weight: 250_000,
+            latency_weight: 100_000,
+            censorship_weight: 100_000,
+            cost_weight: 50_000,
             activation_epoch: 0,
         };
-        assert!(compute_route_score(&route, &weights).is_err());
+        let route = make_route(800_000, 50_000, 30_000, 60_000, 1_000);
+        assert_eq!(
+            compute_route_score(&route, &weights).unwrap(),
+            421_450_000_000
+        );
     }
 }

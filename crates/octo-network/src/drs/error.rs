@@ -1,33 +1,65 @@
-//! DRS Error Types (RFC-0856 Error Types section)
+//! DRS Error Types (RFC-0856 §19)
 
 use thiserror::Error;
 
-/// DRS Error Enum — 8 variants
+use crate::drs::domain::RouteDomain;
+
+/// DRS error enum — every refusal named by RFC-0856 §19.
 #[derive(Error, Debug)]
 pub enum DrsError {
     #[error("Route not found: {route_id:?}")]
     RouteNotFound { route_id: [u8; 32] },
 
-    #[error("Scoring overflow in component: {component}")]
-    ScoringOverflow { component: String },
-
     #[error("Invalid weights — field: {field}")]
     InvalidWeights { field: String },
+
+    #[error("Invalid weight schedule: {reason}")]
+    InvalidWeightSchedule { reason: String },
 
     #[error("Route cache full: max {max_entries} entries")]
     CacheFull { max_entries: u32 },
 
-    #[error("Route revocation failed: {reason}")]
-    RevocationFailed { reason: String },
-
-    #[error("Trust computation failed — factor: {factor}")]
-    TrustComputationFailed { factor: String },
-
     #[error("Invalid route domain: {domain:?}")]
-    InvalidRouteDomain { domain: [u8; 32] },
+    InvalidRouteDomain { domain: RouteDomain },
 
     #[error("Signature verification failed")]
     SignatureVerificationFailed,
+
+    #[error("Unsupported signature algorithm: {algorithm:?}")]
+    UnsupportedAlgorithm { algorithm: [u8; 16] },
+
+    #[error("Relay composite score {composite} exceeds maximum {max}")]
+    TrustScoreOutOfRange { composite: u64, max: u64 },
+
+    #[error("Trust score mismatch for gateway: expected {expected}, got {actual}")]
+    TrustScoreMismatch { expected: u64, actual: u64 },
+
+    #[error("Trust entry missing for gateway {gateway_id:?} at epoch {epoch}")]
+    TrustEntryMissing { gateway_id: [u8; 32], epoch: u64 },
+
+    #[error("Trust root unavailable for epoch {epoch}")]
+    TrustRootUnavailable { epoch: u64 },
+
+    #[error("Invalid route — field: {field}")]
+    InvalidRoute { field: String },
+
+    #[error("Route expired")]
+    RouteExpired,
+
+    #[error("Route not fresh: route_epoch {route_epoch}, current_epoch {current_epoch}")]
+    RouteNotFresh {
+        route_epoch: u64,
+        current_epoch: u64,
+    },
+
+    #[error("Route replay detected: {route_id:?}")]
+    ReplayDetected { route_id: [u8; 32] },
+
+    #[error("Invalid mission route policy — field: {field}")]
+    InvalidMissionPolicy { field: String },
+
+    #[error("Invalid revocation — reason: {reason}")]
+    InvalidRevocation { reason: String },
 }
 
 #[cfg(test)]
@@ -41,10 +73,10 @@ mod tests {
         };
         assert!(format!("{err}").contains("Route not found"));
 
-        let err = DrsError::ScoringOverflow {
-            component: "trust".into(),
+        let err = DrsError::InvalidWeights {
+            field: "trust_weight".into(),
         };
-        assert!(format!("{err}").contains("trust"));
+        assert!(format!("{err}").contains("trust_weight"));
 
         let err = DrsError::CacheFull { max_entries: 1000 };
         assert!(format!("{err}").contains("1000"));
@@ -60,5 +92,12 @@ mod tests {
         };
         let debug = format!("{:?}", err);
         assert!(debug.contains("InvalidWeights"));
+    }
+
+    #[test]
+    fn test_invalid_route_domain_carries_domain() {
+        let domain = RouteDomain::mission(7, [0xBB; 32]);
+        let err = DrsError::InvalidRouteDomain { domain };
+        assert!(format!("{err}").contains("network_id"));
     }
 }

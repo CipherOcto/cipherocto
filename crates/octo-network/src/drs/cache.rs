@@ -1,45 +1,48 @@
-//! Route cache with deterministic eviction (RFC-0856 Section 14)
+//! Route cache with deterministic eviction (RFC-0856 §15)
 
 use std::collections::BTreeMap;
 
 use crate::drs::error::DrsError;
 use crate::drs::route::DeterministicRoute;
 
-/// Cached route entry.
+/// Cached route entry (RFC-0856 §15.1).
 #[derive(Debug, Clone)]
-pub struct CachedRoute {
+pub struct RouteCacheEntry {
+    /// The cached route object
     pub route: DeterministicRoute,
-    /// Score computed with current weights
-    pub score: u64,
-    /// When first cached
-    pub cached_at: u64,
-    /// Last time accessed/used
-    pub last_accessed: u64,
+    /// Score computed with the weights active when this route was cached
+    pub route_score: u64,
+    /// Epoch when this route was first inserted
+    pub first_seen_epoch: u64,
+    /// Epoch when this route was last accessed or revalidated
+    pub last_accessed_epoch: u64,
 }
 
-/// Deterministic route cache using BTreeMap (RFC-0856 Section 14.1).
+/// Deterministic route cache using ordered maps (RFC-0856 §15.2).
 ///
-/// Eviction key: (score ASC, last_accessed ASC, inverted_cost ASC, route_id ASC)
-/// min_by_key evicts the worst route first: lowest score, oldest access, highest cost.
+/// The eviction order is the total order
+/// `(route_score ASC, last_accessed_epoch ASC, route_cost DESC, route_id ASC)`:
+/// the first entry is evicted. The final `route_id` tie-break makes the order
+/// total for any two distinct entries.
 #[derive(Debug, Clone)]
 pub struct RouteCache {
-    /// route_id -> CachedRoute
-    by_id: BTreeMap<[u8; 32], CachedRoute>,
-    /// Eviction key -> route_id
+    by_id: BTreeMap<[u8; 32], RouteCacheEntry>,
     by_score: BTreeMap<(u64, u64, u64, [u8; 32]), [u8; 32]>,
     max_entries: u32,
 }
 
-/// Create an eviction key from a cached route.
-/// Cost is inverted so higher-cost routes sort first (evicted first).
-/// Route ID is included as tiebreaker for uniqueness.
 fn eviction_key(
-    score: u64,
-    last_accessed: u64,
+    route_score: u64,
+    last_accessed_epoch: u64,
     route_cost: u64,
     route_id: [u8; 32],
 ) -> (u64, u64, u64, [u8; 32]) {
-    (score, last_accessed, u64::MAX - route_cost, route_id)
+    (
+        route_score,
+        last_accessed_epoch,
+        u64::MAX - route_cost,
+        route_id,
+    )
 }
 
 impl RouteCache {
@@ -51,28 +54,45 @@ impl RouteCache {
         }
     }
 
-    /// Insert or update a route. Returns Ok(true) if new, Ok(false) if updated.
-    /// When the cache is full, the new route is only inserted if its score beats
-    /// the evicted worst route.
+    /// Insert or update a route. Returns `Ok(true)` if the route is new,
+    /// `Ok(false)` if an existing entry was updated.
+    ///
+    /// When full, the worst entry is selected by the total eviction order. A
+    /// new route is refused `CacheFull` when its full eviction key is strictly
+    /// less than the current worst key; otherwise the worst entry is evicted.
     pub fn insert(
         &mut self,
         route: DeterministicRoute,
-        score: u64,
+        route_score: u64,
         current_epoch: u64,
     ) -> Result<bool, DrsError> {
         let route_id = route.route_id;
 
-        // Remove old entry if updating
         if let Some(old) = self.by_id.get(&route_id) {
-            let old_key =
-                eviction_key(old.score, old.last_accessed, old.route.route_cost, route_id);
+            let old_key = eviction_key(
+                old.route_score,
+                old.last_accessed_epoch,
+                old.route.route_cost,
+                route_id,
+            );
             self.by_score.remove(&old_key);
-        } else if self.by_id.len() >= self.max_entries as usize {
-            // Evict worst and compare scores
+            let first_seen = old.first_seen_epoch;
+            let entry = RouteCacheEntry {
+                route,
+                route_score,
+                first_seen_epoch: first_seen,
+                last_accessed_epoch: current_epoch,
+            };
+            let key = eviction_key(route_score, current_epoch, entry.route.route_cost, route_id);
+            self.by_score.insert(key, route_id);
+            self.by_id.insert(route_id, entry);
+            return Ok(false);
+        }
+
+        let new_key = eviction_key(route_score, current_epoch, route.route_cost, route_id);
+        if self.by_id.len() >= self.max_entries as usize {
             if let Some((evicted_key, _)) = self.by_score.iter().next() {
-                let evicted_score = evicted_key.0;
-                if score < evicted_score {
-                    // New route is worse than the worst -- reject insertion
+                if new_key < *evicted_key {
                     return Err(DrsError::CacheFull {
                         max_entries: self.max_entries,
                     });
@@ -81,53 +101,60 @@ impl RouteCache {
             self.evict_worst();
         }
 
-        let entry = CachedRoute {
+        let entry = RouteCacheEntry {
             route,
-            score,
-            cached_at: current_epoch,
-            last_accessed: current_epoch,
+            route_score,
+            first_seen_epoch: current_epoch,
+            last_accessed_epoch: current_epoch,
         };
-
-        let key = eviction_key(score, current_epoch, entry.route.route_cost, route_id);
-        self.by_score.insert(key, route_id);
-        let is_new = self.by_id.insert(route_id, entry).is_none();
-        Ok(is_new)
+        self.by_score.insert(new_key, route_id);
+        self.by_id.insert(route_id, entry);
+        Ok(true)
     }
 
-    /// Look up a route by ID and update its `last_accessed` timestamp.
-    pub fn get(&mut self, route_id: &[u8; 32], current_epoch: u64) -> Option<&CachedRoute> {
+    /// Look up a route by id and update `last_accessed_epoch`.
+    pub fn get(&mut self, route_id: &[u8; 32], current_epoch: u64) -> Option<&RouteCacheEntry> {
         if let Some(entry) = self.by_id.get_mut(route_id) {
-            // Re-key eviction index before updating
             let old_key = eviction_key(
-                entry.score,
-                entry.last_accessed,
+                entry.route_score,
+                entry.last_accessed_epoch,
                 entry.route.route_cost,
                 *route_id,
             );
             self.by_score.remove(&old_key);
-
-            entry.last_accessed = current_epoch;
+            entry.last_accessed_epoch = current_epoch;
             let new_key = eviction_key(
-                entry.score,
+                entry.route_score,
                 current_epoch,
                 entry.route.route_cost,
                 *route_id,
             );
             self.by_score.insert(new_key, *route_id);
-
-            // Return immutable ref
             Some(self.by_id.get(route_id).unwrap())
         } else {
             None
         }
     }
 
+    /// Look up a route by id and update `last_accessed_epoch`, refusing a
+    /// missing entry with `DrsError::RouteNotFound` (RFC-0856 §19).
+    pub fn require(
+        &mut self,
+        route_id: &[u8; 32],
+        current_epoch: u64,
+    ) -> Result<&RouteCacheEntry, DrsError> {
+        self.get(route_id, current_epoch)
+            .ok_or(DrsError::RouteNotFound {
+                route_id: *route_id,
+            })
+    }
+
     /// Remove a route. Returns true if it existed.
     pub fn remove(&mut self, route_id: &[u8; 32]) -> bool {
         if let Some(entry) = self.by_id.remove(route_id) {
             let key = eviction_key(
-                entry.score,
-                entry.last_accessed,
+                entry.route_score,
+                entry.last_accessed_epoch,
                 entry.route.route_cost,
                 *route_id,
             );
@@ -138,7 +165,7 @@ impl RouteCache {
         }
     }
 
-    /// Evict the worst-scoring route (deterministic).
+    /// Evict the worst-scoring route by the total eviction order.
     fn evict_worst(&mut self) {
         if let Some((key, route_id)) = self.by_score.iter().next() {
             let key = *key;
@@ -148,20 +175,28 @@ impl RouteCache {
         }
     }
 
-    /// Evict expired routes. Returns count removed.
+    /// Remove routes that are expired at `current_epoch` or older than
+    /// `max_age` epochs since first insertion. Returns the count removed.
     pub fn evict_expired(&mut self, current_epoch: u64, max_age: u64) -> usize {
         let before = self.by_id.len();
         let expired: Vec<[u8; 32]> = self
             .by_id
             .iter()
-            .filter(|(_, entry)| current_epoch.saturating_sub(entry.cached_at) > max_age)
+            .filter(|(_, entry)| {
+                entry.route.is_expired(current_epoch)
+                    || current_epoch.saturating_sub(entry.first_seen_epoch) > max_age
+            })
             .map(|(id, _)| *id)
             .collect();
 
         for id in expired {
             if let Some(entry) = self.by_id.remove(&id) {
-                let key =
-                    eviction_key(entry.score, entry.last_accessed, entry.route.route_cost, id);
+                let key = eviction_key(
+                    entry.route_score,
+                    entry.last_accessed_epoch,
+                    entry.route.route_cost,
+                    id,
+                );
                 self.by_score.remove(&key);
             }
         }
@@ -181,64 +216,106 @@ impl RouteCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::drs::domain::RouteDomain;
+    use crate::drs::route::{compute_transport_vector_root, RouteHop, TransportVector};
 
     fn make_route(id: u8, epoch: u64) -> DeterministicRoute {
-        DeterministicRoute {
-            route_id: [id; 32],
-            source_gateway: [0x01; 32],
+        let hops = vec![RouteHop {
+            hop_index: 0,
+            gateway_id: [0x02; 32],
+            transport: TransportVector {
+                transport_type: 1,
+                transport_class: 1,
+                reliability_score: 1,
+                censorship_score: 1,
+                cost_class: 1,
+            },
+        }];
+        let mut route = DeterministicRoute {
+            route_id: [0u8; 32],
+            domain: RouteDomain::global(1),
+            source_gateway: [id; 32],
             destination_gateway: [0x02; 32],
-            next_hop: [0x03; 32],
+            hop_count: 1,
+            hops,
             transport_vector_root: [0u8; 32],
-            trust_score: 500,
-            bandwidth_class: 100,
-            latency_class: 50,
-            censorship_resistance_class: 200,
+            trust_score: 0,
+            trust_epoch: 0,
+            bandwidth_class: 0,
+            latency_class: 0,
+            censorship_resistance_class: 0,
             route_cost: 1000,
             route_epoch: epoch,
             valid_until_epoch: 0,
-            ttl_hops: 10,
-            signature: [0u8; 64],
-        }
+            signing_algorithm: [0u8; 16],
+            signature: vec![],
+        };
+        route.transport_vector_root = compute_transport_vector_root(&route.hops);
+        route.route_id = route.compute_route_id();
+        route
+    }
+
+    #[test]
+    fn test_cache_require_reports_missing_route() {
+        let mut cache = RouteCache::new(100);
+        let missing = [0x55u8; 32];
+        assert!(matches!(
+            cache.require(&missing, 100),
+            Err(DrsError::RouteNotFound { route_id }) if route_id == missing
+        ));
     }
 
     #[test]
     fn test_cache_insert_and_get() {
         let mut cache = RouteCache::new(100);
-        cache.insert(make_route(1, 100), 5000, 100).unwrap();
-        assert!(cache.get(&[1; 32], 100).is_some());
+        let r = make_route(1, 100);
+        let id = r.route_id;
+        cache.insert(r, 5000, 100).unwrap();
+        assert!(cache.get(&id, 100).is_some());
         assert_eq!(cache.len(), 1);
     }
 
     #[test]
     fn test_cache_update() {
         let mut cache = RouteCache::new(100);
-        assert!(cache.insert(make_route(1, 100), 5000, 100).unwrap()); // new
-        assert!(!cache.insert(make_route(1, 200), 8000, 200).unwrap()); // update
-        assert_eq!(cache.len(), 1);
-        assert_eq!(cache.get(&[1; 32], 200).unwrap().score, 8000);
+        let r1 = make_route(1, 100);
+        let id = r1.route_id;
+        assert!(cache.insert(r1.clone(), 5000, 100).unwrap());
+        let mut r2 = make_route(1, 200);
+        r2.route_epoch = 200;
+        r2.route_id = r2.compute_route_id();
+        let id2 = r2.route_id;
+        cache.insert(r2, 8000, 200).unwrap();
+        assert_eq!(cache.len(), 2);
+        assert_eq!(cache.get(&id, 200).unwrap().route_score, 5000);
+        assert_eq!(cache.get(&id2, 200).unwrap().route_score, 8000);
     }
 
     #[test]
     fn test_cache_remove() {
         let mut cache = RouteCache::new(100);
-        cache.insert(make_route(1, 100), 5000, 100).unwrap();
-        assert!(cache.remove(&[1; 32]));
-        assert!(!cache.remove(&[1; 32]));
+        let r = make_route(1, 100);
+        let id = r.route_id;
+        cache.insert(r, 5000, 100).unwrap();
+        assert!(cache.remove(&id));
+        assert!(!cache.remove(&id));
         assert!(cache.is_empty());
     }
 
     #[test]
     fn test_cache_evict_worst() {
         let mut cache = RouteCache::new(2);
-        cache.insert(make_route(1, 100), 5000, 100).unwrap();
-        cache.insert(make_route(2, 100), 8000, 100).unwrap();
-        // Cache full (2). Insert route 3 with score >= 5000 (the worst).
-        // Route 3 (6000) beats route 1 (5000), so route 1 is evicted.
-        cache.insert(make_route(3, 100), 6000, 100).unwrap();
+        let r1 = make_route(1, 100);
+        let r2 = make_route(2, 100);
+        let r3 = make_route(3, 100);
+        let (id1, id2, id3) = (r1.route_id, r2.route_id, r3.route_id);
+        cache.insert(r1, 5000, 100).unwrap();
+        cache.insert(r2, 8000, 100).unwrap();
+        cache.insert(r3, 6000, 100).unwrap();
         assert_eq!(cache.len(), 2);
-        assert!(cache.get(&[1; 32], 100).is_none()); // evicted (lowest score)
-        assert!(cache.get(&[2; 32], 100).is_some());
-        assert!(cache.get(&[3; 32], 100).is_some());
+        assert!(cache.get(&id1, 100).is_none());
+        assert!(cache.get(&id2, 100).is_some());
+        assert!(cache.get(&id3, 100).is_some());
     }
 
     #[test]
@@ -246,55 +323,77 @@ mod tests {
         let mut cache = RouteCache::new(2);
         cache.insert(make_route(1, 100), 5000, 100).unwrap();
         cache.insert(make_route(2, 100), 8000, 100).unwrap();
-        // Cache full (2). Route 3 (3000) is worse than worst (5000) — rejected.
         let result = cache.insert(make_route(3, 100), 3000, 100);
         assert!(result.is_err());
         assert_eq!(cache.len(), 2);
-        assert!(cache.get(&[1; 32], 100).is_some()); // still there
-        assert!(cache.get(&[2; 32], 100).is_some());
     }
 
     #[test]
     fn test_cache_evict_expired() {
         let mut cache = RouteCache::new(100);
-        cache.insert(make_route(1, 100), 5000, 100).unwrap(); // age=400
-        cache.insert(make_route(2, 100), 6000, 400).unwrap(); // age=100
-        let evicted = cache.evict_expired(500, 150); // max_age=150
-        assert_eq!(evicted, 1); // route 1: 500-100=400 > 150, route 2: 500-400=100 < 150
-        assert!(cache.get(&[1; 32], 500).is_none());
-        assert!(cache.get(&[2; 32], 500).is_some());
+        let r1 = make_route(1, 100);
+        let r2 = make_route(2, 100);
+        let (id1, id2) = (r1.route_id, r2.route_id);
+        cache.insert(r1, 5000, 100).unwrap();
+        cache.insert(r2, 6000, 400).unwrap();
+        let evicted = cache.evict_expired(500, 150);
+        assert_eq!(evicted, 1);
+        assert!(cache.get(&id1, 500).is_none());
+        assert!(cache.get(&id2, 500).is_some());
     }
 
     #[test]
-    fn test_cache_deterministic_ordering() {
-        let mut cache = RouteCache::new(100);
-        // Same score, same epoch, same cost — ordered by route_id
-        cache.insert(make_route(3, 100), 5000, 100).unwrap();
+    fn test_cache_reject_tie_worse_by_full_key() {
+        let mut cache = RouteCache::new(1);
         cache.insert(make_route(1, 100), 5000, 100).unwrap();
-        cache.insert(make_route(2, 100), 5000, 100).unwrap();
-        // BTreeMap iterates by key order: (score, last_accessed, inverted_cost, route_id)
-        // All same except route_id: [1;32] < [2;32] < [3;32]
-        let keys: Vec<[u8; 32]> = cache.by_score.values().copied().collect();
-        assert_eq!(keys, vec![[1; 32], [2; 32], [3; 32]]);
+
+        // Same score and access epoch, higher cost => worse key => refused.
+        let mut worse = make_route(2, 100);
+        worse.route_cost = 2000;
+        worse.route_id = worse.compute_route_id();
+        assert!(matches!(
+            cache.insert(worse, 5000, 100),
+            Err(DrsError::CacheFull { .. })
+        ));
+
+        // Same score and access epoch, lower cost => better key => replaces.
+        let mut better = make_route(3, 100);
+        better.route_cost = 500;
+        better.route_id = better.compute_route_id();
+        assert!(cache.insert(better, 5000, 100).unwrap());
+        assert_eq!(cache.len(), 1);
     }
 
     #[test]
-    fn test_cache_evict_higher_cost_first() {
+    fn test_cache_evict_route_valid_until_expiry() {
+        let mut cache = RouteCache::new(100);
+        let mut r = make_route(1, 100);
+        r.valid_until_epoch = 200;
+        let id = r.route_id;
+        cache.insert(r, 5000, 100).unwrap();
+        // valid through epoch 200; expired at 201 even within max_age
+        assert_eq!(cache.evict_expired(200, 1000), 0);
+        assert_eq!(cache.evict_expired(201, 1000), 1);
+        assert!(cache.get(&id, 201).is_none());
+    }
+
+    #[test]
+    fn test_cache_deterministic_order_and_cost_tiebreak() {
         let mut cache = RouteCache::new(2);
-        let mut route1 = make_route(1, 100);
-        route1.route_cost = 500;
-        cache.insert(route1, 5000, 100).unwrap();
-
-        let mut route2 = make_route(2, 100);
-        route2.route_cost = 2000;
-        cache.insert(route2, 5000, 100).unwrap();
-
-        // Cache full. Same score. Higher cost (route 2) should be evicted first.
-        // Route 3 score (5000) >= evicted worst (5000) — accepted.
+        let mut r1 = make_route(1, 100);
+        let mut r2 = make_route(2, 100);
+        r1.route_cost = 500;
+        r2.route_cost = 2000;
+        r1.route_id = r1.compute_route_id();
+        r2.route_id = r2.compute_route_id();
+        let id1 = r1.route_id;
+        let id2 = r2.route_id;
+        cache.insert(r1, 5000, 100).unwrap();
+        cache.insert(r2, 5000, 100).unwrap();
+        // Same score and access epoch: higher cost is evicted first.
         cache.insert(make_route(3, 100), 5000, 100).unwrap();
         assert_eq!(cache.len(), 2);
-        assert!(cache.get(&[1; 32], 100).is_some()); // kept (lower cost)
-        assert!(cache.get(&[2; 32], 100).is_none()); // evicted (higher cost)
-        assert!(cache.get(&[3; 32], 100).is_some());
+        assert!(cache.get(&id1, 100).is_some());
+        assert!(cache.get(&id2, 100).is_none());
     }
 }

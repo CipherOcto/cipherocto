@@ -1,15 +1,19 @@
 //! Deep coverage tests for DRS — route computation, signing, mission routing,
-//! relay constraints, partition resilience, stealth config, trust edge cases, cache eviction.
+//! relay policy evaluation, partition diagnostics, stealth config, trust
+//! verification, and deterministic cache eviction.
 
 use octo_network::drs::cache::RouteCache;
 use octo_network::drs::domain::{RouteDomain, RouteScopeFlag};
 use octo_network::drs::mission_routing::{
-    relay_satisfies_constraints, BandwidthClass, GeoRegion, MissionRouteConstraints,
-    PartitionMetrics, PartitionState, StealthConfig,
+    relay_satisfies_constraints, BandwidthClass, GeoRegion, MissionRoutePolicy, PartitionMetrics,
+    PartitionState, StealthConfig,
 };
-use octo_network::drs::route::{compare_routes, DeterministicRoute};
+use octo_network::drs::route::{
+    compare_routes, compute_transport_vector_root, DeterministicRoute, ReplayGuard, RouteHop,
+    TransportVector,
+};
 use octo_network::drs::scoring::{compute_route_score, ScoringWeights};
-use octo_network::drs::trust::{compute_trust_score, TrustScore};
+use octo_network::drs::trust::{compute_trust_score, TrustEntry, TrustState};
 
 fn make_route(
     id_byte: u8,
@@ -20,25 +24,49 @@ fn make_route(
     cost: u64,
     epoch: u64,
 ) -> DeterministicRoute {
-    DeterministicRoute {
-        route_id: {
-            let mut arr = [0u8; 32];
-            arr[0] = id_byte;
-            arr
+    let hops = vec![RouteHop {
+        hop_index: 0,
+        gateway_id: [0x02; 32],
+        transport: TransportVector {
+            transport_type: 1,
+            transport_class: 1,
+            reliability_score: 900_000,
+            censorship_score: 800_000,
+            cost_class: 100,
         },
-        source_gateway: [0x01; 32],
+    }];
+    let mut route = DeterministicRoute {
+        route_id: [0u8; 32],
+        domain: RouteDomain::global(1),
+        source_gateway: [id_byte; 32],
         destination_gateway: [0x02; 32],
-        next_hop: [0x03; 32],
+        hop_count: 1,
+        hops,
         transport_vector_root: [0u8; 32],
         trust_score: trust,
+        trust_epoch: 1,
         bandwidth_class: bw,
         latency_class: lat,
         censorship_resistance_class: censor,
         route_cost: cost,
         route_epoch: epoch,
         valid_until_epoch: 0,
-        ttl_hops: 10,
-        signature: [0u8; 64],
+        signing_algorithm: *octo_algo_ed25519::ed25519_algorithm_id().as_bytes(),
+        signature: vec![0u8; 64],
+    };
+    route.transport_vector_root = compute_transport_vector_root(&route.hops);
+    route.route_id = route.compute_route_id();
+    route
+}
+
+fn policy() -> MissionRoutePolicy {
+    MissionRoutePolicy {
+        domain: RouteDomain::mission(1, [0xAA; 32]),
+        allowed_regions: vec![GeoRegion::Global],
+        min_trust_score: 0,
+        min_bandwidth: BandwidthClass::Low,
+        max_hops: 5,
+        stealth: None,
     }
 }
 
@@ -51,6 +79,7 @@ fn test_compute_route_id_deterministic() {
     let id2 = route.compute_route_id();
     assert_eq!(id1, id2);
     assert_ne!(id1, [0u8; 32]);
+    assert_eq!(route.route_id, id1);
 }
 
 #[test]
@@ -74,7 +103,7 @@ fn test_to_signing_bytes_deterministic() {
 fn test_to_signing_bytes_excludes_signature() {
     let mut route = make_route(0xAA, 500, 100, 50, 200, 100, 100);
     let b1 = route.to_signing_bytes();
-    route.signature = [0xFF; 64];
+    route.signature = vec![0xFF; 64];
     let b2 = route.to_signing_bytes();
     assert_eq!(b1, b2);
 }
@@ -82,8 +111,27 @@ fn test_to_signing_bytes_excludes_signature() {
 #[test]
 fn test_verify_signature_invalid_key() {
     let route = make_route(0xAA, 500, 100, 50, 200, 100, 100);
-    // Zero signature with random key should fail
     assert!(!route.verify_signature(&octo_algo_ed25519::ed25519_algorithm_id(), &[0x42; 32]));
+}
+
+#[test]
+fn test_validate_structure() {
+    let route = make_route(0xAA, 500, 100, 50, 200, 100, 100);
+    assert!(route.validate_structure().is_ok());
+
+    let mut bad = route.clone();
+    bad.route_id[0] ^= 1;
+    assert!(bad.validate_structure().is_err());
+}
+
+#[test]
+fn test_replay_guard() {
+    let mut guard = ReplayGuard::new(100);
+    let route = make_route(0xAA, 500, 100, 50, 200, 100, 100);
+    assert!(guard.admit(&route, 100).is_ok());
+    assert!(guard.admit(&route, 100).is_err());
+    let stale = make_route(0xBB, 500, 100, 50, 200, 100, 1);
+    assert!(guard.admit(&stale, 200).is_err());
 }
 
 // ── Compare routes ──
@@ -97,17 +145,16 @@ fn test_compare_routes_higher_score_wins() {
     let s2 = compute_route_score(&r2, &weights).unwrap();
 
     let ord = compare_routes(&r1, &r2, s1, s2);
-    // r1 has higher score → sorts first (Less)
     assert_eq!(ord, std::cmp::Ordering::Less);
 }
 
 #[test]
-fn test_compare_routes_same_score_earlier_epoch_wins() {
+fn test_compare_routes_same_score_later_epoch_wins() {
     let r1 = make_route(0x01, 500, 100, 50, 200, 100, 50);
     let r2 = make_route(0x02, 500, 100, 50, 200, 100, 100);
     let ord = compare_routes(&r1, &r2, 1000, 1000);
-    // Same score, earlier epoch wins
-    assert_eq!(ord, std::cmp::Ordering::Less);
+    // Same score, higher (later) route_epoch sorts first.
+    assert_eq!(ord, std::cmp::Ordering::Greater);
 }
 
 // ── Route cache eviction ──
@@ -123,7 +170,7 @@ fn test_cache_evict_expired() {
     cache.insert(r2, 500, 1).unwrap();
     assert_eq!(cache.len(), 2);
 
-    let removed = cache.evict_expired(100, 50); // max_age=50, current=100, cached_at=1 → 99 > 50
+    let removed = cache.evict_expired(100, 50); // max_age=50, current=100, first_seen=1 → 99 > 50
     assert_eq!(removed, 2);
     assert!(cache.is_empty());
 }
@@ -141,156 +188,110 @@ fn test_cache_update_existing() {
     assert_eq!(cache.len(), 1);
 }
 
-// ── Mission routing constraints ──
+// ── Mission routing policies ──
 
 #[test]
-fn test_relay_satisfies_constraints_basic() {
-    let constraints = MissionRouteConstraints {
-        allowed_regions: vec![GeoRegion::Global],
-        min_trust_score: 100,
-        min_bandwidth: BandwidthClass::Low,
-        stealth_mode: false,
-        max_hops: 5,
-        mission_id: [0u8; 32],
-    };
-
+fn test_relay_satisfies_policy_basic() {
+    let mut p = policy();
+    p.min_trust_score = 100;
     assert!(relay_satisfies_constraints(
         500,
         GeoRegion::NorthAmerica,
         BandwidthClass::Medium,
         500,
-        &constraints,
-        None,
+        64500,
+        &p,
     ));
 }
 
 #[test]
-fn test_relay_satisfies_constraints_trust_gate() {
-    let constraints = MissionRouteConstraints {
-        allowed_regions: vec![GeoRegion::Global],
-        min_trust_score: 1000,
-        min_bandwidth: BandwidthClass::Low,
-        stealth_mode: false,
-        max_hops: 5,
-        mission_id: [0u8; 32],
-    };
-
+fn test_relay_satisfies_policy_trust_gate() {
+    let mut p = policy();
+    p.min_trust_score = 1000;
     assert!(!relay_satisfies_constraints(
         500,
         GeoRegion::NorthAmerica,
         BandwidthClass::Medium,
         500,
-        &constraints,
-        None,
+        64500,
+        &p,
     ));
 }
 
 #[test]
-fn test_relay_satisfies_constraints_geo_isolation() {
-    let constraints = MissionRouteConstraints {
-        allowed_regions: vec![GeoRegion::Europe],
-        min_trust_score: 0,
-        min_bandwidth: BandwidthClass::Low,
-        stealth_mode: false,
-        max_hops: 5,
-        mission_id: [0u8; 32],
-    };
-
+fn test_relay_satisfies_policy_geo_isolation() {
+    let mut p = policy();
+    p.allowed_regions = vec![GeoRegion::Europe];
     assert!(relay_satisfies_constraints(
         500,
         GeoRegion::Europe,
         BandwidthClass::Medium,
         500,
-        &constraints,
-        None,
+        64500,
+        &p,
     ));
     assert!(!relay_satisfies_constraints(
         500,
         GeoRegion::NorthAmerica,
         BandwidthClass::Medium,
         500,
-        &constraints,
-        None,
+        64500,
+        &p,
     ));
 }
 
 #[test]
-fn test_relay_satisfies_constraints_bandwidth_gate() {
-    let constraints = MissionRouteConstraints {
-        allowed_regions: vec![GeoRegion::Global],
-        min_trust_score: 0,
-        min_bandwidth: BandwidthClass::High,
-        stealth_mode: false,
-        max_hops: 5,
-        mission_id: [0u8; 32],
-    };
-
+fn test_relay_satisfies_policy_bandwidth_gate() {
+    let mut p = policy();
+    p.min_bandwidth = BandwidthClass::High;
     assert!(!relay_satisfies_constraints(
         500,
         GeoRegion::NorthAmerica,
         BandwidthClass::Low,
         500,
-        &constraints,
-        None,
+        64500,
+        &p,
     ));
 }
 
 #[test]
-fn test_relay_satisfies_constraints_stealth_mode() {
-    let constraints = MissionRouteConstraints {
-        allowed_regions: vec![GeoRegion::Global],
-        min_trust_score: 0,
-        min_bandwidth: BandwidthClass::Low,
-        stealth_mode: true,
-        max_hops: 5,
-        mission_id: [0u8; 32],
-    };
-
-    let stealth = StealthConfig {
+fn test_relay_satisfies_policy_stealth() {
+    let mut p = policy();
+    p.stealth = Some(StealthConfig {
         min_censorship_resistance: 800,
-        blocked_asn_prefixes: vec![],
-    };
+        blocked_asns: vec![],
+    });
 
-    // Relay with low censorship resistance fails
     assert!(!relay_satisfies_constraints(
         500,
         GeoRegion::NorthAmerica,
         BandwidthClass::Medium,
         300,
-        &constraints,
-        Some(&stealth),
+        64500,
+        &p,
     ));
-
-    // Relay with high censorship resistance passes
     assert!(relay_satisfies_constraints(
         500,
         GeoRegion::NorthAmerica,
         BandwidthClass::Medium,
         900,
-        &constraints,
-        Some(&stealth),
-    ));
-
-    // No stealth config provided → fails
-    assert!(!relay_satisfies_constraints(
-        500,
-        GeoRegion::NorthAmerica,
-        BandwidthClass::Medium,
-        900,
-        &constraints,
-        None,
+        64500,
+        &p,
     ));
 }
 
-// ── MissionRouteConstraints default ──
-
 #[test]
-fn test_mission_route_constraints_default() {
-    let c = MissionRouteConstraints::default();
-    assert_eq!(c.allowed_regions, vec![GeoRegion::Global]);
-    assert_eq!(c.min_trust_score, 0);
-    assert_eq!(c.max_hops, 5);
-    assert!(!c.stealth_mode);
+fn test_mission_policy_validation() {
+    let p = policy();
+    assert_eq!(p.allowed_regions, vec![GeoRegion::Global]);
+    assert_eq!(p.min_trust_score, 0);
+    assert_eq!(p.max_hops, 5);
+    assert!(p.stealth.is_none());
+    assert!(p.validate().is_ok());
+
+    let mut global = p.clone();
+    global.domain = RouteDomain::global(1);
+    assert!(global.validate().is_err());
 }
 
 // ── StealthConfig default ──
@@ -298,10 +299,8 @@ fn test_mission_route_constraints_default() {
 #[test]
 fn test_stealth_config_default() {
     let s = StealthConfig::default();
-    // The default is 0, not 500: every shipped relay carries the class 200,
-    // so a default of 500 rejected every one of them.
     assert_eq!(s.min_censorship_resistance, 0);
-    assert!(s.blocked_asn_prefixes.is_empty());
+    assert!(s.blocked_asns.is_empty());
 }
 
 // ── Partition resilience ──
@@ -315,19 +314,19 @@ fn test_partition_state_computation() {
     assert_eq!(
         PartitionMetrics::compute_state(10, 9),
         PartitionState::Healthy
-    ); // 10% down
+    );
     assert_eq!(
         PartitionMetrics::compute_state(10, 8),
         PartitionState::Degraded
-    ); // 20% down
+    );
     assert_eq!(
         PartitionMetrics::compute_state(10, 7),
         PartitionState::Degraded
-    ); // 30% down
+    );
     assert_eq!(
         PartitionMetrics::compute_state(10, 5),
         PartitionState::Partitioned
-    ); // 50% down
+    );
     assert_eq!(
         PartitionMetrics::compute_state(10, 0),
         PartitionState::Partitioned
@@ -335,7 +334,7 @@ fn test_partition_state_computation() {
     assert_eq!(
         PartitionMetrics::compute_state(0, 0),
         PartitionState::Healthy
-    ); // edge: zero total
+    );
 }
 
 // ── GeoRegion enum ──
@@ -363,43 +362,49 @@ fn test_bandwidth_class_ordering() {
 // ── Trust score edge cases ──
 
 #[test]
-fn test_trust_score_zero_median_stake() {
-    let factors = TrustScore {
-        historical_uptime: 100_000,
-        proof_of_relay: 500,
-        stake_weight: 1_000_000,
-        mission_trust: 50_000,
-        consensus_participation: 25_000,
-    };
-    // With median_stake=0, stake is uncapped: 1_000_000 / 1000 = 1000
-    let score = compute_trust_score(&factors, 0).unwrap();
-    // uptime=100000, relay=500*1000=500000, stake=1000, mission=50000, consensus=25000
-    // total = 676000
-    assert_eq!(score, 676_000);
+fn test_trust_score_normalizes_composite() {
+    assert_eq!(compute_trust_score(0).unwrap(), 0);
+    assert_eq!(compute_trust_score(4_750_000).unwrap(), 500_000);
+    assert_eq!(compute_trust_score(9_500_000).unwrap(), 1_000_000);
+    assert!(compute_trust_score(9_500_001).is_err());
 }
 
 #[test]
-fn test_trust_score_factor_out_of_range() {
-    let factors = TrustScore {
-        historical_uptime: 2_000_000, // over 1M
-        proof_of_relay: 0,
-        stake_weight: 0,
-        mission_trust: 0,
-        consensus_participation: 0,
-    };
-    assert!(compute_trust_score(&factors, 1000).is_err());
-}
+fn test_trust_state_rejects_forged_score_and_missing_entry() {
+    let state = TrustState::from_entries(
+        vec![TrustEntry {
+            gateway_id: [0x01; 32],
+            composite: 1_000_000,
+        }],
+        1,
+    )
+    .unwrap();
+    let route = make_route(
+        0x01,
+        compute_trust_score(1_000_000).unwrap(),
+        100,
+        50,
+        200,
+        100,
+        1,
+    );
+    assert!(state.verify_route_trust(&route).is_ok());
 
-#[test]
-fn test_trust_score_mission_trust_out_of_range() {
-    let factors = TrustScore {
-        historical_uptime: 0,
-        proof_of_relay: 0,
-        stake_weight: 0,
-        mission_trust: 2_000_000,
-        consensus_participation: 0,
-    };
-    assert!(compute_trust_score(&factors, 1000).is_err());
+    let mut forged = route.clone();
+    forged.trust_score += 1;
+    forged.route_id = forged.compute_route_id();
+    assert!(state.verify_route_trust(&forged).is_err());
+
+    let missing = make_route(
+        0x02,
+        compute_trust_score(1_000_000).unwrap(),
+        100,
+        50,
+        200,
+        100,
+        1,
+    );
+    assert!(state.verify_route_trust(&missing).is_err());
 }
 
 // ── RouteScopeFlag ──

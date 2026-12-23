@@ -139,7 +139,7 @@ graph TD
     OCrypt[OCrypt<br/>RFC-0853<br/>v1.7.0]
     DPS[DPS<br/>RFC-0854<br/>v1.1.8]
     MON[MON<br/>RFC-0855<br/>v1.3.0]
-    DRS[DRS<br/>RFC-0856<br/>v1.5.1]
+    DRS[DRS<br/>RFC-0856<br/>v2.0.0]
     DOM[DOM<br/>RFC-0857<br/>v1.2.1]
     ORR[ORR<br/>RFC-0858<br/>v1.115.0]
     PCE[PCE<br/>RFC-0859<br/>v1.1.8]
@@ -192,7 +192,7 @@ graph TD
 | **DPS**     | 0854 | v1.1.8   | 7     | Proof substrate: suite IDs, proof-carrying envelopes, verifier registry, recursive aggregation                                                                                             |
 | **PCE**     | 0859 | v1.1.8   | 9     | Proof-carrying envelopes: proof attachment, verification pipeline, aggregation                                                                                                             |
 | **MON**     | 0855 | v1.3.0   | 34    | Mission networks: lifecycle, membership, topology, governance                                                                                                                              |
-| **DRS**     | 0856 | v1.5.1   | 8     | Route selection: trust scoring, multi-path, domain routing                                                                                                                                 |
+| **DRS**     | 0856 | v2.0.0   | 10    | Route selection: committed trust verification, deterministic ordering, revocation, multi-path, domain routing                                                                              |
 | **DOM**     | 0857 | v1.2.1   | 9     | Overlay mempool: intents, admission, ordering, eviction                                                                                                                                    |
 | **ORR**     | 0858 | v1.115.0 | 7     | Onion relay: layered encryption over a fixed wire format; cover traffic is a rate, **off by default**, and does not resist traffic analysis; **no forward secrecy**; route rotation per §9 |
 
@@ -217,7 +217,7 @@ graph TD
 > RFC-0850, RFC-0853, RFC-0855 and RFC-0856 and left these four standing).
 >
 > **The pins read**: RFC-0850 **v2.2.0**, RFC-0851 **v1.1.4**, RFC-0852 **v1.0.1**,
-> RFC-0853 **v1.7.0**, RFC-0854 **v1.1.8**, RFC-0855 **v1.3.0**, RFC-0856 **v1.5.1**,
+> RFC-0853 **v1.7.0**, RFC-0854 **v1.1.8**, RFC-0855 **v1.3.0**, RFC-0856 **v2.0.0**,
 > RFC-0857 **v1.2.1**, RFC-0858 **v1.115.0**, RFC-0859 **v1.1.8** and RFC-0860 **v1.5.0**. **The three places that record them — the
 > Mermaid module table, the Module Summary table and the per-section headings — now
 > agree**, and `scripts/lint-version-record-consistency.py` is the check that keeps them
@@ -512,23 +512,15 @@ pub enum MissionType {
 
 ## 9. DRS — Deterministic Route Selection
 
-**RFC:** 0856 | **Version:** v1.5.1 | **Files:** 8
+**RFC:** 0856 | **Version:** v2.0.0 | **Files:** 10
 
-### 9.1 Trust Score Components
+### 9.1 Trust State
 
-```rust
-pub struct TrustScore {
-    pub historical_uptime: u64,
-    pub proof_of_relay: u64,
-    pub stake_weight: u64,
-    pub mission_trust: u64,
-    pub consensus_participation: u64,
-}
-```
+DRS defines no parallel relay-trust formula. It normalizes RFC-0860's `RelayScore.composite` to 0..=1,000,000 and commits the epoch's entries in a labelled Merkle `TrustRoot` (`TrustEntry { gateway_id, composite }`). Route admission verifies `trust_score` against the committed composite for the route's `trust_epoch`; a self-declared score is refused.
 
-### 9.2 Route Scoring
+### 9.2 Route Scoring and Ordering
 
-Routes are scored using weighted trust components. The scoring function is deterministic — given identical inputs, all nodes compute identical route rankings.
+Routes are scored with integer `u64` arithmetic over validated weights (each 0..=1,000,000; sum exactly 1,000,000) chosen by epoch from a schedule with genesis at activation epoch 0. Canonical ordering is best-first: `route_score` descending, `route_epoch` descending, `route_id` ascending, with `select_best_route` returning the first. Route identity binds the domain, ordered hops, trust score/epoch, classes, cost, expiry and signing algorithm; revocation is domain- and gateway-bound and travels in RFC-0852 `RouteUpdate`.
 
 ---
 

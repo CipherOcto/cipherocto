@@ -1,13 +1,16 @@
 //! Integration tests for the Deterministic Route Selection (DRS).
 //!
 //! Tests the full route lifecycle: creation → scoring → caching →
-//! trust computation → route comparison → mission routing.
+//! trust verification → route comparison → domain isolation.
 
 use octo_network::drs::cache::RouteCache;
 use octo_network::drs::domain::{RouteDomain, RouteScopeFlag};
-use octo_network::drs::route::{compare_routes, DeterministicRoute};
+use octo_network::drs::route::DeterministicRoute;
+use octo_network::drs::route::{
+    compare_routes, compute_transport_vector_root, RouteHop, TransportVector,
+};
 use octo_network::drs::scoring::{compute_route_score, ScoringWeights};
-use octo_network::drs::trust::{compute_trust_score, TrustScore};
+use octo_network::drs::trust::{compute_trust_score, TrustEntry, TrustState};
 use octo_network::mon::routing::{
     compute_route_commitment, MissionRouteTable, RouteEntry, RouteIsolationGuard,
 };
@@ -21,26 +24,39 @@ fn make_route(
     cost: u64,
     epoch: u64,
 ) -> DeterministicRoute {
-    DeterministicRoute {
-        route_id: {
-            let mut arr = [0u8; 32];
-            arr[0] = id_byte;
-            arr
+    let hops = vec![RouteHop {
+        hop_index: 0,
+        gateway_id: [0x02; 32],
+        transport: TransportVector {
+            transport_type: 1,
+            transport_class: 1,
+            reliability_score: 900_000,
+            censorship_score: 800_000,
+            cost_class: 100,
         },
-        source_gateway: [0x01; 32],
+    }];
+    let mut route = DeterministicRoute {
+        route_id: [0u8; 32],
+        domain: RouteDomain::global(1),
+        source_gateway: [id_byte; 32],
         destination_gateway: [0x02; 32],
-        next_hop: [0x03; 32],
+        hop_count: 1,
+        hops,
         transport_vector_root: [0u8; 32],
         trust_score: trust,
+        trust_epoch: 1,
         bandwidth_class: bw,
         latency_class: lat,
         censorship_resistance_class: censor,
         route_cost: cost,
         route_epoch: epoch,
         valid_until_epoch: 0,
-        ttl_hops: 10,
-        signature: [0u8; 64],
-    }
+        signing_algorithm: *octo_algo_ed25519::ed25519_algorithm_id().as_bytes(),
+        signature: vec![0u8; 64],
+    };
+    route.transport_vector_root = compute_transport_vector_root(&route.hops);
+    route.route_id = route.compute_route_id();
+    route
 }
 
 // ── Full route lifecycle ──
@@ -48,6 +64,7 @@ fn make_route(
 #[test]
 fn test_full_route_lifecycle() {
     let route = make_route(0xAA, 500_000, 100, 50, 200, 1000, 100);
+    assert!(route.validate_structure().is_ok());
 
     // Compute score
     let weights = ScoringWeights::balanced();
@@ -61,12 +78,12 @@ fn test_full_route_lifecycle() {
 
     // Retrieve and verify
     let cached = cache.get(&route.route_id, 100).unwrap();
-    assert_eq!(cached.score, score);
+    assert_eq!(cached.route_score, score);
     assert_eq!(cached.route.route_id, route.route_id);
 
     // Update access time
     let cached2 = cache.get(&route.route_id, 200).unwrap();
-    assert_eq!(cached2.last_accessed, 200);
+    assert_eq!(cached2.last_accessed_epoch, 200);
 }
 
 // ── Scoring ──
@@ -100,7 +117,17 @@ fn test_scoring_weights_validation() {
     let valid = ScoringWeights::balanced();
     assert!(valid.validate().is_ok());
 
-    let invalid_zero = ScoringWeights {
+    let valid_zero = ScoringWeights {
+        trust_weight: 0,
+        bandwidth_weight: 300_000,
+        latency_weight: 250_000,
+        censorship_weight: 200_000,
+        cost_weight: 250_000,
+        activation_epoch: 0,
+    };
+    assert!(valid_zero.validate().is_ok());
+
+    let invalid_short_sum = ScoringWeights {
         trust_weight: 0,
         bandwidth_weight: 250_000,
         latency_weight: 200_000,
@@ -108,7 +135,7 @@ fn test_scoring_weights_validation() {
         cost_weight: 100_000,
         activation_epoch: 0,
     };
-    assert!(invalid_zero.validate().is_err());
+    assert!(invalid_short_sum.validate().is_err());
 
     let invalid_sum = ScoringWeights {
         trust_weight: 100_000,
@@ -132,12 +159,28 @@ fn test_compare_routes_deterministic() {
     let score_a = compute_route_score(&route_a, &weights).unwrap();
     let score_b = compute_route_score(&route_b, &weights).unwrap();
     let ord = compare_routes(&route_a, &route_b, score_a, score_b);
-    // Higher score wins
-    assert_eq!(ord, std::cmp::Ordering::Less); // a has higher score, sorts first
+    // Higher score wins: a sorts first
+    assert_eq!(ord, std::cmp::Ordering::Less);
 
     // Compare is deterministic
     let ord2 = compare_routes(&route_a, &route_b, score_a, score_b);
     assert_eq!(ord, ord2);
+}
+
+#[test]
+fn test_compare_routes_tie_break_order() {
+    let a = make_route(0x01, 500_000, 100, 50, 200, 1000, 10);
+    let b = make_route(0x02, 500_000, 100, 50, 200, 1000, 10);
+    let c = make_route(0x03, 500_000, 100, 50, 200, 1000, 11);
+    // Same score: higher epoch wins.
+    assert_eq!(compare_routes(&c, &a, 1000, 1000), std::cmp::Ordering::Less);
+    // Same score and epoch: lower route_id wins.
+    let expected = if a.route_id < b.route_id {
+        std::cmp::Ordering::Less
+    } else {
+        std::cmp::Ordering::Greater
+    };
+    assert_eq!(compare_routes(&a, &b, 1000, 1000), expected);
 }
 
 // ── Route cache eviction ──
@@ -187,65 +230,41 @@ fn test_route_cache_expired_filtering() {
     // Make an expired route
     let mut expired_route = make_route(0xBB, 500_000, 100, 50, 200, 100, 1);
     expired_route.valid_until_epoch = 50;
+    expired_route.route_id = expired_route.compute_route_id();
     cache.insert(expired_route.clone(), 500, 1).unwrap();
 
-    // Route exists in cache regardless of expiry
+    // Memoized lookup before expiry succeeds; eviction removes it after expiry.
     assert!(cache.get(&expired_route.route_id, 51).is_some());
+    let removed = cache.evict_expired(51, 1000);
+    assert_eq!(removed, 1);
+    assert!(cache.get(&expired_route.route_id, 51).is_none());
 }
 
 // ── Trust scoring ──
 
 #[test]
-fn test_trust_score_full_factors() {
-    let factors = TrustScore {
-        historical_uptime: 800_000,
-        proof_of_relay: 500,
-        stake_weight: 1_000_000,
-        mission_trust: 100_000,
-        consensus_participation: 50_000,
-    };
-
-    let score = compute_trust_score(&factors, 500_000).unwrap();
-    assert!(score > 0);
-    assert!(score <= 1_000_000);
+fn test_compute_trust_score_normalizes_composite() {
+    assert_eq!(compute_trust_score(0).unwrap(), 0);
+    assert_eq!(compute_trust_score(4_750_000).unwrap(), 500_000);
+    assert_eq!(compute_trust_score(9_500_000).unwrap(), 1_000_000);
+    assert!(compute_trust_score(9_500_001).is_err());
 }
 
 #[test]
-fn test_trust_score_relay_cap_at_1000() {
-    let factors = TrustScore {
-        historical_uptime: 0,
-        proof_of_relay: 5000, // way over cap
-        stake_weight: 0,
-        mission_trust: 0,
-        consensus_participation: 0,
-    };
+fn test_trust_state_verifies_route_trust() {
+    let route = make_route(0xAA, 500_000, 100, 50, 200, 1000, 100);
+    let state = TrustState::from_entries(
+        vec![TrustEntry {
+            gateway_id: [0xAA; 32],
+            composite: 4_750_000,
+        }],
+        1,
+    )
+    .unwrap();
+    assert!(state.verify_route_trust(&route).is_ok());
 
-    let score = compute_trust_score(&factors, 1000).unwrap();
-    // Should cap relay at 1000: 1000 * 1000 = 1_000_000
-    assert_eq!(score, 1_000_000);
-}
-
-#[test]
-fn test_trust_score_stake_cap() {
-    let factors_capped = TrustScore {
-        historical_uptime: 0,
-        proof_of_relay: 0,
-        stake_weight: 100_000_000, // huge
-        mission_trust: 0,
-        consensus_participation: 0,
-    };
-
-    let factors_normal = TrustScore {
-        historical_uptime: 0,
-        proof_of_relay: 0,
-        stake_weight: 5_000, // exactly at cap (median=500, cap=5000)
-        mission_trust: 0,
-        consensus_participation: 0,
-    };
-
-    let s1 = compute_trust_score(&factors_capped, 500).unwrap();
-    let s2 = compute_trust_score(&factors_normal, 500).unwrap();
-    assert_eq!(s1, s2); // both capped at same value
+    let forged = make_route(0xAA, 1_000_000, 100, 50, 200, 1000, 100);
+    assert!(state.verify_route_trust(&forged).is_err());
 }
 
 // ── Route domain ──
@@ -286,10 +305,10 @@ fn test_mission_route_table_lifecycle() {
         destination: [0x02; 32],
         next_hop: [0x04; 32],
         cost: 50,
-        sequence: 1, // same sequence
+        sequence: 1,
     });
     let still = table.lookup(&[0x02; 32]).unwrap();
-    assert_eq!(still.next_hop, [0x03; 32]); // unchanged
+    assert_eq!(still.next_hop, [0x03; 32]);
 
     // Fresh update accepted
     table.upsert(RouteEntry {
@@ -312,8 +331,8 @@ fn test_route_isolation_guard() {
 
     assert!(guard.is_authorized(&[0xAA; 32], &[0x01; 32]));
     assert!(guard.is_authorized(&[0xAA; 32], &[0x02; 32]));
-    assert!(!guard.is_authorized(&[0xAA; 32], &[0x03; 32])); // not authorized
-    assert!(!guard.is_authorized(&[0xBB; 32], &[0x01; 32])); // wrong mission
+    assert!(!guard.is_authorized(&[0xAA; 32], &[0x03; 32]));
+    assert!(!guard.is_authorized(&[0xBB; 32], &[0x01; 32]));
 }
 
 #[test]
@@ -323,7 +342,6 @@ fn test_route_commitment_deterministic() {
     assert_eq!(c1, c2);
     assert_ne!(c1, [0u8; 32]);
 
-    // Different epoch → different commitment
     let c3 = compute_route_commitment(&[0xAA; 32], 5, 101);
     assert_ne!(c1, c3);
 }

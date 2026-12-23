@@ -45,7 +45,9 @@ use octo_network::dot::error::PlatformAdapterError;
 use octo_network::dot::pce::aggregate::aggregate_proofs;
 use octo_network::dot::pce::envelope::ProofCarryingEnvelope;
 use octo_network::dot::pce::error::PceError;
-use octo_network::dot::pce::proof_type::ProofSystemId;
+use octo_network::dot::pce::policy::MissionProofPolicy;
+use octo_network::dot::pce::proof_type::{ProofCircuitModel, ProofSystemId};
+use octo_network::dot::pce::registry::VerifierRegistry;
 use octo_network::dot::pce::verify::{compute_merkle_root, verify_pce};
 use octo_network::dot::replay::ReplayCache as DotReplayCache;
 use octo_network::dot::transport::{
@@ -690,13 +692,14 @@ async fn scenario7_mempool_admission_gossip_propagation() {
 
 #[tokio::test]
 async fn scenario8_pce_round_trip_aggregate_verify() {
+    let sk = SigningKey::from_bytes(&[0x31; 32]);
     let inner = DeterministicEnvelope {
         version: 1,
         network_id: 1,
         message_type: MessageType::Message as u16,
         envelope_id: [0xEE; 32],
         mission_id: [0x55; 32],
-        source_peer: [0x11; 32],
+        source_peer: sk.verifying_key().to_bytes(),
         origin_gateway: [0x22; 32],
         logical_timestamp: 2000,
         ttl_hops: 10,
@@ -706,18 +709,26 @@ async fn scenario8_pce_round_trip_aggregate_verify() {
         signature: [0u8; 64],
     };
     let proof_blob = b"STWO proof bytes v1";
-    let proof_commitment = ProofCarryingEnvelope::compute_proof_commitment(proof_blob);
     let public_inputs: Vec<[u8; 32]> = vec![blake3::hash(b"public inputs").into()];
-    let public_input_root = compute_merkle_root(&public_inputs);
-    let pce = ProofCarryingEnvelope {
-        envelope: inner.clone(),
-        proof_system_id: ProofSystemId::STWO as u16,
-        proof_commitment,
-        public_input_root,
-        proof_blob: proof_blob.to_vec(),
-        execution_model: 0x0001, // AIR
-        parent_proof_commitment: None,
+    let mut pce = ProofCarryingEnvelope::new(
+        inner.clone(),
+        ProofSystemId::STWO,
+        ProofCircuitModel::AIR,
+        proof_blob.to_vec(),
+    )
+    .unwrap();
+    let mut leaves = vec![pce.binding_leaf()];
+    leaves.extend_from_slice(&public_inputs);
+    pce.public_input_root = compute_merkle_root(&leaves);
+    pce.proof_signature = sk.sign(&pce.signing_bytes()).to_bytes();
+
+    let policy = MissionProofPolicy {
+        mission_id: [0x55; 32],
+        allowed_proof_systems: vec![ProofSystemId::STWO.as_u16()],
+        require_aggregation: false,
+        max_proof_age: 1000,
     };
+    let alg = octo_algo_ed25519::ed25519_algorithm_id();
 
     // Self-check: commitment matches blob.
     assert!(pce.verify_commitment());
@@ -726,15 +737,29 @@ async fn scenario8_pce_round_trip_aggregate_verify() {
     // structurally sound envelope is refused rather than reported valid: the
     // blob here is a literal ASCII string, not a proof, and nothing checks it.
     assert!(matches!(
-        verify_pce(&pce, &public_inputs),
-        Err(PceError::NoVerifierWired(id)) if id == ProofSystemId::STWO as u16
+        verify_pce(
+            &pce,
+            &public_inputs,
+            &policy,
+            2100,
+            &alg,
+            &VerifierRegistry::new(),
+        ),
+        Err(PceError::NoVerifierWired(id)) if id == ProofSystemId::STWO.as_u16()
     ));
 
     // Tampered blob: commitment mismatch.
     let mut bad_pce = pce.clone();
     bad_pce.proof_blob = b"different bytes".to_vec();
     assert!(matches!(
-        verify_pce(&bad_pce, &public_inputs),
+        verify_pce(
+            &bad_pce,
+            &public_inputs,
+            &policy,
+            2100,
+            &alg,
+            &VerifierRegistry::new(),
+        ),
         Err(PceError::CommitmentMismatch)
     ));
 
@@ -743,22 +768,38 @@ async fn scenario8_pce_round_trip_aggregate_verify() {
     empty_blob.proof_blob = vec![];
     empty_blob.proof_commitment = ProofCarryingEnvelope::compute_proof_commitment(&[]);
     assert!(matches!(
-        verify_pce(&empty_blob, &public_inputs),
+        verify_pce(
+            &empty_blob,
+            &public_inputs,
+            &policy,
+            2100,
+            &alg,
+            &VerifierRegistry::new(),
+        ),
         Err(PceError::MalformedProof(_))
     ));
 
-    // Aggregate two PCEs into one.
-    let pce_a = pce.clone();
-    let mut pce_b_inner = inner.clone();
-    pce_b_inner.envelope_id = [0xEF; 32];
-    let pce_b = ProofCarryingEnvelope {
-        envelope: pce_b_inner,
-        ..pce.clone()
-    };
-    let agg = aggregate_proofs(&[pce_a.clone(), pce_b.clone()], ProofSystemId::STWO).unwrap();
-    assert_eq!(agg.proof_count, 2);
-    assert_eq!(agg.inner_proof_commitments.len(), 2);
-    assert!(agg.verify_structure().is_ok());
+    // Tampered proof signature is refused before any verdict.
+    let mut bad_sig = pce.clone();
+    bad_sig.proof_signature[0] ^= 0xFF;
+    assert!(matches!(
+        verify_pce(
+            &bad_sig,
+            &public_inputs,
+            &policy,
+            2100,
+            &alg,
+            &VerifierRegistry::new(),
+        ),
+        Err(PceError::InvalidSignature(_))
+    ));
+
+    // Aggregation validates each inner envelope and refuses at the unwired
+    // recursive-proving step; it does not fabricate an aggregated blob.
+    assert!(matches!(
+        aggregate_proofs(&[pce.clone(), pce.clone()], ProofSystemId::STWO),
+        Err(PceError::NoVerifierWired(id)) if id == ProofSystemId::STWO.as_u16()
+    ));
 
     // Zero proofs is an error.
     assert!(matches!(

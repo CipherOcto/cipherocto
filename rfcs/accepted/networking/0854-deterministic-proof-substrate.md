@@ -1,9 +1,9 @@
 ---
 title: "RFC-0854: Deterministic Proof Substrate (DPS)"
 status: Accepted
-version: 1.1.8
+version: 1.1.9
 created: 2026-05-25
-updated: 2026-12-22
+updated: 2026-12-23
 authors:
   - CipherOcto Core Team
 related:
@@ -19,13 +19,15 @@ related:
 
 ## Status
 
-Accepted (2026-12-22) — Ratified v1.1.8 (2026-12-22)
+Accepted (v1.1.9)
 
-Promoted from Draft after the adversarial review rounds of 2026-12-20 closed the
-substantive findings; the residual items were LOW/Meta citation and wording
-corrections recorded in the 2026-12-20 fix records. This revision records only the
-acceptance; no proof-suite identifier, envelope, verifier-registry, aggregation,
-witness shape, field, byte, wire-format or verification rule changed.
+Ratified v1.1.8 (2026-12-22) after the adversarial review rounds of 2026-12-20
+closed the substantive findings; the residual items were LOW/Meta citation and
+wording corrections recorded in the 2026-12-20 fix records. The v1.1.9 amendment
+(2026-12-23) aligns §4 and the PCE test vectors with RFC-0859 v2.0.0:
+`ProofCarryingEnvelope` gains `proof_signature` and is defined once in
+`dot::pce::envelope` (re-exported by `dps::envelope`), and `verify_pce` takes
+the mission policy, logical timestamp, sender algorithm and verifier registry.
 
 ## Authors
 
@@ -254,36 +256,42 @@ struct ProofCarryingEnvelope {
     envelope: DeterministicEnvelope,    // RFC-0850
     proof_system_id: u16,               // ProofSystemId enum
     proof_commitment: [u8; 32],         // BLAKE3-256(proof_blob)
-    public_input_root: [u8; 32],        // Merkle root of public inputs
+    public_input_root: [u8; 32],        // Merkle root of [binding_leaf] || public_inputs
     proof_blob: Vec<u8>,                // Serialized proof (RFC-0126)
     execution_model: u16,               // ProofCircuitModel enum
     parent_proof_commitment: Option<[u8; 32]>,  // For recursive aggregation (Section 9)
+    proof_signature: [u8; 64],          // Ed25519 over the RFC-0859 §2.3 preimage
 }
 ```
+
+The canonical Rust definition, DCS wire layout, binding-leaf and signing
+preimage live in RFC-0859 §2; `crates/octo-network/src/dps/envelope.rs`
+re-exports `crate::dot::pce::envelope::ProofCarryingEnvelope`.
 
 **Construction algorithm:**
 
 1. Serialize proof via RFC-0126 DCS → `proof_blob`
 2. Compute `proof_commitment = BLAKE3-256(proof_blob)`
-3. Compute `public_input_root = Merkle root of canonicalized public inputs`
+3. Compute `public_input_root = Merkle([binding_leaf] || public_inputs)` (RFC-0859 §2.1)
 4. Set `execution_model` to the `ProofCircuitModel` variant for this backend
 5. For recursive aggregation: set `parent_proof_commitment` to the parent's `proof_commitment`
+6. Sign the PCE signing preimage with `envelope.source_peer`'s Ed25519 key (RFC-0859 §2.3)
 
-**Verification flow (RFC-0859):**
+**Verification flow (RFC-0859 §5.2):**
 
-1. Look up `proof_system_id` in ProofSystemId registry
-2. Load verification key for the identified backend
-3. Deserialize `proof_blob` via RFC-0126
-4. Perform backend-specific verification — the shipped pipeline has no verifier wired, so `verify_pce` returns `PceError::NoVerifierWired` at this step (RFC-0859 §5)
-5. For recursive proofs: verify parent proof commitment chain
+1. Validate structure: proof system, circuit model, blob bound, non-empty blob, non-zero root, commitment, parent invariant
+2. Verify the PCE signature over the RFC-0859 §2.3 preimage
+3. Evaluate the mission policy (mission id, allowed systems, aggregation requirement, age)
+4. Verify `public_input_root = Merkle([binding_leaf] || public_inputs)`
+5. Look up the verification key in `crate::dot::pce::registry::VerifierRegistry` (RFC-0859 §10) by `proof_system_id` and perform backend verification — the shipped pipeline has no verifier wired, so `verify_pce` returns `PceError::NoVerifierWired` at this step (RFC-0859 §5)
 
 This enables: verifiable AI inference, mission correctness proofs, validator proofs, distributed execution attestations, privacy-preserving coordination.
 
 ### 5. Canonical Proof Boundary
 
-**Consensus MUST NEVER depend on:** prover runtime, hardware acceleration, proving time, memory layout, parallel execution order, witness generation order.
+**Consensus MUST NEVER depend on:** prover runtime, hardware acceleration, proving time, measured verification latency or node hardware speed, memory layout, parallel execution order, witness generation order, proof blob byte equality.
 
-**Consensus MAY depend ONLY on:** `(public_inputs, canonical_verifier, proof_bytes, verification_result)`
+**Consensus MAY depend ONLY on:** the RFC-0859 §5.4 inputs — `public_inputs`, `proof_system_id`, `verification_key`, `canonical_verifier`, `proof_bytes`, `mission_policy`, `verification_result` (`Valid` / `Invalid`), and the PCE signature check.
 
 ### 6. Deterministic Witness Model
 
@@ -360,6 +368,12 @@ struct VerifierEntry {
 }
 ```
 
+`crate::dps::verifier::VerifierRegistry` keys entries by
+`ProofSuiteId::to_hash()` for DPS suite metadata. It is distinct from the PCE
+verification-key registry `crate::dot::pce::registry::VerifierRegistry`
+(RFC-0859 §10), which is keyed by `proof_system_id` and is the source of
+`verification_key` in the §4 verification flow.
+
 **Mission Proof Requirement:**
 
 ```rust
@@ -424,7 +438,7 @@ struct RecursiveAggregator {
 }
 ```
 
-`AggregatedProof::verify(expected_blob_commitment)` checks the BLAKE3-256 commitment over `aggregated_blob`, and `compute_aggregation_commitment(left, right)` is BLAKE3-256 over the two child commitments.
+`AggregatedProof::verify(expected_blob_commitment)` checks the BLAKE3-256 commitment over `aggregated_blob`, and `compute_aggregation_commitment(left, right)` is BLAKE3-256 over the two child commitments. This `crate::dps::recursive::AggregatedProof` is the DPS-level tree record; the PCE wire-level aggregated proof consumed by `verify_aggregated` is the `crate::dot::pce::aggregate::AggregatedProof` of RFC-0859 §7.1.
 
 ```rust
 struct AggregationRegistry {
@@ -585,7 +599,7 @@ Input:
 Expected:
   proof_blob = [valid STWO proof bytes]
   proof_commitment = BLAKE3-256(proof_blob)
-  verification_result = true when verified with matching vk (once a verifier is wired)
+  verification_result = Ok(Valid) when verified with matching vk (once a verifier is wired)
 ```
 
 ### Proof Verification (Deterministic)
@@ -597,11 +611,12 @@ Input:
   vk = [verification key for the STWO suite]
 
 Expected (shipped PCE pipeline — no verifier wired):
-  verify_pce(pce, public_inputs) == Err(PceError::NoVerifierWired(0x0001))
+  verify_pce(pce, public_inputs, policy, current_timestamp, sender_algorithm, registry)
+    == Err(PceError::NoVerifierWired(0x0001))
 Once a verifier is wired behind the verifier step:
-  verify(vk, public_inputs, proof) == Valid
-  verify(vk, public_inputs, tampered_proof) == Invalid
-  verify(wrong_vk, public_inputs, proof) == Invalid
+  verify(vk, public_inputs, proof) == Ok(Valid)
+  verify(vk, public_inputs, tampered_proof) == Ok(Invalid)
+  verify(wrong_vk, public_inputs, proof) == Ok(Invalid)
 ```
 
 ### Proof-Carrying Envelope Round Trip
@@ -613,9 +628,9 @@ Input:
   proof_blob = [valid STWO proof bytes]
 
 Execution:
-  0. set public_input_root = Merkle(public_inputs) (a non-zero root, per §4 step 3)
+  0. set public_input_root = Merkle([binding_leaf] || public_inputs) (a non-zero root, per §4 step 3)
   1. compute proof_commitment = BLAKE3-256(proof_blob)
-  2. ProofCarryingEnvelope::verify_commitment() → Ok
+  2. ProofCarryingEnvelope::verify_commitment() → true
   3. ProofCarryingEnvelope::validate() → Ok
 
 Both checks MUST produce identical output across all implementations.
@@ -628,8 +643,9 @@ Input:
   proof_blob = [0x00; 1_048_577]  // one byte over MAX_PROOF_BLOB_SIZE
 
 Expected:
-  ProofCarryingEnvelope::new(...) == Err(DpsError::MalformedProof {
-      reason: "proof blob exceeds MAX_PROOF_BLOB_SIZE (1 MB)",
+  ProofCarryingEnvelope::new(...) == Err(PceError::ProofBlobTooLarge {
+      actual: 1_048_577,
+      limit: 1_048_576,
   })
 ```
 
@@ -639,7 +655,8 @@ Input:
   proof_blob = [] with self-consistent proof_commitment and public_input_root
 
 Expected:
-  verify_pce(pce, public_inputs) == Err(PceError::UnsupportedSystem(0xFFFF))
+  verify_pce(pce, public_inputs, policy, current_timestamp, sender_algorithm, registry)
+    == Err(PceError::UnsupportedSystem(0xFFFF))
 ```
 
 ```text
@@ -648,7 +665,8 @@ Input:
   proof_blob = [] with self-consistent proof_commitment and public_input_root
 
 Expected:
-  verify_pce(pce, public_inputs) == Err(PceError::MalformedProof("empty proof_blob"))
+  verify_pce(pce, public_inputs, policy, current_timestamp, sender_algorithm, registry)
+    == Err(PceError::MalformedProof("empty proof_blob"))
 ```
 
 ```text
@@ -782,7 +800,7 @@ A single global proof system forces all missions to accept the same tradeoffs. M
 | `crates/octo-network/src/dps/mod.rs`       | DPS module root                                                                        |
 | `crates/octo-network/src/dps/error.rs`     | `DpsError`                                                                             |
 | `crates/octo-network/src/dps/suite.rs`     | `ProofSystemId`, `ProofSuiteId`, `ProofSuite`, circuit-model and execution-class enums |
-| `crates/octo-network/src/dps/envelope.rs`  | `ProofCarryingEnvelope`                                                                |
+| `crates/octo-network/src/dps/envelope.rs`  | Re-exports `ProofCarryingEnvelope` from `dot::pce::envelope`                           |
 | `crates/octo-network/src/dps/recursive.rs` | Recursive aggregation                                                                  |
 | `crates/octo-network/src/dps/verifier.rs`  | Verifier registry                                                                      |
 | `crates/octo-network/src/dps/witness.rs`   | `Witness` and `WitnessInput`                                                           |
@@ -802,6 +820,7 @@ A single global proof system forces all missions to accept the same tradeoffs. M
 | 1.1.6   | 2026-12-20 | **Round 4 adversarial review fixes.** §9 documents the shipped `AggregationRegistry` fields and first-seen-wins API, and §3's `ProofSuiteId` snippet drops the non-existent `#[repr(C)]` and adds the shipped `Hash` derive. **No wire format, proof suite identifier or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | 1.1.7   | 2026-12-20 | **Round 5 adversarial review fix.** §7's `CryptoSuiteId` reference now cites RFC-0853 §1.1, where the struct is defined, instead of RFC-0853 Section 3. **No wire format, proof suite identifier or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | 1.1.8   | 2026-12-22 | **Promoted from Draft to Accepted — Ratified v1.1.8.** The adversarial review rounds on 2026-12-20 closed the substantive findings; the residual items were LOW/Meta citation and wording corrections. **No proof-suite identifier, envelope, verifier-registry, aggregation, witness shape, field, byte, wire-format or verification rule changed** — this revision records the status change and the acceptance.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| 1.1.9   | 2026-12-23 | **Amendment — RFC-0859 v2.0.0 alignment.** §4's `ProofCarryingEnvelope` gains `proof_signature: [u8; 64]` (8 fields) and the canonical definition is `dot::pce::envelope`, with `dps::envelope` re-exporting it; §4's construction/verification flow and the PCE test vectors match RFC-0859 v2.0.0's DCS layout, binding leaf, signing preimage, refusal order and `PceError` shapes; §5's consensus-boundary list defers to RFC-0859 §5.4 and the generation vector uses `Ok(Valid)`. **No proof-suite identifier, witness shape, aggregation shape or DPS verifier registry changed** — the amendment follows the RFC-0859 v2.0.0 clean break.                                                                                                                                                                                                                                                                                              |
 
 ## Related RFCs
 

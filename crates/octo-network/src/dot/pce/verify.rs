@@ -1,164 +1,207 @@
 //! Proof verification pipeline (RFC-0859 §5)
+//!
+//! One documented refusal order, shared with RFC-0859 §5.2:
+//!
+//! 1. structural validation (`ProofCarryingEnvelope::validate`):
+//!    proof system known → circuit model known → blob size bound →
+//!    non-empty blob → non-zero public input root → commitment →
+//!    parent invariant
+//! 2. PCE signature over `signing_bytes`, keyed by `envelope.source_peer`
+//! 3. mission policy (`MissionProofPolicy::check`)
+//! 4. public input root over `[binding_leaf] || public_inputs`
+//! 5. verifier lookup in `VerifierRegistry` and backend verification
+//!
+//! No proof-system backend is wired in this crate. The real STWO verifier
+//! lives at `crates/zk-vendor/stwo-sys`, so a structurally sound envelope is
+//! refused with [`PceError::NoVerifierWired`] rather than reported valid.
 
 use crate::dot::pce::envelope::ProofCarryingEnvelope;
 use crate::dot::pce::error::PceError;
-use crate::dot::pce::proof_type::{ProofSystemId, VerificationResult};
-use crate::dot::pce::MAX_PROOF_BLOB_SIZE;
+use crate::dot::pce::policy::MissionProofPolicy;
+use crate::dot::pce::proof_type::VerificationResult;
+use crate::dot::pce::registry::VerifierRegistry;
 
-/// Verify a Proof-Carrying Envelope through the deterministic pipeline.
+/// Verify a Proof-Carrying Envelope through the deterministic pipeline
+/// (RFC-0859 §5.2).
 ///
-/// Pipeline (RFC-0859 §5.2):
-/// 1. Check proof_system_id is supported
-/// 2. Verify proof_commitment = BLAKE3-256(proof_blob)
-/// 3. Select backend by proof_system_id
-/// 4. Deserialize proof from proof_blob
-/// 5. Verify proof against public_input_root
-///
-/// This function implements the consensus-boundary verification (Class A).
-/// Proof generation is Class C (non-deterministic).
-///
-/// # No verifier is wired behind step 5
-///
-/// Every check this function performs is a **refusal**: a blob over the size
-/// limit, an unsupported system id, a commitment that does not match the blob, a
-/// public-input root that does not match the Merkle root, and an empty blob are
-/// all malformed regardless of what verifier eventually lands. None of them says
-/// anything about whether the proof is *valid*, so none of them may answer
-/// [`VerificationResult::Valid`].
-///
-/// Step 5 is not implemented, so this function returns
-/// [`PceError::NoVerifierWired`] rather than a verdict. Returning `Valid` here
-/// would be a statement about a proof that nothing checked: the commitment is
-/// computed over the prover's own blob and the root is compared against inputs
-/// the caller supplies, so an envelope carrying arbitrary bytes with a
-/// self-consistent commitment and root passed every check this function used to
-/// run. The real STWO verifier lives at `crates/zk-vendor/stwo-sys` and is not
-/// wired here.
-///
-/// The return type stays `Result<VerificationResult, PceError>` because that is
-/// what this function returns once a verifier exists; until then no
-/// `VerificationResult` variant is produced, and [`PceError::NoVerifierWired`]
-/// says so.
+/// Returns `Ok(VerificationResult::Valid)` or `Ok(VerificationResult::Invalid)`
+/// only when a wired verifier reaches a cryptographic verdict. Every
+/// structural, signature, policy or input-root refusal is `Err(PceError)`,
+/// and the unwired verifier step is `Err(PceError::NoVerifierWired)`.
 pub fn verify_pce(
     pce: &ProofCarryingEnvelope,
     public_inputs: &[[u8; 32]],
+    policy: &MissionProofPolicy,
+    current_timestamp: u64,
+    sender_algorithm: &octo_ident::AlgorithmId,
+    registry: &VerifierRegistry,
 ) -> Result<VerificationResult, PceError> {
-    // 0. Enforce MAX_PROOF_BLOB_SIZE
-    if pce.proof_blob.len() > MAX_PROOF_BLOB_SIZE {
-        return Err(PceError::ProofBlobTooLarge {
-            actual: pce.proof_blob.len(),
-            limit: MAX_PROOF_BLOB_SIZE,
-        });
-    }
+    // 1. Structural validation (documented order in `ProofCarryingEnvelope::validate`).
+    pce.validate()?;
 
-    // 1. Check proof_system_id is supported
-    if ProofSystemId::from_u16(pce.proof_system_id).is_none() {
-        return Err(PceError::UnsupportedSystem(pce.proof_system_id));
-    }
+    // 2. PCE signature over the domain-separated signing preimage.
+    //    The key is `envelope.source_peer`; the algorithm is resolved by the
+    //    caller from its own registry, so a sender cannot choose its verifier.
+    octo_algo_ed25519::verify_dispatch(
+        sender_algorithm,
+        &pce.envelope.source_peer,
+        &pce.signing_bytes(),
+        &pce.proof_signature,
+    )
+    .map_err(|e| PceError::InvalidSignature(e.to_string()))?;
 
-    // 2. Verify proof_commitment
-    if !pce.verify_commitment() {
-        return Err(PceError::CommitmentMismatch);
-    }
+    // 3. Mission policy: mission id, allowed systems, aggregation requirement, age.
+    policy.check(pce, current_timestamp)?;
 
-    // 3. Verify public_input_root matches Merkle of public_inputs
-    let computed_root = compute_merkle_root(public_inputs);
-    if computed_root != pce.public_input_root {
+    // 4. Public input root: Merkle over the binding leaf followed by the
+    //    application's public inputs.
+    let mut leaves = Vec::with_capacity(public_inputs.len() + 1);
+    leaves.push(pce.binding_leaf());
+    leaves.extend_from_slice(public_inputs);
+    if compute_merkle_root(&leaves) != pce.public_input_root {
         return Err(PceError::InputMismatch);
     }
 
-    // 4. Proof blob must be non-empty
-    if pce.proof_blob.is_empty() {
-        return Err(PceError::MalformedProof("empty proof_blob".into()));
-    }
-
-    // 5. Backend-specific verification. Nothing is wired here, so the envelope
-    //    has passed only the structural refusals above. Refuse rather than
-    //    report a verdict no verifier reached.
+    // 5. Verifier lookup and backend verification. The registry is the source
+    //    of the verification key; no proof-system backend is wired here.
+    let entry = registry
+        .lookup(pce.proof_system_id)
+        .ok_or(PceError::NoVerifierWired(pce.proof_system_id))?;
+    let _verification_key: &[u8] = &entry.verification_key;
     Err(PceError::NoVerifierWired(pce.proof_system_id))
 }
 
 /// Compute a Merkle root with RFC 6962 domain separation.
 ///
-/// Delegates to the shared `common::merkle` module for consistency.
+/// Delegates to the shared `common::merkle` module: leaf =
+/// `BLAKE3(0x00 || leaf)`, internal = `BLAKE3(0x01 || left || right)`, the odd
+/// last leaf is duplicated, and an empty input yields `[0u8; 32]`.
 pub fn compute_merkle_root(leaves: &[[u8; 32]]) -> [u8; 32] {
     crate::common::merkle::compute_merkle_root(leaves)
-}
-
-/// Verify the canonical proof boundary invariant (RFC-0859 §5.4).
-///
-/// Consensus NEVER depends on:
-/// - Prover runtime or implementation
-/// - Hardware acceleration
-/// - Proving time
-/// - Memory layout
-/// - Parallel execution order
-/// - Witness generation order
-/// - Proof blob byte equality
-///
-/// This is enforced by the type system and this verification function.
-pub fn verify_canonical_boundary(pce: &ProofCarryingEnvelope) -> bool {
-    // The canonical boundary is enforced by:
-    // 1. Only proof_commitment (hash) is compared, not raw proof_blob
-    // 2. Verification uses only public inputs and commitment
-    // 3. No timing or hardware-dependent code paths
-    pce.verify_commitment()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::dot::envelope::{DeterministicEnvelope, MessageType};
-    use crate::dot::pce::proof_type::ProofSystemId;
+    use crate::dot::pce::proof_type::{ProofCircuitModel, ProofSystemId};
+    use crate::dot::pce::registry::VerifierEntry;
+    use ed25519_dalek::{Signer, SigningKey};
 
-    fn make_test_pce(proof_blob: Vec<u8>, public_inputs: &[[u8; 32]]) -> ProofCarryingEnvelope {
-        let commitment = ProofCarryingEnvelope::compute_proof_commitment(&proof_blob);
-        let root = compute_merkle_root(public_inputs);
-        ProofCarryingEnvelope {
-            envelope: DeterministicEnvelope {
-                version: 1,
-                network_id: 1,
-                message_type: MessageType::Message as u16,
-                envelope_id: [1u8; 32],
-                mission_id: [0u8; 32],
-                source_peer: [2u8; 32],
-                origin_gateway: [3u8; 32],
-                logical_timestamp: 1000,
-                ttl_hops: 10,
-                payload_hash: [4u8; 32],
-                route_trace_root: [0u8; 32],
-                flags: 0,
-                signature: [0u8; 64],
-            },
-            proof_system_id: ProofSystemId::STWO as u16,
-            proof_commitment: commitment,
-            public_input_root: root,
-            proof_blob,
-            execution_model: 0x0001,
-            parent_proof_commitment: None,
+    fn make_envelope(source_peer: [u8; 32], mission: [u8; 32], ts: u64) -> DeterministicEnvelope {
+        DeterministicEnvelope {
+            version: 1,
+            network_id: 1,
+            message_type: MessageType::Message as u16,
+            envelope_id: [1u8; 32],
+            mission_id: mission,
+            source_peer,
+            origin_gateway: [3u8; 32],
+            logical_timestamp: ts,
+            ttl_hops: 10,
+            payload_hash: [4u8; 32],
+            route_trace_root: [0u8; 32],
+            flags: 0,
+            signature: [0u8; 64],
         }
+    }
+
+    fn default_policy(mission: [u8; 32]) -> MissionProofPolicy {
+        MissionProofPolicy {
+            mission_id: mission,
+            allowed_proof_systems: vec![ProofSystemId::STWO.as_u16()],
+            require_aggregation: false,
+            max_proof_age: 1000,
+        }
+    }
+
+    fn signed_pce(public_inputs: &[[u8; 32]]) -> (ProofCarryingEnvelope, SigningKey, [u8; 32]) {
+        let sk = SigningKey::from_bytes(&[0x42u8; 32]);
+        let mission = [0x55u8; 32];
+        let envelope = make_envelope(sk.verifying_key().to_bytes(), mission, 900);
+        let mut pce = ProofCarryingEnvelope::new(
+            envelope,
+            ProofSystemId::STWO,
+            ProofCircuitModel::AIR,
+            vec![1, 2, 3, 4, 5],
+        )
+        .unwrap();
+        let mut leaves = Vec::with_capacity(public_inputs.len() + 1);
+        leaves.push(pce.binding_leaf());
+        leaves.extend_from_slice(public_inputs);
+        let root = compute_merkle_root(&leaves);
+        pce.public_input_root = root;
+        let sig = sk.sign(&pce.signing_bytes());
+        pce.proof_signature = sig.to_bytes();
+        (pce, sk, mission)
+    }
+
+    fn registry_with_stwo_entry() -> VerifierRegistry {
+        let mut reg = VerifierRegistry::new();
+        reg.register(
+            ProofSystemId::STWO.as_u16(),
+            VerifierEntry {
+                proof_system: ProofSystemId::STWO,
+                verification_key: vec![0xAA; 64],
+                registered_at: 100,
+                expires_at: None,
+            },
+        );
+        reg
+    }
+
+    fn verify(
+        pce: &ProofCarryingEnvelope,
+        inputs: &[[u8; 32]],
+        policy: &MissionProofPolicy,
+        now: u64,
+        reg: &VerifierRegistry,
+    ) -> Result<VerificationResult, PceError> {
+        verify_pce(
+            pce,
+            inputs,
+            policy,
+            now,
+            &octo_algo_ed25519::ed25519_algorithm_id(),
+            reg,
+        )
     }
 
     #[test]
     fn test_verify_pce_refuses_without_a_verifier() {
-        // A structurally sound envelope is refused, not reported valid: the blob
-        // here is five arbitrary bytes, and nothing in this pipeline checks that
-        // it proves anything about the public inputs.
         let inputs = vec![[0xAAu8; 32], [0xBBu8; 32]];
-        let pce = make_test_pce(vec![1, 2, 3, 4, 5], &inputs);
+        let (pce, _sk, mission) = signed_pce(&inputs);
+        let reg = registry_with_stwo_entry();
         assert!(matches!(
-            verify_pce(&pce, &inputs),
-            Err(PceError::NoVerifierWired(id)) if id == ProofSystemId::STWO as u16
+            verify(&pce, &inputs, &default_policy(mission), 1000, &reg),
+            Err(PceError::NoVerifierWired(id)) if id == ProofSystemId::STWO.as_u16()
+        ));
+    }
+
+    #[test]
+    fn test_verify_pce_missing_registry_entry_is_no_verifier_wired() {
+        let inputs = vec![[0xAAu8; 32]];
+        let (pce, _sk, mission) = signed_pce(&inputs);
+        let reg = VerifierRegistry::new();
+        assert!(matches!(
+            verify(&pce, &inputs, &default_policy(mission), 1000, &reg),
+            Err(PceError::NoVerifierWired(id)) if id == ProofSystemId::STWO.as_u16()
         ));
     }
 
     #[test]
     fn test_verify_pce_unsupported_system() {
         let inputs = vec![[0xAAu8; 32]];
-        let mut pce = make_test_pce(vec![1, 2, 3], &inputs);
+        let (mut pce, _sk, mission) = signed_pce(&inputs);
         pce.proof_system_id = 0x0099;
         assert!(matches!(
-            verify_pce(&pce, &inputs),
+            verify(
+                &pce,
+                &inputs,
+                &default_policy(mission),
+                1000,
+                &VerifierRegistry::new()
+            ),
             Err(PceError::UnsupportedSystem(0x0099))
         ));
     }
@@ -166,10 +209,16 @@ mod tests {
     #[test]
     fn test_verify_pce_commitment_mismatch() {
         let inputs = vec![[0xAAu8; 32]];
-        let mut pce = make_test_pce(vec![1, 2, 3], &inputs);
+        let (mut pce, _sk, mission) = signed_pce(&inputs);
         pce.proof_commitment = [0xFFu8; 32]; // corrupt
         assert!(matches!(
-            verify_pce(&pce, &inputs),
+            verify(
+                &pce,
+                &inputs,
+                &default_policy(mission),
+                1000,
+                &VerifierRegistry::new()
+            ),
             Err(PceError::CommitmentMismatch)
         ));
     }
@@ -177,10 +226,16 @@ mod tests {
     #[test]
     fn test_verify_pce_input_mismatch() {
         let inputs = vec![[0xAAu8; 32]];
-        let pce = make_test_pce(vec![1, 2, 3], &inputs);
+        let (pce, _sk, mission) = signed_pce(&inputs);
         let wrong_inputs = vec![[0xFFu8; 32]];
         assert!(matches!(
-            verify_pce(&pce, &wrong_inputs),
+            verify(
+                &pce,
+                &wrong_inputs,
+                &default_policy(mission),
+                1000,
+                &VerifierRegistry::new()
+            ),
             Err(PceError::InputMismatch)
         ));
     }
@@ -188,10 +243,123 @@ mod tests {
     #[test]
     fn test_verify_pce_empty_blob() {
         let inputs = vec![[0xAAu8; 32]];
-        let pce = make_test_pce(vec![], &inputs);
+        let (mut pce, _sk, mission) = signed_pce(&inputs);
+        pce.proof_blob = vec![];
+        pce.proof_commitment = ProofCarryingEnvelope::compute_proof_commitment(&[]);
         assert!(matches!(
-            verify_pce(&pce, &inputs),
+            verify(
+                &pce,
+                &inputs,
+                &default_policy(mission),
+                1000,
+                &VerifierRegistry::new()
+            ),
             Err(PceError::MalformedProof(_))
+        ));
+    }
+
+    #[test]
+    fn test_verify_pce_rejects_bad_signature() {
+        let inputs = vec![[0xAAu8; 32]];
+        let (mut pce, _sk, mission) = signed_pce(&inputs);
+        pce.proof_signature[0] ^= 0xFF;
+        assert!(matches!(
+            verify(
+                &pce,
+                &inputs,
+                &default_policy(mission),
+                1000,
+                &VerifierRegistry::new()
+            ),
+            Err(PceError::InvalidSignature(_))
+        ));
+    }
+
+    #[test]
+    fn test_verify_pce_signature_covers_proof_system_and_mission() {
+        let inputs = vec![[0xAAu8; 32]];
+        let (pce, _sk, mission) = signed_pce(&inputs);
+
+        let mut changed_system = pce.clone();
+        changed_system.proof_system_id = ProofSystemId::PLONK.as_u16();
+        assert!(matches!(
+            verify(
+                &changed_system,
+                &inputs,
+                &default_policy(mission),
+                1000,
+                &VerifierRegistry::new()
+            ),
+            Err(PceError::InvalidSignature(_))
+        ));
+
+        let mut changed_mission = pce.clone();
+        changed_mission.envelope.mission_id = [0x77u8; 32];
+        assert!(matches!(
+            verify(
+                &changed_mission,
+                &inputs,
+                &default_policy(mission),
+                1000,
+                &VerifierRegistry::new()
+            ),
+            Err(PceError::InvalidSignature(_))
+        ));
+    }
+
+    #[test]
+    fn test_verify_pce_rejects_wrong_mission() {
+        let inputs = vec![[0xAAu8; 32]];
+        let (pce, _sk, _mission) = signed_pce(&inputs);
+        let wrong_mission = [0x99u8; 32];
+        assert!(matches!(
+            verify(
+                &pce,
+                &inputs,
+                &default_policy(wrong_mission),
+                1000,
+                &VerifierRegistry::new()
+            ),
+            Err(PceError::MissionMismatch { .. })
+        ));
+    }
+
+    #[test]
+    fn test_verify_pce_rejects_policy_system_and_age() {
+        let inputs = vec![[0xAAu8; 32]];
+        let (pce, _sk, mission) = signed_pce(&inputs);
+        let mut policy = default_policy(mission);
+        policy.allowed_proof_systems = vec![ProofSystemId::Groth16.as_u16()];
+        assert!(matches!(
+            verify(&pce, &inputs, &policy, 1000, &VerifierRegistry::new()),
+            Err(PceError::PolicyRejected(_))
+        ));
+
+        let mut policy = default_policy(mission);
+        policy.max_proof_age = 10;
+        assert!(matches!(
+            verify(&pce, &inputs, &policy, 1000, &VerifierRegistry::new()),
+            Err(PceError::PolicyRejected(_))
+        ));
+    }
+
+    #[test]
+    fn test_verify_pce_binding_leaf_prevents_root_substitution() {
+        let inputs = vec![[0xAAu8; 32]];
+        let (pce, _sk, mission) = signed_pce(&inputs);
+        // Swap the envelope id after signing: binding leaf changes, so the
+        // public input root no longer matches (signature also fails first).
+        let mut swapped = pce.clone();
+        swapped.envelope.envelope_id = [0xEEu8; 32];
+        assert!(matches!(
+            verify(
+                &swapped,
+                &inputs,
+                &default_policy(mission),
+                1000,
+                &VerifierRegistry::new()
+            ),
+            Err(PceError::InvalidSignature(_))
         ));
     }
 
@@ -204,7 +372,6 @@ mod tests {
     fn test_merkle_root_single() {
         let leaf = [0xAAu8; 32];
         let root = compute_merkle_root(&[leaf]);
-        // With RFC 6962 domain separation: BLAKE3(0x00 || leaf)
         let expected = crate::common::merkle::hash_leaf(&leaf);
         assert_eq!(root, expected);
         assert_ne!(
@@ -218,7 +385,6 @@ mod tests {
         let a = [0xAAu8; 32];
         let b = [0xBBu8; 32];
         let root = compute_merkle_root(&[a, b]);
-        // With RFC 6962: BLAKE3(0x01 || BLAKE3(0x00 || a) || BLAKE3(0x00 || b))
         let ha = crate::common::merkle::hash_leaf(&a);
         let hb = crate::common::merkle::hash_leaf(&b);
         let expected = crate::common::merkle::hash_internal(&ha, &hb);
@@ -231,10 +397,6 @@ mod tests {
         let b = [0xBBu8; 32];
         let c = [0xCCu8; 32];
         let root = compute_merkle_root(&[a, b, c]);
-        // c is duplicated: [a,b] and [c,c]
-        // hash_ab = BLAKE3(a || b)
-        // hash_cc = BLAKE3(c || c)
-        // root = BLAKE3(hash_ab || hash_cc)
         assert_ne!(root, [0u8; 32]);
     }
 
@@ -244,20 +406,5 @@ mod tests {
         let r1 = compute_merkle_root(&leaves);
         let r2 = compute_merkle_root(&leaves);
         assert_eq!(r1, r2);
-    }
-
-    #[test]
-    fn test_canonical_boundary() {
-        let inputs = vec![[0xAAu8; 32]];
-        let pce = make_test_pce(vec![1, 2, 3], &inputs);
-        assert!(verify_canonical_boundary(&pce));
-    }
-
-    #[test]
-    fn test_canonical_boundary_bad_commitment() {
-        let inputs = vec![[0xAAu8; 32]];
-        let mut pce = make_test_pce(vec![1, 2, 3], &inputs);
-        pce.proof_commitment = [0xFFu8; 32];
-        assert!(!verify_canonical_boundary(&pce));
     }
 }

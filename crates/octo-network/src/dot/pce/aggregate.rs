@@ -2,11 +2,14 @@
 
 use crate::dot::pce::envelope::ProofCarryingEnvelope;
 use crate::dot::pce::error::PceError;
-use crate::dot::pce::proof_type::ProofSystemId;
+use crate::dot::pce::proof_type::{ProofSystemId, VerificationResult};
+use crate::dot::pce::registry::VerifierRegistry;
 use crate::dot::pce::verify::compute_merkle_root;
+use crate::dot::pce::MAX_AGGREGATION_PROOFS;
+use crate::dot::pce::MAX_PROOF_BLOB_SIZE;
 
 /// An aggregated proof combining multiple envelope proofs (RFC-0859 §7.1).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AggregatedProof {
     /// Commitments to the inner proofs being aggregated
     pub inner_proof_commitments: Vec<[u8; 32]>,
@@ -14,7 +17,7 @@ pub struct AggregatedProof {
     pub aggregated_blob: Vec<u8>,
     /// The aggregation proof system
     pub aggregation_system: u16,
-    /// The aggregated public input root
+    /// Merkle root of `inner_proof_commitments`
     pub aggregated_public_input_root: [u8; 32],
     /// Number of proofs aggregated
     pub proof_count: u32,
@@ -26,11 +29,23 @@ impl AggregatedProof {
         *blake3::hash(&self.aggregated_blob).as_bytes()
     }
 
-    /// Verify the aggregated proof structure.
+    /// Verify the aggregated proof structure and root derivation.
+    ///
+    /// `aggregated_public_input_root` MUST equal
+    /// `Merkle(inner_proof_commitments)` so the verifier can recompute the
+    /// root from the leaves the record carries (RFC-0859 §7.2).
     pub fn verify_structure(&self) -> Result<(), PceError> {
         if self.proof_count == 0 {
             return Err(PceError::AggregationError {
                 reason: "zero proofs aggregated".into(),
+            });
+        }
+        if self.proof_count as usize > MAX_AGGREGATION_PROOFS {
+            return Err(PceError::AggregationError {
+                reason: format!(
+                    "proof_count {} exceeds MAX_AGGREGATION_PROOFS {}",
+                    self.proof_count, MAX_AGGREGATION_PROOFS
+                ),
             });
         }
         if self.inner_proof_commitments.len() != self.proof_count as usize {
@@ -45,8 +60,22 @@ impl AggregatedProof {
         if self.aggregated_blob.is_empty() {
             return Err(PceError::MalformedProof("empty aggregated_blob".into()));
         }
+        if self.aggregated_blob.len() > MAX_PROOF_BLOB_SIZE {
+            return Err(PceError::ProofBlobTooLarge {
+                actual: self.aggregated_blob.len(),
+                limit: MAX_PROOF_BLOB_SIZE,
+            });
+        }
         if ProofSystemId::from_u16(self.aggregation_system).is_none() {
             return Err(PceError::UnsupportedSystem(self.aggregation_system));
+        }
+        let expected_root = compute_merkle_root(&self.inner_proof_commitments);
+        if expected_root != self.aggregated_public_input_root {
+            return Err(PceError::AggregationError {
+                reason:
+                    "aggregated_public_input_root does not match Merkle(inner_proof_commitments)"
+                        .into(),
+            });
         }
         Ok(())
     }
@@ -54,11 +83,11 @@ impl AggregatedProof {
 
 /// Aggregate multiple Proof-Carrying Envelopes into a single AggregatedProof.
 ///
-/// RFC-0859 §7.1: Multiple proofs across multiple envelopes MAY be aggregated
-/// into a single recursive proof.
-///
-/// This creates the structural aggregation — actual proof aggregation
-/// requires a backend (STARK/PLONK) and is Class C.
+/// Verifies each inner envelope's structure and commitment, bounds the
+/// batch (`1..=MAX_AGGREGATION_PROOFS`), and then refuses at the recursive
+/// proving step: inner proof verification and recursive proving require a
+/// wired backend, and no proof-system backend lives in this crate
+/// (RFC-0859 §7.2). It does not fabricate an aggregated blob.
 pub fn aggregate_proofs(
     pces: &[ProofCarryingEnvelope],
     aggregation_system: ProofSystemId,
@@ -68,82 +97,94 @@ pub fn aggregate_proofs(
             reason: "no envelopes to aggregate".into(),
         });
     }
-
-    let inner_proof_commitments: Vec<[u8; 32]> =
-        pces.iter().map(|pce| pce.proof_commitment).collect();
-
-    // Compute aggregated public input root from all envelopes' public input roots
-    let input_roots: Vec<[u8; 32]> = pces.iter().map(|pce| pce.public_input_root).collect();
-    let aggregated_public_input_root = compute_merkle_root(&input_roots);
-
-    // Concatenate proof blobs as the aggregated blob
-    // (In production, this would be a recursive proof from the backend)
-    let mut aggregated_blob = Vec::new();
-    for pce in pces {
-        aggregated_blob.extend_from_slice(&pce.proof_blob);
+    if pces.len() > MAX_AGGREGATION_PROOFS {
+        return Err(PceError::AggregationError {
+            reason: format!(
+                "{} envelopes exceed MAX_AGGREGATION_PROOFS {}",
+                pces.len(),
+                MAX_AGGREGATION_PROOFS
+            ),
+        });
     }
+    for pce in pces {
+        pce.validate()?;
+    }
+    // No recursive prover/verifier backend is wired in this crate.
+    Err(PceError::NoVerifierWired(aggregation_system.as_u16()))
+}
 
-    Ok(AggregatedProof {
-        inner_proof_commitments,
-        aggregated_blob: aggregated_blob.clone(),
-        aggregation_system: aggregation_system as u16,
-        aggregated_public_input_root,
-        proof_count: pces.len() as u32,
-    })
+/// Verify an aggregated proof (RFC-0859 §7.3).
+///
+/// Structural and root checks run first; the cryptographic verdict requires a
+/// wired verifier backend, so an unwired system returns
+/// [`PceError::NoVerifierWired`].
+pub fn verify_aggregated(
+    agg: &AggregatedProof,
+    registry: &VerifierRegistry,
+) -> Result<VerificationResult, PceError> {
+    agg.verify_structure()?;
+    let entry = registry
+        .lookup(agg.aggregation_system)
+        .ok_or(PceError::NoVerifierWired(agg.aggregation_system))?;
+    let _verification_key: &[u8] = &entry.verification_key;
+    Err(PceError::NoVerifierWired(agg.aggregation_system))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::dot::envelope::{DeterministicEnvelope, MessageType};
+    use crate::dot::pce::proof_type::ProofCircuitModel;
+    use crate::dot::pce::registry::VerifierEntry;
 
     fn make_pce(proof_data: &[u8], input_root: [u8; 32]) -> ProofCarryingEnvelope {
-        let blob = proof_data.to_vec();
-        let commitment = ProofCarryingEnvelope::compute_proof_commitment(&blob);
-        ProofCarryingEnvelope {
-            envelope: DeterministicEnvelope {
-                version: 1,
-                network_id: 1,
-                message_type: MessageType::Message as u16,
-                envelope_id: [0u8; 32],
-                mission_id: [0u8; 32],
-                source_peer: [0u8; 32],
-                origin_gateway: [0u8; 32],
-                logical_timestamp: 0,
-                ttl_hops: 10,
-                payload_hash: [0u8; 32],
-                route_trace_root: [0u8; 32],
-                flags: 0,
-                signature: [0u8; 64],
-            },
-            proof_system_id: ProofSystemId::STWO as u16,
-            proof_commitment: commitment,
-            public_input_root: input_root,
-            proof_blob: blob,
-            execution_model: 0x0001,
-            parent_proof_commitment: None,
+        let envelope = DeterministicEnvelope {
+            version: 1,
+            network_id: 1,
+            message_type: MessageType::Message as u16,
+            envelope_id: [0u8; 32],
+            mission_id: [0u8; 32],
+            source_peer: [0u8; 32],
+            origin_gateway: [0u8; 32],
+            logical_timestamp: 0,
+            ttl_hops: 10,
+            payload_hash: [0u8; 32],
+            route_trace_root: [0u8; 32],
+            flags: 0,
+            signature: [0u8; 64],
+        };
+        ProofCarryingEnvelope::new(
+            envelope,
+            ProofSystemId::STWO,
+            ProofCircuitModel::AIR,
+            proof_data.to_vec(),
+        )
+        .unwrap()
+        .with_public_input_root(input_root)
+    }
+
+    fn make_agg(commitments: Vec<[u8; 32]>) -> AggregatedProof {
+        let root = compute_merkle_root(&commitments);
+        AggregatedProof {
+            proof_count: commitments.len() as u32,
+            inner_proof_commitments: commitments,
+            aggregated_blob: vec![1, 2, 3],
+            aggregation_system: ProofSystemId::STWO.as_u16(),
+            aggregated_public_input_root: root,
         }
     }
 
     #[test]
-    fn test_aggregate_single_proof() {
-        let pce = make_pce(&[1, 2, 3], [0xAAu8; 32]);
-        let agg = aggregate_proofs(&[pce], ProofSystemId::STWO).unwrap();
-        assert_eq!(agg.proof_count, 1);
-        assert_eq!(agg.inner_proof_commitments.len(), 1);
-    }
-
-    #[test]
-    fn test_aggregate_multiple_proofs() {
+    fn test_aggregate_valid_inputs_refuses_without_backend() {
         let pces = vec![
             make_pce(&[1, 2], [0xAAu8; 32]),
             make_pce(&[3, 4], [0xBBu8; 32]),
             make_pce(&[5, 6], [0xCCu8; 32]),
         ];
-        let agg = aggregate_proofs(&pces, ProofSystemId::STWO).unwrap();
-        assert_eq!(agg.proof_count, 3);
-        assert_eq!(agg.inner_proof_commitments.len(), 3);
-        assert!(!agg.aggregated_blob.is_empty());
+        assert!(matches!(
+            aggregate_proofs(&pces, ProofSystemId::STWO),
+            Err(PceError::NoVerifierWired(id)) if id == ProofSystemId::STWO.as_u16()
+        ));
     }
 
     #[test]
@@ -153,10 +194,39 @@ mod tests {
     }
 
     #[test]
+    fn test_aggregate_invalid_inner_commitment_fails() {
+        let mut pce = make_pce(&[1, 2], [0xAAu8; 32]);
+        pce.proof_commitment = [0xFFu8; 32];
+        assert!(matches!(
+            aggregate_proofs(&[pce], ProofSystemId::STWO),
+            Err(PceError::CommitmentMismatch)
+        ));
+    }
+
+    #[test]
+    fn test_aggregate_count_bound() {
+        let pce = make_pce(&[1, 2], [0xAAu8; 32]);
+        let pces = vec![pce; MAX_AGGREGATION_PROOFS + 1];
+        assert!(matches!(
+            aggregate_proofs(&pces, ProofSystemId::STWO),
+            Err(PceError::AggregationError { .. })
+        ));
+    }
+
+    #[test]
     fn test_aggregated_proof_verify_structure_valid() {
-        let pces = vec![make_pce(&[1], [0xAAu8; 32]), make_pce(&[2], [0xBBu8; 32])];
-        let agg = aggregate_proofs(&pces, ProofSystemId::STWO).unwrap();
+        let agg = make_agg(vec![[0xA1u8; 32], [0xB2u8; 32]]);
         assert!(agg.verify_structure().is_ok());
+    }
+
+    #[test]
+    fn test_aggregated_proof_verify_structure_wrong_root() {
+        let mut agg = make_agg(vec![[0xA1u8; 32], [0xB2u8; 32]]);
+        agg.aggregated_public_input_root = [0u8; 32];
+        assert!(matches!(
+            agg.verify_structure(),
+            Err(PceError::AggregationError { .. })
+        ));
     }
 
     #[test]
@@ -164,8 +234,8 @@ mod tests {
         let agg = AggregatedProof {
             inner_proof_commitments: vec![],
             aggregated_blob: vec![1, 2, 3],
-            aggregation_system: ProofSystemId::STWO as u16,
-            aggregated_public_input_root: [0u8; 32],
+            aggregation_system: ProofSystemId::STWO.as_u16(),
+            aggregated_public_input_root: compute_merkle_root(&[]),
             proof_count: 0,
         };
         assert!(matches!(
@@ -179,9 +249,9 @@ mod tests {
         let agg = AggregatedProof {
             inner_proof_commitments: vec![[0u8; 32]], // 1 commitment
             aggregated_blob: vec![1, 2, 3],
-            aggregation_system: ProofSystemId::STWO as u16,
-            aggregated_public_input_root: [0u8; 32],
-            proof_count: 2, // but claims 2
+            aggregation_system: ProofSystemId::STWO.as_u16(),
+            aggregated_public_input_root: compute_merkle_root(&[[0u8; 32]]),
+            proof_count: 2, // claims 2
         };
         assert!(matches!(
             agg.verify_structure(),
@@ -192,10 +262,10 @@ mod tests {
     #[test]
     fn test_aggregated_proof_verify_empty_blob() {
         let agg = AggregatedProof {
-            inner_proof_commitments: vec![[0u8; 32]],
+            inner_proof_commitments: vec![[0xA1u8; 32]],
             aggregated_blob: vec![],
-            aggregation_system: ProofSystemId::STWO as u16,
-            aggregated_public_input_root: [0u8; 32],
+            aggregation_system: ProofSystemId::STWO.as_u16(),
+            aggregated_public_input_root: compute_merkle_root(&[[0xA1u8; 32]]),
             proof_count: 1,
         };
         assert!(matches!(
@@ -206,13 +276,8 @@ mod tests {
 
     #[test]
     fn test_aggregated_proof_verify_unsupported_system() {
-        let agg = AggregatedProof {
-            inner_proof_commitments: vec![[0u8; 32]],
-            aggregated_blob: vec![1, 2, 3],
-            aggregation_system: 0x0099,
-            aggregated_public_input_root: [0u8; 32],
-            proof_count: 1,
-        };
+        let mut agg = make_agg(vec![[0xA1u8; 32]]);
+        agg.aggregation_system = 0x0099;
         assert!(matches!(
             agg.verify_structure(),
             Err(PceError::UnsupportedSystem(0x0099))
@@ -220,13 +285,25 @@ mod tests {
     }
 
     #[test]
-    fn test_aggregate_deterministic_root() {
-        let pces = vec![make_pce(&[1], [0xAAu8; 32]), make_pce(&[2], [0xBBu8; 32])];
-        let agg1 = aggregate_proofs(&pces, ProofSystemId::STWO).unwrap();
-        let agg2 = aggregate_proofs(&pces, ProofSystemId::STWO).unwrap();
-        assert_eq!(
-            agg1.aggregated_public_input_root,
-            agg2.aggregated_public_input_root
+    fn test_verify_aggregated_refuses_without_backend() {
+        let agg = make_agg(vec![[0xA1u8; 32], [0xB2u8; 32]]);
+        let mut reg = VerifierRegistry::new();
+        reg.register(
+            ProofSystemId::STWO.as_u16(),
+            VerifierEntry {
+                proof_system: ProofSystemId::STWO,
+                verification_key: vec![0xAA; 32],
+                registered_at: 100,
+                expires_at: None,
+            },
         );
+        assert!(matches!(
+            verify_aggregated(&agg, &reg),
+            Err(PceError::NoVerifierWired(id)) if id == ProofSystemId::STWO.as_u16()
+        ));
+        assert!(matches!(
+            verify_aggregated(&agg, &VerifierRegistry::new()),
+            Err(PceError::NoVerifierWired(id)) if id == ProofSystemId::STWO.as_u16()
+        ));
     }
 }

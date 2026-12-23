@@ -1,0 +1,705 @@
+# Fix record for the RFC-0859 PCE v2.0.0 clean-break mechanism rewrite.
+# Filled per docs/05-process/fix-protocol.md; `scripts/fix-protocol.py check`
+# validates the model of the fix.
+id: 2026-12-23-rfc-0859-pce-v2
+kind: mechanism
+object: "The RFC-0859 PCE v2.0.0 clean-break correction: a single canonical 8-field ProofCarryingEnvelope with proof_signature, domain-separated binding leaf and signing preimage, an RFC-0126 DCS wire layout with field ids 1..=8 and a 1 MiB blob bound; a fixed ordered verification pipeline returning a verdict only from a wired backend and PceError for every refusal; a mission policy whose four fields are all evaluated; a verifier registry keyed by proof_system_id; aggregations whose root commits the inner proof commitments and that refuse at the unwired prover; attachment-layer alignment; removal of duplicate DPS envelope and enum definitions; and RFC-0854/architecture reconciliation."
+acceptance: Two conforming implementations holding the same PCE fields, mission policy, public inputs, logical timestamp, sender algorithm and verifier registry MUST produce identical DCS bytes, binding leaves, signing preimages, verification verdicts and refusal codes. No PCE can pass validation with a zero public input root, a mismatched commitment, an empty or oversized blob, or an invalid parent; no verify_pce call can return a VerificationResult while no verifier backend is wired; every field of MissionProofPolicy is evaluated; an aggregated proof root must equal Merkle(inner_proof_commitments); and no detached or unsigned replacement is accepted as a PCE.
+acceptance_test: Read every edited section of RFC-0859 v2.0.0, RFC-0854 v1.1.9 and the architecture §12/§14.1 against the shipped dot/pce and dps files and the cited RFCs (RFC-0126, RFC-0009, RFC-0850, RFC-0854, RFC-0857); ran cargo test -p octo-network --lib dot::pce, --lib dps, --test dps_proofs and --test e2e_live_scenarios; cargo fmt --check -p octo-network; default-feature clippy; Prettier on the three edited markdown files; the document linters and lint_status_vh_sync.sh; python3 scripts/fix-protocol.py check, verify-quotes and self-test; and an independent read-only verifier lens before committing.
+documents:
+  - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+  - rfcs/accepted/networking/0854-deterministic-proof-substrate.md
+  - docs/architecture/octo-network-architecture.md
+cases:
+  - id: canonical-record-and-dcs
+    trigger: a PCE is constructed, encoded, decoded or structurally validated
+    rule: ProofCarryingEnvelope has exactly the eight fields of RFC-0859 §2.2, encoded as a DCS struct with field ids 1..=8 in declared order; the decoder rejects unknown or out-of-order fields, trailing bytes, bad Option tags, an unknown system or model, and a blob over MAX_PROOF_BLOB_SIZE; validate() refuses a zero root, empty blob, commitment mismatch and bad parent invariant.
+    scope: applies to every PCE record on the wire and every call to validate(), to_canonical_dcs_bytes() or from_canonical_dcs_bytes()
+    symbols:
+      - symbol: PCE canonical field layout
+        kind: construction
+        resolves_to: bytes
+        resolution: "DCS struct fields 1..=8 in declared order: embedded 282-byte DOT envelope DCS bytes, proof_system_id u16_be, proof_commitment 32 bytes, public_input_root 32 bytes, proof_blob DCS byte string, execution_model u16_be, parent_proof_commitment Option, proof_signature 64 bytes"
+        authority: RFC-0859 §2.2
+        authority_quote: The PCE is encoded with RFC-0126 DCS as a struct whose field ids are 1 through 8 in declared order
+      - symbol: PCE DCS framing
+        kind: construction
+        resolves_to: reference
+        resolution: fixed framing is 455 bytes without a parent and 487 bytes with one, plus proof_blob; total length is 455+len(blob) or 487+len(blob); blob bound is 1_048_576 bytes
+        authority: crates/octo-network/src/dot/pce/envelope.rs
+        authority_quote: pub fn to_canonical_dcs_bytes(&self) -> Result<Vec<u8>, PceError> {
+      - symbol: parent Option encoding
+        kind: construction
+        resolves_to: bytes
+        resolution: tag 0x00 for None; tag 0x01 followed by 32 bytes for Some; any other tag refuses decode
+        authority: RFC-0859 §2.2
+        authority_quote: "DCS `Option`: `0x00` for `None`, `0x01` then 32 bytes for `Some`"
+      - symbol: structural validation predicate
+        kind: predicate
+        resolves_to: decision
+        resolution: "evaluate in order: proof system known, circuit model known, blob size within limit, blob non-empty, public_input_root non-zero, commitment matches blob, parent invariant holds"
+        evaluated_at: ProofCarryingEnvelope::validate at verify_pce step 1 and before DCS encoding
+        reads: proof_system_id, execution_model, proof_blob, public_input_root, proof_commitment and parent_proof_commitment
+        when_absent: the first failing check returns UnsupportedSystem, MalformedProof, ProofBlobTooLarge or CommitmentMismatch
+        authority: crates/octo-network/src/dot/pce/envelope.rs
+        authority_quote: "Order: proof system known, circuit model known, blob size bound"
+  - id: verification-pipeline-and-policy
+    trigger: a PCE is verified through verify_pce or its signature, policy or public-input root is checked
+    rule: "verify_pce evaluates in order: structural validation, PCE Ed25519 signature over the §2.3 preimage keyed by envelope.source_peer, MissionProofPolicy::check over all four fields, public_input_root = Merkle([binding_leaf] || public_inputs), then verifier registry lookup; every structural, signature, policy, input-root or unwired refusal is Err(PceError), and no VerificationResult is returned while no backend is wired."
+    scope: applies to every verify_pce call and to every direct call of MissionProofPolicy::check, signing_bytes() or binding_leaf()
+    symbols:
+      - symbol: PCE signature check
+        kind: predicate
+        resolves_to: decision
+        resolution: verify the Ed25519 signature over signing_bytes() with the caller-resolved algorithm and envelope.source_peer; any failure refuses the PCE
+        evaluated_at: verify_pce step 2, after structural validation
+        reads: pce.signing_bytes(), pce.proof_signature, pce.envelope.source_peer and the caller-supplied sender_algorithm
+        when_absent: a bad or missing signature returns PceError::InvalidSignature
+        authority: RFC-0859 §2.3
+        authority_quote: The verifier resolves the Ed25519 algorithm from its own registry
+      - symbol: signing preimage
+        kind: construction
+        resolves_to: bytes
+        resolution: domain label cipherocto/pce/signing/v1 followed by the 282-byte envelope.to_wire_bytes(), proof_system_id be16, proof_commitment, public_input_root, execution_model be16, parent tag and parent-or-zeros32
+        authority: RFC-0859 §2.3
+        authority_quote: envelope.to_wire_bytes() (282 bytes, including the DOT signature)
+      - symbol: ordered refusal pipeline
+        kind: predicate
+        resolves_to: decision
+        resolution: evaluate structural validation, signature, policy, input-root and verifier lookup in that fixed order; the first failure determines the PceError variant and no later check runs
+        evaluated_at: on every verify_pce call
+        reads: PCE fields, policy, current_timestamp, public_inputs, sender_algorithm and VerifierRegistry entries
+        when_absent: the first failing step returns its PceError and no verdict is produced
+        authority: RFC-0859 §5.1
+        authority_quote: Every structural, signature, policy, input-root or unwired-verifier refusal is an `Err(PceError)`.
+      - symbol: mission policy evaluation
+        kind: predicate
+        resolves_to: decision
+        resolution: require envelope.mission_id == policy.mission_id, proof_system_id in allowed_proof_systems, Recursive model when require_aggregation is set, and logical age within max_proof_age with logical_timestamp not in the future
+        evaluated_at: verify_pce step 3 and any direct MissionProofPolicy::check call
+        reads: policy.mission_id, allowed_proof_systems, require_aggregation, max_proof_age, pce.envelope.mission_id, proof_system_id, execution_model, envelope.logical_timestamp and current_timestamp
+        when_absent: a mission-id mismatch returns MissionMismatch; other failures return PolicyRejected
+        authority: RFC-0859 §8.1
+        authority_quote: Every field of the shipped policy is evaluated by `MissionProofPolicy::check`
+      - symbol: Merkle root construction
+        kind: construction
+        resolves_to: bytes
+        resolution: leaf = BLAKE3(0x00 || leaf); internal = BLAKE3(0x01 || left || right); odd last node is duplicated; empty leaf list yields 32 zero bytes
+        authority: RFC-0859 §2.1
+        authority_quote: when a level has an odd number of nodes the last node is duplicated; an empty leaf list yields 32 zero bytes.
+      - symbol: public-input root verification
+        kind: predicate
+        resolves_to: decision
+        resolution: recompute Merkle([binding_leaf] || public_inputs) and compare with pce.public_input_root
+        evaluated_at: verify_pce step 4
+        reads: pce.public_input_root, pce.binding_leaf() and the caller-supplied public_inputs
+        when_absent: a mismatch returns PceError::InputMismatch
+        authority: RFC-0859 §2.1
+        authority_quote: "`public_input_root = Merkle([binding_leaf] || public_inputs)`"
+      - symbol: shipped verifier lookup refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: look up proof_system_id in the registry and refuse when no entry or backend is wired
+        evaluated_at: verify_pce step 5
+        reads: pce.proof_system_id and the VerifierRegistry entries
+        when_absent: a missing or unwired entry returns PceError::NoVerifierWired(id)
+        authority: RFC-0859 §5.2
+        authority_quote: implements steps 1–4 and the registry lookup, and returns `PceError::NoVerifierWired` at step 5
+  - id: aggregation-and-bounds
+    trigger: proofs are aggregated or an AggregatedProof is validated or verified
+    rule: an aggregation batch must hold 1..=MAX_AGGREGATION_PROOFS (1024) envelopes; every inner PCE is validated structurally; aggregated_public_input_root must equal Merkle(inner_proof_commitments); the aggregated blob is non-empty and at most MAX_PROOF_BLOB_SIZE; aggregate_proofs refuses at the unwired prover rather than fabricating a proof blob.
+    scope: applies to aggregate_proofs, AggregatedProof::verify_structure and verify_aggregated
+    symbols:
+      - symbol: aggregation batch bound
+        kind: predicate
+        resolves_to: decision
+        resolution: refuse an empty batch or more than 1024 envelopes; require proof_count non-zero and matching the commitment count
+        evaluated_at: aggregate_proofs entry and AggregatedProof::verify_structure
+        reads: pces.len(), proof_count, inner_proof_commitments.len() and MAX_AGGREGATION_PROOFS
+        when_absent: an empty or oversized batch returns AggregationError
+        authority: RFC-0859 §7.2
+        authority_quote: A batch MUST contain `1..=MAX_AGGREGATION_PROOFS` (1024) envelopes.
+      - symbol: aggregated root derivation
+        kind: construction
+        resolves_to: bytes
+        resolution: Merkle over the carried inner_proof_commitments with the §2.1 rules
+        authority: RFC-0859 §7.3
+        authority_quote: known `aggregation_system`, and `aggregated_public_input_root == Merkle(inner_proof_commitments)`.
+      - symbol: aggregated structure verification
+        kind: predicate
+        resolves_to: decision
+        resolution: check proof_count, commitment count, non-empty blob within bound, known aggregation system, and equality of aggregated_public_input_root with Merkle(inner_proof_commitments)
+        evaluated_at: AggregatedProof::verify_structure called by verify_aggregated and tests
+        reads: proof_count, inner_proof_commitments, aggregated_blob, aggregation_system and aggregated_public_input_root
+        when_absent: returns AggregationError, MalformedProof, ProofBlobTooLarge or UnsupportedSystem
+        authority: crates/octo-network/src/dot/pce/aggregate.rs
+        authority_quote: aggregated_public_input_root does not match Merkle(inner_proof_commitments)
+      - symbol: proof blob size bound
+        kind: predicate
+        resolves_to: decision
+        resolution: refuse any proof_blob or aggregated_blob longer than MAX_PROOF_BLOB_SIZE = 1_048_576 bytes
+        evaluated_at: ProofCarryingEnvelope::new, validate, DCS decode and AggregatedProof::verify_structure
+        reads: proof_blob.len(), aggregated_blob.len() and MAX_PROOF_BLOB_SIZE
+        when_absent: an oversized blob returns PceError::ProofBlobTooLarge { actual, limit }
+        authority: RFC-0859 §2.2
+        authority_quote: "`MAX_PROOF_BLOB_SIZE = 1_048_576` (1 MiB, the `octo-determin` DCS length limit"
+  - id: signature-coverage-and-replacement
+    trigger: a PCE proof field is replaced, detached, or the signing preimage is computed
+    rule: proof_signature covers the full DOT envelope wire bytes, all proof fields except itself, and the parent tag; detachment is not permitted; any replacement must be re-signed by envelope.source_peer and re-verified, and a security downgrade is allowed only if the mission policy admits the system.
+    scope: applies to PCE construction, replacement, detachment claims and every signing_bytes() call
+    symbols:
+      - symbol: replacement re-signing
+        kind: predicate
+        resolves_to: decision
+        resolution: a PCE whose proof fields changed must carry a signature over the new preimage and satisfy the mission policy or it is refused
+        evaluated_at: when a PCE with changed proof fields is accepted or re-verified
+        reads: changed proof fields, proof_signature, envelope.source_peer and policy.allowed_proof_systems
+        when_absent: an unsigned replacement fails InvalidSignature; a disallowed downgrade fails PolicyRejected
+        authority: RFC-0859 §6.3
+        authority_quote: Any replacement MUST be re-signed by `envelope.source_peer` and re-verified through `verify_pce`.
+      - symbol: detachment prohibition
+        kind: predicate
+        resolves_to: decision
+        resolution: a record without the proof fields is not a PCE; no detached-proof representation exists
+        evaluated_at: when a receiver decodes a message claiming to be a PCE
+        reads: PCE field set, proof_signature and the decoded envelope
+        when_absent: missing proof fields fail PCE decode or validation
+        authority: RFC-0859 §6.3
+        authority_quote: Detachment is not permitted.
+      - symbol: signing bytes coverage
+        kind: construction
+        resolves_to: bytes
+        resolution: domain label plus the full 282-byte envelope wire bytes, proof_system_id, proof_commitment, public_input_root, execution_model, parent tag and parent-or-zeros32; proof_signature is excluded and proof_blob is covered through proof_commitment
+        authority: crates/octo-network/src/dot/pce/envelope.rs
+        authority_quote: parent_tag (0x00 or 0x01) || parent_or_zeros32 (32 bytes)
+  - id: registry-and-reexports
+    trigger: a verification key is looked up or a DPS caller imports the PCE types
+    rule: the PCE verifier registry is a BTreeMap keyed by proof_system_id, is the source of verification_key, and is the lookup verify_pce uses; dps::envelope and dps::suite re-export the canonical PCE type and enums instead of defining parallel copies.
+    scope: applies to verify_pce, verify_aggregated and every dps::envelope or dps::suite import
+    symbols:
+      - symbol: verifier lookup keyed by proof_system_id
+        kind: predicate
+        resolves_to: decision
+        resolution: look up the proof system id in the registry; the shipped step refuses with NoVerifierWired whether the entry is present or missing because no backend is wired, and the lookup is where verification_key is read
+        evaluated_at: verify_pce step 5 and verify_aggregated
+        reads: pce.proof_system_id or agg.aggregation_system and the VerifierRegistry entries
+        when_absent: a missing entry returns PceError::NoVerifierWired(id); a present entry also refuses NoVerifierWired until a backend is wired
+        authority: RFC-0859
+        authority_quote: is a `BTreeMap<u16, VerifierEntry>` keyed by `proof_system_id` for deterministic
+      - symbol: DPS envelope re-export
+        kind: construction
+        resolves_to: reference
+        resolution: dps::envelope re-exports dot::pce::envelope::ProofCarryingEnvelope and MAX_PROOF_BLOB_SIZE
+        authority: crates/octo-network/src/dps/envelope.rs
+        authority_quote: The canonical type lives in `crate::dot::pce::envelope`; this module
+      - symbol: DPS suite re-export
+        kind: construction
+        resolves_to: reference
+        resolution: dps::suite re-exports ProofCircuitModel and ProofSystemId from dot::pce::proof_type
+        authority: crates/octo-network/src/dps/suite.rs
+        authority_quote: pub use crate::dot::pce::proof_type::{ProofCircuitModel, ProofSystemId};
+      - symbol: single canonical definition
+        kind: construction
+        resolves_to: reference
+        resolution: ProofCarryingEnvelope is defined only in dot/pce/envelope.rs; dps re-exports it
+        authority: RFC-0859
+        authority_quote: there is one type, one wire layout, one signing preimage and one set of rules.
+sweep_method: Read every changed section of the three edited documents in full and grep the crate for every PCE symbol name to enumerate all sites that restate the record, pipeline, policy, registry, aggregation, attachment, limits, errors or dependency boundary.
+closure:
+  universe: every repository file that defines, implements or restates the canonical PCE record, its signing preimage, verification pipeline, policy, registry, aggregation, attachment, size limits, error surface or DPS/architecture boundary
+  derivation: grepped the repository for the PCE type, verification function, policy, registry, attachment, verdict and limit symbols, added every module and test imported by the matching PCE files, and added the documents the Round 1 review artifact flagged as PCE drift; read every returned location
+  result: sixteen locations are defined or edited in this round (nine PCE modules, two DPS re-export files, two test files and three edited documents); nine unedited locations that restate or cite PCE are listed as non-members
+  members:
+    - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    - rfcs/accepted/networking/0854-deterministic-proof-substrate.md
+    - docs/architecture/octo-network-architecture.md
+    - crates/octo-network/src/dot/pce/aggregate.rs
+    - crates/octo-network/src/dot/pce/attachment.rs
+    - crates/octo-network/src/dot/pce/envelope.rs
+    - crates/octo-network/src/dot/pce/error.rs
+    - crates/octo-network/src/dot/pce/mod.rs
+    - crates/octo-network/src/dot/pce/policy.rs
+    - crates/octo-network/src/dot/pce/proof_type.rs
+    - crates/octo-network/src/dot/pce/registry.rs
+    - crates/octo-network/src/dot/pce/verify.rs
+    - crates/octo-network/src/dps/envelope.rs
+    - crates/octo-network/src/dps/suite.rs
+    - crates/octo-network/tests/dps_proofs.rs
+    - crates/octo-network/tests/e2e_live_scenarios.rs
+  count: 16
+  derivation_output:
+    - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    - rfcs/accepted/networking/0854-deterministic-proof-substrate.md
+    - docs/architecture/octo-network-architecture.md
+    - crates/octo-network/src/dot/pce/aggregate.rs
+    - crates/octo-network/src/dot/pce/attachment.rs
+    - crates/octo-network/src/dot/pce/envelope.rs
+    - crates/octo-network/src/dot/pce/error.rs
+    - crates/octo-network/src/dot/pce/mod.rs
+    - crates/octo-network/src/dot/pce/policy.rs
+    - crates/octo-network/src/dot/pce/proof_type.rs
+    - crates/octo-network/src/dot/pce/registry.rs
+    - crates/octo-network/src/dot/pce/verify.rs
+    - crates/octo-network/src/dps/envelope.rs
+    - crates/octo-network/src/dps/suite.rs
+    - crates/octo-network/tests/dps_proofs.rs
+    - crates/octo-network/tests/e2e_live_scenarios.rs
+    - missions/open/pce-pipeline-has-no-verifier-behind-its-refusal.md
+    - docs/research/deterministic-overlay-transport.md
+    - missions/archived/0859-pce-proof-carrying-envelopes.md
+    - rfcs/accepted/networking/0858-onion-relay-routing.md
+    - docs/research/networking-rfc-cross-reference-analysis.md
+    - docs/07-developers/networking-implementation-guide.md
+    - missions/archived/0859a-pce-proof-types-aggregation.md
+    - crates/octo-network/src/dps/mod.rs
+    - missions/deferred/0858e-orr-protocol-features.md
+  non_members:
+    - location: missions/open/pce-pipeline-has-no-verifier-behind-its-refusal.md
+      reason: open mission still describes the pre-v2 pipeline; Drift recorded, not edited in this round
+    - location: docs/research/deterministic-overlay-transport.md
+      reason: unedited transport research document still shows the pre-v2 ProofCarryingEnvelope; Drift recorded, not edited
+    - location: missions/archived/0859-pce-proof-carrying-envelopes.md
+      reason: archived mission history cites the old 7-field envelope; Drift recorded, not edited
+    - location: rfcs/accepted/networking/0858-onion-relay-routing.md
+      reason: accepted RFC restates the old PCE file count; amended only by its own process
+    - location: docs/research/networking-rfc-cross-reference-analysis.md
+      reason: separate analysis document calls PCE unimplemented; Drift recorded, not edited
+    - location: docs/07-developers/networking-implementation-guide.md
+      reason: developer guide cites the old §10 error section and §5.2 step 3 registry lookup; Drift recorded, not edited
+    - location: missions/archived/0859a-pce-proof-types-aggregation.md
+      reason: archived 0859a mission cites 8 files and admission-time attachment; Drift recorded, not edited
+    - location: crates/octo-network/src/dps/mod.rs
+      reason: unchanged DPS module re-exports the canonical envelope through dps::envelope; no edit needed
+    - location: missions/deferred/0858e-orr-protocol-features.md
+      reason: deferred mission mentions a non-existent ProofSubmissionIntent; Drift recorded, not edited
+  layers_note: The change binds the RFC documents and the crate modules directly; no cross-layer shared mechanism is introduced, so every member is named as an implementation in the closure.
+falsification:
+  - case: canonical-record-and-dcs
+    check: deleted the commitment check in ProofCarryingEnvelope::validate and the parent-invariant match
+    witness: test_verify_pce_commitment_mismatch and test_pce_validation_rejects_zero_root_and_bad_parent reach the validate branches with a corrupted commitment and a Recursive PCE with no parent
+    outcome: both tests fail because validate no longer refuses those records before the signature/policy steps
+  - case: verification-pipeline-and-policy
+    check: deleted the signature verification call at verify_pce step 2 and the policy.check call at step 3
+    witness: test_verify_pce_rejects_bad_signature, test_verify_pce_signature_covers_proof_system_and_mission, test_verify_pce_rejects_wrong_mission and test_verify_pce_rejects_policy_system_and_age reach those steps with a tampered signature and mismatched policy
+    outcome: the bad-signature and policy tests then reach NoVerifierWired instead of InvalidSignature, MissionMismatch or PolicyRejected and fail
+  - case: aggregation-and-bounds
+    check: deleted the root-equality comparison in AggregatedProof::verify_structure and the batch-count bound in aggregate_proofs
+    witness: test_aggregated_proof_verify_structure_wrong_root and test_aggregate_count_bound pass an AggregatedProof with a zero root and a batch of 1025 PCEs
+    outcome: verify_structure returns Ok and aggregate_proofs passes the bound, so both assertions fail
+  - case: signature-coverage-and-replacement
+    check: deleted proof_system_id, execution_model, proof_commitment, public_input_root and the parent tag/parent bytes from signing_bytes()
+    witness: test_pce_signing_bytes_cover_parent_presence_and_signature varies parent presence, proof_system_id, execution_model, proof_commitment, public_input_root and the envelope signature; test_verify_pce_signature_covers_proof_system_and_mission changes proof_system_id after signing
+    outcome: each variation then yields an equal preimage, so the assertions fail and a changed proof_system_id is no longer caught by the signature check
+  - case: registry-and-reexports
+    check: replaced the step-5 refusal in verify_pce and verify_aggregated so an unwired system returns Ok(VerificationResult::Invalid) instead of Err(NoVerifierWired)
+    witness: test_verify_pce_refuses_without_a_verifier (populated registry) and test_verify_aggregated_refuses_without_backend reach step 5 and assert Err(NoVerifierWired)
+    outcome: both tests receive Ok(VerificationResult::Invalid) instead of the refusal and fail
+objects_touched:
+  - PCE canonical record and DCS wire layout
+  - PCE signing preimage and signature
+  - PCE verification pipeline and refusal order
+  - PCE mission proof policy
+  - PCE verifier registry
+  - PCE proof aggregation
+  - PCE intent proof attachment
+  - PCE size and aggregation bounds
+  - PCE error surface
+  - PCE dependency boundary and re-exports
+  - PCE architecture and RFC-0854 reconciliation
+claims:
+  - claim: proof_blob and aggregated_blob are bounded by 1 MiB via the octo-determin DCS length limit, stricter than RFC-0127's 4 GB Blob ceiling and matching the RFC-0126 §String 1 MB ceiling
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: determin/src/dcs.rs
+    authority_quote: "pub const DCS_MAX_LENGTH: usize = 1 << 20; // 2^20 = 1,048,576 bytes"
+    document_quote: "`MAX_PROOF_BLOB_SIZE = 1_048_576` (1 MiB, the `octo-determin` DCS length limit `DCS_MAX_LENGTH = 1 << 20`"
+    measurement: read determin/src/dcs.rs, RFC-0126 §String and RFC-0127 Blob ceiling; cargo test -p octo-network --lib dot::pce asserts the constant and oversized-blob refusal
+  - claim: the canonical PCE is defined once in dot/pce/envelope.rs and dps::envelope re-exports it
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/dps/envelope.rs
+    authority_quote: The canonical type lives in `crate::dot::pce::envelope`; this module
+    document_quote: "`dps::envelope` re-exports it so there is one type"
+    measurement: read dps/envelope.rs and grepped the crate for struct ProofCarryingEnvelope, which returned only dot/pce/envelope.rs
+  - claim: verify_pce implements steps 1-4 and the registry lookup and returns NoVerifierWired at step 5 with no backend wired
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/dot/pce/verify.rs
+    authority_quote: No proof-system backend is wired in this crate.
+    document_quote: implements steps 1–4 and the registry lookup, and returns `PceError::NoVerifierWired` at step 5 because no backend is wired.
+    measurement: read verify.rs and ran cargo test -p octo-network --lib dot::pce; test_verify_pce_refuses_without_a_verifier asserts the refusal
+  - claim: every field of MissionProofPolicy is evaluated by check and no field is inert
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/dot/pce/policy.rs
+    authority_quote: Every field is evaluated by [`Self::check`], which
+    document_quote: Every field of the shipped policy is evaluated by `MissionProofPolicy::check`, which `verify_pce` calls; no field is inert.
+    measurement: read policy.rs and its unit tests; test_policy_check_wrong_mission, test_policy_check_wrong_system, test_policy_check_requires_aggregation and the age tests each exercise a field
+  - claim: the Merkle construction uses RFC-6962 domain separation, odd-leaf duplication and a zero root for an empty list
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/common/merkle.rs
+    authority_quote: "Leaf hash: BLAKE3(0x00 || data)"
+    document_quote: an empty leaf list yields 32 zero bytes.
+    measurement: read common/merkle.rs and verify.rs; test_merkle_root_empty, test_merkle_root_single and test_merkle_root_three_leaves pass
+  - claim: the PCE wire record uses field ids 1 through 8 in declared order
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: RFC-0126 §Struct
+    authority_quote: Structs serialize fields in **declared order** (Core Principle 2).
+    document_quote: The PCE is encoded with RFC-0126 DCS as a struct whose field ids are 1 through 8 in declared order
+    measurement: read envelope.rs to_canonical_dcs_bytes/from_canonical_dcs_bytes and ran test_pce_dcs_roundtrip_and_layout, which asserts the field order and 455/487-byte framing
+  - claim: the architecture pins PCE to RFC-0859 v2.0.0 and lists the 8-field record including proof_signature
+    document: docs/architecture/octo-network-architecture.md
+    authority: RFC-0859 §2.3
+    authority_quote: "`proof_signature` is an Ed25519 signature by the key whose public bytes equal `envelope.source_peer`"
+    document_quote: "**RFC:** 0859 | **Version:** v2.0.0 | **Files:** 9"
+    measurement: read architecture §12 and grepped for proof_signature and v2.0.0; lint-version-pins.py and lint-version-row-copies.py pass
+  - claim: RFC-0854 §4's ProofCarryingEnvelope carries proof_signature over the RFC-0859 §2.3 preimage and §5's consensus list defers to RFC-0859 §5.4
+    document: rfcs/accepted/networking/0854-deterministic-proof-substrate.md
+    authority: RFC-0859 §2.3
+    authority_quote: The DOT envelope's `signature` field remains the RFC-0850 envelope signature;
+    document_quote: Ed25519 over the RFC-0859 §2.3 preimage
+    measurement: read RFC-0854 §4, §5 and the struct snippet; verified against RFC-0859 §2.3 and §5.4
+sweep:
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §2 canonical record and wire layout
+    object: PCE canonical record and DCS wire layout
+    asserts: §2 defines the canonical 8-field ProofCarryingEnvelope, §2.1 the binding leaf and Merkle rules, §2.2 the DCS field ids 1..=8 and framing, §2.3 the signing preimage and §2.4 construction
+    rule_subject: canonical PCE record, DCS layout and construction
+    qualifiers_present: "yes"
+    method: read §2.1-§2.4 against envelope.rs and the tests
+    status: changed
+    note: rewrote §2 for v2.0.0 with the canonical struct, DCS layout, limits and signature coverage
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §2.3 signing preimage and §6.3 detachment
+    object: PCE signing preimage and signature
+    asserts: the verifier resolves the algorithm, checks the signature over signing_bytes keyed by envelope.source_peer, and replacement requires re-signing while detachment is forbidden
+    rule_subject: PCE signature coverage, replacement and detachment
+    qualifiers_present: "yes"
+    method: read §2.3 and §6.3 against envelope.rs signing_bytes and verify.rs step 2
+    status: changed
+    note: added signature storage and coverage, and replaced the contradictory detachment and downgrade rules
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §5 verification pipeline
+    object: PCE verification pipeline and refusal order
+    asserts: §5.1 fixes the VerificationResult/PceError convention, §5.2 fixes one refusal order, §5.3 maps execution classes per RFC-0854 and §5.4 lists consensus inputs with honest enforcement status
+    rule_subject: PCE verification refusal order and execution classes
+    qualifiers_present: "yes"
+    method: read §5.1-§5.4 against verify.rs, proof_type.rs and RFC-0854
+    status: changed
+    note: rewrote the pipeline, aligned classes with RFC-0854 and removed latency-based consensus rejection
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §8 mission proof policy
+    object: PCE mission proof policy
+    asserts: §8.1 defines the four-field MissionProofPolicy and states every field is evaluated by check
+    rule_subject: mission proof policy evaluation
+    qualifiers_present: "yes"
+    method: read §8.1 against policy.rs and verify.rs step 3
+    status: changed
+    note: removed unevaluable fields and bound the remaining four to MissionProofPolicy::check
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §10 verifier registry
+    object: PCE verifier registry
+    asserts: §10 defines the BTreeMap keyed by proof_system_id as the source of verification_key and distinguishes the DPS suite registry
+    rule_subject: verifier registry keying
+    qualifiers_present: "yes"
+    method: read §10 against registry.rs and RFC-0854 §7
+    status: changed
+    note: keyed by proof_system_id instead of proof_commitment and named the registry as the verify_pce lookup
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §7 aggregation
+    object: PCE proof aggregation
+    asserts: §7 defines AggregatedProof, the batch bound, Merkle(inner_proof_commitments) root derivation and the unwired-prover refusal
+    rule_subject: aggregation root and batch bounds
+    qualifiers_present: "yes"
+    method: read §7.1-§7.3 against aggregate.rs
+    status: changed
+    note: fixed the root derivation to inner_proof_commitments and removed the fabricated aggregation blob
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §6.2 attachment
+    object: PCE intent proof attachment
+    asserts: §6.2 documents the shipped IntentProofAttachment types, the ProofType error and the intent-type mapping table
+    rule_subject: intent proof attachment validation
+    qualifiers_present: "yes"
+    method: read §6.2 against attachment.rs
+    status: changed
+    note: replaced the non-shipped attachment protocol with the shipped types and mapping
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §2.2 and §7 limits
+    object: PCE size and aggregation bounds
+    asserts: §2.2 and §7 state MAX_PROOF_BLOB_SIZE = 1_048_576 and MAX_AGGREGATION_PROOFS = 1024
+    rule_subject: PCE blob and aggregation size bounds
+    qualifiers_present: "yes"
+    method: read §2.2, §7.2 and the Security/Adversarial tables against mod.rs constants
+    status: changed
+    note: unified the 16 MiB/1 MB disagreement on the octo-determin 1 MiB DCS limit
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md Error Handling
+    object: PCE error surface
+    asserts: the Error Handling section lists PceError variants matching error.rs and says an Err is never a verification verdict
+    rule_subject: PCE error variants and fail-closed behavior
+    qualifiers_present: "yes"
+    method: read the Error Handling section against error.rs
+    status: changed
+    note: aligned the enum listing and the verdict-versus-refusal rule
+  - site: crates/octo-network/src/dot/pce/envelope.rs §2 canonical DCS and signing
+    object: PCE canonical record and DCS wire layout
+    asserts: envelope.rs defines the 8-field ProofCarryingEnvelope, binding_leaf, signing_bytes, validate and the canonical DCS encoder/decoder
+    rule_subject: canonical PCE record and wire encoding
+    qualifiers_present: "yes"
+    method: read envelope.rs and ran its unit tests
+    status: changed
+    note: rewritten as the single canonical definition with DCS serde, exact embedded-envelope length refusal and signature helpers
+  - site: crates/octo-network/src/dot/pce/error.rs error variants
+    object: PCE error surface
+    asserts: PceError carries InvalidSignature, CommitmentMismatch, UnsupportedSystem, UnsupportedProofType, MalformedProof, InputMismatch, MissionMismatch, PolicyRejected, AggregationError, ProofBlobTooLarge and NoVerifierWired
+    rule_subject: PCE refusal variants
+    qualifiers_present: "yes"
+    method: read error.rs and its display tests
+    status: changed
+    note: expanded the enum to cover every refusal condition and derived Clone/PartialEq/Eq
+  - site: crates/octo-network/src/dot/pce/mod.rs constants and re-exports
+    object: PCE size and aggregation bounds
+    asserts: mod.rs exports PCE_PROTOCOL_VERSION = 2, MAX_PROOF_BLOB_SIZE = 1_048_576, MAX_AGGREGATION_PROOFS = 1024 and the module surface
+    rule_subject: PCE constants and public exports
+    qualifiers_present: "yes"
+    method: read mod.rs and ran its pipeline tests
+    status: changed
+    note: reduced the blob limit to 1 MiB and added protocol version and aggregation bound
+  - site: crates/octo-network/src/dot/pce/proof_type.rs enums and VerificationResult
+    object: PCE verification pipeline and refusal order
+    asserts: ProofSystemId and ProofCircuitModel expose u16 conversions; VerificationResult has only Valid = 0x00 and Invalid = 0x01
+    rule_subject: proof system identifiers and verification verdict enum
+    qualifiers_present: "yes"
+    method: read proof_type.rs and ran its unit tests
+    status: changed
+    note: removed the misleading VerificationResult variants and added conversions
+  - site: crates/octo-network/src/dot/pce/policy.rs mission policy check
+    object: PCE mission proof policy
+    asserts: MissionProofPolicy has four fields and check evaluates all four against a PCE at a logical timestamp
+    rule_subject: mission policy evaluation
+    qualifiers_present: "yes"
+    method: read policy.rs and ran its unit tests
+    status: changed
+    note: removed unevaluable fields and made check the single evaluation point
+  - site: crates/octo-network/src/dot/pce/registry.rs verifier registry
+    object: PCE verifier registry
+    asserts: VerifierRegistry is a BTreeMap keyed by proof_system_id with register, lookup, remove and evict_expired
+    rule_subject: verification-key lookup and eviction
+    qualifiers_present: "yes"
+    method: read registry.rs and ran its unit tests
+    status: changed
+    note: rekeyed from proof_commitment to proof_system_id and fixed the stale step citation
+  - site: crates/octo-network/src/dot/pce/verify.rs verification pipeline
+    object: PCE verification pipeline and refusal order
+    asserts: verify_pce runs structural validation, signature, policy, input-root and registry lookup in order, returning NoVerifierWired at the unwired backend
+    rule_subject: ordered verification and refusal
+    qualifiers_present: "yes"
+    method: read verify.rs and ran its unit tests
+    status: changed
+    note: replaced the target-only stub with the ordered shipped pipeline and signature check
+  - site: crates/octo-network/src/dot/pce/aggregate.rs aggregation structure
+    object: PCE proof aggregation
+    asserts: aggregate_proofs bounds and validates inner PCEs then refuses at the unwired prover; verify_structure checks count, blob bound, system and Merkle(inner_proof_commitments)
+    rule_subject: aggregation structure and root verification
+    qualifiers_present: "yes"
+    method: read aggregate.rs and ran its unit tests
+    status: changed
+    note: stopped concatenating blobs, added bounds and root verification and verify_aggregated
+  - site: crates/octo-network/src/dot/pce/attachment.rs intent attachment
+    object: PCE intent proof attachment
+    asserts: IntentProofAttachment validate refuses unregistered proof types with UnsupportedProofType and verify delegates to the registered VerifyFn
+    rule_subject: intent proof attachment validation
+    qualifiers_present: "yes"
+    method: read attachment.rs and ran its unit tests
+    status: changed
+    note: fixed the error variant and corrected drifted doc comments
+  - site: crates/octo-network/src/dps/envelope.rs re-export
+    object: PCE dependency boundary and re-exports
+    asserts: dps::envelope re-exports dot::pce::envelope::ProofCarryingEnvelope and MAX_PROOF_BLOB_SIZE
+    rule_subject: canonical PCE type re-export
+    qualifiers_present: "yes"
+    method: read dps/envelope.rs and grepped for a second struct definition
+    status: changed
+    note: deleted the duplicate 7-field envelope definition
+  - site: crates/octo-network/src/dps/suite.rs re-export
+    object: PCE dependency boundary and re-exports
+    asserts: dps::suite re-exports ProofCircuitModel and ProofSystemId from dot::pce::proof_type
+    rule_subject: proof enum re-export
+    qualifiers_present: "yes"
+    method: read dps/suite.rs and its roundtrip tests
+    status: changed
+    note: deleted the parallel enum definitions
+  - site: crates/octo-network/tests/dps_proofs.rs integration tests
+    object: PCE dependency boundary and re-exports
+    asserts: integration tests use verify_commitment() bool, the 1 MiB blob refusal and the re-exported envelope
+    rule_subject: integration coverage of the canonical record and bounds
+    qualifiers_present: n/a
+    method: read the test file and ran cargo test --test dps_proofs
+    status: changed
+    note: the site asserts test coverage, not a normative rule
+  - site: crates/octo-network/tests/e2e_live_scenarios.rs scenario8
+    object: PCE verification pipeline and refusal order
+    asserts: scenario8 constructs a signed PCE, verifies it to NoVerifierWired, refuses a bad signature and exercises aggregation refusal
+    rule_subject: end-to-end PCE verification and refusal
+    qualifiers_present: n/a
+    method: read scenario8 and ran cargo test --test e2e_live_scenarios
+    status: changed
+    note: the site asserts test coverage, not a normative rule
+  - site: rfcs/accepted/networking/0854-deterministic-proof-substrate.md §4 and §5 amendment
+    object: PCE architecture and RFC-0854 reconciliation
+    asserts: RFC-0854 §4 gains proof_signature and the canonical type re-export, §5 defers to RFC-0859 §5.4 consensus inputs, and §7/§9 distinguish the DPS suite registry and tree proof from the PCE registry and wire proof
+    rule_subject: RFC-0854 alignment with the canonical PCE record
+    qualifiers_present: "yes"
+    method: read RFC-0854 §4, §5, §7 and §9 against RFC-0859 v2.0.0 and the code
+    status: changed
+    note: amended the accepted RFC for the 8-field record and the consensus-input boundary
+  - site: docs/architecture/octo-network-architecture.md §12 and §14.1
+    object: PCE architecture and RFC-0854 reconciliation
+    asserts: architecture pins RFC-0859 v2.0.0 and RFC-0854 v1.1.9, lists the 8-field record and MissionProofPolicy fields, and includes PCE in the §14.1 dependency matrix
+    rule_subject: architecture reconciliation
+    qualifiers_present: "yes"
+    method: read §12 and §14.1 and ran lint-version-pins.py
+    status: changed
+    note: updated version pins, struct and policy snippets, and added the PCE matrix row and column
+defect_class: a rule states a mechanism whose construction or enforcement point is absent from the tree - an unspecified wire layout or signing preimage, inert policy fields, a callerless verification function, or a fabricated verification/aggregation result
+class_sweep:
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §9 DOM Integration
+    method: read §9 in full looking for a rule naming a mechanism the tree does not ship
+    finding: DOM admission is not wired to verify_pce and no ProofSubmissionIntent exists
+    class: Substantive
+    disposition: not_an_instance
+    disposition_note: the edit marks §9 as Planned and states plainly that verify_pce is not part of DOM admission; no shipped rule is claimed
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §3.3 ProofSystemCapabilities
+    method: read §3.3 looking for a struct or table claimed as shipped
+    finding: ProofSystemCapabilities has no shipped type
+    class: Substantive
+    disposition: not_an_instance
+    disposition_note: §3.3 marks the capability table as planned with no shipped struct
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md Economic Exploits table
+    method: read the Security Considerations tables for a mitigation claimed as enforced
+    finding: no PCE-specific admission fee or rate limit ships
+    class: Substantive
+    disposition: not_an_instance
+    disposition_note: the table states no fee or rate limit is shipped and points to Future Work F10; bounds that do ship are named
+  - site: docs/architecture/octo-network-architecture.md §14.1 dependency matrix
+    method: read §14.1 and compared rows and columns against the module diagram and §12
+    finding: the matrix omitted PCE entirely
+    class: Substantive
+    disposition: superseded
+    disposition_note: the edit adds the PCE row and column matching the diagram edges DOT, OCrypt and DPS
+  - site: docs/research/networking-rfc-cross-reference-analysis.md
+    method: grepped the tree for prose claiming PCE is unimplemented or absent
+    finding: the cross-reference analysis still describes PCE as unimplemented
+    class: Drift
+    disposition: out_of_scope
+    disposition_note: a separate analysis document not edited by this round; recorded in out_of_scope
+  - site: rfcs/accepted/networking/0858-onion-relay-routing.md
+    method: read RFC-0858 for restatements of the PCE file count
+    finding: RFC-0858 restates PCE's file count as seven
+    class: Drift
+    disposition: out_of_scope
+    disposition_note: an accepted RFC amended only by its own process; recorded in out_of_scope
+  - site: missions/archived/0859-pce-proof-carrying-envelopes.md
+    method: listed the archived 0859 mission files and checked section citations
+    finding: archived mission text cites stale PCE shapes and section counts
+    class: Drift
+    disposition: out_of_scope
+    disposition_note: archived mission history is not rewritten by this round; recorded in out_of_scope
+  - site: missions/open/pce-pipeline-has-no-verifier-behind-its-refusal.md
+    method: grepped matching PCE symbol files outside the edited set
+    finding: the open mission still describes the pre-v2 pipeline
+    class: Drift
+    disposition: out_of_scope
+    disposition_note: an open mission not edited in this round; recorded in out_of_scope
+  - site: docs/research/deterministic-overlay-transport.md
+    method: grepped matching PCE symbol files outside the edited set
+    finding: the research document still shows the pre-v2 5-field ProofCarryingEnvelope
+    class: Drift
+    disposition: out_of_scope
+    disposition_note: a research document not edited in this round; recorded in out_of_scope
+  - site: docs/07-developers/networking-implementation-guide.md
+    method: grepped matching PCE symbol files outside the edited set
+    finding: the developer guide cites the old §10 error section and §5.2 step 3
+    class: Drift
+    disposition: out_of_scope
+    disposition_note: a developer guide not edited in this round; recorded in out_of_scope
+  - site: missions/archived/0859a-pce-proof-types-aggregation.md
+    method: grepped matching PCE symbol files outside the edited set
+    finding: the archived 0859a mission says 8 files and admission-time attachment
+    class: Drift
+    disposition: out_of_scope
+    disposition_note: archived mission history not edited in this round; recorded in out_of_scope
+  - site: missions/deferred/0858e-orr-protocol-features.md
+    method: grepped matching PCE symbol files outside the edited set
+    finding: the deferred mission refers to a ProofSubmissionIntent that does not exist
+    class: Drift
+    disposition: out_of_scope
+    disposition_note: a deferred mission not edited in this round; recorded in out_of_scope
+surface_added:
+  - surface: a MUST that a receiver verify the PCE signature over the §2.3 preimage with the caller-resolved algorithm
+    purpose: binds the full DOT envelope and every proof field except the signature so a proof cannot be detached, transplanted or replaced without re-signing
+    kind: must
+    party: every verifier receiving a PCE
+    party_holds: the PCE fields, the signing preimage and the caller-resolved sender algorithm
+    party_holds_object: PCE signing preimage and signature
+    bypass_attempted: tried changing proof_system_id and the parent presence after signing; both change signing_bytes and the Ed25519 check refuses with InvalidSignature
+  - surface: the canonical 8-field DCS wire layout with declared field ids 1..=8 and a schema-driven decoder
+    purpose: two encoders produce identical bytes and the decoder rejects unknown, out-of-order, trailing or oversized records
+    kind: construction
+    bypass_attempted: tried appending trailing bytes and reordering fields; from_canonical_dcs_bytes rejects both with MalformedProof
+  - surface: an error variant NoVerifierWired(u16) distinct from a verification verdict
+    purpose: prevents an unwired verifier step from being read as a valid proof
+    kind: error_variant
+    bypass_attempted: tried treating the refusal as a verdict; verify_pce returns Err and never an Ok variant while no backend is wired
+  - surface: a widened verify_pce signature taking public inputs, mission policy, logical timestamp, sender algorithm and registry
+    purpose: makes signature, policy, input-root and registry inputs explicit and deterministic at the call site
+    kind: widened_signature
+    bypass_attempted: tried calling with a mismatched mission or stale timestamp; policy.check refuses before any verdict
+  - surface: the verifier registry state keyed by proof_system_id with expiry eviction
+    purpose: makes verification-key lookup deterministic and fail-closed
+    kind: state
+    bypass_attempted: tried duplicating a proof_commitment key; the registry has only u16 proof-system keys and a missing id returns NoVerifierWired
+conflicts_checked:
+  - rule: RFC-0126 caps String at 1 MB, RFC-0127 caps Blob at 4 GB, and octo-determin DCS_MAX_LENGTH caps DCS length at 1 MiB
+    verdict: compatible
+    note: PCE adopts DCS_MAX_LENGTH (1 MiB) as MAX_PROOF_BLOB_SIZE, stricter than RFC-0127's Blob ceiling, and encodes field ids 1..=8 in declared order
+    counterexample: tried using the RFC-0127 4 GB Blob ceiling for proof_blob or a 16 MiB bound; MAX_PROOF_BLOB_SIZE = 1_048_576 refuses anything above 1 MiB
+  - rule: RFC-0854 §4 defines the PCE record and §7/§9 define the DPS suite VerifierRegistry and tree AggregatedProof
+    verdict: compatible
+    note: RFC-0854 is amended to the 8-field record and names the PCE registry and wire proof distinctly from the DPS suite/tree types
+    counterexample: tried reading the DPS suite registry as the verify_pce lookup; its keys are ProofSuiteId hashes while verify_pce looks up proof_system_id in dot::pce::registry
+  - rule: RFC-0009 identity algorithm dispatch resolves the signer algorithm from the verifier's registry
+    verdict: compatible
+    note: verify_pce takes sender_algorithm from the caller and uses octo_algo_ed25519::verify_dispatch
+    counterexample: tried letting the PCE choose its own algorithm; the wire record has no algorithm field and the caller supplies the registry-resolved id
+  - rule: RFC-0850 DeterministicEnvelope serializes to 282 wire bytes and its signature remains the envelope signature
+    verdict: compatible
+    note: the PCE signing preimage includes the full 282-byte wire form and stores proof_signature separately
+    counterexample: tried storing the PCE signature in envelope.signature; that would alter the RFC-0850 envelope signature and is excluded by §2.3
+  - rule: RFC-0857 DOM admission carries payload_root only and check_admission does not call verify_pce
+    verdict: compatible
+    note: RFC-0859 §9 states DOM integration is planned and claims no shipped enforcement point
+    counterexample: tried citing check_admission as a PCE enforcement point; it never calls verify_pce and §9 says so
+  - rule: "Tree is pre-production: clean break with no compatibility window or dual-write"
+    verdict: compatible
+    note: v2.0.0 replaces the 7-field record and deletes the duplicate DPS definitions in the same change
+    counterexample: tried keeping the DPS 7-field envelope alongside the PCE 8-field one; dps::envelope now re-exports the single canonical type
+  - rule: RFC-0854 §9 aggregation tree record and RFC-0859 §7.1 wire aggregated proof both exist
+    verdict: compatible
+    note: the two serve different layers and both documents now state the boundary
+    counterexample: tried substituting the DPS tree root for Merkle(inner_proof_commitments); verify_structure recomputes from inner_proof_commitments and refuses a mismatch
+divergence:
+  answer: "no"
+  evidence: "Every value is derived from declared bytes with BLAKE3 and Ed25519: the DCS encoding is field-ordered and length-checked; binding_leaf and signing_bytes are fixed byte sequences; verify_pce applies one fixed refusal order over caller-supplied policy, timestamp, algorithm and registry; the Merkle rule is deterministic including odd duplication and empty-zero; aggregation bounds and root equality are numeric comparisons; and no wall-clock or hardware value enters any decision. Two implementations holding identical inputs reach the same bytes, leaves, errors and verdicts."
+out_of_scope:
+  - site: rfcs/accepted/networking/0858-onion-relay-routing.md
+    reason: accepted RFC-0858 is amended only by its own process; its restatement of the old PCE file count is Drift flagged in the review artifact and not edited here
+  - site: docs/research/networking-rfc-cross-reference-analysis.md
+    reason: a separate analysis document that still calls PCE unimplemented is Drift flagged in the review artifact and not edited here
+  - site: missions/archived/0859-pce-proof-carrying-envelopes.md
+    reason: archived mission history cites stale PCE shapes and is Drift flagged in the review artifact, not rewritten here
+  - site: missions/open/pce-pipeline-has-no-verifier-behind-its-refusal.md
+    reason: open mission still describes the pre-v2 pipeline; Drift flagged by the pre-commit lens and not edited in this round
+  - site: docs/research/deterministic-overlay-transport.md
+    reason: research document still shows the pre-v2 ProofCarryingEnvelope; Drift flagged by the pre-commit lens and not edited in this round
+  - site: docs/07-developers/networking-implementation-guide.md
+    reason: developer guide cites the old PCE error section and registry step; Drift flagged by the lens and not edited in this round
+  - site: missions/archived/0859a-pce-proof-types-aggregation.md
+    reason: archived 0859a mission cites stale file count and admission-time attachment; Drift flagged by the lens and not edited in this round
+  - site: missions/deferred/0858e-orr-protocol-features.md
+    reason: deferred mission mentions a ProofSubmissionIntent that does not exist; Drift flagged by the lens and not edited in this round
+  - site: docs/reviews/rfc-0859-adversarial-review-2026-12-23-r1.md
+    reason: gitignored adversarial-review scratchpad retained as the round-1 finding source and not committed
+  - site: Future Work F9 DOM admission hook
+    reason: no ProofSubmissionIntent or DOM admission hook is implemented in this round; RFC-0859 §9 states the intended integration only
+  - site: Future Work F10 PCE admission fee and rate limit
+    reason: no PCE-specific fee or rate limit is implemented; the Security table names the absence
+  - site: Future Work F11 verifier backend wiring
+    reason: no proof-system backend is wired in octo-network; verify_pce and verify_aggregated refuse at the verifier step until one is wired

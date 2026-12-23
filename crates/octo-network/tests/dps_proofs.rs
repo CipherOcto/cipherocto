@@ -49,7 +49,7 @@ fn test_proof_envelope_creation_and_validation() {
 
     assert_eq!(pce.proof_system(), Some(ProofSystemId::STWO));
     assert_eq!(pce.circuit_model(), Some(ProofCircuitModel::AIR));
-    assert!(pce.verify_commitment().is_ok());
+    assert!(pce.verify_commitment());
 }
 
 #[test]
@@ -96,7 +96,7 @@ fn test_proof_envelope_commitment_mismatch_detected() {
 
     // Tamper with commitment
     pce.proof_commitment[0] ^= 0xFF;
-    assert!(pce.verify_commitment().is_err());
+    assert!(!pce.verify_commitment());
 }
 
 #[test]
@@ -128,7 +128,10 @@ fn test_proof_envelope_rejects_oversized_blob() {
         ProofCircuitModel::AIR,
         huge_blob,
     );
-    assert!(result.is_err());
+    assert!(matches!(
+        result,
+        Err(octo_network::dot::pce::PceError::ProofBlobTooLarge { .. })
+    ));
 }
 
 // ── Witness lifecycle ──

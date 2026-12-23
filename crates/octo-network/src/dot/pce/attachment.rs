@@ -75,22 +75,16 @@ impl ProofTypeRegistry {
 
 /// A default registry registers **nothing**, deliberately.
 ///
-/// It used to pre-register the eight standard proof types against a
-/// `stub_verify` that ignored its arguments and returned `Ok`. That made
-/// `ProofTypeRegistry::default().verify(att)` succeed for any proof at all,
-/// and it was reachable from any caller: the type is public and re-exported
-/// from `octo_network::dot::pce`.
-///
-/// Nothing in production built this registry, so it was a landmine rather
-/// than a live bypass — and the tests that used it made it look exercised.
-/// One of them asserted that a proof verifies under the stub, which is the
-/// defect restated as a requirement.
-///
 /// An empty registry fails closed: `IntentProofAttachment::validate` refuses
 /// an unregistered proof type, so a caller that has registered no backend
 /// verifies nothing. Registering a real backend is an explicit act, which is
 /// what makes the difference between "verified" and "nobody checked"
 /// visible at the call site instead of hidden in a `Default`.
+///
+/// This attachment layer is separate from the PCE verification pipeline
+/// (`verify_pce`, RFC-0859 §5); a registered `VerifyFn` decides the outcome
+/// for an intent attachment, while the PCE pipeline verifies a
+/// `ProofCarryingEnvelope` and refuses at its unwired verifier step.
 impl Default for ProofTypeRegistry {
     fn default() -> Self {
         Self::new()
@@ -148,7 +142,7 @@ impl IntentProofAttachment {
     /// 4. Public inputs are non-empty
     pub fn validate(&self, registry: &ProofTypeRegistry) -> Result<(), PceError> {
         if !registry.is_registered(self.proof_type) {
-            return Err(PceError::UnsupportedSystem(self.proof_type));
+            return Err(PceError::UnsupportedProofType(self.proof_type));
         }
         if !self.verify_commitment() {
             return Err(PceError::CommitmentMismatch);
@@ -167,14 +161,15 @@ impl IntentProofAttachment {
         self.validate(registry)?;
         let verify_fn = registry
             .get_verify_fn(self.proof_type)
-            .ok_or(PceError::UnsupportedSystem(self.proof_type))?;
+            .ok_or(PceError::UnsupportedProofType(self.proof_type))?;
         verify_fn(&self.proof_blob, &self.public_inputs)
     }
 }
 
 /// Validate that a proof type matches the expected type for an intent type.
 ///
-/// Maps intent types to their expected proof types; the mapping is shipped here and RFC-0859 §4.1 defines the proof types.
+/// Maps intent types to their expected proof types; RFC-0859 §6.2 publishes
+/// the shipped mapping and §4.1 defines the proof types.
 pub fn validate_proof_type_for_intent(intent_type: u16, proof_type: u16) -> Result<(), PceError> {
     let expected = expected_proof_type(intent_type);
     if expected != proof_type {
@@ -188,7 +183,8 @@ pub fn validate_proof_type_for_intent(intent_type: u16, proof_type: u16) -> Resu
 
 /// Get the expected proof type for a given intent type.
 ///
-/// Shipped intent-type-to-proof-type mapping; RFC-0859 §4.1 defines the proof types.
+/// Shipped intent-type-to-proof-type mapping; RFC-0859 §6.2 publishes it and
+/// §4.1 defines the proof types.
 fn expected_proof_type(intent_type: u16) -> u16 {
     match intent_type {
         0x0001 => ProofType::InferenceProof as u16, // Transaction → Inference
@@ -394,7 +390,10 @@ mod tests {
             vec![1, 2, 3],
             vec![[0xBB; 32]],
         );
-        assert!(att.validate(&reg).is_err());
+        assert!(matches!(
+            att.validate(&reg),
+            Err(PceError::UnsupportedProofType(0x0099))
+        ));
     }
 
     #[test]

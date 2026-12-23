@@ -1,9 +1,9 @@
-//! PCE Error Types (RFC-0859 §10)
+//! PCE Error Types (RFC-0859 Error Handling)
 
 use thiserror::Error;
 
-/// PCE Error Enum — eight variants
-#[derive(Error, Debug)]
+/// PCE refusal and failure variants.
+#[derive(Error, Debug, Clone, PartialEq, Eq)]
 pub enum PceError {
     #[error("Proof signature verification failed: {0}")]
     InvalidSignature(String),
@@ -14,11 +14,23 @@ pub enum PceError {
     #[error("Unsupported proof_system_id: {0:#06x}")]
     UnsupportedSystem(u16),
 
+    #[error("Unsupported proof_type: {0:#06x}")]
+    UnsupportedProofType(u16),
+
     #[error("Proof blob failed parsing or structure validation: {0}")]
     MalformedProof(String),
 
     #[error("public_inputs do not match commitment")]
     InputMismatch,
+
+    #[error("mission mismatch: expected {expected:?}, got {actual:?}")]
+    MissionMismatch {
+        expected: [u8; 32],
+        actual: [u8; 32],
+    },
+
+    #[error("Mission policy rejected the proof: {0}")]
+    PolicyRejected(String),
 
     #[error("Aggregation failure: {reason}")]
     AggregationError { reason: String },
@@ -61,6 +73,23 @@ mod tests {
             reason: "count mismatch".into(),
         };
         assert!(err.to_string().contains("count mismatch"));
+    }
+
+    #[test]
+    fn test_pce_error_new_variants() {
+        assert!(PceError::UnsupportedProofType(0x0099)
+            .to_string()
+            .contains("0x0099"));
+        assert!(PceError::MissionMismatch {
+            expected: [1u8; 32],
+            actual: [2u8; 32]
+        }
+        .to_string()
+        .contains("mission mismatch"));
+        assert_eq!(
+            PceError::PolicyRejected("system not allowed".into()).to_string(),
+            "Mission policy rejected the proof: system not allowed"
+        );
     }
 
     #[test]

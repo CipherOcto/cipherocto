@@ -37,6 +37,11 @@ impl ProofSystemId {
             _ => None,
         }
     }
+
+    /// Return the `u16` wire discriminant.
+    pub fn as_u16(self) -> u16 {
+        self as u16
+    }
 }
 
 /// Proof circuit model — circuit type classification (RFC-0859 §3.2)
@@ -55,6 +60,25 @@ pub enum ProofCircuitModel {
     Recursive = 0x0005,
 }
 
+impl ProofCircuitModel {
+    /// Convert a `u16` wire value into a circuit model.
+    pub fn from_u16(val: u16) -> Option<Self> {
+        match val {
+            0x0001 => Some(Self::AIR),
+            0x0002 => Some(Self::R1CS),
+            0x0003 => Some(Self::PLONKISH),
+            0x0004 => Some(Self::ZkVm),
+            0x0005 => Some(Self::Recursive),
+            _ => None,
+        }
+    }
+
+    /// Return the `u16` wire discriminant.
+    pub fn as_u16(self) -> u16 {
+        self as u16
+    }
+}
+
 /// Proof type classification (RFC-0859 §4.1)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u16)]
@@ -65,7 +89,7 @@ pub enum ProofType {
     DatasetIntegrityProof = 0x0002,
     /// Mission execution correctness proof
     MissionExecutionProof = 0x0003,
-    /// Relay behavior proof (RFC-0860)
+    /// Relay behavior proof
     RelayProof = 0x0004,
     /// Validator attestation proof
     ValidatorAttestation = 0x0005,
@@ -113,7 +137,10 @@ impl ProofTypeValue {
     }
 }
 
-/// Result of proof verification (RFC-0859 §5.1)
+/// Verdict returned by a wired proof verifier (RFC-0859 §5.1).
+///
+/// Structural refusals are carried by `PceError`; this enum carries only the
+/// cryptographic verdict once a verifier backend exists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum VerificationResult {
@@ -121,12 +148,6 @@ pub enum VerificationResult {
     Valid = 0x00,
     /// Proof is invalid — verification failed
     Invalid = 0x01,
-    /// Proof system not supported by this verifier
-    UnsupportedSystem = 0x02,
-    /// Proof blob is malformed
-    MalformedProof = 0x03,
-    /// Public inputs do not match commitment
-    InputMismatch = 0x04,
 }
 
 #[cfg(test)]
@@ -161,7 +182,21 @@ mod tests {
     #[test]
     fn test_verification_result_repr() {
         assert_eq!(VerificationResult::Valid as u8, 0x00);
-        assert_eq!(VerificationResult::InputMismatch as u8, 0x04);
+        assert_eq!(VerificationResult::Invalid as u8, 0x01);
+    }
+
+    #[test]
+    fn test_proof_circuit_model_from_u16() {
+        assert_eq!(
+            ProofCircuitModel::from_u16(0x0001),
+            Some(ProofCircuitModel::AIR)
+        );
+        assert_eq!(
+            ProofCircuitModel::from_u16(0x0005),
+            Some(ProofCircuitModel::Recursive)
+        );
+        assert_eq!(ProofCircuitModel::from_u16(0x0000), None);
+        assert_eq!(ProofCircuitModel::from_u16(0x0099), None);
     }
 
     #[test]

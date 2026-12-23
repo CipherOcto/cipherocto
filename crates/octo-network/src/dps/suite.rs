@@ -1,54 +1,10 @@
 //! Proof system identification and circuit model enums (RFC-0854 §2–§3)
 
-/// Proof system identifiers — 8 allocated proof systems.
-///
-/// Matches RFC-0859 ProofSystemId exactly.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[repr(u16)]
-pub enum ProofSystemId {
-    STWO = 0x0001,
-    RiscZero = 0x0002,
-    SP1 = 0x0003,
-    Winterfell = 0x0004,
-    Halo2 = 0x0005,
-    Groth16 = 0x0006,
-    PLONK = 0x0007,
-    Cairo = 0x0008,
-    // 0x0009-0xFFFF: reserved for future backends
-}
+//! Proof system and circuit model identifiers are owned by the PCE module
+//! (RFC-0859 §3); DPS re-exports the same types so the two modules cannot
+//! drift into parallel enums.
 
-impl ProofSystemId {
-    /// Try to convert from u16 value.
-    pub fn from_u16(v: u16) -> Option<Self> {
-        match v {
-            0x0001 => Some(Self::STWO),
-            0x0002 => Some(Self::RiscZero),
-            0x0003 => Some(Self::SP1),
-            0x0004 => Some(Self::Winterfell),
-            0x0005 => Some(Self::Halo2),
-            0x0006 => Some(Self::Groth16),
-            0x0007 => Some(Self::PLONK),
-            0x0008 => Some(Self::Cairo),
-            _ => None,
-        }
-    }
-
-    /// Return the u16 discriminant.
-    pub fn as_u16(self) -> u16 {
-        self as u16
-    }
-}
-
-/// Circuit model classification (RFC-0854 §2).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-#[repr(u16)]
-pub enum ProofCircuitModel {
-    AIR = 0x0001,
-    R1CS = 0x0002,
-    PLONKISH = 0x0003,
-    ZkVm = 0x0004,
-    Recursive = 0x0005,
-}
+pub use crate::dot::pce::proof_type::{ProofCircuitModel, ProofSystemId};
 
 /// Execution class from RFC-0008.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

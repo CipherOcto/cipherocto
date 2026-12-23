@@ -243,7 +243,9 @@ impl PartitionMetrics {
             return PartitionState::Healthy;
         }
         let reachable = reachable.min(total);
-        let unreachable_pct = ((total - reachable) * 100) / total;
+        // Compute the percentage in u64: `total - reachable` times 100
+        // overflows u32 above 42,949,672 relays.
+        let unreachable_pct = (((total - reachable) as u64 * 100) / total as u64) as u32;
         if unreachable_pct >= 50 {
             PartitionState::Partitioned
         } else if unreachable_pct >= 20 {
@@ -556,6 +558,18 @@ mod tests {
         assert_eq!(
             PartitionMetrics::compute_state(10, 15),
             PartitionState::Healthy
+        );
+    }
+
+    #[test]
+    fn test_partition_large_totals_do_not_overflow() {
+        assert_eq!(
+            PartitionMetrics::compute_state(100_000_000, 99_999_999),
+            PartitionState::Healthy
+        );
+        assert_eq!(
+            PartitionMetrics::compute_state(100_000_000, 50_000_000),
+            PartitionState::Partitioned
         );
     }
 

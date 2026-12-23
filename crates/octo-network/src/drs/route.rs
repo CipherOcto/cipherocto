@@ -33,6 +33,27 @@ fn push_u64(out: &mut Vec<u8>, value: u64) {
     out.extend_from_slice(&value.to_be_bytes());
 }
 
+/// Map an algorithm-dispatch failure to its named DRS refusal (RFC-0856 §4.3, §19).
+///
+/// `Unknown` and `Bootstrap` are distinct: an unknown or mismatched algorithm
+/// is `UnsupportedAlgorithm`, a registry bootstrap failure is
+/// `AlgorithmUnavailable`, and a rejected signature is
+/// `SignatureVerificationFailed`.
+pub(crate) fn map_dispatch_error(
+    error: octo_algo_ed25519::DispatchError,
+    algorithm: [u8; 16],
+) -> DrsError {
+    match error {
+        octo_algo_ed25519::DispatchError::Unknown(_) => {
+            DrsError::UnsupportedAlgorithm { algorithm }
+        }
+        octo_algo_ed25519::DispatchError::Bootstrap(_) => {
+            DrsError::AlgorithmUnavailable { algorithm }
+        }
+        octo_algo_ed25519::DispatchError::Signature(_) => DrsError::SignatureVerificationFailed,
+    }
+}
+
 /// One transport carrier chosen for one hop (RFC-0856 §5.2).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(C)]
@@ -254,25 +275,13 @@ impl DeterministicRoute {
                 algorithm: self.signing_algorithm,
             });
         }
-        match octo_algo_ed25519::verify_dispatch(
+        octo_algo_ed25519::verify_dispatch(
             algorithm,
             public_key,
             &self.to_signing_bytes(),
             &self.signature,
-        ) {
-            Ok(()) => Ok(()),
-            Err(octo_algo_ed25519::DispatchError::Unknown(_)) => {
-                Err(DrsError::UnsupportedAlgorithm {
-                    algorithm: self.signing_algorithm,
-                })
-            }
-            Err(octo_algo_ed25519::DispatchError::Bootstrap(_)) => {
-                Err(DrsError::AlgorithmUnavailable {
-                    algorithm: self.signing_algorithm,
-                })
-            }
-            Err(_) => Err(DrsError::SignatureVerificationFailed),
-        }
+        )
+        .map_err(|error| map_dispatch_error(error, self.signing_algorithm))
     }
 
     /// Refuse an expired route with `RouteExpired` (RFC-0856 §8.3, §19).
@@ -769,5 +778,33 @@ mod tests {
         r.valid_until_epoch = 200;
         assert!(!r.is_expired(200));
         assert!(r.is_expired(201));
+    }
+
+    #[test]
+    fn test_dispatch_error_mapping_names_each_refusal() {
+        let alg = [0xAB; 16];
+        let unknown = octo_algo_ed25519::DispatchError::Unknown(
+            octo_ident::AlgorithmRegistryError::UnknownAlgorithm(
+                octo_ident::AlgorithmId::from_bytes([0x11; 16]),
+            ),
+        );
+        assert!(matches!(
+            map_dispatch_error(unknown, alg),
+            DrsError::UnsupportedAlgorithm { algorithm } if algorithm == alg
+        ));
+        let bootstrap = octo_algo_ed25519::DispatchError::Bootstrap(
+            octo_ident::BootstrapError::ConflictingBootstrap,
+        );
+        assert!(matches!(
+            map_dispatch_error(bootstrap, alg),
+            DrsError::AlgorithmUnavailable { algorithm } if algorithm == alg
+        ));
+        let signature = octo_algo_ed25519::DispatchError::Signature(
+            octo_ident::SignatureError::Invalid("ed25519"),
+        );
+        assert!(matches!(
+            map_dispatch_error(signature, alg),
+            DrsError::SignatureVerificationFailed
+        ));
     }
 }

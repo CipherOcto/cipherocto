@@ -22,6 +22,7 @@ pub use mission_routing::{
     BandwidthClass, GeoRegion, MissionRoutePolicy, PartitionMetrics, PartitionState, StealthConfig,
 };
 pub use multipath::{MultiPathPolicy, MultiPathRoute, ScoredRoute};
+pub use octo_ident::AlgorithmId;
 pub use revocation::{RevocationRecord, RevocationRegistry, RouteRevocation};
 pub use route::{
     compare_routes, compute_transport_vector_root, select_best_route, DeterministicRoute,

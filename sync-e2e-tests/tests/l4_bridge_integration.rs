@@ -9,9 +9,13 @@ use parking_lot::Mutex as PMutex;
 
 use octo_network::dom::OverlayIntent;
 use octo_network::dot::gateway::{GatewayClass, GatewayIdentity};
+use octo_network::drs::route::{
+    compute_transport_vector_root, DeterministicRoute, ReplayGuard, RouteHop,
+    TransportVector as DrsTransportVector, DEFAULT_REPLAY_WINDOW,
+};
+use octo_network::drs::trust::{compute_trust_root, TrustEntry, TrustState};
 use octo_network::drs::{
-    compute_transport_vector_root, DeterministicRoute, RouteDomain, RouteHop,
-    TransportVector as DrsTransportVector,
+    admit_route, AdmissionInput, AdmittedRoute, RelayMetadata, RevocationRegistry, RouteDomain,
 };
 use octo_network::gdp::identity::GdpGatewayIdentity;
 use octo_network::gdp::overlay_endpoint::OverlayEndpoint;
@@ -168,7 +172,13 @@ fn make_ctx(mission: u8) -> SendContext {
     }
 }
 
-fn make_route() -> DeterministicRoute {
+fn make_admitted_route() -> AdmittedRoute {
+    use ed25519_dalek::{Signer, SigningKey};
+
+    let signing_key = SigningKey::from_bytes(&[7u8; 32]);
+    let public_key = signing_key.verifying_key().to_bytes();
+    let source = GatewayIdentity::derive_gateway_id(&public_key, 1, 0);
+    let domain = RouteDomain::global(1);
     let hops = vec![RouteHop {
         hop_index: 0,
         gateway_id: [0x02; 32],
@@ -182,26 +192,52 @@ fn make_route() -> DeterministicRoute {
     }];
     let mut route = DeterministicRoute {
         route_id: [0u8; 32],
-        domain: RouteDomain::global(1),
-        source_gateway: [0x01; 32],
+        domain,
+        source_gateway: source,
         destination_gateway: [0x02; 32],
         hop_count: 1,
         hops,
         transport_vector_root: [0u8; 32],
-        trust_score: 500,
-        trust_epoch: 0,
+        trust_score: 500_000,
+        trust_epoch: 100,
         bandwidth_class: 100,
         latency_class: 50,
         censorship_resistance_class: 200,
         route_cost: 1000,
         route_epoch: 100,
         valid_until_epoch: 0,
-        signing_algorithm: [0u8; 16],
-        signature: vec![0u8; 64],
+        signing_algorithm: *octo_algo_ed25519::ed25519_algorithm_id().as_bytes(),
+        signature: Vec::new(),
     };
     route.transport_vector_root = compute_transport_vector_root(&route.hops);
     route.route_id = route.compute_route_id();
-    route
+    route.signature = signing_key
+        .sign(&route.to_signing_bytes())
+        .to_bytes()
+        .to_vec();
+
+    let entries = vec![TrustEntry {
+        gateway_id: source,
+        composite: 4_750_000,
+    }];
+    let root = compute_trust_root(&entries, 100).unwrap();
+    let trust = TrustState::from_entries_with_root(entries, 100, &root).unwrap();
+    let revocations = RevocationRegistry::new();
+    let algorithm = octo_algo_ed25519::ed25519_algorithm_id();
+    let metadata: [RelayMetadata; 0] = [];
+    let input = AdmissionInput {
+        receiving_domain: &domain,
+        current_epoch: 100,
+        algorithm: &algorithm,
+        public_key: &public_key,
+        signing_identity_creation_epoch: 0,
+        trust_state: &trust,
+        revocations: &revocations,
+        mission_policy: None,
+        relay_metadata: &metadata,
+    };
+    let mut replay = ReplayGuard::new(DEFAULT_REPLAY_WINDOW);
+    admit_route(&route, &input, &mut replay).unwrap()
 }
 
 fn make_intent() -> OverlayIntent {
@@ -262,7 +298,7 @@ async fn drs_resolve_and_send_delivers_to_recording_sender() {
     let transport = Arc::new(NodeTransport::new(senders));
     let bridge = DrsTransportBridge::new(transport, make_discovery());
 
-    let route = make_route();
+    let route = make_admitted_route();
     let ctx = make_ctx(0xAA);
     let payload = b"drs-route-payload";
 
@@ -358,7 +394,7 @@ async fn drs_failover_skips_unhealthy_sender() {
     let ctx = make_ctx(0xCC);
 
     let result = bridge
-        .resolve_and_send(&make_route(), b"failover-data", &ctx)
+        .resolve_and_send(&make_admitted_route(), b"failover-data", &ctx)
         .await;
     assert!(result.is_ok());
     assert_eq!(healthy.last_payload().unwrap(), b"failover-data");

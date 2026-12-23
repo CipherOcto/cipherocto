@@ -71,25 +71,13 @@ impl RouteRevocation {
                 algorithm: self.signing_algorithm,
             });
         }
-        match octo_algo_ed25519::verify_dispatch(
+        octo_algo_ed25519::verify_dispatch(
             algorithm,
             public_key,
             &self.to_signing_bytes(),
             &self.signature,
-        ) {
-            Ok(()) => Ok(()),
-            Err(octo_algo_ed25519::DispatchError::Unknown(_)) => {
-                Err(DrsError::UnsupportedAlgorithm {
-                    algorithm: self.signing_algorithm,
-                })
-            }
-            Err(octo_algo_ed25519::DispatchError::Bootstrap(_)) => {
-                Err(DrsError::AlgorithmUnavailable {
-                    algorithm: self.signing_algorithm,
-                })
-            }
-            Err(_) => Err(DrsError::SignatureVerificationFailed),
-        }
+        )
+        .map_err(|error| crate::drs::route::map_dispatch_error(error, self.signing_algorithm))
     }
 
     /// Validate the structural invariants of a revocation (RFC-0856 §14.1).
@@ -122,7 +110,10 @@ impl RouteRevocation {
         if self.route_ids.is_empty() {
             route.route_epoch <= self.revocation_epoch
         } else {
-            self.route_ids.binary_search(&route.route_id).is_ok()
+            // Linear membership: `revokes` is a boolean predicate and may be
+            // called before `validate_structure`, where the list is not
+            // guaranteed sorted.
+            self.route_ids.contains(&route.route_id)
         }
     }
 }
@@ -313,6 +304,15 @@ mod tests {
         // An explicit route id is revoked permanently, regardless of epoch.
         assert!(revocation(vec![r.route_id], 1).revokes(&r));
         assert!(!revocation(vec![[0xEE; 32]], 5).revokes(&r));
+    }
+
+    #[test]
+    fn test_revokes_finds_id_in_unsorted_list() {
+        let domain = RouteDomain::global(1);
+        let r = route(domain, 5);
+        let unsorted = revocation(vec![[0x02; 32], r.route_id, [0x01; 32]], 5);
+        assert!(unsorted.validate_structure().is_err());
+        assert!(unsorted.revokes(&r));
     }
 
     #[test]

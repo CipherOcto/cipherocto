@@ -65,18 +65,19 @@ impl RouteCache {
     ///
     /// The route is structurally validated before insertion. Full admission
     /// (signature, domain, freshness, expiry, trust, revocation, mission
-    /// policy) is performed by [`crate::drs::admit_route`]; production callers
-    /// insert the returned [`AdmittedRoute`] via [`Self::insert_admitted`].
+    /// policy) is performed by [`crate::drs::admit_route`]; callers outside
+    /// `#[cfg(test)]` insert the returned [`AdmittedRoute`] via
+    /// [`Self::insert_admitted`].
     pub fn insert(
         &mut self,
         route: DeterministicRoute,
         route_score: u64,
         current_epoch: u64,
     ) -> Result<bool, DrsError> {
-        route.validate_structure()?;
         if self.max_entries == 0 {
             return Err(DrsError::CacheFull { max_entries: 0 });
         }
+        route.validate_structure()?;
         let route_id = route.route_id;
 
         if let Some(old) = self.by_id.get(&route_id) {
@@ -134,7 +135,18 @@ impl RouteCache {
     }
 
     /// Look up a route by id and update `last_accessed_epoch`.
+    ///
+    /// An entry expired at `current_epoch` is removed and reported as absent
+    /// (RFC-0856 §15.1).
     pub fn get(&mut self, route_id: &[u8; 32], current_epoch: u64) -> Option<&RouteCacheEntry> {
+        let expired = self
+            .by_id
+            .get(route_id)
+            .is_some_and(|entry| entry.route.is_expired(current_epoch));
+        if expired {
+            self.remove(route_id);
+            return None;
+        }
         if let Some(entry) = self.by_id.get_mut(route_id) {
             let old_key = eviction_key(
                 entry.route_score,
@@ -284,6 +296,40 @@ mod tests {
             cache.insert(r, 5000, 100),
             Err(DrsError::CacheFull { max_entries: 0 })
         ));
+        assert!(cache.is_empty());
+    }
+
+    #[test]
+    fn test_cache_insert_rejects_invalid_structure() {
+        let mut cache = RouteCache::new(100);
+        let mut r = make_route(1, 100);
+        r.route_id = [0xFFu8; 32];
+        assert!(cache.insert(r, 5000, 100).is_err());
+        assert!(cache.is_empty());
+    }
+
+    #[test]
+    fn test_zero_capacity_cache_refuses_invalid_route_as_full() {
+        let mut cache = RouteCache::new(0);
+        let mut r = make_route(1, 100);
+        r.route_id = [0xFFu8; 32];
+        assert!(matches!(
+            cache.insert(r, 5000, 100),
+            Err(DrsError::CacheFull { max_entries: 0 })
+        ));
+        assert!(cache.is_empty());
+    }
+
+    #[test]
+    fn test_cache_get_refuses_and_removes_expired_entry() {
+        let mut cache = RouteCache::new(100);
+        let mut r = make_route(1, 100);
+        r.valid_until_epoch = 200;
+        r.route_id = r.compute_route_id();
+        let id = r.route_id;
+        cache.insert(r, 5000, 100).unwrap();
+        assert!(cache.get(&id, 200).is_some());
+        assert!(cache.get(&id, 201).is_none());
         assert!(cache.is_empty());
     }
 

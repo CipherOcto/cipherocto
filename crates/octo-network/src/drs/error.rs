@@ -37,10 +37,31 @@ pub enum DrsError {
     #[error("Signature algorithm unavailable: {algorithm:?}")]
     AlgorithmUnavailable { algorithm: [u8; 16] },
 
-    #[error("Trust root mismatch: expected {expected:?}, got {actual:?}")]
+    #[error("Gateway identity mismatch: expected {expected:?}, derived {derived:?}")]
+    GatewayIdMismatch {
+        expected: [u8; 32],
+        derived: [u8; 32],
+    },
+
+    #[error("Trust root mismatch: expected {expected:?}, actual {actual:?}")]
     TrustRootMismatch {
         expected: [u8; 32],
         actual: [u8; 32],
+    },
+
+    #[error("Trust root epoch mismatch: expected {expected}, actual {actual}")]
+    TrustRootEpochMismatch { expected: u64, actual: u64 },
+
+    #[error("Trust root entry-count mismatch: expected {expected}, actual {actual}")]
+    TrustRootEntryCountMismatch { expected: u64, actual: u64 },
+
+    #[error("Trust state at epoch {epoch} is not verified against a consensus TrustRoot")]
+    TrustRootUnverified { epoch: u64 },
+
+    #[error("Trust state epoch {trust_epoch} is stale at current epoch {current_epoch}")]
+    TrustStateStale {
+        trust_epoch: u64,
+        current_epoch: u64,
     },
 
     #[error("Relay composite score {composite} exceeds maximum {max}")]

@@ -233,11 +233,11 @@ fn test_route_cache_expired_filtering() {
     expired_route.route_id = expired_route.compute_route_id();
     cache.insert(expired_route.clone(), 500, 1).unwrap();
 
-    // Memoized lookup before expiry succeeds; eviction removes it after expiry.
-    assert!(cache.get(&expired_route.route_id, 51).is_some());
-    let removed = cache.evict_expired(51, 1000);
-    assert_eq!(removed, 1);
+    // At epoch 51 the entry is expired: lookup refuses and removes it.
     assert!(cache.get(&expired_route.route_id, 51).is_none());
+    assert_eq!(cache.evict_expired(51, 1000), 0);
+    assert_eq!(cache.len(), 1);
+    assert!(cache.get(&route.route_id, 51).is_some());
 }
 
 // ── Trust scoring ──
@@ -253,7 +253,7 @@ fn test_compute_trust_score_normalizes_composite() {
 #[test]
 fn test_trust_state_verifies_route_trust() {
     let route = make_route(0xAA, 500_000, 100, 50, 200, 1000, 100);
-    let state = TrustState::from_entries(
+    let mut state = TrustState::from_entries(
         vec![TrustEntry {
             gateway_id: [0xAA; 32],
             composite: 4_750_000,
@@ -261,6 +261,8 @@ fn test_trust_state_verifies_route_trust() {
         1,
     )
     .unwrap();
+    let root = state.root();
+    state.verify_commitment(&root).unwrap();
     assert!(state.verify_route_trust(&route).is_ok());
 
     let forged = make_route(0xAA, 1_000_000, 100, 50, 200, 1000, 100);

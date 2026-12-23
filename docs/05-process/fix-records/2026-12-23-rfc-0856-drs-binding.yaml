@@ -1,0 +1,655 @@
+id: 2026-12-23-rfc-0856-drs-binding
+kind: mechanism
+object: "The RFC-0856 DRS admission-binding, trust-provenance, revocation and cache amendment (RFC-0856 v2.2.0 with RFC-0860 v1.6.1 and the architecture reconciliation): signer keys bound to the claimed gateway id at a declared identity creation epoch; mission policies bound to the route/receiving domain; relay metadata bound to each hop's gateway; a TrustState that is usable only after consensus-root verification, with truthful root/epoch/entry-count refusals and a replay-window freshness bound on the trust epoch; a linear revocation id lookup; u64 partition arithmetic; an expired cache entry removed on get and zero capacity checked before structural validation; and the consumer bridge dispatching only an AdmittedRoute constructed through admission."
+acceptance: Two conforming implementations holding the same route advertisement, AdmissionInput, epoch TrustState, revocation registry, replay state and mission policy MUST reach identical admission decisions and identical registry and replay state transitions. A signer key MUST derive the claimed gateway id at the supplied identity creation epoch; a mission policy MUST equal the route's domain and MUST NOT be supplied for a non-mission domain; each hop's relay metadata MUST name that hop's gateway; an unverified TrustState and a trust epoch outside the replay window MUST be refused; root, epoch and entry-count disagreements MUST each carry truthful typed fields; dispatch MUST NOT accept an unadmitted route.
+acceptance_test: Read the edited RFC-0856 v2.2.0, RFC-0860 v1.6.1 and architecture document against the DRS module and both consumer crates; ran python3 scripts/fix-protocol.py check, verify-quotes and self-test; cargo fmt --check -p octo-network; cargo test -p octo-network --lib drs; cargo test -p octo-network --test drs_routing --test drs_deep; cargo clippy -p octo-network --all-targets -- -D warnings; cargo test drs_bridge in octo-transport; the sync-e2e-tests DRS bridge tests; Prettier on changed markdown; and the document linters including lint-rule-copies.py, lint-version-pins.py, lint-version-row-copies.py, lint-version-record-consistency.py and lint_status_vh_sync.sh.
+documents:
+  - rfcs/draft/networking/0856-deterministic-route-selection.md
+  - rfcs/accepted/networking/0860-proof-of-relay.md
+  - docs/architecture/octo-network-architecture.md
+cases:
+  - id: admission-signer-identity-binding
+    trigger: a route advertisement or revocation receipt carries a signer public key
+    rule: admit_route step 2 and apply_revocation verify the signature and then require GatewayIdentity::derive_gateway_id(public_key, network_id, creation_epoch) to equal the claimed gateway id; a mismatch is refused GatewayIdMismatch.
+    scope: applies to RFC-0856 §4.3, §8.3 step 2, §14.2, §14.3 and admission.rs; the creation epoch is a required AdmissionInput/apply_revocation argument
+    symbols:
+      - symbol: signer identity derivation
+        kind: predicate
+        resolves_to: decision
+        resolution: derive the gateway id from the public key and creation epoch; admit only when the derived id equals the claimed gateway id
+        evaluated_at: route admission step 2 and revocation receipt processing
+        reads: the public key, the domain network_id, the identity creation epoch and the claimed gateway id
+        when_absent: a missing public key or creation epoch is a type error; a wrong key is SignatureVerificationFailed before the derived-id check
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "The signer key MUST be the RFC-0009 identity public key of `source_gateway`: admission derives `GatewayIdentity::derive_gateway_id(public_key, domain.network_id, signing_identity_creation_epoch)` and requires the result to equal `source_gateway`, else `GatewayIdMismatch { expected, derived }`."
+      - symbol: revocation receipt key binding
+        kind: predicate
+        resolves_to: decision
+        resolution: verify the revocation signature, derive the gateway id from the supplied key and identity creation epoch, refuse GatewayIdMismatch before the domain check and merge
+        evaluated_at: whenever a revocation receipt is processed
+        reads: the revocation, receiving_domain, algorithm, public_key, identity_creation_epoch and registry
+        when_absent: a receipt with no matching key derivation is refused before the registry changes
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "`apply_revocation(revocation, receiving_domain, algorithm, public_key, identity_creation_epoch, &mut registry)`: it verifies the signature with `validate_signature`, binds the key to `revocation.gateway_id` via `GatewayIdentity::derive_gateway_id(public_key, revocation.domain.network_id, identity_creation_epoch)` (else `GatewayIdMismatch`), refuses a domain mismatch with `DomainMismatch`, then merges via `apply_verified`."
+  - id: mission-policy-domain-binding
+    trigger: a mission-scoped route is admitted with a MissionRoutePolicy, or a policy is supplied for any domain
+    rule: A mission-scoped domain requires a policy and a non-mission domain refuses one; the supplied policy's domain MUST equal route.domain, else MissionPolicyRejected.
+    scope: applies to RFC-0856 §8.3 step 8, §13.2, §13.3 and admission.rs
+    symbols:
+      - symbol: policy domain equality
+        kind: predicate
+        resolves_to: decision
+        resolution: admit only when policy.domain equals route.domain; refuse a policy on a non-mission domain or for another mission
+        evaluated_at: admission step 8
+        reads: receiving_domain scope, route.domain and policy.domain
+        when_absent: a mission-scoped domain with no policy is refused MissionPolicyRejected; a non-mission domain with no policy is not refused at this step
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: The `domain` field binds a policy to one mission domain. Admission (§8.3 step 8) requires `policy.domain == route.domain` and refuses a policy supplied for a non-mission domain, so a policy for one mission can never filter another mission's candidates.
+  - id: relay-metadata-gateway-binding
+    trigger: a relay metadata entry is evaluated for a route hop under a mission policy
+    rule: RelayMetadata carries gateway_id and admission requires metadata[i].gateway_id to equal route.hops[i].gateway_id before evaluating relay_permitted.
+    scope: applies to RFC-0856 §8.3 step 8, §13.3, §19 and admission.rs RelayMetadata
+    symbols:
+      - symbol: hop metadata binding
+        kind: predicate
+        resolves_to: decision
+        resolution: require metadata length equal to hop count and each metadata gateway_id equal to the corresponding hop gateway_id; a mismatch refuses the route naming the hop index
+        evaluated_at: admission step 8 per hop
+        reads: route.hops and AdmissionInput.relay_metadata
+        when_absent: a non-mission domain has no policy evaluation and no metadata requirement; a mission route with a short metadata slice is refused MissionPolicyRejected
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "`AdmissionInput.relay_metadata` carries a `RelayMetadata { gateway_id, trust_score, region, bandwidth, censorship_resistance, asn }` per hop from RFC-0851 gateway advertisements; admission step 8 (§8.3) requires the metadata at index `i` to name `route.hops[i].gateway_id` and evaluates `hop_count_permitted` and `relay_permitted` before canonical ordering, excluding candidates with a rejected hop."
+  - id: trust-state-verified-provenance
+    trigger: a TrustState is built from network entries or used to accept a route
+    rule: TrustState carries a verified flag set only by verify_commitment/from_entries_with_root; verify_route_trust refuses an unverified state with TrustRootUnverified. verify_commitment checks root bytes, epoch and entry_count in turn and returns TrustRootMismatch, TrustRootEpochMismatch or TrustRootEntryCountMismatch with the disagreeing fields.
+    scope: applies to RFC-0856 §9.2 and trust.rs TrustState
+    symbols:
+      - symbol: unverified state refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: accept routes only from a state whose verified flag was set by a successful verify_commitment
+        evaluated_at: TrustState::verify_route_trust and admission step 6
+        reads: the TrustState verified flag and root epoch
+        when_absent: a state built by from_entries alone is unverified and refused TrustRootUnverified
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "`TrustState::from_entries` is a local constructor that commits to the entries it was given and leaves the state unverified (`is_verified() == false`); a verifier receiving entries from the network MUST construct the state with `TrustState::from_entries_with_root(entries, epoch, expected_root)` or call `verify_commitment(&expected_root)` against the consensus-carried root, which marks the state verified."
+      - symbol: truthful commitment mismatch
+        kind: construction
+        resolves_to: value
+        resolution: compare trust_root, then epoch, then entry_count and return the matching variant with expected and actual
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "`verify_commitment` checks the commitment field by field and names the first disagreement: root bytes → `TrustRootMismatch { expected, actual }`, epoch → `TrustRootEpochMismatch { expected, actual }`, entry count → `TrustRootEntryCountMismatch { expected, actual }`."
+  - id: trust-epoch-freshness-bound
+    trigger: a route's trust epoch is checked against the current logical epoch
+    rule: Admission step 6 refuses TrustStateStale when route.trust_epoch is in the future or older than the replay window.
+    scope: applies to RFC-0856 §8.3 step 6, §8.4 and admission.rs
+    symbols:
+      - symbol: trust epoch window
+        kind: predicate
+        resolves_to: decision
+        resolution: require route.trust_epoch <= current_epoch and current_epoch - route.trust_epoch <= replay.window()
+        evaluated_at: admission step 6 after verify_route_trust
+        reads: route.trust_epoch, current_epoch and ReplayGuard::window
+        when_absent: a trust epoch within the window proceeds to revocation and policy steps
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "The trust state used at admission step 6 is bounded by the same window: `route.trust_epoch <= current_epoch` and `current_epoch - route.trust_epoch <= window`, else `TrustStateStale`."
+  - id: cache-expired-get-and-zero-capacity-precedence
+    trigger: a cached entry is looked up, or any route is inserted into a cache
+    rule: "RouteCache::get removes an entry expired at current_epoch and returns None; RouteCache::insert checks max_entries == 0 before structural validation and refuses every insertion into a zero-capacity cache with CacheFull { max_entries: 0 }."
+    scope: applies to RFC-0856 §15.1, §15.2, §15.3 and cache.rs
+    symbols:
+      - symbol: expired lookup removal
+        kind: predicate
+        resolves_to: decision
+        resolution: an expired entry is removed from both maps and reported None
+        evaluated_at: RouteCache::get
+        reads: route.valid_until_epoch and current_epoch
+        when_absent: a valid entry updates last_accessed_epoch and is returned
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "`get` updates `last_accessed_epoch`; an entry expired at `current_epoch` is removed and reported as absent (`None`)."
+      - symbol: zero-capacity precedence
+        kind: predicate
+        resolves_to: decision
+        resolution: "refuse CacheFull { max_entries: 0 } before structural validation so a zero-capacity cache refuses every insertion"
+        evaluated_at: the start of RouteCache::insert
+        reads: max_entries and the candidate route
+        when_absent: a positive-capacity cache then validates structure and applies the eviction key
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: "`insert` checks zero capacity first, refusing every insertion into a zero-capacity cache with `CacheFull { max_entries: 0 }`, then structurally validates the route; `insert_admitted` is the post-admission entry point accepting only an `AdmittedRoute`."
+  - id: revocation-lookup-and-partition-arithmetic
+    trigger: RouteRevocation::revokes is called on a revocation or PartitionMetrics computes a state
+    rule: revokes checks route_ids membership linearly so an unvalidated unsorted list still reports a present id; PartitionMetrics computes the unreachable percentage in u64 before narrowing.
+    scope: applies to RFC-0856 §14.3, §16.1 and revocation.rs/mission_routing.rs
+    symbols:
+      - symbol: linear route id membership
+        kind: predicate
+        resolves_to: decision
+        resolution: use contains over route_ids instead of binary_search so the predicate does not depend on prior ordering validation
+        evaluated_at: RouteRevocation::revokes
+        reads: route.route_id and route_ids
+        when_absent: an empty route_ids list falls through to the epoch comparison
+        authority: crates/octo-network/src/drs/revocation.rs
+        authority_quote: "pub fn revokes(&self, route: &DeterministicRoute) -> bool {"
+      - symbol: u64 partition percentage
+        kind: construction
+        resolves_to: value
+        resolution: cast total and reachable to u64 before multiplying by 100
+        authority: crates/octo-network/src/drs/mission_routing.rs
+        authority_quote: "pub fn compute_state(total: u32, reachable: u32) -> PartitionState {"
+  - id: document-inventory-and-error-row
+    trigger: a reader uses the RFC Key Files inventory, the error table or the Route Ordering vector
+    rule: Key Files lists admission.rs; InvalidWeightSchedule does not claim an invalid entry (that returns InvalidWeights); the Route Ordering vector uses a distinct route id per synthetic route; §18.2 does not cite a test that does not exist.
+    scope: applies to RFC-0856 Key Files, §6.3, §18.2, §19 and Test Vectors
+    symbols:
+      - symbol: key files inventory
+        kind: predicate
+        resolves_to: decision
+        resolution: the Key Files table lists crates/octo-network/src/drs/admission.rs alongside the other DRS modules
+        evaluated_at: when reading the Key Files table
+        reads: RFC-0856 Key Files and the files in crates/octo-network/src/drs
+        when_absent: a missing row would make the inventory disagree with the architecture file count
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: adds the admission module to Key Files
+      - symbol: invalid weight entry variant
+        kind: predicate
+        resolves_to: decision
+        resolution: an invalid schedule entry returns InvalidWeights; InvalidWeightSchedule covers missing genesis, duplicate activation epoch and no active entry
+        evaluated_at: when reading the §19 table or calling active_weights
+        reads: active_weights and the §19 error table
+        when_absent: a valid schedule returns the active entry
+        authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+        authority_quote: an invalid entry itself returns `InvalidWeights`
+  - id: rfc-0860-history-superseded
+    trigger: a reader reads the RFC-0860 review-round tables
+    rule: The 2026-12-19 rows that recorded proof_of_relay as RFC-0856's trust input are marked as fixed at that revision and superseded by v1.6.0.
+    scope: applies to RFC-0860 v1.6.1 Review Rounds and Findings and Version History
+    symbols:
+      - symbol: historical disposition wording
+        kind: predicate
+        resolves_to: decision
+        resolution: read each row as a record of the earlier revision, not as the current rule
+        evaluated_at: when reading the RFC-0860 review tables
+        reads: RFC-0860 §7.3, §10, the review tables and the Version History
+        when_absent: the active §7.3/§10 statements state composite input
+        authority: rfcs/accepted/networking/0860-proof-of-relay.md
+        authority_quote: Fixed at that revision (superseded by v1.6.0)
+  - id: bridge-admitted-route-gate
+    trigger: the transport bridge is asked to send a payload for a route
+    rule: DrsTransportBridge::resolve_and_send takes an AdmittedRoute, so a bare DeterministicRoute cannot reach dispatch; consumer tests obtain the value through admit_route.
+    scope: applies to octo-transport drs_bridge and the sync-e2e-tests DRS bridge tests
+    symbols:
+      - symbol: admitted dispatch parameter
+        kind: predicate
+        resolves_to: decision
+        resolution: dispatch requires an AdmittedRoute value in its signature
+        evaluated_at: when the bridge dispatch method is called
+        reads: the admitted route wrapper and the payload
+        when_absent: a bare DeterministicRoute does not type-check at the call site
+        authority: octo-transport/src/drs_bridge.rs
+        authority_quote: Send a payload for a route that has passed the DRS admission pipeline.
+      - symbol: non-test admission caller
+        kind: predicate
+        resolves_to: decision
+        resolution: admit_and_send calls admit_route from non-test bridge code and refuses before NodeTransport when admission returns an error
+        evaluated_at: when the bridge admits and sends a wire-delivered route
+        reads: the route, AdmissionInput, ReplayGuard and payload
+        when_absent: a refused route returns GovernanceViolation and never reaches send_best
+        authority: octo-transport/src/drs_bridge.rs
+        authority_quote: "This is the non-test admission caller: the route is admitted before any"
+closure:
+  universe: Every tracked file changed by this commit, excluding this fix record itself.
+  derivation: Run git status --short and git diff against HEAD over the working tree, take every modified or untracked path except this fix-record path, and map each changed file to the sections it carries.
+  result: The derivation yielded 16 changed files; every derived location is a member and the non-members list is empty.
+  members:
+    - crates/octo-network/src/drs/admission.rs
+    - crates/octo-network/src/drs/cache.rs
+    - crates/octo-network/src/drs/error.rs
+    - crates/octo-network/src/drs/mission_routing.rs
+    - crates/octo-network/src/drs/mod.rs
+    - crates/octo-network/src/drs/revocation.rs
+    - crates/octo-network/src/drs/route.rs
+    - crates/octo-network/src/drs/trust.rs
+    - crates/octo-network/tests/drs_deep.rs
+    - crates/octo-network/tests/drs_routing.rs
+    - docs/architecture/octo-network-architecture.md
+    - octo-transport/src/drs_bridge.rs
+    - rfcs/accepted/networking/0860-proof-of-relay.md
+    - rfcs/draft/networking/0856-deterministic-route-selection.md
+    - sync-e2e-tests/Cargo.toml
+    - sync-e2e-tests/tests/l4_bridge_integration.rs
+  count: 16
+  derivation_output:
+    - crates/octo-network/src/drs/admission.rs
+    - crates/octo-network/src/drs/cache.rs
+    - crates/octo-network/src/drs/error.rs
+    - crates/octo-network/src/drs/mission_routing.rs
+    - crates/octo-network/src/drs/mod.rs
+    - crates/octo-network/src/drs/revocation.rs
+    - crates/octo-network/src/drs/route.rs
+    - crates/octo-network/src/drs/trust.rs
+    - crates/octo-network/tests/drs_deep.rs
+    - crates/octo-network/tests/drs_routing.rs
+    - docs/architecture/octo-network-architecture.md
+    - octo-transport/src/drs_bridge.rs
+    - rfcs/accepted/networking/0860-proof-of-relay.md
+    - rfcs/draft/networking/0856-deterministic-route-selection.md
+    - sync-e2e-tests/Cargo.toml
+    - sync-e2e-tests/tests/l4_bridge_integration.rs
+  non_members: []
+  layers:
+    - layer: Layer B networking crate implementation
+      binds: every implementation and test of the octo-network DRS module
+      shared_mechanism: crates/octo-network/src/drs/mod.rs
+    - layer: Excluded-crate DRS consumers
+      binds: the octo-transport and sync-e2e-tests bridges that dispatch admitted routes
+      implementations:
+        - octo-transport/src/drs_bridge.rs
+        - sync-e2e-tests/Cargo.toml
+        - sync-e2e-tests/tests/l4_bridge_integration.rs
+    - layer: RFC specification layer
+      binds: every implementer reading RFC-0856, RFC-0860 and the architecture reconciliation
+      shared_mechanism: rfcs/draft/networking/0856-deterministic-route-selection.md
+claims:
+  - claim: Admission binds the signer key to the claimed gateway id at the supplied identity creation epoch.
+    document: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority_quote: "The signer key MUST be the RFC-0009 identity public key of `source_gateway`: admission derives `GatewayIdentity::derive_gateway_id(public_key, domain.network_id, signing_identity_creation_epoch)` and requires the result to equal `source_gateway`, else `GatewayIdMismatch { expected, derived }`."
+    document_quote: "The signer key MUST be the RFC-0009 identity public key of `source_gateway`: admission derives `GatewayIdentity::derive_gateway_id(public_key, domain.network_id, signing_identity_creation_epoch)` and requires the result to equal `source_gateway`, else `GatewayIdMismatch { expected, derived }`."
+    measurement: Read §4.3 and §8.3 step 2; ran rejects_signer_key_not_bound_to_source_gateway and revocation_receipt_verifies_signature_domain_and_key_binding.
+  - claim: Mission admission requires the policy domain to equal the route domain and refuses a policy on a non-mission domain.
+    document: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority_quote: The `domain` field binds a policy to one mission domain. Admission (§8.3 step 8) requires `policy.domain == route.domain` and refuses a policy supplied for a non-mission domain, so a policy for one mission can never filter another mission's candidates.
+    document_quote: The `domain` field binds a policy to one mission domain. Admission (§8.3 step 8) requires `policy.domain == route.domain` and refuses a policy supplied for a non-mission domain, so a policy for one mission can never filter another mission's candidates.
+    measurement: Read §8.3 step 8 and §13.2; ran refuses_cross_domain_expiry_revocation_and_policy.
+  - claim: Each hop's relay metadata names that hop's gateway before the policy is evaluated.
+    document: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority_quote: admission step 8 (§8.3) requires the metadata at index `i` to name `route.hops[i].gateway_id`
+    document_quote: admission step 8 (§8.3) requires the metadata at index `i` to name `route.hops[i].gateway_id`
+    measurement: Read §8.3 step 8 and §13.3; ran refuses_cross_domain_expiry_revocation_and_policy with wrong-gateway metadata.
+  - claim: An unverified TrustState is refused and commitment mismatches carry truthful epoch/entry-count fields.
+    document: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority_quote: A state built with `from_entries` alone MUST NOT be used to accept network routes; `verify_route_trust` refuses it with `TrustRootUnverified { epoch }`.
+    document_quote: A state built with `from_entries` alone MUST NOT be used to accept network routes; `verify_route_trust` refuses it with `TrustRootUnverified { epoch }`.
+    measurement: Read §9.2; ran rejects_unverified_trust_state and test_trust_state_commitment_requires_expected_root.
+  - claim: Trust epoch freshness is bounded by the replay window.
+    document: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority_quote: "The trust state used at admission step 6 is bounded by the same window: `route.trust_epoch <= current_epoch` and `current_epoch - route.trust_epoch <= window`, else `TrustStateStale`."
+    document_quote: "The trust state used at admission step 6 is bounded by the same window: `route.trust_epoch <= current_epoch` and `current_epoch - route.trust_epoch <= window`, else `TrustStateStale`."
+    measurement: Read §8.4 and §8.3 step 6; ran rejects_stale_trust_epoch.
+  - claim: The cache removes an expired entry on get and refuses zero capacity before structural validation.
+    document: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority_quote: "`insert` checks zero capacity first, refusing every insertion into a zero-capacity cache with `CacheFull { max_entries: 0 }`, then structurally validates the route"
+    document_quote: "`insert` checks zero capacity first, refusing every insertion into a zero-capacity cache with `CacheFull { max_entries: 0 }`, then structurally validates the route"
+    measurement: Read §15.1; ran test_cache_get_refuses_and_removes_expired_entry, test_zero_capacity_cache_refuses_invalid_route_as_full and test_cache_insert_rejects_invalid_structure.
+  - claim: Dispatch through the transport bridge requires an AdmittedRoute.
+    document: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority: octo-transport/src/drs_bridge.rs
+    authority_quote: Send a payload for a route that has passed the DRS admission pipeline.
+    document_quote: "`RouteCache::insert_admitted` accepts only an `AdmittedRoute`"
+    measurement: Read octo-transport/src/drs_bridge.rs and sync-e2e-tests/tests/l4_bridge_integration.rs; ran cargo test drs_bridge --lib (7 passed) and the DRS tests in l4_bridge_integration.
+  - claim: The architecture pins RFC-0856 at v2.2.0 and RFC-0860 at v1.6.1 with DRS at 11 files.
+    document: docs/architecture/octo-network-architecture.md
+    authority: docs/architecture/octo-network-architecture.md
+    authority_quote: "| **DRS**     | 0856 | v2.2.0   | 11    |"
+    document_quote: "| **DRS**     | 0856 | v2.2.0   | 11    |"
+    measurement: Read the architecture header/table and ran lint-version-pins.py and lint-version-record-consistency.py.
+  - claim: The transport bridge calls admission, trust-root verification and revocation receipt processing from non-test code.
+    document: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority: rfcs/draft/networking/0856-deterministic-route-selection.md
+    authority_quote: The transport consumer (`DrsTransportBridge`) exposes `admit_and_send`, which calls `admit_route` before dispatch; `resolve_and_send` accepts only an `AdmittedRoute`.
+    document_quote: The transport consumer (`DrsTransportBridge`) exposes `admit_and_send`, which calls `admit_route` before dispatch; `resolve_and_send` accepts only an `AdmittedRoute`.
+    measurement: Read octo-transport/src/drs_bridge.rs and ran cargo test drs_bridge --lib (7 passed).
+falsification:
+  - case: admission-signer-identity-binding
+    check: Removed the derived-id comparison from admit_route step 2 and ran rejects_signer_key_not_bound_to_source_gateway; separately removed the derived-id comparison from apply_revocation and ran revocation_receipt_verifies_signature_domain_and_key_binding.
+    witness: The admission test signs a route naming a different source_gateway with the key and expects GatewayIdMismatch; the revocation test presents a receipt whose gateway_id is not derived from the supplied key and expects GatewayIdMismatch.
+    outcome: Without either comparison the matching input is accepted instead of refused, failing its test.
+  - case: mission-policy-domain-binding
+    check: Removed the policy.domain equality check alone and ran refuses_cross_domain_expiry_revocation_and_policy; then removed the non-mission guard alone and ran the same test against the global_policy witness.
+    witness: The test presents a mission-A route with a mission-B policy, a global route with a mission policy, and a global route with a global-domain policy, expecting MissionPolicyRejected for each; without the non-mission guard the global-domain policy reaches validate() and returns InvalidMissionPolicy.
+    outcome: Removing either guard alone fails its witness.
+  - case: relay-metadata-gateway-binding
+    check: Removed the meta.gateway_id != hop.gateway_id check from admission step 8 and ran refuses_cross_domain_expiry_revocation_and_policy.
+    witness: The test supplies RelayMetadata whose gateway_id is not the hop gateway and expects MissionPolicyRejected naming the hop index.
+    outcome: Without the check the route is admitted, failing the test.
+  - case: trust-state-verified-provenance
+    check: Removed the verified flag reset in from_entries (so states are born verified) and ran rejects_unverified_trust_state.
+    witness: "The test builds TrustState::from_entries and expects verify_route_trust to refuse with TrustRootUnverified { epoch: 7 }."
+    outcome: Without the unverified default the route trust check succeeds, failing the test.
+  - case: trust-epoch-freshness-bound
+    check: Removed the route.trust_epoch freshness comparison from admission step 6 and ran rejects_stale_trust_epoch.
+    witness: The test supplies a current_epoch far beyond the replay window for the stale-past branch and a route whose trust_epoch exceeds current_epoch for the future branch, expecting TrustStateStale { trust_epoch, current_epoch } for each.
+    outcome: Removing either disjunct admits the matching route instead of refusing it, failing the test.
+  - case: cache-expired-get-and-zero-capacity-precedence
+    check: Removed the is_expired branch from RouteCache::get and ran test_cache_get_refuses_and_removes_expired_entry; separately moved max_entries == 0 after validate_structure and ran test_zero_capacity_cache_refuses_invalid_route_as_full.
+    witness: "The get test expects None and an empty cache at epoch 201; the zero-capacity test inserts a malformed route into a zero-capacity cache and expects CacheFull { max_entries: 0 }."
+    outcome: Removing either guard alone fails its witness.
+  - case: revocation-lookup-and-partition-arithmetic
+    check: Restored binary_search in revokes and reverted the percentage to u32 arithmetic; ran test_revokes_finds_id_in_unsorted_list and test_partition_large_totals_do_not_overflow.
+    witness: The unsorted-list test expects revokes to find a present id; the large-total test uses a total above 42,949,672 and expects Partitioned.
+    outcome: Binary search on the unsorted list returns false and the u32 arithmetic panics or wraps, failing the tests.
+  - case: document-inventory-and-error-row
+    check: Read the Key Files table, the §19 error table, the Route Ordering vector and §18.2 against the tree.
+    witness: admission.rs exists in the tree and is listed once; the error row names InvalidWeights for an invalid entry; the ordering vector ids are distinct; §18.2 no longer cites a non-existent test.
+    outcome: Every statement matches the tree and the code; no stale claim remains in the edited RFC.
+  - case: rfc-0860-history-superseded
+    check: Grepped RFC-0860 for proof_of_relay and composite after the edits and read the review tables and Version History.
+    witness: Both 2026-12-19 rows now carry 'Fixed at that revision (superseded by v1.6.0)' and the v1.6.1 row records the editorial change.
+    outcome: The historical rows no longer contradict §7.3/§10/Implicit Assumptions; the active statements agree with RFC-0856 §9.1.
+  - case: bridge-admitted-route-gate
+    check: Changed resolve_and_send back to take &DeterministicRoute, replaced the map_err refusal in admit_and_send with an unconditional path, and inspected the non-test callers of admit_route, from_entries_with_root and apply_revocation.
+    witness: Both resolve_and_send tests pass an AdmittedRoute and do not type-check against a bare DeterministicRoute; admit_and_send_refuses_unadmitted_route_without_dispatch supplies a route with a forged trust_score and expects GovernanceViolation with zero sender dispatches. admit_and_send calls admit_route, verify_trust_state calls from_entries_with_root and apply_revocation_receipt calls apply_revocation from non-test bridge code; seven drs_bridge tests pass, four of them exercising the new entry points. The admission step-6 freshness bound is applied in admit_route after verify_route_trust as RFC-0856 §8.3 step 6 states.
+    outcome: The unadmitted signature fails to compile at the test call sites; removing the refusal branch lets the tampered route reach dispatch and the dispatch count becomes one, failing the test.
+defect_class: "A deterministic admission mechanism whose guarantee depends on an unenforced caller precondition or an untruthful error surface: a signer key accepted without binding to the claimed gateway, a policy domain never compared to the route domain, per-hop metadata keyed only by position, a trust state trusted without root verification or freshness, a cache get/lookup and capacity guard ordered so invalidity escapes, an error variant carrying fields that do not name the actual cause, and an admission entry point with no caller outside tests."
+class_sweep:
+  - site: crates/octo-network/src/drs/admission.rs
+    method: Read admit_route and apply_revocation in full, grepped every input field for a comparison against the route or claimed gateway, and ran the admission tests.
+    finding: "Every AdmissionInput field is read and compared: signer key vs source_gateway, domain, epoch, trust state, revocations, policy domain and per-hop metadata gateway; a refused step commits nothing."
+    class: caller precondition accepted without a check
+    disposition: superseded
+  - site: crates/octo-network/src/drs/trust.rs
+    method: Read TrustState constructors and verify_commitment, grepped every branch for its error payload, and ran the trust tests.
+    finding: from_entries leaves verified false; only a successful field-by-field commitment check sets it; root, epoch and entry_count each have a distinct truthful variant.
+    class: unverified provenance or untruthful error payload
+    disposition: superseded
+  - site: crates/octo-network/src/drs/revocation.rs
+    method: Read RouteRevocation::revokes and validate_signature, grepped membership checks, and ran the revocation and admission tests.
+    finding: revokes uses linear contains independent of previous validation; validate_signature maps each dispatch error through the shared helper.
+    class: predicate depends on prior validation
+    disposition: superseded
+  - site: crates/octo-network/src/drs/mission_routing.rs
+    method: Read compute_state and its tests looking for narrow arithmetic on aggregate inputs.
+    finding: The percentage is computed in u64 and asserted with a large-total test; no other aggregate arithmetic was found.
+    class: integer overflow on aggregate input
+    disposition: superseded
+  - site: crates/octo-network/src/drs/cache.rs
+    method: Read insert and get in full, checked refusal precedence and expiry handling, and ran the cache tests.
+    finding: Zero capacity is checked before structure; get removes an expired entry and cites §15.1; insert still validates structure for positive capacity; the doc no longer says production callers.
+    class: cache lookup or refusal precedence lets an invalid entry escape
+    disposition: superseded
+  - site: crates/octo-network/src/drs/route.rs
+    method: Read the dispatch error mapping and its test; checked the renamed error variants against the RFC table.
+    finding: map_dispatch_error is the single mapping site; the test asserts UnsupportedAlgorithm, AlgorithmUnavailable and SignatureVerificationFailed.
+    class: error mapping without witness
+    disposition: superseded
+  - site: crates/octo-network/src/drs/error.rs
+    method: Grepped every new variant across the DRS module and tests and checked each construction site.
+    finding: GatewayIdMismatch, TrustRootEpochMismatch, TrustRootEntryCountMismatch, TrustRootUnverified and TrustStateStale each have a construction site and a test assertion.
+    class: error variant without reachable refusal
+    disposition: superseded
+  - site: crates/octo-network/tests/drs_deep.rs
+    method: Read the changed trust test and ran the integration test.
+    finding: The trust test verifies the state commitment before asserting route trust; the remaining cases still cover forged score and missing entry.
+    class: test depends on unverified state
+    disposition: superseded
+  - site: crates/octo-network/tests/drs_routing.rs
+    method: Read the changed trust and cache tests and ran the integration test.
+    finding: The expired cache lookup assertion now matches the get-removes-expired rule and the trust test verifies its commitment.
+    class: test depends on superseded semantics
+    disposition: superseded
+  - site: octo-transport/src/drs_bridge.rs
+    method: Read the bridge, compiled the library and its tests, and checked the import scope.
+    finding: admit_and_send calls admit_route and refuses before dispatch, verify_trust_state calls from_entries_with_root and apply_revocation_receipt calls apply_revocation from non-test code; resolve_and_send takes an AdmittedRoute; the docs match; seven tests pass with no warning.
+    class: dispatch accepts unadmitted input
+    disposition: superseded
+  - site: sync-e2e-tests/tests/l4_bridge_integration.rs
+    method: Read the test helper, compiled and ran the DRS tests in the excluded crate.
+    finding: The helper constructs a signed route and calls admit_route before dispatch; the DRS tests pass and the two remaining ORR failures are pre-existing and unrelated to DRS.
+    class: consumer builds an unadmitted route
+    disposition: superseded
+  - site: sync-e2e-tests/Cargo.toml
+    method: Read the dev-dependency entry and its rationale comment; built the crate.
+    finding: octo-algo-ed25519 is a dev-dependency with a comment naming the test fixture purpose.
+    class: missing test dependency
+    disposition: superseded
+  - site: rfcs/draft/networking/0856-deterministic-route-selection.md
+    method: Read every edited section (header, §4.3, §8.3, §8.4, §9.2, §13.2, §13.3, §14.2, §14.3, §15.1, §18.2, §19, Key Files, Test Vectors, Implicit Assumptions, Version History) against the code.
+    finding: The RFC states the binding rules, verified trust state, freshness bound, new error variants, closed inventory gaps and corrected vectors; the version is 2.2.0.
+    class: specification and code disagree
+    disposition: superseded
+  - site: rfcs/accepted/networking/0860-proof-of-relay.md
+    method: Grepped every occurrence of proof_of_relay, composite and RFC-0856 and read the review tables and Version History.
+    finding: Both 2026-12-19 rows are marked superseded by v1.6.0; the active §7.3/§10/Implicit Assumptions statements say composite; the version is 1.6.1.
+    class: historical row contradicts the active rule
+    disposition: superseded
+  - site: docs/architecture/octo-network-architecture.md
+    method: Read the changed version pins and diagram labels; ran the version linters.
+    finding: RFC-0856 is pinned v2.2.0, RFC-0860 v1.6.1, DRS remains 11 files, and the measured header is updated to 65,763 lines across 181 files.
+    class: architecture pin stale
+    disposition: superseded
+  - site: docs/07-developers/networking-implementation-guide.md
+    method: Read the DRS file listing and scoring/ordering sections; recorded as Drift.
+    finding: The guide still lists the old DRS file set, section numbers and pre-v2 scoring/ordering; it is a separate document not edited in this RFC fix round.
+    class: drift in out-of-scope document
+    disposition: out_of_scope
+  - site: docs/research/deterministic-overlay-transport.md
+    method: Read the historical Canonical Route Object section; recorded as Drift.
+    finding: The research document is retained as written and shows the pre-v2 route shape; not one of this record's documents.
+    class: drift in historical research document
+    disposition: out_of_scope
+  - site: crates/octo-network/src/drs/mod.rs
+    method: Read mod.rs and compiled both crates.
+    finding: The module re-exports AlgorithmId for the Layer D consumer entry points; no other change.
+    class: consumer cannot name the algorithm type
+    disposition: superseded
+surface_added:
+  - surface: Signer public keys at admission and revocation receipt processing MUST derive the claimed gateway id at the supplied identity creation epoch, else GatewayIdMismatch.
+    purpose: stop an attacker key from signing a route or revocation that claims a high-trust gateway.
+    kind: must
+    party: every conforming DRS implementer and receipt processor
+    party_holds: the signed route or revocation, its public key and the identity creation epoch
+    party_holds_object: DRS gateway identity binding
+    bypass_attempted: Tried to sign a route with a different key while naming the high-trust gateway and to apply a revocation signed by a non-owner key; step 2 and apply_revocation both derive the id and refuse GatewayIdMismatch.
+  - surface: A MissionRoutePolicy MUST equal the route domain and MUST NOT be supplied for a non-mission domain; each RelayMetadata MUST name its hop's gateway.
+    purpose: stop a policy for another mission or metadata for another relay from filtering or passing a route.
+    kind: must
+    party: every conforming admission implementation
+    party_holds: the route, receiving domain, mission policy and per-hop relay metadata
+    party_holds_object: DRS mission policy domain and hop binding
+    bypass_attempted: Tried a mission-B policy on a mission-A route, a mission policy on a global route and metadata for another gateway at index 0; admission refuses MissionPolicyRejected in each case.
+  - surface: TrustState MUST be verified against a consensus TrustRoot before accepting routes, and the trust epoch MUST be within the replay window.
+    purpose: stop an unverified or stale entry set from carrying inflated composites into admission.
+    kind: must
+    party: every verifier receiving trust entries from the network
+    party_holds: the entry list, epoch, consensus TrustRoot and current epoch
+    party_holds_object: DRS trust-state provenance and freshness
+    bypass_attempted: Tried to pass a state built with from_entries and a state whose epoch is older than the replay window; verify_route_trust refuses TrustRootUnverified and admission step 6 refuses TrustStateStale.
+  - surface: RouteCache::get removes an expired entry and reports None; RouteCache::insert refuses a zero-capacity cache before structural validation; route dispatch takes an AdmittedRoute.
+    purpose: make cache invalidity and zero capacity observable without a separate ordering assumption, and make the transport boundary consume only admitted routes.
+    kind: precondition
+    bypass_attempted: Tried to fetch an expired entry at epoch 201, to insert a malformed route into a zero-capacity cache and to call the bridge with a bare DeterministicRoute or an admission-refused route; the cache returns None and CacheFull, the bare route does not type-check, and admit_and_send refuses before dispatch.
+  - surface: New error variants GatewayIdMismatch, TrustRootEpochMismatch, TrustRootEntryCountMismatch, TrustRootUnverified and TrustStateStale with truthful typed fields.
+    purpose: make each refusal name its actual cause instead of reporting equal roots or an unrelated variant.
+    kind: error_variant
+    bypass_attempted: Tried an epoch mismatch and an entry-count mismatch with an unchanged root; each returns its own variant with expected and actual fields, asserted by test_trust_state_commitment_requires_expected_root.
+  - surface: DrsTransportBridge exposes non-test admission, trust-root and revocation-receipt entry points; resolve_and_send accepts only an AdmittedRoute.
+    purpose: give the §8.3 admission pipeline, consensus trust-root verification and §14.3 receipt gating non-test callers in the transport consumer.
+    kind: must
+    party: the transport consumer
+    party_holds: the route, AdmissionInput, trust entries and revocation receipt
+    party_holds_object: DRS bridge admission enforcement
+    bypass_attempted: Tried to call resolve_and_send with a bare DeterministicRoute (does not type-check) and to send a tampered route through admit_and_send; the call returns GovernanceViolation and the recording sender sees zero dispatches.
+sweep_method: Derived the changed-file set with git status --short and git diff against HEAD, read every changed file, read the cited RFC-0851/0852/0858/0860/0126/0009 statements and the edited RFC-0856 sections against the code, ran the DRS, octo-transport and sync-e2e-tests tests and clippy, and searched the DRS module, RFC-0856, RFC-0860 and the architecture document for the changed guards and error variants. Bounded to the closure members and cited statements; not a whole-tree audit.
+objects_touched:
+  - DRS gateway identity binding
+  - DRS mission policy domain and hop binding
+  - DRS trust-state provenance and freshness
+  - DRS cache expiry and dispatch admission boundary
+  - DRS error surface
+  - DRS architecture reconciliation
+  - DRS bridge admission enforcement
+sweep:
+  - site: crates/octo-network/src/drs/admission.rs
+    object: DRS gateway identity binding
+    asserts: admit_route and apply_revocation derive the gateway id and refuse GatewayIdMismatch; step 8 enforces policy domain equality, non-mission refusal and hop metadata gateway binding; step 6 refuses TrustStateStale.
+    rule_subject: admission binding and freshness
+    qualifiers_present: "yes"
+    method: Read admission.rs and ran its unit tests.
+    status: changed
+    note: added the signer derivation, stale-epoch bound, policy domain equality and hop metadata gateway checks.
+  - site: crates/octo-network/src/drs/admission.rs
+    object: DRS mission policy domain and hop binding
+    asserts: admission step 8 refuses a wrong-domain policy, a policy supplied for a non-mission domain and per-hop metadata whose gateway_id differs from the hop gateway_id.
+    rule_subject: mission policy domain and hop metadata binding
+    qualifiers_present: "yes"
+    method: Read admission.rs and ran refuses_cross_domain_expiry_revocation_and_policy.
+    status: changed
+    note: added the policy-domain equality, non-mission policy refusal and metadata gateway checks.
+  - site: crates/octo-network/src/drs/cache.rs
+    object: DRS cache expiry and dispatch admission boundary
+    asserts: get removes an expired entry; insert checks zero capacity before validate_structure; the doc says callers outside cfg(test).
+    rule_subject: cache lookup expiry and refusal precedence
+    qualifiers_present: "yes"
+    method: Read cache.rs and ran its unit tests.
+    status: changed
+    note: reordered the zero-capacity guard, added expired-entry removal on get and fixed the doc wording.
+  - site: crates/octo-network/src/drs/error.rs
+    object: DRS error surface
+    asserts: the new variants carry expected/derived, expected/actual or epoch fields.
+    rule_subject: truthful error payloads
+    qualifiers_present: "yes"
+    method: Read error.rs and grepped construction sites.
+    status: changed
+    note: added GatewayIdMismatch, TrustRootEpochMismatch, TrustRootEntryCountMismatch, TrustRootUnverified and TrustStateStale.
+  - site: crates/octo-network/src/drs/mission_routing.rs
+    object: DRS error surface
+    asserts: compute_state computes the unreachable percentage in u64.
+    rule_subject: partition arithmetic
+    qualifiers_present: "yes"
+    method: Read mission_routing.rs and ran its tests.
+    status: changed
+    note: widened the percentage arithmetic and added a large-total test.
+  - site: crates/octo-network/src/drs/revocation.rs
+    object: DRS gateway identity binding
+    asserts: revokes uses linear contains; validate_signature maps dispatch errors through map_dispatch_error.
+    rule_subject: revocation id lookup and signature mapping
+    qualifiers_present: "yes"
+    method: Read revocation.rs and ran its unit tests.
+    status: changed
+    note: replaced binary_search with contains and added the unsorted-list test.
+  - site: crates/octo-network/src/drs/route.rs
+    object: DRS error surface
+    asserts: map_dispatch_error is the single dispatch-to-error mapping and its test asserts each refusal variant.
+    rule_subject: signature error mapping
+    qualifiers_present: "yes"
+    method: Read route.rs and ran its unit tests.
+    status: changed
+    note: extracted the helper and added the refusal test.
+  - site: crates/octo-network/src/drs/trust.rs
+    object: DRS trust-state provenance and freshness
+    asserts: from_entries leaves verified false; verify_commitment sets it after root, epoch and entry_count checks; verify_route_trust refuses unverified states.
+    rule_subject: trust-state provenance
+    qualifiers_present: "yes"
+    method: Read trust.rs and ran its unit tests.
+    status: changed
+    note: added the verified flag, split mismatch variants and updated the tests.
+  - site: crates/octo-network/tests/drs_deep.rs
+    object: DRS trust-state provenance and freshness
+    asserts: the trust test verifies the commitment before asserting route trust.
+    rule_subject: trust-state test coverage
+    qualifiers_present: "yes"
+    method: Read drs_deep.rs and ran cargo test --test drs_deep.
+    status: changed
+    note: kept the forged-score and missing-entry assertions under a verified state.
+  - site: crates/octo-network/tests/drs_routing.rs
+    object: DRS cache expiry and dispatch admission boundary
+    asserts: the trust test verifies its commitment; the cache test expects get to remove an expired entry.
+    rule_subject: cache and trust integration coverage
+    qualifiers_present: "yes"
+    method: Read drs_routing.rs and ran cargo test --test drs_routing.
+    status: changed
+    note: updated the tests to the verified-state and expired-get semantics.
+  - site: docs/architecture/octo-network-architecture.md
+    object: DRS architecture reconciliation
+    asserts: pins RFC-0856 v2.2.0 and RFC-0860 v1.6.1, DRS 11 files.
+    rule_subject: architecture version pins
+    qualifiers_present: "yes"
+    method: Read the changed lines and ran the version linters.
+    status: changed
+    note: bumped both pins in the diagram, summary table and section headers and updated the measured line count to 65,763.
+  - site: octo-transport/src/drs_bridge.rs
+    object: DRS bridge admission enforcement
+    asserts: admit_and_send calls admit_route before dispatch and refuses a rejected route with GovernanceViolation and zero dispatch, verify_trust_state calls from_entries_with_root, apply_revocation_receipt calls apply_revocation, and resolve_and_send takes an AdmittedRoute; the bridge module and struct docs describe the admitted-route dispatch; test-only imports live in the test module.
+    rule_subject: bridge dispatch admission boundary
+    qualifiers_present: "yes"
+    method: Read drs_bridge.rs and ran cargo test drs_bridge in octo-transport.
+    status: changed
+    note: added the non-test admission, trust-root and revocation-receipt entry points, the refusal test, the signature-failure assertion, the admitted-route doc wording and removed the unused non-test imports.
+  - site: rfcs/accepted/networking/0860-proof-of-relay.md
+    object: DRS architecture reconciliation
+    asserts: the historical rows are marked superseded by v1.6.0 and the version is 1.6.1.
+    rule_subject: historical review row wording
+    qualifiers_present: "yes"
+    method: Read the changed rows and ran the version linters.
+    status: changed
+    note: marked both rows as fixed at that revision and added the v1.6.1 editorial row.
+  - site: rfcs/draft/networking/0856-deterministic-route-selection.md
+    object: DRS gateway identity binding
+    asserts: §4.3, §8.3, §9.2, §13.2, §13.3, §14.2, §14.3, §15.1, §19, Key Files, §18.2, the ordering vector and §6.3 error row state the v2.2.0 rules.
+    rule_subject: admission binding specification
+    qualifiers_present: "yes"
+    method: Read every edited section against the code and linters.
+    status: changed
+    note: amended to v2.2.0 with the binding, trust, cache, error, inventory and vector corrections.
+  - site: sync-e2e-tests/Cargo.toml
+    object: DRS cache expiry and dispatch admission boundary
+    asserts: octo-algo-ed25519 is a dev-dependency used only by the bridge test fixture.
+    rule_subject: excluded consumer test dependency
+    qualifiers_present: "yes"
+    method: Read the dev-dependency entry and built the crate.
+    status: changed
+    note: added the test-only algorithm crate with a rationale comment.
+  - site: sync-e2e-tests/tests/l4_bridge_integration.rs
+    object: DRS cache expiry and dispatch admission boundary
+    asserts: make_admitted_route signs and admits a route before dispatch; the DRS tests pass.
+    rule_subject: excluded consumer route admission
+    qualifiers_present: "yes"
+    method: Read the helper and ran the DRS tests in the excluded crate.
+    status: changed
+    note: replaced the hand-built route with an admitted one; the two ORR failures are pre-existing and unrelated.
+  - site: crates/octo-network/src/drs/mod.rs
+    object: DRS bridge admission enforcement
+    asserts: the DRS module re-exports AlgorithmId so the transport bridge can name the verification algorithm type.
+    rule_subject: DRS module export surface
+    qualifiers_present: "yes"
+    method: Read mod.rs and compiled both octo-network and octo-transport.
+    status: changed
+    note: added the octo_ident::AlgorithmId re-export for the Layer D consumer entry points.
+conflicts_checked:
+  - rule: RFC-0850 §3.2 defines GatewayIdentity::derive_gateway_id as BLAKE3-256(public_key || network_id || creation_epoch) and dot/gateway.rs implements it; RFC-0856 §4.3 binds the signer key to source_gateway.
+    verdict: compatible
+    counterexample: Tried to accept a route signed by a non-owner key; step 2 derives the id and refuses GatewayIdMismatch.
+  - rule: RFC-0851 §4 defines the per-advertisement trust_root and gateway metadata; RFC-0856 §9.2 uses the epoch TrustRoot and §13.3 binds metadata to hop gateways.
+    verdict: compatible
+    counterexample: Tried to substitute the advertisement trust_root for the epoch root and to pass metadata for another gateway; both are refused.
+  - rule: RFC-0856 §8.4 bounds route freshness by the replay window; §8.3 step 6 bounds the trust epoch by the same window.
+    verdict: compatible
+    counterexample: Tried to admit a fresh route carrying a trust epoch older than the window; admission refuses TrustStateStale.
+  - rule: RFC-0860 §4 defines RelayScore.composite and §7.3 states RFC-0856 reads it; RFC-0860 v1.6.1 keeps the historical rows as superseded.
+    verdict: compatible
+    counterexample: Tried to read the review table as the current rule; the active §7.3/§10 statements say composite and the rows are marked superseded.
+  - rule: "Pre-production clean break: the bridge may not dispatch a route that skipped admission."
+    verdict: compatible
+    counterexample: Tried to pass a bare DeterministicRoute to resolve_and_send; the signature requires AdmittedRoute and both consumer tests construct it through admit_route.
+  - rule: RFC-0851 §11.1 owns scope-specific dual-stake amounts; §4 owns the per-advertisement trust_root.
+    verdict: compatible
+    counterexample: Tried to attribute trust_root to §11.1; the conflict was recorded in the round-2 record and this record names §4.
+divergence:
+  answer: "no"
+  evidence: "Every changed rule is a predicate over explicit typed inputs and a declared step order: admission derives one gateway id from the key and creation epoch, compares the policy domain and each metadata gateway id, checks a verified TrustState and a window-bounded trust epoch, and commits replay only after all steps; trust commitment compares three fields and returns a variant naming the differing field; cache lookup and insertion have a fixed guard order; revocation membership is order-independent; partition arithmetic is u64; and dispatch accepts only an AdmittedRoute. Two implementations holding identical inputs reach the same decision and state transition."
+out_of_scope:
+  - site: docs/07-developers/networking-implementation-guide.md
+    reason: stale developer guide whose drs file list, section numbers and pre-v2 scoring/ordering predate the rewrite; it is a separate document, flagged as Drift, and not edited in this RFC fix round.
+  - site: docs/research/deterministic-overlay-transport.md
+    reason: historical research proposal retained as written with the pre-v2 route shape; flagged as Drift and not edited in this RFC fix round.
+  - site: docs/reviews/rfc-0856-adversarial-review-2026-12-23-round-2.md
+    reason: gitignored adversarial-review artifact retained as a scratchpad and not committed.
+  - site: Future Work F8 durable persistence of ReplayGuard and RevocationRegistry
+    reason: durable persistence across restarts remains Future Work F8 and is not implemented in this change.
+  - site: docs/research/2026-08-26-payment-caveat-asset-generality.md
+    reason: historical research note quotes an older scoring.rs sentence; flagged as Drift in round 2 and not edited in this RFC fix round.

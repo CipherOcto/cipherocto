@@ -23,6 +23,10 @@ octo-transport = { path = "../octo-transport" }
 # injected `EnvelopeSigner`, so a test that builds a `PlatformAdapterBridge`
 # supplies one here.
 ed25519-dalek = "2.1"
+# Test-only signing fixture so the DRS bridge test passes a route through
+# RFC-0856 §8.3 admission instead of hand-building an admitted route wrapper
+# (Layer E algorithm extension; same version the root workspace carries).
+octo-algo-ed25519 = { path = "../crates/octo-algo-ed25519" }
 serde_json = "1"
 hex = "0.4"
 rand = "0.8"

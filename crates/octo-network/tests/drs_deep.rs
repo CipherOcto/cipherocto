@@ -372,7 +372,7 @@ fn test_trust_score_normalizes_composite() {
 
 #[test]
 fn test_trust_state_rejects_forged_score_and_missing_entry() {
-    let state = TrustState::from_entries(
+    let mut state = TrustState::from_entries(
         vec![TrustEntry {
             gateway_id: [0x01; 32],
             composite: 1_000_000,
@@ -380,6 +380,8 @@ fn test_trust_state_rejects_forged_score_and_missing_entry() {
         1,
     )
     .unwrap();
+    let root = state.root();
+    state.verify_commitment(&root).unwrap();
     let route = make_route(
         0x01,
         compute_trust_score(1_000_000).unwrap(),

@@ -134,6 +134,10 @@ pub fn compute_trust_root(entries: &[TrustEntry], epoch: u64) -> Result<TrustRoo
 pub struct TrustState {
     entries: BTreeMap<[u8; 32], TrustEntry>,
     root: TrustRoot,
+    /// True only after the state's root has been checked against a
+    /// consensus-carried `TrustRoot` (`from_entries_with_root` or
+    /// `verify_commitment`). An unverified state never accepts routes.
+    verified: bool,
 }
 
 impl TrustState {
@@ -150,40 +154,60 @@ impl TrustState {
         for entry in entries {
             map.insert(entry.gateway_id, entry);
         }
-        Ok(Self { entries: map, root })
+        Ok(Self {
+            entries: map,
+            root,
+            verified: false,
+        })
     }
 
     /// Build an epoch trust state and verify its root against the
     /// consensus-carried commitment (RFC-0856 §9.2).
     ///
-    /// A root or epoch disagreement is refused `TrustRootMismatch`.
+    /// A root, epoch or entry-count disagreement is refused with the
+    /// matching `TrustRoot*` error variant.
     pub fn from_entries_with_root(
         entries: Vec<TrustEntry>,
         epoch: u64,
         expected_root: &TrustRoot,
     ) -> Result<Self, DrsError> {
-        let state = Self::from_entries(entries, epoch)?;
+        let mut state = Self::from_entries(entries, epoch)?;
         state.verify_commitment(expected_root)?;
         Ok(state)
     }
 
-    /// Verify this state's root against an expected commitment (RFC-0856 §9.2).
-    pub fn verify_commitment(&self, expected_root: &TrustRoot) -> Result<(), DrsError> {
-        if expected_root.trust_root != self.root.trust_root
-            || expected_root.epoch != self.root.epoch
-        {
+    /// Verify this state's root against an expected commitment and mark it
+    /// verified (RFC-0856 §9.2).
+    ///
+    /// The commitment is checked field by field: `trust_root`, then `epoch`,
+    /// then `entry_count`. Only a successful check marks the state verified,
+    /// and only a verified state accepts routes.
+    pub fn verify_commitment(&mut self, expected_root: &TrustRoot) -> Result<(), DrsError> {
+        if expected_root.trust_root != self.root.trust_root {
             return Err(DrsError::TrustRootMismatch {
                 expected: expected_root.trust_root,
                 actual: self.root.trust_root,
+            });
+        }
+        if expected_root.epoch != self.root.epoch {
+            return Err(DrsError::TrustRootEpochMismatch {
+                expected: expected_root.epoch,
+                actual: self.root.epoch,
             });
         }
         if expected_root.entry_count != self.root.entry_count {
-            return Err(DrsError::TrustRootMismatch {
-                expected: expected_root.trust_root,
-                actual: self.root.trust_root,
+            return Err(DrsError::TrustRootEntryCountMismatch {
+                expected: expected_root.entry_count,
+                actual: self.root.entry_count,
             });
         }
+        self.verified = true;
         Ok(())
+    }
+
+    /// Whether this state has been verified against a consensus `TrustRoot`.
+    pub fn is_verified(&self) -> bool {
+        self.verified
     }
 
     /// The Merkle commitment for this state.
@@ -201,6 +225,11 @@ impl TrustState {
     /// epoch, the advertising gateway MUST have an entry, and `trust_score`
     /// MUST equal the normalized composite.
     pub fn verify_route_trust(&self, route: &DeterministicRoute) -> Result<(), DrsError> {
+        if !self.verified {
+            return Err(DrsError::TrustRootUnverified {
+                epoch: self.root.epoch,
+            });
+        }
         if route.trust_epoch != self.root.epoch {
             return Err(DrsError::TrustRootUnavailable {
                 epoch: route.trust_epoch,
@@ -235,9 +264,11 @@ mod tests {
             gateway_id: [0x11; 32],
             composite: 4_750_000,
         }];
-        let state = TrustState::from_entries(entries.clone(), 7).unwrap();
+        let mut state = TrustState::from_entries(entries.clone(), 7).unwrap();
+        assert!(!state.is_verified());
         let root = state.root();
         assert!(state.verify_commitment(&root).is_ok());
+        assert!(state.is_verified());
         assert!(TrustState::from_entries_with_root(entries.clone(), 7, &root).is_ok());
 
         let mut forged_root = root;
@@ -249,8 +280,20 @@ mod tests {
         let mut wrong_epoch = root;
         wrong_epoch.epoch = 8;
         assert!(matches!(
-            TrustState::from_entries_with_root(entries, 7, &wrong_epoch),
-            Err(DrsError::TrustRootMismatch { .. })
+            TrustState::from_entries_with_root(entries.clone(), 7, &wrong_epoch),
+            Err(DrsError::TrustRootEpochMismatch {
+                expected: 8,
+                actual: 7
+            })
+        ));
+        let mut wrong_count = root;
+        wrong_count.entry_count = 99;
+        assert!(matches!(
+            TrustState::from_entries_with_root(entries, 7, &wrong_count),
+            Err(DrsError::TrustRootEntryCountMismatch {
+                expected: 99,
+                actual: 1
+            })
         ));
     }
 
@@ -330,7 +373,7 @@ mod tests {
             },
         };
         let hops = vec![hop];
-        let state = TrustState::from_entries(
+        let mut state = TrustState::from_entries(
             vec![TrustEntry {
                 gateway_id: [0x01; 32],
                 composite: 4_750_000,
@@ -338,6 +381,8 @@ mod tests {
             7,
         )
         .unwrap();
+        let root = state.root();
+        state.verify_commitment(&root).unwrap();
         let mut route = DeterministicRoute {
             route_id: [0u8; 32],
             domain: RouteDomain::global(1),

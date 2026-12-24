@@ -1,0 +1,714 @@
+# Fix record for the RFC-0859 v2.1.2 amendment batch and the new RFC-0854p-a Draft.
+# Filled per docs/05-process/fix-protocol.md; scripts/fix-protocol.py check
+# validates the model of the fix.
+id: 2026-12-24-rfc-0859-v2-1-amendment
+kind: mechanism
+object: The RFC-0859 v2.1.2 amendment (verifier backend boundary, canonical aggregate encoding and admission path, DOM proof-submission admission hook, proof-type routing and capability table) and the new RFC-0854p-a Draft verification-key lifecycle amendment (VkRecord/VkManifest, vk_root Merkle commitment and inclusion proof, HKDF-BLAKE3 VK signing key, epoch-bounded rotation, signed revocation, DGP VkManifest=0x0009 carrier and ordered resolution into VerifierRegistry). Round 1 found the recursive capability/backend path unreachable and the nested size bounds un-carryable; v2.1.1 closed those. The round-2 review found the attachment sub-limit per framing, the hook/registry wording, STWO binding order, the aggregate structural bound, the reachable step-15 codes and the consensus-input scope; v2.1.2 closes those. The RFC-0854p-a round-1 review found the manifest version/ordering conflict, the n>2 inclusion-proof bug, revocation/expiry as fatal errors, revoked-key retention, chain replay, KDF/authority/RFC-0853-scope errors and lifecycle/vector omissions; v0.2.0 closed those; v0.2.1 closed the round-2 residuals; v0.2.2 propagates the earlier-present-bound expires_at rule to every copy, fixes None handling, bounds the pre-revocation Active prose by valid_from_epoch, defines ResolvedVk.accepted and removes the state_at unwrap.
+acceptance: Two implementations holding the same PCE bytes, public inputs, policy, shared epoch, registry state and manifest bytes MUST reach the same verdict, error variant and registry contents. A Recursive PCE MUST be admissible when its system's capability row has supports_recursion=true (the native execution_model is not compared for Recursive), and verify_pce step 5 MUST route it through AggregatedProof::from_canonical_dcs_bytes and backend.verify_aggregate rather than verify_proof. The canonical AggregatedProof encoding MUST be at most MAX_PROOF_BLOB_SIZE (aggregated_blob <= 16_777_150 - 32*proof_count), and a PCE carried in an attachment's proof_blob MUST have canonical encoding <= MAX_PROOF_BLOB_SIZE so its inner blob is <= 16_776_761 with parentless framing and <= 16_776_729 with parent framing; IntentProofAttachment::validate_structure MUST be defined and ordered. ProofMetadata::from_parts MUST take the caller's expected_intent_id. The VK manifest codec, Merkle root, signing preimage, rotation non-overlap, revocation and resolution order MUST be byte-exact and deterministic, every item must be marked specified-not-shipped, and no shipped wire shape or compatibility window may be claimed. A successful resolution MUST return ResolvedVk and advance last_accepted to the manifest vk_root/epoch even with zero Active records; expires_at for a revoked record MUST be the earlier present bound of valid_until_epoch and revoked_at_epoch, with Some(revoked_at_epoch) when valid_until_epoch = None.
+acceptance_test: Read the edited RFC-0859 v2.1.2, RFC-0854p-a v0.2.2 and the architecture pins against the shipped PCE/DOM/DGP modules, RFC-0853, RFC-0854, RFC-0126 and RFC-0127; re-derived every vector independently with Python and blake3 (aggregate 133 bytes, statement 111 bytes, VK record bytes, leaf hashes, vk_root, 222/247/290 manifest lengths); ran Prettier on the three markdown files; ran the document linter battery (lint-rule-copies, lint-version-history-order, lint-version-pins, lint-version-row-copies, lint-version-record-consistency, lint-mission-paths, lint-markdown-links, lint-rfc-anchors, lint-doc-paths, lint-claim-sweeps, lint-markdown-tables, lint-rfc-type-refs, lint_frontmatter) and lint_status_vh_sync.sh; ran fix-protocol.py check, verify-quotes and self-test; and ran independent read-only verifier lenses before committing.
+documents:
+  - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+  - rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+  - docs/architecture/octo-network-architecture.md
+cases:
+  - id: recursive-capability
+    trigger: verify_pce step 3 evaluates a PCE whose execution_model is Recursive
+    rule: execute a Recursive PCE only when capabilities(proof_system_id).supports_recursion is true; otherwise compare capabilities(proof_system_id).execution_model to pce.execution_model. Recursive is a mode, not a capability-table execution_model value.
+    scope: applies to §5.2 step 3 for every allocated proof_system_id and §8.1's capability bullet
+    symbols:
+      - symbol: pce.execution_model == Recursive
+        kind: predicate
+        resolves_to: decision
+        resolution: true selects the supports_recursion branch; false selects the native execution_model equality branch
+        evaluated_at: verify_pce step 3 after the allowed_proof_systems check
+        reads: pce.execution_model and capabilities(pce.proof_system_id)
+        when_absent: if neither branch is evaluated a Recursive PCE would be refused by the native-model compare
+        authority: RFC-0859 §5.2
+        authority_quote: for a non-`Recursive` PCE, or over the decoded aggregate
+      - symbol: capabilities(proof_system_id).supports_recursion
+        kind: predicate
+        resolves_to: value
+        resolution: the supports_recursion column of the §3.3 capability table row; Yes for STWO, RISC Zero, SP1, Winterfell, Halo2, PLONK, Cairo and No for Groth16
+        evaluated_at: verify_pce step 3 for a Recursive PCE
+        reads: the §3.3 table and pce.proof_system_id
+        when_absent: an unallocated id is already refused in step 1 with UnsupportedSystem
+        authority: RFC-0859 §3.3
+        authority_quote: is an execution **mode** over a system whose `supports_recursion` is true, not
+  - id: recursive-backend-routing
+    trigger: verify_pce step 5 receives a PCE whose execution_model is Recursive
+    rule: decode proof_blob with AggregatedProof::from_canonical_dcs_bytes (decode/structure failure is Err(MalformedProof)), require aggregation_system == proof_system_id (else Err(StatementMismatch)), and call entry.backend.verify_aggregate(verification_key, &agg); only non-Recursive PCEs call verify_proof with a PceStatement.
+    scope: applies to §5.2 step 5, §5.6, §7.1, §7.3, §7.4 step 2 and §9.1 step 13/15
+    symbols:
+      - symbol: entry.backend.verify_aggregate(entry.verification_key, &agg)
+        kind: construction
+        resolves_to: decision
+        resolution: the Recursive verification entry point; returns Ok(Valid), Ok(Invalid) or Err
+        authority: RFC-0859 §5.6
+        authority_quote: the only verification entry point for a `Recursive` PCE
+      - symbol: aggregation_system == pce.proof_system_id
+        kind: predicate
+        resolves_to: decision
+        resolution: mismatch returns Err(StatementMismatch) before the backend is called
+        evaluated_at: verify_pce step 5 after the aggregate decode
+        reads: agg.aggregation_system and pce.proof_system_id
+        when_absent: a mismatched aggregate would be passed to the wrong system's backend
+        authority: RFC-0859 §7.4
+        authority_quote: execution_model == Recursive`, `verify_pce` step 5 decoded
+      - symbol: no PceStatement binding check for Recursive
+        kind: construction
+        resolves_to: decision
+        resolution: a Recursive PCE's binding is the enclosing signed PCE plus aggregation_system equality
+        authority: RFC-0859 §5.6
+        authority_quote: A `Recursive` PCE has no `PceStatement`-based binding check
+  - id: aggregate-encoding-bound
+    trigger: encoding or decoding an AggregatedProof
+    rule: the canonical encoding is 66 + 32*proof_count + aggregated_blob.len() bytes and is structurally valid only when the whole encoding is at most MAX_PROOF_BLOB_SIZE; the effective aggregated_blob limit is 16_777_150 - 32*proof_count (16_744_382 at proof_count=1024); encoder and decoder refuse a larger total before allocating.
+    scope: applies to §7.1.1, verify_structure (§7.3) and the §5.2 step 5 Recursive decode
+    symbols:
+      - symbol: encoding length <= MAX_PROOF_BLOB_SIZE
+        kind: predicate
+        resolves_to: decision
+        resolution: total 66 + 32*proof_count + aggregated_blob.len() must be at most 16_777_216, else refuse
+        evaluated_at: AggregatedProof::to_canonical_dcs_bytes and verify_structure
+        reads: proof_count and aggregated_blob.len()
+        when_absent: a structurally valid aggregate could exceed the enclosing PCE proof_blob bound and be un-carryable
+        authority: RFC-0859 §7.1.1
+        authority_quote: an `AggregatedProof` is structurally valid only when its whole
+      - symbol: 16_777_150 - 32*proof_count
+        kind: predicate
+        resolves_to: value
+        resolution: effective aggregated_blob bound from the total-encoding rule; 16_744_382 at proof_count 1024
+        evaluated_at: verify_structure and the §7.1.1 decoder
+        reads: proof_count and MAX_PROOF_BLOB_SIZE
+        when_absent: the per-field 16 MiB bound alone would allow a total above 16 MiB
+        authority: RFC-0859 §7.1.1
+        authority_quote: refuse a total encoding above `MAX_PROOF_BLOB_SIZE` before allocating
+  - id: attachment-pce-sublimit
+    trigger: an IntentProofAttachment carries a canonical PCE encoding in proof_blob
+    rule: because attachment.proof_blob is bounded by MAX_PROOF_BLOB_SIZE, the enclosed PCE encoding must be <= MAX_PROOF_BLOB_SIZE and its inner proof_blob <= MAX_PROOF_BLOB_SIZE - 487 = 16_776_729 bytes; a larger PCE cannot be carried by an attachment.
+    scope: applies to §6.3 when the attachment transports a PCE (§9.1 steps 4 and 9)
+    symbols:
+      - symbol: enclosed PCE encoding <= MAX_PROOF_BLOB_SIZE
+        kind: predicate
+        resolves_to: decision
+        resolution: from_canonical_dcs_bytes/decode refuses a PCE encoding over the attachment bound
+        evaluated_at: §6.3 from_canonical_dcs_bytes bound check and §9.1 step 4 decode
+        reads: attachment.proof_blob length and the 487-byte maximal PCE framing (§2.2)
+        when_absent: a PCE with a maximum inner blob would encode to more than the attachment bound
+        authority: RFC-0859 §6.3
+        authority_quote: the enclosed PCE encoding MUST satisfy `len <= MAX_PROOF_BLOB_SIZE`
+  - id: validate-structure
+    trigger: the DOM admission hook runs attachment.validate_structure() at §9.1 step 7
+    rule: "IntentProofAttachment::validate_structure is the registry-free subset of validate and checks, in order: blob bound (ProofBlobTooLarge), commitment (CommitmentMismatch), empty proof_blob (MalformedProof), empty public_inputs (MalformedProof), public_inputs count over MAX_PUBLIC_INPUTS (MalformedProof); validate(registry) is that sequence preceded by the unregistered proof_type check."
+    scope: applies to §6.2 (definition), §6.3 and §9.1 step 7
+    symbols:
+      - symbol: validate_structure()
+        kind: construction
+        resolves_to: decision
+        resolution: defined registry-free structural check with the §6.2 refusal order
+        authority: RFC-0859 §6.2
+        authority_quote: is the registry-free subset of `validate` and runs, in
+      - symbol: public_inputs.len() > MAX_PUBLIC_INPUTS
+        kind: predicate
+        resolves_to: decision
+        resolution: refused with MalformedProof("public_inputs exceed MAX_PUBLIC_INPUTS") in validate_structure
+        evaluated_at: validate_structure after the empty public_inputs check
+        reads: attachment.public_inputs.len() and MAX_PUBLIC_INPUTS
+        when_absent: an attachment could carry more public inputs than verify_pce step 4 allows
+        authority: RFC-0859 §9.1
+        authority_quote: "`attachment.validate_structure()` (§6.2: blob bound, commitment,"
+  - id: proof-metadata-intent
+    trigger: a caller builds ProofMetadata from an attachment and a PCE
+    rule: ProofMetadata::from_parts(attachment, pce, expected_intent_id) compares attachment.intent_id to the caller's expected_intent_id and refuses a mismatch with PceError::IntentMismatch { expected, actual }; the third parameter is required because neither the PCE nor the attachment carries the receiver's expected intent id.
+    scope: applies to §4.2 and the §9.1 caller context
+    symbols:
+      - symbol: attachment.intent_id == expected_intent_id
+        kind: predicate
+        resolves_to: decision
+        resolution: mismatch returns Err(PceError::IntentMismatch{expected, actual})
+        evaluated_at: ProofMetadata::from_parts before deriving the view
+        reads: attachment.intent_id and the caller-supplied expected_intent_id
+        when_absent: without the parameter the view could pair an attachment with an unrelated intent
+        authority: RFC-0859 §4.2
+        authority_quote: "`ProofMetadata::from_parts(attachment, pce, expected_intent_id)` compares"
+  - id: vk-manifest-codec
+    trigger: a node encodes or decodes VkRecord/VkManifest bytes
+    rule: VkRecord is a DCS struct with field ids 1-7 and VkManifest with field ids 1-8 in declared order; records are sorted by (proof_system_id, vk_version); bounds are MAX_VK_RECORDS=64, MAX_VERIFICATION_KEY_SIZE=262_144 and maximal manifest length 16_781_587; the signature is over "cipherocto/vk/manifest/v1" || unsigned manifest (fields 1-7).
+    scope: applies to RFC-0854p-a §2, §3 and §5
+    symbols:
+      - symbol: VkRecord DCS field ids 1-7
+        kind: construction
+        resolves_to: bytes
+        resolution: field id u32_be then field value; Option<u64> is 0x00 or 0x01||u64_be; verification_key is an RFC-0127 Blob
+        authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+        authority_quote: "`VkRecord` is a DCS struct with field ids 1–7 in declared order"
+      - symbol: manifest byte bound
+        kind: predicate
+        resolves_to: decision
+        resolution: decoder refuses records count > 64 and input longer than 16_781_587 bytes before allocating
+        evaluated_at: VkManifest DCS decode before reading records
+        reads: records count and input length
+        when_absent: an oversized manifest could allocate past the declared design bound
+        authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+        authority_quote: The maximum manifest length is therefore
+  - id: vk-merkle-inclusion
+    trigger: a node recomputes vk_root or verifies a VkInclusionProof
+    rule: leaf_hash = BLAKE3(0x00 || "cipherocto/vk/leaf/v1" || record_bytes), internal = BLAKE3(0x01 || left || right), RFC 6962 split at the largest power of two < n, no odd-leaf duplication, empty root 32 zero bytes; the verifier records the root-to-leaf left/right path top-down and folds siblings bottom-up; siblings count must equal the computed path length and at most 32; the n=2 vector and the n=3 non-leftmost vector reconstruct their roots.
+    scope: applies to RFC-0854p-a §4 and the Test Vectors manifest
+    symbols:
+      - symbol: vk_root
+        kind: construction
+        resolves_to: bytes
+        resolution: MTH over leaf_hash of the canonical record bytes in order; published root 5fa7b99c...199e
+        authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+        authority_quote: "`vk_root` commits to the manifest's `records` in their canonical order with the"
+      - symbol: siblings.len() == path length
+        kind: predicate
+        resolves_to: decision
+        resolution: step 3 refuses a siblings count that differs from the number of descent levels
+        evaluated_at: VkInclusionProof verification after computing directions
+        reads: siblings.len() and directions.len()
+        when_absent: a missing or extra sibling would otherwise be ignored
+        authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+        authority_quote: Step 3 rejects a missing or extra sibling instead of accepting a
+  - id: vk-rotation-revocation
+    trigger: a manifest is resolved at current_epoch for one proof_system_id
+    rule: intervals [valid_from_epoch, valid_until_epoch) of two records for the same system in one manifest must be disjoint (EntryOverlap otherwise); at current_epoch >= revoked_at_epoch a revoked record has state Revoked and is omitted without failing resolution; Expired and NotYetActive are also omitted; expires_at is revoked_at_epoch for a revoked record still before revocation; a node MUST re-resolve at the epoch boundary; no dual-verification window exists; the previous_vk_root chain plus strictly increasing epoch refuses replay.
+    scope: applies to RFC-0854p-a §6, §7, §8 steps 6 and 8
+    symbols:
+      - symbol: validity intervals disjoint
+        kind: predicate
+        resolves_to: decision
+        resolution: any overlap including a second record after an unbounded record is EntryOverlap
+        evaluated_at: resolve_vk_manifest step 6 per proof_system_id
+        reads: valid_from_epoch and valid_until_epoch of each record for the system
+        when_absent: two keys could be active at one epoch and the one-entry VerifierRegistry would be ambiguous
+        authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+        authority_quote: including a second record for a system whose existing record has
+      - symbol: current_epoch >= revoked_at_epoch
+        kind: predicate
+        resolves_to: decision
+        resolution: classify Revoked and omit from the registry; before the revocation epoch the record stays usable with expires_at = the earlier present bound of valid_until_epoch and revoked_at_epoch
+        evaluated_at: resolve_vk_manifest step 8 per record
+        reads: status, revoked_at_epoch and current_epoch
+        when_absent: a revoked key could verify proofs after revocation or abort resolution of other records
+        authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+        authority_quote: state `Revoked` (§9) and is omitted from the built registry without failing
+  - id: vk-resolution-carrier
+    trigger: a VkManifest gossiped as a DGP object is resolved
+    rule: GOSSIP_OBJECT_TYPE_VK_MANIFEST = 0x0009 carries the canonical manifest bytes; resolution runs the §8 order (decode, mission context, signature, vk_root recompute, order/duplicate check, per-system invariants, previous-root chain, active-record selection, registry build) and returns VkError on the first failure without mutating the caller.
+    scope: applies to RFC-0854p-a §8 and §13 (RFC-0852 §3 acceptance edit)
+    symbols:
+      - symbol: GOSSIP_OBJECT_TYPE_VK_MANIFEST = 0x0009
+        kind: construction
+        resolves_to: value
+        resolution: a DGP GossipObjectType value from RFC-0852 §3's reserved 0x0009-0xFFFF range
+        authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+        authority_quote: The object's payload bytes are the canonical manifest bytes
+      - symbol: previous_vk_root chain
+        kind: predicate
+        resolves_to: decision
+        resolution: step 7 requires previous_vk_root == Some(last_accepted.vk_root) and epoch > last_accepted.epoch when the node holds a predecessor, and previous_vk_root == None when it holds none
+        evaluated_at: resolve_vk_manifest step 7
+        reads: manifest.previous_vk_root, manifest.epoch and last_accepted {vk_root, epoch}; a successful resolution returns ResolvedVk and advances last_accepted
+        when_absent: an old signed manifest could be replayed as current or a chain could cycle
+        authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+        authority_quote: manifest ordering is the `previous_vk_root` chain plus the
+  - id: stale-sweep
+    trigger: any statement in the amended documents restates the superseded v2.0.4 rule
+    rule: no section may still say the backend receives only public_inputs and proof_blob, that verify_pce never parses proof_blob as a rule, that MissionProofPolicy check evaluates every field including required_proof_types, that the aggregate maximum is 16_810_050, that the STWO wrapper header is five instructions, that a field-1/3 length is checked, that the shipped ProofSubmission row returns any allocated proof type, or that PCE Files is 10 or RFC-0859 is v2.1.0.
+    scope: applies to the whole RFC-0859 and architecture document excluding history rows
+    symbols:
+      - symbol: stale copy search
+        kind: predicate
+        resolves_to: decision
+        resolution: grep for each superseded phrase over the amended documents outside Version History; a match is a defect
+        evaluated_at: sweep after the round-1 fixes
+        reads: the amended documents
+        when_absent: a superseded rule would have two homes that disagree
+        authority: RFC-0859 §8.2
+        authority_quote: "`MissionProofPolicy::check_proof_type` enforces `required_proof_types` at the"
+sweep_method: computed the working-tree change set, read every changed/new file in full, grepped the amended documents and the architecture document for every superseded phrase from v2.0.4/v2.1.0, read the shipped code claims against the tree, and re-derived every numeric and hash vector with Python blake3 before and after the round-1 fixes.
+closure:
+  universe: every file changed or added by the amendment batch and every normative section of those documents the changes restate
+  derivation: computed git status --short after the round-1 fixes and read each returned path in full
+  result: "three markdown documents: the RFC-0859 amendment, the new RFC-0854p-a draft and the architecture pins document"
+  members:
+    - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    - rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+    - docs/architecture/octo-network-architecture.md
+  count: 3
+  derivation_output:
+    - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    - rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+    - docs/architecture/octo-network-architecture.md
+  non_members: []
+  layers_note: The batch edits documents and specifies unshipped surfaces; no shipped implementation layer is bound because no shipped code is changed.
+falsification:
+  - case: recursive-capability
+    check: delete the supports_recursion branch in §5.2 step 3 and apply the native execution_model equality to every PCE
+    witness: "a Recursive PCE with proof_system_id 0x0001 (STWO) and execution_model Recursive (0x0005): equality against AIR (0x0001) fails"
+    outcome: the Recursive PCE is refused with PolicyRejected, so the branch is what admits it
+  - case: recursive-backend-routing
+    check: delete the Recursive branch in §5.2 step 5 and call verify_proof with a PceStatement for every PCE
+    witness: "a Recursive PCE whose proof_blob is the canonical AggregatedProof encoding: the STWO verify_proof contract accepts only execution_model AIR and JSON CairoProofForRustVerifier"
+    outcome: the backend returns StatementMismatch or MalformedProof instead of verify_aggregate's verdict
+  - case: aggregate-encoding-bound
+    check: delete the total-encoding bound and apply only the per-field 16 MiB aggregated_blob limit
+    witness: proof_count = 1024 with aggregated_blob.len() = 16_777_216 encodes to 16_810_050 bytes, above the enclosing PCE's MAX_PROOF_BLOB_SIZE
+    outcome: the aggregate is structurally valid but cannot be carried by the only stated carrier
+  - case: attachment-pce-sublimit
+    check: delete the inner-blob sub-limit sentence in §6.3
+    witness: a PCE with proof_blob.len() = 16_777_216 encodes to 16_777_703 bytes, over the attachment bound of 16_777_216
+    outcome: an implementer would build a PCE the attachment codec cannot transport
+  - case: validate-structure
+    check: remove the validate_structure definition from §6.2 and keep the §9.1 step 7 call
+    witness: §9.1 step 7 calls attachment.validate_structure() and requires a refusal reason
+    outcome: the method the hook calls has no definition or error mapping, so an implementer cannot code step 7
+  - case: proof-metadata-intent
+    check: drop expected_intent_id from from_parts and keep the intent comparison claim
+    witness: the two-argument signature holds no expected intent id and neither PCE nor attachment carries one
+    outcome: the claimed IntentMismatch refusal has no operand
+  - case: vk-manifest-codec
+    check: delete the field-id table or the 16_781_587 bound from §3
+    witness: two decoders reading fields 1-8 with the 211-byte fixed overhead plus 64*(65+262_144) bound
+    outcome: the layout or bound is undefined and two encoders can disagree or allocate past the bound
+  - case: vk-merkle-inclusion
+    check: delete the siblings-count equals-path-length step 4 and accept any shorter sibling list
+    witness: a two-leaf manifest verified with siblings = [] would loop once and index out of bounds or fold no sibling
+    outcome: the proof check either panics or accepts an incomplete path
+  - case: vk-rotation-revocation
+    check: delete the non-overlap step 6 or the revoked_at_epoch check in step 8
+    witness: two STWO records [0,100) and [99,200) at epoch 99, or a revoked record at current_epoch = revoked_at_epoch
+    outcome: two active records compete for one registry entry or a revoked key verifies proofs
+  - case: vk-resolution-carrier
+    check: delete the previous_vk_root comparison in §8 step 7
+    witness: the node holds vk_root R and receives an older signed manifest whose vk_root is R' and previous_vk_root is None
+    outcome: the superseded manifest is accepted and reinstates a retired key set
+  - case: stale-sweep
+    check: re-grep the amended documents for the superseded phrases outside Version History
+    witness: grep after the fixes returns only the historical v2.0.3/v2.0.4 Version History rows
+    outcome: a match outside history would be a second normative home disagreeing with §5.6/§7.1.1/§8.1/§8.2
+objects_touched:
+  - ProofSystemCapabilities
+  - PceBackend
+  - PceStatement
+  - VerifierRegistry
+  - AggregatedProof
+  - IntentProofAttachment
+  - ProofMetadata
+  - MissionProofPolicy
+  - PceError
+  - DomError
+  - VkRecord
+  - VkManifest
+  - VkInclusionProof
+  - VkError
+  - vk_root
+  - GossipObjectType
+  - architecture PCE row
+claims:
+  - claim: the shipped expected_proof_type maps ProofSubmission (0x0005) to AggregatedProof (0x0006), and v2.1.0 changes it to any allocated ProofType 0x0001-0x0008
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/dot/pce/attachment.rs
+    authority_quote: 0x0005 => Some(ProofType::AggregatedProof as u16), // ProofSubmission
+    document_quote: The shipped mapping row for `ProofSubmission` (0x0005) is `AggregatedProof`
+    measurement: grepped attachment.rs and read the RFC-0859 §6.2 table row and v2.1.0 change paragraph
+  - claim: shipped verify_pce returns NoVerifierWired at the verifier step and has no backend trait
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/dot/pce/verify.rs
+    authority_quote: and the unwired verifier step is `Err(PceError::NoVerifierWired)`.
+    document_quote: returns `PceError::NoVerifierWired` at step 5 because no
+    measurement: read verify.rs steps 1-5 and the RFC-0859 §5.2 shipped-status paragraph
+  - claim: shipped PceError has twelve variants; StatementMismatch is the v2.1.0 13th variant and is not shipped
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/dot/pce/error.rs
+    authority_quote: /// PCE refusal and failure variants.
+    document_quote: "`StatementMismatch` is specified in v2.1.0 and not shipped; the shipped enum"
+    measurement: counted the variants in error.rs and matched the RFC Error Handling section
+  - claim: shipped VerifierRegistry is a BTreeMap keyed by proof_system_id with verification_key, registered_at and expires_at
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority_quote: "`VerifierRegistry` (in `crates/octo-network/src/dot/pce/registry.rs`) is a"
+    document_quote: "`VerifierRegistry` (in `crates/octo-network/src/dot/pce/registry.rs`) is a"
+    measurement: read registry.rs and the RFC-0859 §10 paragraph
+  - claim: the shipped DGP GossipObjectType has no 0x0009 value (from_u16 returns None)
+    document: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+    authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+    authority_quote: "`dgp::object::GossipObjectType::from_u16` returns `None` for"
+    document_quote: the shipped `dgp::object::GossipObjectType::from_u16` returns `None` for
+    measurement: read dgp/object.rs and ran the grep for 0x0009 in the DGP module
+  - claim: the RFC-0859 PCE framing overhead is 455 bytes without a parent and 487 with a parent
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: RFC-0859 §2.2
+    authority_quote: The fixed framing overhead excluding `proof_blob` is **455 bytes** when the
+    document_quote: The fixed framing overhead excluding `proof_blob` is **455 bytes** when the
+    measurement: read the shipped envelope.rs test asserting 455/487 and recomputed 16_777_216 - 487 = 16_776_729
+  - claim: a reference STWO proof is 6,289,495 bytes and MAX_PROOF_BLOB_SIZE is 16,777,216
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: docs/architecture/zk-stwo-cairo-executable-recipe.md
+    authority_quote: "Measured proof sizes, same witness and parameters:"
+    document_quote: A reference STWO proof of the
+    measurement: read the recipe section 7 size and the RFC-0859 §2.2 constant
+  - claim: the RFC-0859 aggregate test vector encodes to 133 bytes and its root is 98bedc1b...18bf
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: RFC-0859 §7.1.1
+    authority_quote: "The canonical encoding is 133 bytes, hex:"
+    document_quote: "The canonical encoding is 133 bytes, hex:"
+    measurement: recomputed 66 + 32*2 + 3 = 133 and the two leaf hashes and RFC 6962 root with Python blake3
+  - claim: the RFC-0854p-a manifest test vector has 60-byte and 51-byte records, vk_root 5fa7b99c...199e, unsigned length 222, preimage length 247 and signed length 290
+    document: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+    authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+    authority_quote: "`leaf_hash` values are `c217150d62fbbdbfd3288ac52c7e3982a8999e062bf818580c13e063a095d1a5`"
+    document_quote: "Computed values (independent `blake3` implementation):"
+    measurement: re-derived each record field, leaf hash, root and length with Python blake3 and struct.pack
+  - claim: the RFC-0854p-a maximal manifest length is 16,781,587 bytes from 211 + 64*(65+262,144)
+    document: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+    authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+    authority_quote: The maximum manifest length is therefore
+    document_quote: The maximum manifest length is therefore
+    measurement: recomputed 211 + 64*262_209 = 16_781_587 from the §2/§3 field tables
+  - claim: the architecture document was updated to RFC-0859 v2.1.2 and PCE Files 9 to match the nine dot/pce Rust files
+    document: docs/architecture/octo-network-architecture.md
+    authority: docs/architecture/octo-network-architecture.md
+    authority_quote: The shipped `MissionProofPolicy` has no `required_proof_types` field and no
+    document_quote: The shipped `MissionProofPolicy` has no `required_proof_types` field and no
+    measurement: listed crates/octo-network/src/dot/pce/ (9 files) and grepped the architecture pins
+  - claim: RFC-0853 §1.1 defines HKDF-BLAKE3 as BLAKE3 extract-and-expand, not RFC 5869
+    document: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+    authority: RFC-0853 §1.1
+    authority_quote: This is NOT RFC 5869's HKDF, and the substitution is forbidden
+    document_quote: HKDF-BLAKE3 (BLAKE3 extract-and-expand, **not** RFC 5869)
+    measurement: read RFC-0853 §1.1 and matched the §5 derivation parameter order
+  - claim: RFC-0854 §7 assigns capability bits STWO=0x0100..Cairo=0x8000 while RFC-0851 §5 assigns 0x0100..0x0800 to gateway capabilities
+    document: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+    authority: rfcs/accepted/networking/0851-gateway-discovery-protocol.md
+    authority_quote: "`GatewayCapability` now uses `#[repr(u64)]` bitmask positions aligned with RFC-0850's"
+    document_quote: "Bit positions: STWO=0x0100, RiscZero=0x0200, SP1=0x0400, Winterfell=0x0800, Halo2=0x1000, Groth16=0x2000, PLONK=0x4000, Cairo=0x8000."
+    measurement: read RFC-0854 §7 and RFC-0851 §5 and recorded the superseded row in §13
+sweep:
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §3.3
+    object: ProofSystemCapabilities
+    asserts: the capability table and the Recursive-mode rule
+    rule_subject: the capability equality check in verify_pce step 3
+    qualifiers_present: "yes"
+    method: read the table and bullets against §5.2 step 3, §8.1 and RFC-0854 §3
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §5.2
+    object: PceBackend
+    asserts: step 3 mode check and step 5 Recursive routing
+    rule_subject: the verify_pce pipeline
+    qualifiers_present: "yes"
+    method: read the pseudocode and preconditions against the backend contract in §5.6
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §5.2 step 5 statement
+    object: PceStatement
+    asserts: the non-Recursive statement built from public_inputs
+    rule_subject: the backend input for a non-Recursive PCE
+    qualifiers_present: "yes"
+    method: checked every sentence mentioning what the backend receives
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §5.6
+    object: PceBackend
+    asserts: verify_proof for non-Recursive, verify_aggregate for Recursive, STWO parse-before-binding order
+    rule_subject: the backend trait obligations
+    qualifiers_present: "yes"
+    method: read the trait doc comments and the STWO bullet list in full
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §4.2
+    object: ProofMetadata
+    asserts: from_parts takes expected_intent_id
+    rule_subject: the ProofMetadata derived view
+    qualifiers_present: "yes"
+    method: read the §4.2 bullets and checked the §9.1 mention of from_parts
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §6.2
+    object: IntentProofAttachment
+    asserts: validate_structure definition and the shipped ProofSubmission row label
+    rule_subject: the attachment validate order and intent-type mapping
+    qualifiers_present: "yes"
+    method: read §6.2 against shipped attachment.rs validate and validate_for_intent
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §7.1.1
+    object: AggregatedProof
+    asserts: the canonical aggregate encoding and total-encoding bound
+    rule_subject: the AggregatedProof wire encoding
+    qualifiers_present: "yes"
+    method: recomputed 66+32n+blob and the 133-byte vector, compared with §2.2 and §7.4
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §7.4
+    object: AggregatedProof
+    asserts: the ordered aggregate admission path now delegating the crypto check to §5.2 step 5
+    rule_subject: aggregate admission
+    qualifiers_present: "yes"
+    method: read §7.1, §7.3 and §7.4 together against §5.2 step 5 and §9.1 step 15
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §8.1
+    object: MissionProofPolicy
+    asserts: the required_proof_types field, check_proof_type and the capability bullet
+    rule_subject: mission proof policy evaluation
+    qualifiers_present: "yes"
+    method: read §8.1 and §8.2 against shipped policy.rs and the §9.1 step 8 call
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §9.1 and error tables
+    object: DomError
+    asserts: check_proof_admission order, step 11 cross-reference, step 15 aggregate re-derivation and ProofRejected reasons
+    rule_subject: DOM proof-submission admission
+    qualifiers_present: "yes"
+    method: read all 17 steps and the reason namespace table
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §Error Handling
+    object: PceError
+    asserts: StatementMismatch as the 13th variant, specified not shipped
+    rule_subject: PCE error variants
+    qualifiers_present: "yes"
+    method: counted the shipped error.rs variants and read the RFC list
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §10
+    object: VerifierRegistry
+    asserts: one entry per proof_system_id and the evict_expired precondition
+    rule_subject: the PCE verifier registry
+    qualifiers_present: "yes"
+    method: read §10 against registry.rs and the VK non-overlap invariant
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md §2 and §3
+    object: VkRecord
+    asserts: the VkRecord and VkManifest DCS layouts and bounds
+    rule_subject: the VK manifest wire format
+    qualifiers_present: "yes"
+    method: recomputed the field tables and maximum length with Python
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md §3 and §4
+    object: VkManifest
+    asserts: the manifest struct, canonical record order and vk_root commitment
+    rule_subject: the VK manifest and commitment
+    qualifiers_present: "yes"
+    method: read §3 and §4 against the test vector and RFC-0126/0127
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md §4 inclusion proof
+    object: VkInclusionProof
+    asserts: the inclusion-proof struct, algorithm and sibling-count refusal
+    rule_subject: VK inclusion proof verification
+    qualifiers_present: "yes"
+    method: traced the algorithm for n=2 and n=3 and recomputed the vector
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md §4 Merkle rule
+    object: vk_root
+    asserts: domain-tagged RFC 6962 split rule without odd duplication
+    rule_subject: the vk_root Merkle construction
+    qualifiers_present: "yes"
+    method: recomputed the leaf hashes and the root for the 2-record vector
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md §8 carrier
+    object: GossipObjectType
+    asserts: VkManifest = 0x0009 request and the shipped from_u16 None fact
+    rule_subject: the manifest gossip carrier
+    qualifiers_present: "yes"
+    method: read RFC-0852 §3 and dgp/object.rs
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md §6, §7 and §12
+    object: VkError
+    asserts: rotation non-overlap, revocation effectiveness and the refusal variants
+    rule_subject: VK lifecycle refusals
+    qualifiers_present: "yes"
+    method: read §6, §7, §8 and §12 together and traced each variant to a step
+    status: changed
+    note: ""
+  - site: docs/architecture/octo-network-architecture.md §12
+    object: architecture PCE row
+    asserts: RFC-0859 v2.1.2, PCE Files 9 and the required_proof_types not-shipped note
+    rule_subject: the architecture pins
+    qualifiers_present: "yes"
+    method: "grepped the architecture document for v2.1.0 and Files: 10 and listed dot/pce"
+    status: changed
+    note: ""
+  - site: rfcs/accepted/networking/0854-deterministic-proof-substrate.md §Test Vectors
+    object: RFC-0854 error-path vector
+    asserts: still pins ProofBlobTooLarge with limit 1_048_576
+    rule_subject: the 1 MiB blob-bound error vector
+    qualifiers_present: "no"
+    method: read the RFC-0854 error-path vector while sweeping the blob bound
+    status: unchanged
+    note: "Drift created by the v2.1.0 bound change: the Accepted RFC was deliberately not edited in the reviewing round and is recorded in out_of_scope and class_sweep."
+defect_class: a new normative surface that contradicts the mechanism it routes through (a Recursive PCE's capability and backend path), leaves an encoding unbounded for the carrier that must hold it, or names a refusal/parameter the text does not define; plus stale restatements of the superseded v2.0.4 rule
+class_sweep:
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §8.2
+    method: read §8.2, §4.1, the authority rows, the Implicit Assumptions, Security, Adversary and Performance tables against the v2.1.0 change
+    finding: stale copies of the v2.0.4 proof-type and backend-input statements were found and corrected; the shipped ProofSubmission row was relabelled
+    class: Substantive
+    disposition: superseded
+    disposition_note: ""
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §7.1.1
+    method: recomputed every max-length figure in §2.2, §6.3, §7.1.1, §7.3 and §9.1
+    finding: the 16_810_050 maximum and the per-field 16 MiB aggregate blob bound could not fit the enclosing PCE or attachment; corrected with derived sub-limits
+    class: Substantive
+    disposition: superseded
+    disposition_note: ""
+  - site: rfcs/accepted/networking/0854-deterministic-proof-substrate.md §Test Vectors
+    method: read RFC-0854's error-path vectors for the old MAX_PROOF_BLOB_SIZE
+    finding: the Accepted RFC's error-path vector still expects ProofBlobTooLarge at 1_048_576 bytes
+    class: Drift
+    disposition: out_of_scope
+    disposition_note: ""
+  - site: crates/octo-network/src/dot/pce/verify.rs and attachment.rs
+    method: grepped for non-test callers of the new surfaces and read the shipped validate/verify branches
+    finding: no shipped code implements PceBackend, validate_structure, the aggregate codec or the VK lifecycle; all are marked specified-not-shipped
+    class: Substantive
+    disposition: not_an_instance
+    disposition_note: the batch adds no shipped code; the RFC states the refusal and non-test-caller facts honestly
+  - site: docs/reviews/
+    method: listed the gitignored adversarial review artifacts
+    finding: the two review artifacts for this batch are gitignored and not committed
+    class: Drift
+    disposition: out_of_scope
+    disposition_note: ""
+surface_added:
+  - surface: §3.3 capability table and the Recursive-mode rule used in §5.2 step 3
+    purpose: make a Recursive PCE admissible through a supporting system instead of failing the native execution_model equality check
+    kind: must
+    party: every conforming verify_pce implementation
+    party_holds: the PCE's execution_model and the §3.3 capability row for its proof_system_id
+    party_holds_object: ProofSystemCapabilities
+    bypass_attempted: tried a Recursive PCE with proof_system_id STWO (supports_recursion Yes) and execution_model Recursive; the branch checks supports_recursion and does not compare the native AIR value, so it passes; tried an unallocated system, refused in step 1
+  - surface: §5.2 step 5 Recursive routing to verify_aggregate
+    purpose: give the Recursive PCE a backend entry point that accepts the canonical aggregate encoding instead of a non-AIR PceStatement
+    kind: must
+    party: every conforming verify_pce implementation
+    party_holds: the decoded AggregatedProof and the registry entry's backend
+    party_holds_object: AggregatedProof
+    bypass_attempted: tried a Recursive PCE whose proof_blob is not a valid aggregate encoding; from_canonical_dcs_bytes fails and returns MalformedProof; tried aggregation_system differing from proof_system_id; returns StatementMismatch
+  - surface: the PceBackend trait methods and the Recursive/verify_proof split in §5.6
+    purpose: state which backend method is called for which execution model and what each must verify
+    kind: construction
+    bypass_attempted: tried calling verify_proof with a Recursive statement; §5.6 requires StatementMismatch and never Valid, and §5.2 routes Recursive PCEs to verify_aggregate instead
+  - surface: the §5.6 statement binding obligation and the PceStatement encoding
+    purpose: make a backend compare the proof's committed public data to the statement in a fixed order and return a fixed error mapping
+    kind: must
+    party: every PceBackend implementation
+    party_holds: the verification key, the PceStatement and the proof blob
+    party_holds_object: PceStatement
+    bypass_attempted: tried a proof whose committed output is a different public input list; the binding checks require exact equality and the order parse -> binding -> verify_cairo; tried a malformed proof plus mismatched statement; parse runs first and returns MalformedProof
+  - surface: §6.2 validate_structure definition and §6.3 attachment codec bounds
+    purpose: give the admission hook a defined registry-free structural check and the decoder a defined length/refusal rule
+    kind: error_variant
+    bypass_attempted: tried a missing/short field 1 or 3; fields are fixed 32 raw bytes with no length prefix so truncation fails; tried MAX_PUBLIC_INPUTS+1 inputs; MalformedProof
+  - surface: §6.3 attachment-carried PCE inner-blob sub-limit 16_776_729
+    purpose: make the nested bound explicit so an implementer does not build a PCE the attachment codec cannot transport
+    kind: precondition
+    bypass_attempted: tried a PCE with a 16_777_216-byte inner blob; its 16_777_703-byte encoding exceeds the attachment's 16_777_216 bound, so it must travel as a PCE message not an attachment
+  - surface: §7.1.1 total-encoding bound and the §7.4 admission order
+    purpose: bound the aggregate encoding by the enclosing PCE carrier and make the cryptographic aggregate check occur once in §5.2 step 5
+    kind: construction
+    bypass_attempted: tried proof_count 1024 with a 16 MiB aggregated_blob; total 16_810_050 exceeds MAX_PROOF_BLOB_SIZE and is refused; tried calling verify_aggregated alone without the enclosing signed PCE; §7.4 step 5 forbids admitting on it
+  - surface: §8.1 required_proof_types field and check_proof_type
+    purpose: carry proof-type routing in the policy and evaluate it at the admission hook without changing verify_pce
+    kind: must
+    party: the DOM proof-submission admission hook
+    party_holds: the attachment's proof_type and the policy's required_proof_types list
+    party_holds_object: MissionProofPolicy
+    bypass_attempted: tried a proof_type absent from a non-empty required list; check_proof_type returns PolicyRejected and §9.1 step 8 maps it to reason 0x0006; tried Custom; refused by the type mapping
+  - surface: §9.1 check_proof_admission and DomError::ProofRejected
+    purpose: define the ordered admission path and a reason namespace separate from AdmissionRejected
+    kind: error_variant
+    bypass_attempted: tried a payload whose BLAKE3 differs from intent.payload_root; reason 0x0001; tried replay after the hook returns Ok(()) only; tried a PCE that fails verify_pce with StatementMismatch; reason 0x000B
+  - surface: §4.2 ProofMetadata::from_parts third expected_intent_id parameter
+    purpose: make the claimed IntentMismatch refusal have an operand
+    kind: widened_signature
+    bypass_attempted: tried a two-argument call with no expected id; the text states the parameter is required, so the refusal cannot be silently skipped
+  - surface: RFC-0854p-a VkRecord/VkManifest codecs, vk_root Merkle rule and signing preimage
+    purpose: give the VK lifecycle a byte-exact commitment and signature over canonical records
+    kind: construction
+    bypass_attempted: tried an unsorted or duplicate record list; Malformed/DuplicateRecord; tried two records overlapping in epoch; EntryOverlap; tried a re-signed vector with the wrong preimage; InvalidSignature
+  - surface: RFC-0854p-a resolution procedure and VkError
+    purpose: make manifest admission deterministic and build VerifierRegistry only from active records
+    kind: must
+    party: a verifying node resolving a manifest
+    party_holds: the signed VkManifest bytes, the mission context and current_epoch
+    party_holds_object: VkManifest
+    bypass_attempted: tried a manifest whose vk_root disagrees with its records; CommitmentMismatch before any registry build; tried a superseded manifest whose previous_vk_root does not match the held root; PreviousRootMismatch
+  - surface: RFC-0854p-a VkManifest = 0x0009 DGP carrier and non-overlap rotation
+    purpose: give the manifest a concrete gossip carrier and remove the planned dual-verification window
+    kind: state
+    bypass_attempted: tried two records for one system both active at one epoch; EntryOverlap; tried a revoked record at the revocation epoch; KeyRevoked; tried the old dual-verification window; §6 says no window exists
+conflicts_checked:
+  - rule: RFC-0852 §3 reserves GossipObjectType 0x0009-0xFFFF for future types
+    verdict: compatible
+    note: VkManifest = 0x0009 is allocated from that reserved range and RFC-0852's enum is updated on acceptance
+    counterexample: tried to find an existing 0x0009 arm in dgp/object.rs; from_u16 returns None for 0x0009, so the value is unoccupied
+  - rule: RFC-0851 §5 assigns gateway capability bits 0x0100=AIExecution through 0x0800=MissionCoordinator
+    verdict: compatible
+    note: RFC-0851 §5 owns the bitmask; this batch adds no per-proof-system capability bit and records RFC-0854 §7's conflicting bitmask sentence as superseded on acceptance
+    counterexample: tried keeping RFC-0854 §7's STWO=0x0100 assignment; it equals AIExecution in RFC-0851 §5 and cannot coexist, so §13 deletes it
+  - rule: RFC-0859 §10 keys VerifierRegistry one VerifierEntry per proof_system_id
+    verdict: compatible
+    note: the RFC-0854p-a non-overlap invariant leaves at most one active record per system at any epoch, so one entry per system is complete
+    counterexample: tried materializing two active records for one system from one manifest; the intervals [0,100) and [99,200) overlap and resolve_vk_manifest step 6 refuses EntryOverlap
+  - rule: RFC-0859 §5.2 step 5 gives the backend a PceStatement for every PCE
+    verdict: compatible
+    note: the Recursive PCE instead routes to verify_aggregate after decoding the canonical aggregate
+    counterexample: tried passing a Recursive aggregate encoding to verify_proof; the STWO contract accepts only execution_model AIR and JSON CairoProofForRustVerifier, so it cannot succeed
+  - rule: RFC-0859 §2.2 bounds proof_blob by MAX_PROOF_BLOB_SIZE = 16_777_216
+    verdict: compatible
+    note: the AggregatedProof total encoding and the attachment-carried PCE inner blob are bounded by the enclosing carrier, with the derived sub-limits stated
+    counterexample: tried encoding proof_count 1024 with a 16 MiB aggregated_blob; the 16_810_050-byte encoding exceeds the enclosing PCE bound and is refused by the new total-encoding rule
+  - rule: RFC-0854 §9 defines dps::recursive::AggregatedProof separately from dot::pce::aggregate::AggregatedProof
+    verdict: compatible
+    note: the §7.1.1 codec is assigned to the PCE AggregatedProof, matching RFC-0854 §9's distinction
+    counterexample: tried reading the codec as the DPS type; the DPS type carries different fields and is not the PCE aggregate
+  - rule: RFC-0126 and RFC-0127 own DCS struct, Option, DVEC and Blob encodings
+    verdict: compatible
+    note: the new codecs reference those primitives rather than redefining them; the VK amendment adds no DCS algorithm
+    counterexample: tried encoding the VK verification key with a bare dcs_serialize_bytes length; RFC-0127 Blob is the typed field encoding and is cited in the §2 table
+  - rule: RFC-0853 §1.1 defines HKDF-BLAKE3 as BLAKE3 extract-and-expand, with salt as the context string and info as the purpose tag
+    verdict: compatible
+    note: §5's derivation uses the named salt/ikm/info/length order and supersedes RFC-0854 §8's positional sketch
+    counterexample: tried substituting RFC 5869 HKDF; RFC-0853 §1.1 forbids it and the derived key differs
+  - rule: BLUEPRINT §Compatibility forbids a compatibility window or dual-write period for a fleet that does not exist
+    verdict: compatible
+    note: §6 withdraws RFC-0854 §8's planned dual-verification window in favour of disjoint epoch intervals; no compatibility schedule is specified
+    counterexample: tried keeping a transition window allowing old and new keys at one epoch; §6's non-overlap invariant refuses two active records at one epoch
+  - rule: RFC-0851 §4 Merkle roots use untagged leaves with odd-leaf duplication
+    verdict: compatible
+    note: the VK vk_root uses a separate domain-tagged RFC 6962 construction; it does not reuse or alter RFC-0851's roots
+    counterexample: tried the RFC-0851 rule on [a,b] and [a,b,b]; odd duplication makes the roots equal, so the §4 rule forbids duplication and domain-tags leaves
+divergence:
+  answer: "no"
+  evidence: "Every changed rule is a deterministic function of bytes and the shared current_epoch: verify_pce's Recursive branch decodes the canonical aggregate, compares aggregation_system and calls the deterministic backend; the aggregate and attachment bounds are arithmetic; from_parts compares explicit byte ids; validate_structure has a fixed order; and the VK manifest is a DCS structure whose Merkle root, leaf hashes, signature preimage, active record selection and refusal order are byte-defined. No wall-clock time, network order or randomness enters a verdict, and the test vectors were re-derived independently."
+out_of_scope:
+  - site: rfcs/accepted/networking/0854-deterministic-proof-substrate.md §Test Vectors
+    reason: "Drift created by the MAX_PROOF_BLOB_SIZE change: the Accepted RFC's error-path vector still expects ProofBlobTooLarge at 1_048_576; per the review protocol Drift is flagged, not edited in the reviewing round, and the acceptance edit is tracked with the RFC-0854p-a §13 supersession list"
+  - site: crates/octo-network/src/dot/pce/
+    reason: no shipped code implements PceBackend, validate_structure, the aggregate codec, the attachment codec or the VK lifecycle; the implementation is a later mission (RFC-0859 Future Work F9/F11/F12 and RFC-0854p-a Implementation Phases)
+  - site: docs/reviews/rfc-0859-adversarial-review-2026-12-24-r2.md
+    reason: gitignored adversarial review artifact recording this batch's findings; not committed
+  - site: docs/reviews/rfc-0854p-a-adversarial-review-2026-12-24-r1.md
+    reason: gitignored adversarial review artifact recording the new RFC's first-round findings; not committed
+  - site: docs/05-process/fix-records/2026-12-24-rfc-0859-r5.yaml
+    reason: landed fix record; not edited
+  - site: missions/open/pce-pipeline-has-no-verifier-behind-its-refusal.md
+    reason: open mission describes the pre-v2 pipeline; pre-existing Drift not edited here
+  - site: docs/research/deterministic-overlay-transport.md
+    reason: research document shows a pre-v2 envelope; pre-existing Drift not edited here
+  - site: docs/07-developers/networking-implementation-guide.md
+    reason: developer guide cites old PCE error steps; pre-existing Drift not edited here
+  - site: rfcs/accepted/networking/0854-deterministic-proof-substrate.md §7 and §8
+    reason: RFC-0854 §7's capability bitmask and §8's planned VK statements are superseded only on acceptance of RFC-0854p-a; this Draft does not edit the Accepted RFC
+  - site: rfcs/draft/networking/0852-deterministic-gossip-protocol.md §3
+    reason: GossipObjectType = 0x0009 is recorded by RFC-0854p-a §13 for the acceptance edit; this batch does not edit RFC-0852

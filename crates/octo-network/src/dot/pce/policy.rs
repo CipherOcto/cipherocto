@@ -186,6 +186,22 @@ mod tests {
     }
 
     #[test]
+    fn test_policy_check_wrong_mission_takes_precedence_over_wrong_network() {
+        // Both fields mismatch; the §5.2 step 3 order reports MissionMismatch
+        // first. Swapping the two checks in `MissionProofPolicy::check` fails
+        // this witness.
+        let mut policy = default_policy();
+        policy.mission_id = [0xBBu8; 32];
+        policy.network_id = 2;
+        let pce = make_pce(ProofCircuitModel::AIR, None);
+        assert!(matches!(
+            policy.check(&pce, 1000),
+            Err(PceError::MissionMismatch { expected, actual })
+                if expected == [0xBBu8; 32] && actual == [0xAAu8; 32]
+        ));
+    }
+
+    #[test]
     fn test_policy_check_expired() {
         let policy = default_policy();
         let pce = make_pce(ProofCircuitModel::AIR, None);

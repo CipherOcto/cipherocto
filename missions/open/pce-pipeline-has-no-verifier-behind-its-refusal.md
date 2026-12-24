@@ -1,14 +1,15 @@
 ---
 name: pce-pipeline-has-no-verifier-behind-its-refusal
-description: "The proof-carrying-envelope pipeline now refuses instead of returning a verdict it never reached, but nothing is wired behind the refusal. The tree has a real STWO verifier at crates/zk-vendor/stwo-sys that this pipeline does not use, verify_via_dps has no caller anywhere, and six of the eight proof-system ids the envelope can name have no implementation in the tree at all. The refusal is honest and the gap is now visible rather than hidden behind a Valid that no proof earned."
+description: "The proof-carrying-envelope pipeline now refuses instead of returning a verdict it never reached, but nothing is wired behind the refusal. The tree has a real STWO verifier at crates/zk-vendor/stwo-sys that this pipeline does not use, verify_via_dps has no caller anywhere, and six of the eight proof-system ids the envelope can name have no implementation in the tree at all. RFC-0859 v2.1.0 now specifies the boundary this mission was waiting for: the PceBackend trait, the PceStatement, the STWO statement binding and VK encoding, and the VerifierEntry.backend field. Amended 2026-12-24 to carry that specified boundary."
 metadata:
   node_type: mission
   type: implementation
   created: 2026-12-05T00:00:00.000Z
-  v: "1.0"
+  v: "1.1"
   depends_on:
     - RFC-0859
     - RFC-0854
+    - RFC-0854p-a
 ---
 
 # Mission `pce-pipeline-has-no-verifier-behind-its-refusal` v1.0
@@ -93,36 +94,82 @@ types. Only the bridge went.
 The pipeline itself is not removable — it is the live path — and it needs a
 verifier behind step 5.
 
+## Amendment 2026-12-24 — the boundary this mission was waiting for
+
+RFC-0859 v2.1.0 (now v2.1.3) specifies the boundary the original mission named
+as owed first:
+
+- §5.6 defines `PceBackend` (`verify_proof`, `verify_aggregate`),
+  `PceStatement { proof_system_id, execution_model, public_inputs }`, the
+  normative binding order, the deterministic/catch-unwind rule, and the STWO
+  adapter obligations including the new FFI entry point returning codes
+  `0 = Valid`, `1 = MalformedProof`, `2 = Invalid`, `3 = StatementMismatch`,
+  `4 = internal/panic`.
+- §5.6.1 fixes the STWO verification-key encoding (DCS field ids 1–3) that the
+  adapter decodes; the VK's distribution lifecycle is RFC-0854p-a.
+- §10 adds `VerifierEntry.backend` to the registry so step 5 can call the
+  backend.
+- §5.2 step 5 defines the dispatch: a `Recursive` PCE decodes `proof_blob` as
+  the canonical `AggregatedProof` and calls `verify_aggregate`; every other
+  model calls `verify_proof` with the canonical statement. `binding_leaf` is
+  checked in step 4 and is not a proof input.
+- §3.3 answers the old item 2: all eight allocated ids are known to step 1, and
+  step 5 refuses an entry with no backend with `NoVerifierWired`. The capability
+  table and proof-type routing are mission `0859b-pce-capabilities-and-proof-routing`.
+
 ## Scope
 
-1. Wire the real STWO verifier at `crates/zk-vendor/stwo-sys` behind
-   `verify_pce` step 5, so an envelope naming `ProofSystemId::STWO` gets a
-   verdict rather than a refusal.
-2. Decide the six ids with no implementation. Either refuse them explicitly at
-   the id check — which is what `UnsupportedSystem` already means and is
-   arguably what step 1 should have done — or implement them. Naming a system
-   the tree cannot verify as "supported" is the confusion that let a structural
-   pipeline answer for all eight.
-3. ~~Decide whether `verify_via_dps` lives.~~ **Decided: it does not.** Removed —
-   see §What the tree has.
-4. Keep the structural refusals. They hold regardless of what verifier lands,
-   and removing them would trade a correct refusal for a wrong verdict.
+1. Implement `PceBackend` and `PceStatement` in the PCE module per §5.6, with
+   the default `verify_aggregate` returning
+   `Err(PceError::NoVerifierWired(id))`, and add the `backend` field to
+   `VerifierEntry` (§10).
+2. Wire `verify_pce` step 5 per §5.2: look up `entry = registry.lookup(...)`
+   and refuse `NoVerifierWired` when the entry or its backend is absent; for a
+   `Recursive` PCE decode `proof_blob` via the §7.1.1 codec, require
+   `agg.aggregation_system == pce.proof_system_id` (else `StatementMismatch`),
+   and call `entry.backend.verify_aggregate`; otherwise build `PceStatement`
+   and call `entry.backend.verify_proof`. Never return `Valid`/`Invalid`
+   unless a wired backend reached that verdict.
+3. Add the STWO FFI entry point in `crates/zk-vendor/stwo-sys/src/lib.rs`
+   receiving `(proof_blob, statement_bytes, verification_key_bytes)`, doing
+   parse, binding and `verify_cairo::<Blake2sMerkleChannel>` inside the
+   cdylib, catching unwinding panics at the boundary and returning the §5.6
+   codes. Do not change the existing `stwo_verify` capability path or the
+   `zk_verifier` path.
+4. Add the STWO adapter in `octo-network` that maps the codes,
+   decodes the §5.6.1 VK (malformed -> `MalformedProof("malformed STWO
+verification key")`), parses the proof JSON (parse failure ->
+   `MalformedProof("invalid STWO proof JSON")`), runs the §5.6 binding checks
+   in their normative order (program identity, then public inputs, then system
+   and model) before calling `verify_cairo`, and maps a verification error or
+   caught panic to `Invalid`. STWO's `verify_aggregate` keeps the trait default
+   `NoVerifierWired(0x0001)`.
+5. Keep the structural refusals, and keep `verify_via_dps` removed.
+   `MAX_PROOF_BLOB_SIZE`, `MAX_PUBLIC_INPUTS` and the canonical codecs belong to
+   `0859c-pce-canonical-codecs-and-bounds`; the capability table, proof-type
+   routing and `validate_structure` belong to
+   `0859b-pce-capabilities-and-proof-routing`; the DOM admission hook belongs
+   to `0859d-dom-proof-admission-hook`.
 
 ## Acceptance criteria
 
-- An envelope naming STWO and carrying a real STWO proof verifies, and one
-  carrying bytes that are not a proof is refused.
-- No proof-system id is accepted by step 1 unless a verifier exists for it.
-- No function in this module returns a verdict that no verifier reached.
-- `verify_via_dps` is gone. **Met.**
+- [ ] `PceBackend`, `PceStatement` and `VerifierEntry.backend` exist per
+      §5.6 and §10; the default `verify_aggregate` is `NoVerifierWired`.
+- [ ] `verify_pce` step 5 dispatches exactly as §5.2 states, and an envelope
+      naming STWO with a real proof verifies while a non-proof blob is refused.
+- [ ] The STWO cdylib entry point performs parse, binding and `verify_cairo`,
+      catches panics, and returns codes 0–4; the adapter maps them and decodes
+      the §5.6.1 VK.
+- [ ] No proof-system id is returned a verdict without a wired backend; an
+      unwired id is `NoVerifierWired` at step 5, not a step 1 refusal.
+- [ ] `verify_via_dps` is gone. **Met.**
 
-## Why this is filed rather than attempted
+## Why this was filed, and why the boundary is no longer missing
 
-Wiring the verifier is implementation and is not blocked on a decision. What is
-owed first is the shape of the wiring: `verify_pce` takes
-`public_inputs: &[[u8; 32]]` and compares a Merkle root, while a STWO verifier
-wants the statement's public inputs in its own encoding, so the boundary between
-"the envelope's Merkle commitment to inputs" and "the inputs the verifier
-checks" has to be specified rather than guessed. That boundary is an RFC-0859
-question, and item 2 is an RFC-0854 question about what a named system id
-promises.
+Wiring the verifier was not blocked on a decision; what was owed first was the
+shape of the wiring — the boundary between the envelope's Merkle commitment to
+inputs and the statement a STWO verifier checks. That boundary is now specified
+in RFC-0859 §5.6 (v2.1.0), so this mission can be implemented from the RFC
+rather than guessed. The proof-system-id decision is answered by §3.3 and §5.2
+(`NoVerifierWired` for an allocated id with no backend) and is carried by mission
+`0859b-pce-capabilities-and-proof-routing`.

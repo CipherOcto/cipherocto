@@ -15,11 +15,11 @@ metadata:
     - pce-pipeline-has-no-verifier-behind-its-refusal
 ---
 
-# Mission `0854p-a3-vk-registry-integration`
+# Mission `0854p-a3-vk-registry-integration` — CLAIMED 2026-12-24
 
 ## Status
 
-Open. RFC-0854p-a is Draft; nothing in this mission is shipped.
+Claimed (2026-12-24). RFC-0854p-a is Draft; nothing in this mission is shipped.
 
 ## RFC
 
@@ -68,6 +68,10 @@ revoked_at_epoch`.
    field round-trip, refusal non-mutation, the epoch-boundary re-resolution,
    and the revoked/rotated entry lifetime.
 
+## Claimant
+
+@mmacedoeu
+
 ## Acceptance Criteria
 
 - [ ] Resolved entries reach `VerifierRegistry` with the RFC-0859 §5.6
@@ -78,7 +82,7 @@ revoked_at_epoch`.
       earlier-valid-until edges.
 - [ ] The §13 edits are applied to RFC-0854 and RFC-0852 only on acceptance.
 - [ ] `cargo fmt -p octo-network` and `cargo clippy --all-targets
-    --all-features -- -D warnings` are clean.
+  --all-features -- -D warnings` are clean.
 
 ### Type Coverage
 

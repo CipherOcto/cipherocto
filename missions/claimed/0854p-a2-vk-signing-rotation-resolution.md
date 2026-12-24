@@ -13,11 +13,11 @@ metadata:
     - 0854p-a1-vk-record-manifest-codec
 ---
 
-# Mission `0854p-a2-vk-signing-rotation-resolution`
+# Mission `0854p-a2-vk-signing-rotation-resolution` — CLAIMED 2026-12-24
 
 ## Status
 
-Open. RFC-0854p-a is Draft; nothing in this mission is shipped.
+Claimed (2026-12-24). RFC-0854p-a is Draft; nothing in this mission is shipped.
 
 ## RFC
 
@@ -89,6 +89,10 @@ manifest.epoch }`; the caller advances `last_accepted` to it on success
    `previous_vk_root` mismatch, zero-Active success, failure non-mutation,
    and the §Rotation and Revocation refusal vectors.
 
+## Claimant
+
+@mmacedoeu
+
 ## Acceptance Criteria
 
 - [ ] `vk_signing_seed` matches RFC-0853 §1.1's `HKDF-BLAKE3` with the §5 named
@@ -101,7 +105,7 @@ manifest.epoch }`; the caller advances `last_accepted` to it on success
 - [ ] `GossipObjectType::VkManifest = 0x0009` is added with its payload bound
       and domain.
 - [ ] The refusal vectors pass; `cargo fmt -p octo-network` and `cargo clippy
-    --all-targets --all-features -- -D warnings` are clean.
+  --all-targets --all-features -- -D warnings` are clean.
 
 ### Type Coverage
 

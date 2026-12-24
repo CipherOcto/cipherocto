@@ -13,11 +13,11 @@ metadata:
     - pce-pipeline-has-no-verifier-behind-its-refusal
 ---
 
-# Mission `0859b-pce-capabilities-and-proof-routing`
+# Mission `0859b-pce-capabilities-and-proof-routing` — CLAIMED 2026-12-24
 
 ## Status
 
-Open. The RFC-0859 v2.1.0 amendment is specified; nothing here is shipped.
+Claimed (2026-12-24). The RFC-0859 v2.1.0 amendment is specified; nothing here is shipped.
 
 ## RFC
 
@@ -90,6 +90,10 @@ MAX_PUBLIC_INPUTS")`. `validate(registry)` becomes the unregistered
    `validate_structure` outcomes and `validate` refusal order, and both
    `check_proof_type` outcomes.
 
+## Claimant
+
+@mmacedoeu
+
 ## Acceptance Criteria
 
 - [ ] `ProofSystemCapabilities` and `capabilities()` match the eight §3.3 rows
@@ -105,7 +109,7 @@ MAX_PUBLIC_INPUTS")`. `validate(registry)` becomes the unregistered
 - [ ] `MissionProofPolicy` carries `required_proof_types` and
       `check_proof_type`; an empty list accepts every proof type.
 - [ ] `cargo fmt -p octo-network` and `cargo clippy --all-targets
-    --all-features -- -D warnings` are clean; the new tests pass.
+  --all-features -- -D warnings` are clean; the new tests pass.
 
 ### Type Coverage
 

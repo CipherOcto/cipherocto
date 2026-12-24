@@ -12,11 +12,11 @@ metadata:
     - RFC-0854p-a
 ---
 
-# Mission `pce-pipeline-has-no-verifier-behind-its-refusal` v1.0
+# Mission `pce-pipeline-has-no-verifier-behind-its-refusal` — CLAIMED 2026-12-24
 
 ## Status
 
-Open. The pipeline's verdict was closed in commit `c2ef1d73`: `verify_pce`
+Claimed (2026-12-24). The pipeline's verdict was closed in commit `c2ef1d73`: `verify_pce`
 returned `VerificationResult::Valid` after structural checks only, with no proof
 ever verified, and now returns `PceError::NoVerifierWired`. What remains is the
 verifier that refusal is waiting for.
@@ -173,3 +173,7 @@ in RFC-0859 §5.6 (v2.1.0), so this mission can be implemented from the RFC
 rather than guessed. The proof-system-id decision is answered by §3.3 and §5.2
 (`NoVerifierWired` for an allocated id with no backend) and is carried by mission
 `0859b-pce-capabilities-and-proof-routing`.
+
+## Claimant
+
+@mmacedoeu

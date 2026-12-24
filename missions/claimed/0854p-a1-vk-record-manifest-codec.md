@@ -14,11 +14,11 @@ metadata:
     - RFC-0127
 ---
 
-# Mission `0854p-a1-vk-record-manifest-codec`
+# Mission `0854p-a1-vk-record-manifest-codec` — CLAIMED 2026-12-24
 
 ## Status
 
-Open. RFC-0854p-a is Draft; nothing in this mission is shipped.
+Claimed (2026-12-24). RFC-0854p-a is Draft; nothing in this mission is shipped.
 
 ## RFC
 
@@ -71,6 +71,10 @@ RFC dependencies: RFC-0854p-a (Draft), RFC-0854, RFC-0853, RFC-0126, RFC-0127.
    every §2/§3 decoder refusal, the `InvalidValidityRange` boundary and the
    `state_at` boundary cases.
 
+## Claimant
+
+@mmacedoeu
+
 ## Acceptance Criteria
 
 - [ ] `VkRecord` and `VkManifest` canonical codecs match §2–§3 byte for byte
@@ -81,7 +85,7 @@ RFC dependencies: RFC-0854p-a (Draft), RFC-0854, RFC-0853, RFC-0126, RFC-0127.
 - [ ] `VkRecordState::state_at` is panic-free and follows the §9 precedence.
 - [ ] The §Test Vectors manifest vector and root pass.
 - [ ] `cargo fmt -p octo-network` and `cargo clippy --all-targets
-    --all-features -- -D warnings` are clean.
+  --all-features -- -D warnings` are clean.
 
 ### Type Coverage
 

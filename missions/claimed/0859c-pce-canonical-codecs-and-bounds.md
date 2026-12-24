@@ -13,11 +13,11 @@ metadata:
     - RFC-0127
 ---
 
-# Mission `0859c-pce-canonical-codecs-and-bounds`
+# Mission `0859c-pce-canonical-codecs-and-bounds` — CLAIMED 2026-12-24
 
 ## Status
 
-Open. The RFC-0859 v2.1.0 amendment is specified; nothing here is shipped.
+Claimed (2026-12-24). The RFC-0859 v2.1.0 amendment is specified; nothing here is shipped.
 
 ## RFC
 
@@ -74,6 +74,10 @@ limit: 16_777_150 - 32*proof_count }` (effective limit `16_744_382` at
    refusal cases and round-trips, the taken and refused total-encoding
    boundary, and the §7.1.1 vector.
 
+## Claimant
+
+@mmacedoeu
+
 ## Acceptance Criteria
 
 - [ ] `MAX_PROOF_BLOB_SIZE = 16_777_216`, `MAX_PUBLIC_INPUTS = 1024`, and PCE
@@ -86,7 +90,7 @@ limit: 16_777_150 - 32*proof_count }` (effective limit `16_744_382` at
 - [ ] `verify_structure` enforces the total-encoding bound and returns
       `ProofBlobTooLarge` with `limit = 16_777_150 - 32*proof_count`.
 - [ ] `cargo fmt -p octo-network` and `cargo clippy --all-targets
-    --all-features -- -D warnings` are clean; the new tests pass.
+  --all-features -- -D warnings` are clean; the new tests pass.
 
 ### Type Coverage
 

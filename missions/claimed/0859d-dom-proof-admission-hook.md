@@ -15,11 +15,11 @@ metadata:
     - 0859c-pce-canonical-codecs-and-bounds
 ---
 
-# Mission `0859d-dom-proof-admission-hook`
+# Mission `0859d-dom-proof-admission-hook` — CLAIMED 2026-12-24
 
 ## Status
 
-Open. The RFC-0859 v2.1.0 amendment is specified; nothing here is shipped.
+Claimed (2026-12-24). The RFC-0859 v2.1.0 amendment is specified; nothing here is shipped.
 
 ## RFC
 
@@ -79,6 +79,10 @@ RFC dependencies: RFC-0859 (Draft), RFC-0854, RFC-0857.
    refusals, a valid non-aggregate and a valid aggregate admission, and the
    aggregate/`Recursive` invariant in both directions.
 
+## Claimant
+
+@mmacedoeu
+
 ## Acceptance Criteria
 
 - [ ] `check_proof_admission` exists with the §9.1 signature and ordered
@@ -89,8 +93,8 @@ RFC dependencies: RFC-0859 (Draft), RFC-0854, RFC-0857.
 - [ ] A non-test admission caller calls `check_proof_admission` for
       `ProofSubmission` intents before mempool insertion.
 - [ ] Every reason code and the replay ordering have tests; `cargo fmt -p
-    octo-network` and `cargo clippy --all-targets --all-features -- -D
-    warnings` are clean.
+  octo-network` and `cargo clippy --all-targets --all-features -- -D
+  warnings` are clean.
 
 ### Type Coverage
 

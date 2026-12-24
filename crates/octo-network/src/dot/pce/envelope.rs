@@ -221,7 +221,7 @@ impl ProofCarryingEnvelope {
         buf
     }
 
-    /// Validate the envelope's structural invariants (RFC-0859 §5.2 steps 1-7).
+    /// Validate the envelope's structural invariants (RFC-0859 §5.2 step 1).
     ///
     /// Order: proof system known, circuit model known, blob size bound,
     /// non-empty blob, non-zero public input root, commitment matches blob,
@@ -514,6 +514,14 @@ mod tests {
         other_mission.envelope.mission_id = [0x66u8; 32];
         assert_ne!(base, other_mission.binding_leaf());
 
+        let mut other_envelope = pce.clone();
+        other_envelope.envelope.envelope_id = [0x67u8; 32];
+        assert_ne!(base, other_envelope.binding_leaf());
+
+        let mut other_system = pce.clone();
+        other_system.proof_system_id = ProofSystemId::PLONK as u16;
+        assert_ne!(base, other_system.binding_leaf());
+
         let mut other_model = pce.clone();
         other_model.execution_model = ProofCircuitModel::R1CS as u16;
         assert_ne!(base, other_model.binding_leaf());
@@ -668,5 +676,64 @@ mod tests {
             ),
             Err(PceError::ProofBlobTooLarge { .. })
         ));
+    }
+    #[test]
+    fn test_pce_concrete_wire_vector() {
+        use crate::dot::pce::verify::compute_merkle_root;
+        use ed25519_dalek::{Signer, SigningKey};
+
+        fn hex(bytes: &[u8]) -> String {
+            bytes.iter().map(|b| format!("{:02x}", b)).collect()
+        }
+
+        let sk = SigningKey::from_bytes(&[0x42u8; 32]);
+        let env = DeterministicEnvelope {
+            version: 1,
+            network_id: 1,
+            message_type: MessageType::Message as u16,
+            envelope_id: [0x11u8; 32],
+            mission_id: [0x22u8; 32],
+            source_peer: sk.verifying_key().to_bytes(),
+            origin_gateway: [0x33u8; 32],
+            logical_timestamp: 1000,
+            ttl_hops: 10,
+            payload_hash: [0x44u8; 32],
+            route_trace_root: [0x55u8; 32],
+            flags: 0,
+            signature: [0u8; 64],
+        };
+        let blob: Vec<u8> = (0..=255u8).collect();
+        let inputs = vec![[0xAAu8; 32], [0xBBu8; 32]];
+        let mut pce =
+            ProofCarryingEnvelope::new(env, ProofSystemId::STWO, ProofCircuitModel::AIR, blob)
+                .unwrap();
+        let mut leaves = vec![pce.binding_leaf()];
+        leaves.extend_from_slice(&inputs);
+        pce.public_input_root = compute_merkle_root(&leaves);
+        pce.proof_signature = sk.sign(&pce.signing_bytes()).to_bytes();
+
+        assert_eq!(pce.envelope.to_wire_bytes().len(), 282);
+        assert_eq!(
+            hex(&pce.envelope.source_peer),
+            "2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12"
+        );
+        assert_eq!(
+            hex(&pce.binding_leaf()),
+            "6f6f7c1147540a3f02ee0b76314c3beebe04cb9b64c500a7e294aa3b7a27445d"
+        );
+        assert_eq!(
+            hex(&pce.proof_commitment),
+            "4a495ba42461748eca8fdad618f976aa726cc2903de9fcb40735a786ac1c196b"
+        );
+        assert_eq!(
+            hex(&pce.public_input_root),
+            "4f0f6b897746354c5ff73e303a70527b70fc487b7a76fedac1c01c6567d8b06b"
+        );
+        assert_eq!(pce.signing_bytes().len(), 408);
+        assert_eq!(
+            hex(&pce.proof_signature),
+            "a2858d65cd1b1ca2134419ec81db36e88bee571303cc5f9ca30b9b06b8710871bf94fcfc1d2883593f001842e0eaee2225d18c706a4064d5e830316c89dbcf05"
+        );
+        assert_eq!(pce.to_canonical_dcs_bytes().unwrap().len(), 711);
     }
 }

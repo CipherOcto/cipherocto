@@ -39,9 +39,13 @@ impl VerifierRegistry {
         }
     }
 
-    /// Register a verifier for a proof system id. Returns true if this is a
-    /// new entry.
-    pub fn register(&mut self, proof_system_id: u16, entry: VerifierEntry) -> bool {
+    /// Register a verifier entry, keyed by `entry.proof_system`. Returns true
+    /// if this is a new entry.
+    ///
+    /// Taking the key from the entry makes the map key and the entry's
+    /// `proof_system` field unable to disagree.
+    pub fn register(&mut self, entry: VerifierEntry) -> bool {
+        let proof_system_id = entry.proof_system.as_u16();
         let is_new = !self.entries.contains_key(&proof_system_id);
         self.entries.insert(proof_system_id, entry);
         is_new
@@ -110,8 +114,8 @@ mod tests {
     fn test_registry_register_and_lookup() {
         let mut reg = VerifierRegistry::new();
         let id = ProofSystemId::STWO.as_u16();
-        assert!(reg.register(id, make_entry(ProofSystemId::STWO, 100)));
-        assert!(!reg.register(id, make_entry(ProofSystemId::STWO, 200))); // update
+        assert!(reg.register(make_entry(ProofSystemId::STWO, 100)));
+        assert!(!reg.register(make_entry(ProofSystemId::STWO, 200))); // update
         assert_eq!(reg.len(), 1);
 
         let entry = reg.lookup(id).unwrap();
@@ -123,7 +127,7 @@ mod tests {
     fn test_registry_remove() {
         let mut reg = VerifierRegistry::new();
         let id = ProofSystemId::PLONK.as_u16();
-        reg.register(id, make_entry(ProofSystemId::PLONK, 100));
+        reg.register(make_entry(ProofSystemId::PLONK, 100));
         assert!(reg.remove(id));
         assert!(!reg.remove(id)); // already gone
         assert!(reg.is_empty());
@@ -132,18 +136,9 @@ mod tests {
     #[test]
     fn test_registry_evict_expired() {
         let mut reg = VerifierRegistry::new();
-        reg.register(
-            ProofSystemId::STWO.as_u16(),
-            make_expiring_entry(ProofSystemId::STWO, 100, 200),
-        );
-        reg.register(
-            ProofSystemId::PLONK.as_u16(),
-            make_expiring_entry(ProofSystemId::PLONK, 100, 500),
-        );
-        reg.register(
-            ProofSystemId::Groth16.as_u16(),
-            make_entry(ProofSystemId::Groth16, 100), // never expires
-        );
+        reg.register(make_expiring_entry(ProofSystemId::STWO, 100, 200));
+        reg.register(make_expiring_entry(ProofSystemId::PLONK, 100, 500));
+        reg.register(make_entry(ProofSystemId::Groth16, 100)); // never expires
 
         assert_eq!(reg.len(), 3);
         let evicted = reg.evict_expired(300);
@@ -157,18 +152,9 @@ mod tests {
     #[test]
     fn test_registry_deterministic_ordering() {
         let mut reg = VerifierRegistry::new();
-        reg.register(
-            ProofSystemId::Cairo.as_u16(),
-            make_entry(ProofSystemId::Cairo, 100),
-        );
-        reg.register(
-            ProofSystemId::STWO.as_u16(),
-            make_entry(ProofSystemId::STWO, 100),
-        );
-        reg.register(
-            ProofSystemId::PLONK.as_u16(),
-            make_entry(ProofSystemId::PLONK, 100),
-        );
+        reg.register(make_entry(ProofSystemId::Cairo, 100));
+        reg.register(make_entry(ProofSystemId::STWO, 100));
+        reg.register(make_entry(ProofSystemId::PLONK, 100));
 
         // BTreeMap iterates in sorted key order
         let keys: Vec<u16> = reg.entries.keys().copied().collect();

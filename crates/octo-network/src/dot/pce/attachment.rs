@@ -22,8 +22,6 @@ pub struct ProofTypeEntry {
     pub name: &'static str,
     /// Verification function
     pub verify_fn: VerifyFn,
-    /// Whether this proof type requires aggregation
-    pub requires_aggregation: bool,
 }
 
 /// Proof type registry — maps proof types to verification functions.
@@ -228,7 +226,6 @@ mod tests {
             proof_type: ProofTypeValue::Standard(proof_type),
             name: "Test Proof",
             verify_fn,
-            requires_aggregation: false,
         });
         reg
     }
@@ -274,7 +271,6 @@ mod tests {
             proof_type: ProofTypeValue::Custom(0x8001),
             name: "Custom Proof",
             verify_fn: accepting_verify,
-            requires_aggregation: false,
         });
         assert!(reg.is_registered(0x8001));
         assert_eq!(reg.len(), 1);

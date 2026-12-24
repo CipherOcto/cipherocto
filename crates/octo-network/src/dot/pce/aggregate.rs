@@ -288,15 +288,12 @@ mod tests {
     fn test_verify_aggregated_refuses_without_backend() {
         let agg = make_agg(vec![[0xA1u8; 32], [0xB2u8; 32]]);
         let mut reg = VerifierRegistry::new();
-        reg.register(
-            ProofSystemId::STWO.as_u16(),
-            VerifierEntry {
-                proof_system: ProofSystemId::STWO,
-                verification_key: vec![0xAA; 32],
-                registered_at: 100,
-                expires_at: None,
-            },
-        );
+        reg.register(VerifierEntry {
+            proof_system: ProofSystemId::STWO,
+            verification_key: vec![0xAA; 32],
+            registered_at: 100,
+            expires_at: None,
+        });
         assert!(matches!(
             verify_aggregated(&agg, &reg),
             Err(PceError::NoVerifierWired(id)) if id == ProofSystemId::STWO.as_u16()

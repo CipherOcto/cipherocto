@@ -24,7 +24,7 @@ Accepted (v1.1.9)
 Ratified v1.1.8 (2026-12-22) after the adversarial review rounds of 2026-12-20
 closed the substantive findings; the residual items were LOW/Meta citation and
 wording corrections recorded in the 2026-12-20 fix records. The v1.1.9 amendment
-(2026-12-23) aligns §4 and the PCE test vectors with RFC-0859 v2.0.0:
+(2026-12-23) aligns §4 and the PCE test vectors with RFC-0859:
 `ProofCarryingEnvelope` gains `proof_signature` and is defined once in
 `dot::pce::envelope` (re-exported by `dps::envelope`), and `verify_pce` takes
 the mission policy, logical timestamp, sender algorithm and verifier registry.

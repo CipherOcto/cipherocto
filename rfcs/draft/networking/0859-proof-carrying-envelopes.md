@@ -1,7 +1,7 @@
 ---
 title: "RFC-0859: Proof-Carrying Envelopes (PCE)"
 status: Draft
-version: 2.0.0
+version: 2.0.1
 created: 2026-05-25
 updated: 2026-12-23
 authors:
@@ -19,7 +19,7 @@ related:
 
 ## Status
 
-Draft (v2.0.0)
+Draft (v2.0.1)
 
 ## Authors
 
@@ -63,15 +63,15 @@ PCE transforms DOT envelopes from opaque message carriers into **cryptographical
 
 ## Design Goals
 
-| Goal                           | Target                                   | Metric                                                                                                                                              |
-| ------------------------------ | ---------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| G1: Proof Attachment           | Any DOT envelope can carry a proof       | 100% envelope compatibility (bare DOT envelopes unchanged)                                                                                          |
-| G2: Deterministic Verification | Identical verify result across all nodes | 100% consensus consistency (no clock, hardware or latency input)                                                                                    |
-| G3: Proof System Agnostic      | Support 3+ proof backends                | 8 allocated `ProofSystemId` values; no backend wired in this crate                                                                                  |
-| G4: Verification Latency       | <100ms per proof                         | Measured on commodity hardware; informational, never a consensus rule                                                                               |
-| G5: Payload Efficiency         | Fixed PCE framing overhead               | 455 bytes (no parent) or 487 bytes (with parent), excluding `proof_blob`                                                                            |
-| G6: Recursive Aggregation      | Aggregate N proofs into 1                | O(1) verification for aggregated proofs; recursive prover/verifier backend required, not wired                                                      |
-| G7: Privacy Preservation       | Witness hidden; metadata exposed         | Only `public_input_root`, `proof_system_id`, `execution_model`, `proof_commitment` and `proof_blob` exposed; proof bytes and metadata are cleartext |
+| Goal                           | Target                                   | Metric                                                                                                                                                                                                                                                                         |
+| ------------------------------ | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| G1: Proof Attachment           | Any DOT envelope can carry a proof       | 100% envelope compatibility (bare DOT envelopes unchanged)                                                                                                                                                                                                                     |
+| G2: Deterministic Verification | Identical verify result across all nodes | 100% consensus consistency (no clock, hardware or latency input)                                                                                                                                                                                                               |
+| G3: Proof System Agnostic      | Support 3+ proof backends                | 8 allocated `ProofSystemId` values; no backend wired in this crate                                                                                                                                                                                                             |
+| G4: Verification Latency       | <100ms per proof                         | Measured on commodity hardware; informational, never a consensus rule                                                                                                                                                                                                          |
+| G5: Payload Efficiency         | Fixed PCE framing overhead               | 455 bytes (no parent) or 487 bytes (with parent), excluding `proof_blob`                                                                                                                                                                                                       |
+| G6: Recursive Aggregation      | Aggregate N proofs into 1                | O(1) verification for aggregated proofs; recursive prover/verifier backend required, not wired                                                                                                                                                                                 |
+| G7: Privacy Preservation       | Witness hidden; metadata exposed         | Raw public inputs and the witness are not exposed; the embedded DOT envelope, `proof_system_id`, `execution_model`, `proof_commitment`, `public_input_root`, `parent_proof_commitment`, `proof_blob` and `proof_signature` are exposed; proof bytes and metadata are cleartext |
 
 ## Motivation
 
@@ -309,6 +309,11 @@ parent_or_zeros32 (32 bytes)
 - `proof_signature` itself is not part of the preimage.
 - The DOT envelope's `signature` field remains the RFC-0850 envelope signature;
   the PCE signature is never stored in `envelope.signature`.
+- `verify_pce` does NOT independently verify `envelope.signature`; it covers
+  those 64 bytes in the PCE preimage but leaves the RFC-0850 signature check to
+  the DOT layer. A receiver that relies on the embedded envelope's own
+  signature MUST verify it under RFC-0850 in addition to calling `verify_pce`
+  (see Implicit Assumptions Audit).
 - The verifier resolves the Ed25519 algorithm from its own registry (not from
   the PCE) and checks the signature with `octo_algo_ed25519::verify_dispatch`
   against `envelope.source_peer`; any failure is `PceError::InvalidSignature`.
@@ -596,6 +601,8 @@ This is the hard determinism boundary for PCE. Violation is a consensus-critical
 - `canonical_verifier` — the proof system's deterministic verification algorithm
 - `proof_bytes` — the serialized proof blob (as committed in `proof_commitment`)
 - `mission_policy` — the mission id, allowed systems, aggregation requirement and logical-time age bound
+- `current_timestamp` — the caller-supplied logical timestamp used by the policy age and future-time check (§8.1); verifying nodes MUST use the same logical time for an admission decision
+- `sender_algorithm` — the RFC-0009 algorithm identifier the verifier resolves from its own registry for `envelope.source_peer` (§2.3); the PCE carries no algorithm field
 - `verification_result` — the deterministic result (`Valid` / `Invalid`)
 - the PCE signature check over the §2.3 preimage
 
@@ -786,13 +793,18 @@ pub struct MissionProofPolicy {
 
 #### 8.2 Mission Proof Examples
 
-| Mission Type         | Required Proofs       | Allowed ProofSystemId                                           | Rationale               |
-| -------------------- | --------------------- | --------------------------------------------------------------- | ----------------------- |
-| AI Inference         | InferenceProof        | STWO (0x0001), Cairo (0x0008)                                   | Verifiable AI execution |
-| Financial Settlement | StateTransitionProof  | Groth16 (0x0006), PLONK (0x0007)                                | Minimal proof size      |
-| Data Integrity       | DatasetIntegrityProof | STWO (0x0001), Winterfell (0x0004)                              | No trusted setup        |
-| Relay Audit          | RelayProof            | STWO (0x0001)                                                   | Efficient aggregation   |
-| Governance           | ValidatorAttestation  | Any allocated `ProofSystemId` listed in `allowed_proof_systems` | Mission-configured      |
+The illustrative proof type names the type an intent-attachment producer would
+register for the mission (§6.2). It is NOT carried in the PCE wire record and
+`MissionProofPolicy` does not enforce it (§4.1, §8.1); only the
+`Allowed ProofSystemId` and the other `MissionProofPolicy` fields are enforced.
+
+| Mission Type         | Illustrative Proof Type | Allowed ProofSystemId                                           | Rationale               |
+| -------------------- | ----------------------- | --------------------------------------------------------------- | ----------------------- |
+| AI Inference         | InferenceProof          | STWO (0x0001), Cairo (0x0008)                                   | Verifiable AI execution |
+| Financial Settlement | StateTransitionProof    | Groth16 (0x0006), PLONK (0x0007)                                | Minimal proof size      |
+| Data Integrity       | DatasetIntegrityProof   | STWO (0x0001), Winterfell (0x0004)                              | No trusted setup        |
+| Relay Audit          | RelayProof              | STWO (0x0001)                                                   | Efficient aggregation   |
+| Governance           | ValidatorAttestation    | Any allocated `ProofSystemId` listed in `allowed_proof_systems` | Mission-configured      |
 
 ### 9. DOM Integration (Planned)
 
@@ -807,7 +819,8 @@ The intended integration (Future Work F9, not shipped) is:
    DGP wrapper payload of a `ProofSubmission` intent (`IntentType::ProofSubmission`,
    0x0005).
 2. The intent's `payload_root = BLAKE3-256(canonical PCE bytes)`.
-3. An admission hook would verify the wrapper payload root, decode the PCE with
+3. An admission hook would verify the wrapper payload root, verify the embedded
+   DOT envelope signature under RFC-0850, decode the PCE with
    `from_canonical_dcs_bytes`, call `validate()`, and call `verify_pce` with the
    mission policy and current logical timestamp. Only `Ok(Valid)` would admit
    the intent; `Ok(Invalid)` and every `PceError` would reject it.
@@ -884,8 +897,10 @@ Error handling rules:
 `BTreeMap<u16, VerifierEntry>` keyed by `proof_system_id` for deterministic
 iteration. `VerifierEntry` carries `proof_system: ProofSystemId`,
 `verification_key: Vec<u8>`, `registered_at: u64` and
-`expires_at: Option<u64>`. It is the source of the `verification_key` used by
-the verifier backend. `dps::verifier::VerifierRegistry` (RFC-0854 §7) is the
+`expires_at: Option<u64>`. `VerifierRegistry::register` takes a `VerifierEntry`
+and keys it by `entry.proof_system`, so the map key and the entry's
+`proof_system` field cannot disagree. It is the source of the `verification_key`
+used by the verifier backend. `dps::verifier::VerifierRegistry` (RFC-0854 §7) is the
 separate suite-keyed registry for DPS suite metadata and is not the verifier
 lookup used by `verify_pce`.
 
@@ -946,19 +961,20 @@ result (§5.4). Verification work is bounded deterministically by
 
 ## Implicit Assumptions Audit
 
-| Assumption                                                                           | Where Relied Upon | Blast Radius if False                                                            | Mitigation / Status                                                                                                              |
-| ------------------------------------------------------------------------------------ | ----------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| No proof-system backend is wired; `verify_pce` refuses at step 5                     | §5.2, §7.2        | High: no proof is ever accepted until a backend ships                            | Documented refusal; backend integration is Future Work F11                                                                       |
-| `envelope.source_peer` is the correct Ed25519 public key of the signer               | §2.3              | High: wrong key accepts/rejects PCE signatures                                   | Verifier resolves the algorithm from its own registry; key resolution/rotation follows RFC-0009                                  |
-| `VerifierRegistry` entries carry the intended `verification_key` for a system        | §5.2, §10         | High: a wrong key rejects valid proofs or accepts forged ones                    | Key provisioning is an explicit registry write with `registered_at`/`expires_at`; rotation is out of scope of this RFC           |
-| `MissionProofPolicy` is authored by the mission authority and is current             | §8.1              | High: too-permissive mission policy admits a disallowed system                   | Policy is a mission-level input (RFC-0855); `check` evaluates every field; a policy with an empty allow-list rejects all systems |
-| Logical timestamps are monotonic and shared across verifying nodes                   | §8.1              | Medium: divergent age evaluation                                                 | Uses `envelope.logical_timestamp` and a caller-supplied logical `current_timestamp`, never wall-clock                            |
-| `octo-determin` DCS length limit is 1 MiB and both encoder/decoder enforce it        | §2.2              | Medium: oversized records rejected or framed differently                         | `MAX_PROOF_BLOB_SIZE = 1_048_576` is one constant; decoder rejects oversize; tests assert the 455/487-byte framing               |
-| BLAKE3 and Ed25519 are collision-resistant and deterministic                         | §2.1, §2.3        | Critical: commitment/signature forgeable                                         | Protocol-level assumption shared with RFC-0850/0853; no mitigation inside PCE                                                    |
-| No consensus path calls `verify_pce` yet                                             | §5.4, §9          | High: a caller could implement a different admission rule                        | Stated as an integrator requirement; admission hook is Future Work F9; this RFC claims no shipped enforcement point              |
-| Relays forwarding opaque PCE bytes do not alter them                                 | Compatibility     | Low: altered bytes fail commitment/signature at the receiver                     | `proof_commitment` and `proof_signature` cover the proof fields; the receiver re-verifies                                        |
-| Merkle depth for public inputs is bounded by the number of caller-supplied leaves    | §2.1, §5.2        | Medium: unbounded caller input can cost work                                     | Callers bound `public_inputs`; the shared Merkle function is deterministic; no consensus caller is shipped yet                   |
-| The tree is pre-production; no stored DID, envelope or proof depends on the v1 shape | Compatibility     | Low: an external implementation of the old 7-field record would not interoperate | Clean break deletes the old shape; no compatibility window is owed or specified                                                  |
+| Assumption                                                                           | Where Relied Upon | Blast Radius if False                                                            | Mitigation / Status                                                                                                                                                                                |
+| ------------------------------------------------------------------------------------ | ----------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No proof-system backend is wired; `verify_pce` refuses at step 5                     | §5.2, §7.2        | High: no proof is ever accepted until a backend ships                            | Documented refusal; backend integration is Future Work F11                                                                                                                                         |
+| `envelope.source_peer` is the correct Ed25519 public key of the signer               | §2.3              | High: wrong key accepts/rejects PCE signatures                                   | Verifier resolves the algorithm from its own registry; key resolution/rotation follows RFC-0009                                                                                                    |
+| `verify_pce` does not itself verify `envelope.signature`                             | §2.3, §5.2, §9    | High: a PCE could carry an envelope whose RFC-0850 signature was not checked     | A receiver that relies on the embedded DOT envelope's own signature MUST verify it under RFC-0850 in addition to calling `verify_pce`; altering `envelope.signature` invalidates the PCE signature |
+| `VerifierRegistry` entries carry the intended `verification_key` for a system        | §5.2, §10         | High: a wrong key rejects valid proofs or accepts forged ones                    | Key provisioning is an explicit registry write with `registered_at`/`expires_at`; rotation is out of scope of this RFC                                                                             |
+| `MissionProofPolicy` is authored by the mission authority and is current             | §8.1              | High: too-permissive mission policy admits a disallowed system                   | Policy is a mission-level input (RFC-0855); `check` evaluates every field; a policy with an empty allow-list rejects all systems                                                                   |
+| Logical timestamps are monotonic and shared across verifying nodes                   | §8.1              | Medium: divergent age evaluation                                                 | Uses `envelope.logical_timestamp` and a caller-supplied logical `current_timestamp`, never wall-clock                                                                                              |
+| `octo-determin` DCS length limit is 1 MiB and both encoder/decoder enforce it        | §2.2              | Medium: oversized records rejected or framed differently                         | `MAX_PROOF_BLOB_SIZE = 1_048_576` is one constant; decoder rejects oversize; tests assert the 455/487-byte framing                                                                                 |
+| BLAKE3 and Ed25519 are collision-resistant and deterministic                         | §2.1, §2.3        | Critical: commitment/signature forgeable                                         | Protocol-level assumption shared with RFC-0850/0853; no mitigation inside PCE                                                                                                                      |
+| No consensus path calls `verify_pce` yet                                             | §5.4, §9          | High: a caller could implement a different admission rule                        | Stated as an integrator requirement; admission hook is Future Work F9; this RFC claims no shipped enforcement point                                                                                |
+| Relays forwarding opaque PCE bytes do not alter them                                 | Compatibility     | Low: altered bytes fail commitment/signature at the receiver                     | `proof_commitment` and `proof_signature` cover the proof fields; the receiver re-verifies                                                                                                          |
+| Merkle depth for public inputs is bounded by the number of caller-supplied leaves    | §2.1, §5.2        | Medium: unbounded caller input can cost work                                     | Callers bound `public_inputs`; the shared Merkle function is deterministic; no consensus caller is shipped yet                                                                                     |
+| The tree is pre-production; no stored DID, envelope or proof depends on the v1 shape | Compatibility     | Low: an external implementation of the old 7-field record would not interoperate | Clean break deletes the old shape; no compatibility window is owed or specified                                                                                                                    |
 
 ## Security Considerations
 
@@ -982,11 +998,11 @@ result (§5.4). Verification work is bounded deterministically by
 
 ### Privacy Attacks
 
-| Attack                           | Impact | Mitigation                                                                                                                                                  |
-| -------------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Computation inference from proof | Low    | ZK property hides the witness; the proof bytes are cleartext and may leak metadata                                                                          |
-| Input inference                  | Low    | Only `public_input_root` (not raw public inputs) and commitments are exposed                                                                                |
-| Proof system fingerprinting      | Low    | `proof_system_id` and `execution_model` are cleartext and DO fingerprint the backend; multiple backends do not hide it; encrypted proofs are Future Work F7 |
+| Attack                           | Impact | Mitigation                                                                                                                                                                                                                                     |
+| -------------------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Computation inference from proof | Low    | ZK property hides the witness; the proof bytes are cleartext and may leak metadata                                                                                                                                                             |
+| Input inference                  | Low    | Raw public inputs and the witness are not exposed; the wire record exposes the embedded envelope, `proof_system_id`, `execution_model`, `proof_commitment`, `public_input_root`, `parent_proof_commitment`, `proof_blob` and `proof_signature` |
+| Proof system fingerprinting      | Low    | `proof_system_id` and `execution_model` are cleartext and DO fingerprint the backend; multiple backends do not hide it; encrypted proofs are Future Work F7                                                                                    |
 
 ## Adversarial Review
 
@@ -1105,21 +1121,40 @@ Derivations (RFC-0859 §2.1):
 
 ```text
 Input:
-  envelope = DOT envelope whose wire form is 282 bytes
-  proof_blob = [0x01, 0x02, ..., 0xFF] (256 bytes)
+  envelope = DeterministicEnvelope {
+    version = 1, network_id = 1, message_type = 0x0001 (Message),
+    envelope_id = 0x11 repeated 32,
+    mission_id = 0x22 repeated 32,
+    source_peer = Ed25519 verifying-key bytes of seed 0x42 repeated 32
+                = 2152f8d19b791d24453242e15f2eab6cb7cffa7b6a5ed30097960e069881db12,
+    origin_gateway = 0x33 repeated 32,
+    logical_timestamp = 1000, ttl_hops = 10,
+    payload_hash = 0x44 repeated 32,
+    route_trace_root = 0x55 repeated 32,
+    flags = 0, signature = [0x00; 64]
+  }  // 282-byte wire form
+  proof_system_id = 0x0001 (STWO)
+  execution_model = 0x0001 (AIR)
+  proof_blob = [0x00, 0x01, ..., 0xFF] (256 bytes)
   public_inputs = [[0xAA; 32], [0xBB; 32]]
+  parent_proof_commitment = None
 
 Expected:
-  proof_commitment = BLAKE3-256(proof_blob)
-  public_input_root = Merkle([binding_leaf] || public_inputs)  // formula above
-  signing preimage =
-      "cipherocto/pce/signing/v1" ||
-      envelope.to_wire_bytes() (282 bytes) ||
-      0x0001 || proof_commitment || public_input_root || 0x0001 ||
-      0x00 || [0x00; 32]
-  proof_signature = Ed25519_sign(source_peer_secret, signing preimage)
+  binding_leaf =
+    6f6f7c1147540a3f02ee0b76314c3beebe04cb9b64c500a7e294aa3b7a27445d
+  proof_commitment = BLAKE3-256(proof_blob) =
+    4a495ba42461748eca8fdad618f976aa726cc2903de9fcb40735a786ac1c196b
+  public_input_root = Merkle([binding_leaf] || public_inputs) =
+    4f0f6b897746354c5ff73e303a70527b70fc487b7a76fedac1c01c6567d8b06b
+  signing preimage length = 408 bytes (25-byte domain label + 282 + 101)
+  proof_signature = Ed25519_sign(seed 0x42 repeated 32, signing preimage) =
+    a2858d65cd1b1ca2134419ec81db36e88bee571303cc5f9ca30b9b06b8710871
+    bf94fcfc1d2883593f001842e0eaee2225d18c706a4064d5e830316c89dbcf05
   canonical DCS record length = 455 + 256 = 711 bytes (no parent)
 ```
+
+The shipped `test_pce_concrete_wire_vector` in
+`crates/octo-network/src/dot/pce/envelope.rs` asserts these exact values.
 
 ### DCS Layout Sizes
 
@@ -1324,6 +1359,8 @@ Without aggregation, N proofs require N verifications. With recursive aggregatio
 | 1.1.8   | 2026-12-20 | **Round 7 adversarial review fixes.** §2's construction step and §6.1's attachment step were reworded to say the signing preimage covered the envelope id and proof fields rather than the full envelope, matching the then-shipped `to_signing_bytes`. The signing preimage is replaced in v2.0.0; the shipped preimage was unchanged at this revision.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | 2.0.0   | 2026-12-23 | **Clean break — PCE corrected end to end after the Round 1 adversarial review.** Defines the canonical 8-field `ProofCarryingEnvelope` (adds `proof_signature`; `dps::envelope` re-exports the one type), the RFC-0126 DCS field ids 1–8 and 455/487-byte framing, `MAX_PROOF_BLOB_SIZE = 1 MiB` as one constant, the RFC-6962-style Merkle rules, the binding-leaf derivation inside `public_input_root`, and a domain-separated signing preimage covering the full envelope and proof fields. Defines `verify_pce(pce, public_inputs, policy, current_timestamp, sender_algorithm, registry)` with one documented refusal order, `VerificationResult::{Valid, Invalid}`-only verdicts, a `VerifierRegistry` keyed by `proof_system_id` as the verification-key source, an evaluated `MissionProofPolicy` (removes unevaluable `required_proof_types`/`min_security_level`), and `PceError`'s 11 variants. Rewrites aggregation (`aggregated_public_input_root = Merkle(inner_proof_commitments)`, per-inner validation, bound 1024, honest refusal at the unwired prover/verifier step, `verify_aggregated`), removes the latency-based consensus rejection, corrects execution classes to RFC-0854, removes the OCrypt encryption claim, reconciles privacy/economics/performance tables and the DOM-integration claims (§9 is planned; no shipped `check_admission` hook), aligns §6 attachment with the shipped `IntentProofAttachment` and intent-type mapping, corrects the `RelayProof` RFC-0860 citation, and adds Roles and Authorities, Lifecycle, Determinism, Error Handling, Implicit Assumptions Audit and Adversary Analysis sections. Version pins in `docs/architecture/octo-network-architecture.md` are synchronized; RFC-0854 §4 is amended to add `proof_signature`. |
 
+| 2.0.1 | 2026-12-23 | **Round 2 adversarial review fixes.** §5.4's consensus-input list now names `current_timestamp` and `sender_algorithm`; the Proof Attachment and DCS Layout vector is concrete (fields, hashes, signature, length) with a shipped asserting test; §8.2's proof-type column is marked illustrative because proof-type routing is not carried or enforced; G7 and the Privacy Attacks table enumerate every exposed wire field; §2.3, §9 and the Implicit Assumptions Audit state that `verify_pce` does not verify the embedded DOT envelope's `envelope.signature`; §10 records that `VerifierRegistry::register` keys by `entry.proof_system`; `ProofTypeEntry::requires_aggregation` is removed; the binding-leaf and doc-citation tests are corrected. No wire layout, DCS field list, binding-leaf or signing-preimage byte rule changed. |
+
 ## Related RFCs
 
 - RFC-0850 (Networking): Deterministic Overlay Transport — envelope format
@@ -1344,7 +1381,7 @@ Without aggregation, N proofs require N verifications. With recursive aggregatio
 
 ---
 
-**Version:** 2.0.0
+**Version:** 2.0.1
 **Submission Date:** 2026-05-25
 **Last Updated:** 2026-12-23
 **Changes:** Clean break: canonical 8-field PCE, DCS wire layout, signature coverage, verification pipeline, mission policy, aggregation and template sections.

@@ -138,15 +138,12 @@ mod tests {
 
     fn registry_with_stwo_entry() -> VerifierRegistry {
         let mut reg = VerifierRegistry::new();
-        reg.register(
-            ProofSystemId::STWO.as_u16(),
-            VerifierEntry {
-                proof_system: ProofSystemId::STWO,
-                verification_key: vec![0xAA; 64],
-                registered_at: 100,
-                expires_at: None,
-            },
-        );
+        reg.register(VerifierEntry {
+            proof_system: ProofSystemId::STWO,
+            verification_key: vec![0xAA; 64],
+            registered_at: 100,
+            expires_at: None,
+        });
         reg
     }
 
@@ -346,11 +343,13 @@ mod tests {
     #[test]
     fn test_verify_pce_binding_leaf_prevents_root_substitution() {
         let inputs = vec![[0xAAu8; 32]];
-        let (pce, _sk, mission) = signed_pce(&inputs);
-        // Swap the envelope id after signing: binding leaf changes, so the
-        // public input root no longer matches (signature also fails first).
+        let (pce, sk, mission) = signed_pce(&inputs);
+        // Swap the envelope id and re-sign: the PCE signature is valid, but
+        // the binding leaf changes, so the original public input root no
+        // longer matches at step 4.
         let mut swapped = pce.clone();
         swapped.envelope.envelope_id = [0xEEu8; 32];
+        swapped.proof_signature = sk.sign(&swapped.signing_bytes()).to_bytes();
         assert!(matches!(
             verify(
                 &swapped,
@@ -359,7 +358,7 @@ mod tests {
                 1000,
                 &VerifierRegistry::new()
             ),
-            Err(PceError::InvalidSignature(_))
+            Err(PceError::InputMismatch)
         ));
     }
 

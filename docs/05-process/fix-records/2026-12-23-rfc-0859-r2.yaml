@@ -1,0 +1,424 @@
+# Fix record for the RFC-0859 PCE v2.0.1 Round 2 corrections.
+# Filled per docs/05-process/fix-protocol.md; `scripts/fix-protocol.py check`
+# validates the model of the fix.
+id: 2026-12-23-rfc-0859-r2
+kind: mechanism
+object: "The RFC-0859 PCE v2.0.1 Round 2 corrections: the §5.4 consensus-input list now names current_timestamp and sender_algorithm; the Proof Attachment and DCS Layout vector is concrete and asserted by a shipped test; §8.2 proof types are marked illustrative because proof-type routing is not carried or enforced; the privacy tables enumerate every exposed wire field; §2.3, §9 and the Implicit Assumptions Audit record that verify_pce does not verify the embedded DOT envelope signature; VerifierRegistry::register keys by entry.proof_system; ProofTypeEntry::requires_aggregation is removed; the binding-leaf and doc-citation tests are corrected; and version pins are synchronized at v2.0.1."
+acceptance: Two conforming implementations holding the same PCE fields, policy, public inputs, logical timestamp, sender algorithm and registry MUST reach the same verdict and refusal code, and the RFC's consensus-input list names every caller-supplied input verify_pce reads. A PCE DCS vector given in the RFC must be reproducible from the concrete fields and asserted by a test. The registry key and VerifierEntry::proof_system must be unable to disagree, no field of ProofTypeEntry may be inert, and every claim about what is exposed must match the eight-field wire record.
+acceptance_test: Read the edited RFC-0859 v2.0.1 sections, RFC-0854 status prose, architecture pins, and the five changed PCE modules against the code and tests; ran cargo test -p octo-network --lib dot::pce (82 passed), --lib dps (68 passed), --test dps_proofs (18 passed) and --test e2e_live_scenarios (14 passed); cargo fmt --check -p octo-network; default-feature clippy; Prettier on the three edited markdown files; the document linters and lint_status_vh_sync.sh; python3 scripts/fix-protocol.py check, verify-quotes and self-test; and an independent read-only verifier lens before committing.
+documents:
+  - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+  - rfcs/accepted/networking/0854-deterministic-proof-substrate.md
+  - docs/architecture/octo-network-architecture.md
+cases:
+  - id: consensus-input-completeness-and-policy
+    trigger: verify_pce is called or the RFC states what consensus may depend on
+    rule: The §5.4 consensus-input list names current_timestamp and sender_algorithm as well as public_inputs, proof_system_id, verification_key, canonical_verifier, proof_bytes, mission_policy, verification_result and the signature check; MissionProofPolicy::check evaluates the future and age conditions against current_timestamp.
+    scope: applies to every §5.4 consensus-input statement and every call to verify_pce or MissionProofPolicy::check
+    symbols:
+      - symbol: consensus logical timestamp input
+        kind: predicate
+        resolves_to: decision
+        resolution: the caller passes a logical current_timestamp that the policy age and future-time checks compare with envelope.logical_timestamp
+        evaluated_at: verify_pce step 3 through MissionProofPolicy::check
+        reads: current_timestamp and pce.envelope.logical_timestamp
+        when_absent: a future logical_timestamp or an age over max_proof_age returns PolicyRejected
+        authority: RFC-0859 §5.4
+        authority_quote: "`current_timestamp` — the caller-supplied logical timestamp used by the policy age and future-time check (§8.1); verifying nodes MUST use the same logical time for an admission decision"
+      - symbol: sender algorithm input
+        kind: predicate
+        resolves_to: decision
+        resolution: the verifier resolves the RFC-0009 algorithm for envelope.source_peer from its own registry and passes it as sender_algorithm
+        evaluated_at: verify_pce step 2
+        reads: sender_algorithm, pce.envelope.source_peer, pce.signing_bytes() and pce.proof_signature
+        when_absent: a wrong or unsupported algorithm fails signature dispatch and returns PceError::InvalidSignature
+        authority: RFC-0859 §5.4
+        authority_quote: "`sender_algorithm` — the RFC-0009 algorithm identifier the verifier resolves from its own registry for `envelope.source_peer` (§2.3); the PCE carries no algorithm field"
+      - symbol: policy age and future check
+        kind: predicate
+        resolves_to: decision
+        resolution: refuse current_timestamp earlier than logical_timestamp or older than max_proof_age
+        evaluated_at: MissionProofPolicy::check during verify_pce step 3
+        reads: current_timestamp, pce.envelope.logical_timestamp and policy.max_proof_age
+        when_absent: out-of-range timestamps return PceError::PolicyRejected
+        authority: crates/octo-network/src/dot/pce/policy.rs
+        authority_quote: Evaluate the policy against a PCE at `current_timestamp`
+  - id: wire-vector-and-binding-leaf
+    trigger: the RFC test vector is used, or a PCE is encoded, signed or binding-leaf checked
+    rule: The Proof Attachment and DCS Layout vector fixes concrete envelope bytes, a 256-byte blob 0x00..=0xFF, proof_system STWO, execution model AIR, and states the binding leaf, proof commitment, public input root, 408-byte signing preimage, Ed25519 signature and 711-byte DCS length; the binding leaf includes envelope_id and proof_system_id; swapping an envelope id with a re-signed PCE fails the public input root check.
+    scope: applies to §Test Vectors, §2.1, envelope.rs binding_leaf and the verify.rs binding-leaf test
+    symbols:
+      - symbol: concrete wire vector targets
+        kind: construction
+        resolves_to: bytes
+        resolution: binding_leaf 6f6f7c11..., proof_commitment 4a495ba4..., public_input_root 4f0f6b89..., 408-byte signing preimage, Ed25519 signature a2858d65..., DCS length 711 with blob 0x00..=0xFF
+        authority: RFC-0859 §Test Vectors
+        authority_quote: signing preimage length = 408 bytes (25-byte domain label + 282 + 101)
+      - symbol: concrete vector test
+        kind: construction
+        resolves_to: reference
+        resolution: test_pce_concrete_wire_vector builds the 256-byte blob 0x00..=0xFF and asserts the 282-byte envelope, hashes, 408-byte preimage, signature and 711-byte DCS record
+        authority: crates/octo-network/src/dot/pce/envelope.rs
+        authority_quote: "let blob: Vec<u8> = (0..=255u8).collect();"
+      - symbol: binding leaf inputs
+        kind: predicate
+        resolves_to: decision
+        resolution: binding_leaf hashes the domain, envelope_id, mission_id, proof_system_id, execution_model and parent presence
+        evaluated_at: when public_input_root is computed and at verify_pce step 4
+        reads: envelope.envelope_id, envelope.mission_id, proof_system_id, execution_model and parent_proof_commitment
+        when_absent: a changed input produces a different leaf and root
+        authority: crates/octo-network/src/dot/pce/envelope.rs
+        authority_quote: pub fn binding_leaf(&self) -> [u8; 32] {
+      - symbol: public input root binding
+        kind: predicate
+        resolves_to: decision
+        resolution: recompute Merkle([binding_leaf] || public_inputs) and refuse a mismatch with InputMismatch
+        evaluated_at: verify_pce step 4 after the signature and policy checks
+        reads: pce.public_input_root, pce.binding_leaf() and public_inputs
+        when_absent: a re-signed PCE with a swapped envelope id returns InputMismatch
+        authority: RFC-0859 §2.1
+        authority_quote: "`public_input_root = Merkle([binding_leaf] || public_inputs)`"
+  - id: registry-and-attachment-invariants
+    trigger: a verifier entry is registered, looked up, or a ProofTypeEntry is constructed
+    rule: VerifierRegistry::register takes a VerifierEntry and keys it by entry.proof_system, so key and entry cannot disagree; ProofTypeEntry has only proof_type, name and verify_fn, with no inert requires_aggregation field.
+    scope: applies to dot/pce/registry.rs, dot/pce/attachment.rs and every verify_pce registry lookup
+    symbols:
+      - symbol: registry key derivation
+        kind: predicate
+        resolves_to: decision
+        resolution: derive the map key from entry.proof_system.as_u16() on every register call
+        evaluated_at: VerifierRegistry::register
+        reads: entry.proof_system
+        when_absent: the key and entry.proof_system are the same value by construction
+        authority: crates/octo-network/src/dot/pce/registry.rs
+        authority_quote: let proof_system_id = entry.proof_system.as_u16();
+      - symbol: verifier registry contract
+        kind: predicate
+        resolves_to: decision
+        resolution: look up the VerifierEntry by proof_system_id and refuse NoVerifierWired until a backend is wired
+        evaluated_at: verify_pce step 5 and verify_aggregated
+        reads: proof_system_id and the VerifierRegistry map
+        when_absent: a missing entry returns PceError::NoVerifierWired(id)
+        authority: RFC-0859
+        authority_quote: "`VerifierRegistry::register` takes a `VerifierEntry` and keys it by `entry.proof_system`, so the map key and the entry's `proof_system` field cannot disagree."
+      - symbol: proof type entry shape
+        kind: construction
+        resolves_to: reference
+        resolution: ProofTypeEntry fields are proof_type, name and verify_fn; requires_aggregation is removed
+        authority: crates/octo-network/src/dot/pce/attachment.rs
+        authority_quote: pub struct ProofTypeEntry {
+  - id: privacy-and-envelope-signature-boundary
+    trigger: exposure is described, or a receiver relies on the embedded DOT envelope signature
+    rule: The exposure tables name all eight wire fields; §2.3 states verify_pce does not verify envelope.signature and the receiver must verify it under RFC-0850 when it relies on it; §8.2 proof types are illustrative and not enforced by MissionProofPolicy.
+    scope: applies to G7, §2.3, §8.2, §9, Privacy Attacks and the Implicit Assumptions Audit
+    symbols:
+      - symbol: embedded envelope signature boundary
+        kind: predicate
+        resolves_to: decision
+        resolution: verify_pce covers envelope.signature in the PCE preimage but delegates the RFC-0850 DOT envelope signature verification to the receiver's DOT layer
+        evaluated_at: when a receiver relies on the embedded envelope's own signature
+        reads: envelope.signature, the embedded DOT envelope and the RFC-0850 verification rule
+        when_absent: the receiver MUST verify envelope.signature under RFC-0850 in addition to verify_pce
+        authority: RFC-0859 §2.3
+        authority_quote: "`verify_pce` does NOT independently verify `envelope.signature`; it covers those 64 bytes in the PCE preimage but leaves the RFC-0850 signature check to the DOT layer."
+      - symbol: privacy exposure set
+        kind: predicate
+        resolves_to: decision
+        resolution: expose the embedded envelope, proof_system_id, execution_model, proof_commitment, public_input_root, parent_proof_commitment, proof_blob and proof_signature; not raw public inputs or the witness
+        evaluated_at: when describing what a passive observer sees in a PCE
+        reads: the eight ProofCarryingEnvelope fields
+        when_absent: the exposure enumeration must list all eight fields
+        authority: RFC-0859
+        authority_quote: Raw public inputs and the witness are not exposed; the embedded DOT envelope, `proof_system_id`, `execution_model`, `proof_commitment`, `public_input_root`, `parent_proof_commitment`, `proof_blob` and `proof_signature` are exposed
+      - symbol: illustrative proof type
+        kind: predicate
+        resolves_to: decision
+        resolution: the §8.2 proof type column is illustrative and not enforced by MissionProofPolicy
+        evaluated_at: when reading the §8.2 mission examples
+        reads: MissionProofPolicy allowed_proof_systems and require_aggregation
+        when_absent: proof-type routing stays Future Work F12
+        authority: RFC-0859 §8.2
+        authority_quote: The illustrative proof type names the type an intent-attachment producer would register for the mission (§6.2).
+sweep_method: Computed the Round 2 working-tree diff against commit 57e36eb7e, read every changed file in full, and searched RFC-0859 and the three edited documents for each affected claim so no restatement of the same rule was left stale.
+closure:
+  universe: every file changed by the Round 2 review fixes and every PCE normative section those changes restate
+  derivation: computed the working-tree diff against the committed Round 1 state and read each returned file
+  result: "eight changed files: one PCE RFC, one amended accepted RFC, the architecture document and five PCE module files"
+  members:
+    - crates/octo-network/src/dot/pce/aggregate.rs
+    - crates/octo-network/src/dot/pce/attachment.rs
+    - crates/octo-network/src/dot/pce/envelope.rs
+    - crates/octo-network/src/dot/pce/registry.rs
+    - crates/octo-network/src/dot/pce/verify.rs
+    - docs/architecture/octo-network-architecture.md
+    - rfcs/accepted/networking/0854-deterministic-proof-substrate.md
+    - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+  count: 8
+  derivation_output:
+    - crates/octo-network/src/dot/pce/aggregate.rs
+    - crates/octo-network/src/dot/pce/attachment.rs
+    - crates/octo-network/src/dot/pce/envelope.rs
+    - crates/octo-network/src/dot/pce/registry.rs
+    - crates/octo-network/src/dot/pce/verify.rs
+    - docs/architecture/octo-network-architecture.md
+    - rfcs/accepted/networking/0854-deterministic-proof-substrate.md
+    - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+  non_members: []
+  layers_note: The Round 2 change edits the PCE modules and the documents directly; no cross-layer shared mechanism is introduced.
+falsification:
+  - case: consensus-input-completeness-and-policy
+    check: deleted the future-timestamp and max-age checks from MissionProofPolicy::check
+    witness: test_policy_check_future_timestamp_rejected, test_policy_check_expired and test_policy_check_boundary_age reach those branches with timestamps outside the window
+    outcome: check returns Ok for the out-of-window PCEs and those assertions fail
+  - case: wire-vector-and-binding-leaf
+    check: deleted envelope.envelope_id from binding_leaf
+    witness: test_pce_binding_leaf_depends_on_fields_and_parent_presence varies envelope_id and test_verify_pce_binding_leaf_prevents_root_substitution re-signs a swapped envelope and expects InputMismatch
+    outcome: the binding-leaf assertion fails and the swapped envelope reaches step 5, returning NoVerifierWired instead of InputMismatch
+  - case: registry-and-attachment-invariants
+    check: changed VerifierRegistry::register to key by a fixed id instead of entry.proof_system
+    witness: test_registry_register_and_lookup looks up STWO and test_registry_deterministic_ordering compares the sorted key list
+    outcome: lookup returns None and the key-order assertion fails
+  - case: privacy-and-envelope-signature-boundary
+    check: removed the exposure fields from the §2.3 and Privacy Attacks statements
+    witness: the §2.3 bullet and Privacy Attacks row are assertions in the document, not a runtime branch; the falsification check reads the edited sentences against the eight ProofCarryingEnvelope fields
+    outcome: the enumeration would omit parent_proof_commitment, proof_signature and the embedded envelope, contradicting the struct
+objects_touched:
+  - PCE consensus inputs
+  - PCE wire vector and binding leaf
+  - PCE verifier registry
+  - PCE proof attachment entry
+  - PCE privacy and envelope-signature boundary
+  - PCE version pins and RFC-0854 reference
+claims:
+  - claim: the concrete Proof Attachment and DCS Layout vector is reproducible and asserted by a shipped test
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/dot/pce/envelope.rs
+    authority_quote: "let blob: Vec<u8> = (0..=255u8).collect();"
+    document_quote: The shipped `test_pce_concrete_wire_vector` in `crates/octo-network/src/dot/pce/envelope.rs` asserts these exact values.
+    measurement: ran cargo test -p octo-network --lib dot::pce::envelope::tests::test_pce_concrete_wire_vector; the test passed with the values printed in §Test Vectors
+  - claim: the exposure enumeration lists every field of the eight-field wire record and excludes raw public inputs and the witness
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/dot/pce/envelope.rs
+    authority_quote: pub struct ProofCarryingEnvelope {
+    document_quote: Raw public inputs and the witness are not exposed; the embedded DOT envelope, `proof_system_id`, `execution_model`, `proof_commitment`, `public_input_root`, `parent_proof_commitment`, `proof_blob` and `proof_signature` are exposed
+    measurement: compared the G7 and Privacy Attacks lists with the eight fields of ProofCarryingEnvelope in envelope.rs
+  - claim: VerifierRegistry::register keys the entry by entry.proof_system so the key and the entry cannot disagree
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/dot/pce/registry.rs
+    authority_quote: let proof_system_id = entry.proof_system.as_u16();
+    document_quote: "`VerifierRegistry::register` takes a `VerifierEntry` and keys it by `entry.proof_system`, so the map key and the entry's `proof_system` field cannot disagree."
+    measurement: read registry.rs register and ran the registry unit tests
+  - claim: verify_pce does not verify the embedded DOT envelope signature and records the DOT-layer responsibility
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/dot/pce/verify.rs
+    authority_quote: // 1. Structural validation (documented order in `ProofCarryingEnvelope::validate`).
+    document_quote: "`verify_pce` does NOT independently verify `envelope.signature`"
+    measurement: read verify.rs steps 1-5 and validate(); no call inspects envelope.signature
+  - claim: RFC-0854 refers to RFC-0859 without pinning the superseded v2.0.0 version
+    document: rfcs/accepted/networking/0854-deterministic-proof-substrate.md
+    authority: RFC-0859
+    authority_quote: there is one type, one wire layout, one signing preimage and one set of rules.
+    document_quote: "aligns §4 and the PCE test vectors with RFC-0859:"
+    measurement: read RFC-0854 status prose and ran lint-version-pins.py
+  - claim: the architecture document pins PCE to RFC-0859 v2.0.1
+    document: docs/architecture/octo-network-architecture.md
+    authority: RFC-0859 §Version History
+    authority_quote: Round 2 adversarial review fixes.
+    document_quote: "**RFC:** 0859 | **Version:** v2.0.1 | **Files:** 9"
+    measurement: read architecture §12 and the diagram/table pins and ran lint-version-pins.py and lint_status_vh_sync.sh
+sweep:
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §5.4 consensus inputs
+    object: PCE consensus inputs
+    asserts: §5.4 names current_timestamp and sender_algorithm as explicit consensus inputs alongside the existing inputs
+    rule_subject: exhaustive consensus-input list
+    qualifiers_present: "yes"
+    method: read §5.4 against verify_pce and policy.check
+    status: changed
+    note: added the two missing caller-supplied inputs
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §Test Vectors and §2.3
+    object: PCE wire vector and binding leaf
+    asserts: the Proof Attachment vector gives concrete fields, blob 0x00..=0xFF, hashes, 408-byte preimage, signature and 711-byte length; §2.3 adds the envelope-signature boundary note
+    rule_subject: reproducible PCE wire vector and signature coverage
+    qualifiers_present: "yes"
+    method: read the Test Vectors section and computed the values with the shipped test
+    status: changed
+    note: fixed the 255/256-byte blob error and made the vector concrete
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §8.2 and §Version History
+    object: PCE consensus inputs
+    asserts: §8.2 marks the proof-type column illustrative and not enforced; the version history gains a 2.0.1 row
+    rule_subject: mission proof example scope and version history
+    qualifiers_present: "yes"
+    method: read §8.2, the version history and the status block
+    status: changed
+    note: removed the enforceability implication and recorded Round 2 changes
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §10 verifier registry
+    object: PCE verifier registry
+    asserts: §10 states register takes a VerifierEntry and keys it by entry.proof_system
+    rule_subject: verifier registry keying
+    qualifiers_present: "yes"
+    method: read §10 against registry.rs
+    status: changed
+    note: recorded the key and entry consistency rule
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §2.3, §9 and Implicit Assumptions Audit
+    object: PCE privacy and envelope-signature boundary
+    asserts: the RFC states verify_pce does not verify envelope.signature, the receiver must verify it under RFC-0850, and G7/Privacy Attacks enumerate every exposed field
+    rule_subject: embedded envelope signature responsibility and exposure set
+    qualifiers_present: "yes"
+    method: read §2.3, §9, G7, Privacy Attacks and the Implicit Assumptions Audit against envelope.rs
+    status: changed
+    note: recorded the assumption, updated the DOM hook step and fixed the exposure lists
+  - site: crates/octo-network/src/dot/pce/envelope.rs tests
+    object: PCE wire vector and binding leaf
+    asserts: test_pce_concrete_wire_vector asserts the vector and the binding-leaf test varies envelope_id and proof_system_id; the doc cites §5.2 step 1
+    rule_subject: concrete vector and binding-leaf coverage
+    qualifiers_present: "yes"
+    method: read envelope.rs and ran its unit tests
+    status: changed
+    note: added the concrete vector test and the missing binding-leaf variations and fixed the step citation
+  - site: crates/octo-network/src/dot/pce/verify.rs tests
+    object: PCE wire vector and binding leaf
+    asserts: test_verify_pce_binding_leaf_prevents_root_substitution re-signs a swapped envelope and expects InputMismatch at step 4
+    rule_subject: binding-leaf root substitution refusal
+    qualifiers_present: "yes"
+    method: read verify.rs and ran its unit tests
+    status: changed
+    note: fixed the test so it reaches the root check rather than stopping at signature
+  - site: crates/octo-network/src/dot/pce/registry.rs register
+    object: PCE verifier registry
+    asserts: register takes only a VerifierEntry and keys it by entry.proof_system
+    rule_subject: verifier registry key and entry consistency
+    qualifiers_present: "yes"
+    method: read registry.rs and ran its unit tests
+    status: changed
+    note: removed the independent key parameter and updated callers
+  - site: crates/octo-network/src/dot/pce/attachment.rs entry
+    object: PCE proof attachment entry
+    asserts: ProofTypeEntry has only proof_type, name and verify_fn; requires_aggregation is removed
+    rule_subject: proof type entry fields
+    qualifiers_present: "yes"
+    method: grepped the tree for requires_aggregation and read attachment.rs
+    status: changed
+    note: removed the inert field and its test initializers
+  - site: crates/octo-network/src/dot/pce/aggregate.rs test call
+    object: PCE verifier registry
+    asserts: the aggregation test registers a VerifierEntry directly with the new register signature
+    rule_subject: registry call site
+    qualifiers_present: n/a
+    method: read aggregate.rs tests and ran them
+    status: changed
+    note: the site asserts test call-site alignment, not a new rule
+  - site: rfcs/accepted/networking/0854-deterministic-proof-substrate.md Status prose
+    object: PCE version pins and RFC-0854 reference
+    asserts: the RFC-0854 status prose names RFC-0859 without a stale v2.0.0 pin
+    rule_subject: cross-RFC version reference
+    qualifiers_present: "yes"
+    method: read the Status block and ran lint-version-pins.py
+    status: changed
+    note: dropped the superseded version pin from the amendment prose
+  - site: docs/architecture/octo-network-architecture.md §12 and diagram pins
+    object: PCE version pins and RFC-0854 reference
+    asserts: the architecture diagram, module table, version list and §12 heading pin RFC-0859 v2.0.1
+    rule_subject: architecture version pins
+    qualifiers_present: "yes"
+    method: read the pins and ran lint-version-pins.py and lint_status_vh_sync.sh
+    status: changed
+    note: updated all four pin sites to v2.0.1
+defect_class: a claim or rule states an input, exposure, mechanism or invariant while the RFC prose, test vector or shipped type omits it, contradicts it or leaves it unenforced
+class_sweep:
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §2.2 DCS layout and framing
+    method: read §2.2 and recomputed the 455/487-byte framing from the field encodings
+    finding: the DCS field list and framing match the code and the concrete vector
+    class: Substantive
+    disposition: not_an_instance
+    disposition_note: the layout and framing were verified correct in this round
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §7 aggregation
+    method: read §7 against aggregate.rs
+    finding: aggregation bounds and the Merkle(inner_proof_commitments) root match the code
+    class: Substantive
+    disposition: not_an_instance
+    disposition_note: no divergence was found in this round
+  - site: missions/open/pce-pipeline-has-no-verifier-behind-its-refusal.md
+    method: grepped PCE references outside the edited files
+    finding: the open mission still describes the pre-v2 pipeline
+    class: Drift
+    disposition: out_of_scope
+    disposition_note: an unedited mission; recorded in out_of_scope
+  - site: docs/research/deterministic-overlay-transport.md
+    method: grepped PCE references outside the edited files
+    finding: the research note still shows a pre-v2 envelope
+    class: Drift
+    disposition: out_of_scope
+    disposition_note: an unedited research document; recorded in out_of_scope
+surface_added:
+  - surface: a MUST that a receiver relying on the embedded DOT envelope signature verify it under RFC-0850 in addition to verify_pce
+    purpose: records that verify_pce covers envelope.signature in the PCE preimage but does not validate the DOT envelope signature itself
+    kind: must
+    party: every receiver relying on the embedded DOT envelope signature
+    party_holds: the embedded DOT envelope, its 64-byte signature and the source_peer key
+    party_holds_object: PCE privacy and envelope-signature boundary
+    bypass_attempted: tried relying on verify_pce alone; a sender-signed PCE can carry an envelope.signature that was never verified by the DOT layer, so the retained DOT-layer check is the only guard
+  - surface: a concrete test vector with asserted hashes, signature and 711-byte DCS length
+    purpose: makes the wire layout and signing preimage reproducible from the RFC text
+    kind: construction
+    bypass_attempted: tried recomputing the vector from a 0x01..=0xFF blob; it is 255 bytes, so the vector now uses 0x00..=0xFF and the shipped test asserts 711 bytes
+  - surface: VerifierRegistry::register now takes only a VerifierEntry and derives the map key from entry.proof_system
+    purpose: removes the possibility of a key and entry.proof_system disagreeing
+    kind: other
+    bypass_attempted: tried inserting an entry with proof_system PLONK under key STWO; the API has no separate key parameter, so the map key is always entry.proof_system
+  - surface: current_timestamp and sender_algorithm are named as explicit consensus inputs in §5.4
+    purpose: makes the exhaustive consensus-input list match the verify_pce signature and caller-supplied values
+    kind: precondition
+    bypass_attempted: tried reading the old list as complete; it omitted two inputs verify_pce reads, so the list now names both
+  - surface: ProofTypeEntry loses the inert requires_aggregation field
+    purpose: removes a field no validation path reads
+    kind: other
+    bypass_attempted: grepped the tree for requires_aggregation; no reader existed and the field is removed from the struct and test initializers
+conflicts_checked:
+  - rule: RFC-0009 defines identity algorithm dispatch resolved from the verifier's own registry
+    verdict: compatible
+    note: sender_algorithm is now an explicit consensus input resolved by the caller; the PCE carries no algorithm field
+    counterexample: tried letting a PCE select its own algorithm; the wire record has no algorithm field and §2.3 keeps resolution on the verifier
+  - rule: RFC-0850 defines the embedded DOT envelope and its own signature
+    verdict: compatible
+    note: verify_pce covers envelope.signature in the PCE preimage but the receiver verifies the DOT envelope signature under RFC-0850
+    counterexample: tried treating the PCE signature as the DOT envelope signature; §2.3 states they are separate and the assumption row records the DOT-layer check
+  - rule: RFC-0854 §4 aligns with RFC-0859 and its Status prose named v2.0.0
+    verdict: compatible
+    note: the Status prose now refers to RFC-0859 without a stale pin while the v1.1.9 history row remains accurate
+    counterexample: tried leaving the v2.0.0 pin in place; RFC-0859 moved to v2.0.1 and the prose no longer pins it
+  - rule: RFC-0857 §1 carries only payload_root and DOM admission does not call verify_pce
+    verdict: compatible
+    note: §9 remains Planned; the planned hook now also names the RFC-0850 envelope signature check
+    counterexample: tried citing check_admission as a PCE enforcement point; it never calls verify_pce
+  - rule: "Tree is pre-production: clean breaks with no compatibility window"
+    verdict: compatible
+    note: RFC-0859 v2.0.1 and the register signature change land in the same unreleased draft series
+    counterexample: tried keeping both register signatures; all call sites are updated in the same change
+divergence:
+  answer: "no"
+  evidence: "The Round 2 changes add no non-deterministic input: current_timestamp and sender_algorithm are now named explicitly as consensus inputs, the binding leaf inputs are unchanged and asserted by a concrete vector, the registry key is derived from entry.proof_system, and a swapped envelope id with a valid PCE signature reaches the deterministic InputMismatch refusal. Two implementations with identical inputs reach the same leaf, bytes, verdict and error code."
+out_of_scope:
+  - site: missions/open/pce-pipeline-has-no-verifier-behind-its-refusal.md
+    reason: open mission still describes the pre-v2 pipeline; Drift flagged and not edited this round
+  - site: docs/research/deterministic-overlay-transport.md
+    reason: research document still shows a pre-v2 envelope; Drift flagged and not edited this round
+  - site: missions/archived/0859-pce-proof-carrying-envelopes.md
+    reason: archived mission history cites old envelope shapes; Drift flagged and not edited
+  - site: rfcs/accepted/networking/0858-onion-relay-routing.md
+    reason: accepted RFC restates an old PCE file count; amended only by its own process
+  - site: docs/research/networking-rfc-cross-reference-analysis.md
+    reason: separate analysis document calls PCE unimplemented; Drift flagged and not edited
+  - site: docs/07-developers/networking-implementation-guide.md
+    reason: developer guide cites old PCE error and registry steps; Drift flagged and not edited
+  - site: missions/archived/0859a-pce-proof-types-aggregation.md
+    reason: archived 0859a mission cites stale file counts and admission-time attachment; Drift flagged and not edited
+  - site: missions/deferred/0858e-orr-protocol-features.md
+    reason: deferred mission mentions a non-existent ProofSubmissionIntent; Drift flagged and not edited
+  - site: docs/reviews/rfc-0859-adversarial-review-2026-12-23-r2.md
+    reason: gitignored adversarial-review scratchpad retained as the Round 2 finding source and not committed
+  - site: Future Work F9 DOM admission hook
+    reason: no DOM admission hook or ProofSubmissionIntent is implemented; §9 stays planned
+  - site: Future Work F11 verifier backend wiring
+    reason: no proof-system backend is wired in octo-network; verify_pce and verify_aggregated still refuse with NoVerifierWired
+  - site: Future Work F12 proof-type routing and capability registry
+    reason: proof-type routing and ProofSystemCapabilities remain future work

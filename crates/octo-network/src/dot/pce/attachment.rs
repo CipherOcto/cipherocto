@@ -101,12 +101,14 @@ impl Default for ProofTypeRegistry {
 /// recomputable, it detects accidental or corrupt edits to `intent_id`,
 /// `proof_type` or `proof_blob` but does NOT authenticate them: anyone can
 /// build a fresh attachment with a different `intent_id` or `proof_type` and a
-/// matching commitment. Binding to the intent actually being processed
-/// therefore requires the caller to pass its expected `intent_id` and
-/// `intent_type` to [`Self::validate_for_intent`] or [`Self::verify`], which
-/// compare `intent_id` against the caller's value and refuse with
-/// [`PceError::IntentMismatch`]. `public_inputs` is not covered by the
-/// commitment; its integrity comes from the registered `VerifyFn` proof check.
+/// matching commitment. Passing the caller's expected `intent_id` and
+/// `intent_type` to [`Self::validate_for_intent`] or [`Self::verify`] makes
+/// them refuse an attachment whose claimed `intent_id` or `proof_type` is not
+/// the target's (`IntentMismatch` / `MalformedProof`). That comparison is not
+/// authentication: a rebuilt attachment claiming the target intent id passes,
+/// and `VerifyFn` receives no intent fields. `public_inputs` is not covered by
+/// the commitment; its integrity comes from the registered `VerifyFn` proof
+/// check.
 #[derive(Debug, Clone)]
 pub struct IntentProofAttachment {
     /// The intent ID this proof is attached to
@@ -198,8 +200,9 @@ impl IntentProofAttachment {
     /// Refusal order: `intent_id` differs from `expected_intent_id`
     /// (`IntentMismatch`); `intent_type` is unknown or `proof_type` is not the
     /// type it expects (`MalformedProof`, fail-closed); then [`Self::validate`].
-    /// The comparison against the caller's expected intent id is what anchors
-    /// the unkeyed commitment to the target intent.
+    /// The comparison checks the attachment's *claimed* `intent_id`; the unkeyed
+    /// commitment is not authentication, so a rebuilt attachment claiming the
+    /// expected id still passes.
     pub fn validate_for_intent(
         &self,
         expected_intent_id: &[u8; 32],
@@ -222,7 +225,9 @@ impl IntentProofAttachment {
     /// Runs [`Self::validate_for_intent`] against `expected_intent_id` and
     /// `intent_type`, then calls the registered `VerifyFn`. There is no
     /// verification path that skips the expected-intent and intent-type
-    /// checks.
+    /// checks. `VerifyFn` receives only `proof_blob` and `public_inputs`, not
+    /// `intent_id` or `proof_type`, so proof-level intent binding is not
+    /// established here (RFC-0859 §6.2).
     pub fn verify(
         &self,
         expected_intent_id: &[u8; 32],
@@ -536,6 +541,68 @@ mod tests {
             retyped.validate_for_intent(&[0xAA; 32], 0x0001, &both),
             Err(PceError::MalformedProof(_))
         ));
+
+        // A rebuilt attachment claiming the target intent id passes the
+        // claimed-id comparison: the check is not authentication (§6.2).
+        let rebuilt_for_target = IntentProofAttachment::new(
+            [0xAA; 32],
+            ProofType::InferenceProof as u16,
+            vec![1, 2, 3],
+            vec![[0xBB; 32]],
+        );
+        assert!(rebuilt_for_target.verify_commitment());
+        assert!(rebuilt_for_target
+            .validate_for_intent(&[0xAA; 32], 0x0001, &reg)
+            .is_ok());
+    }
+
+    #[test]
+    fn test_attachment_validate_for_intent_reports_intent_mismatch_first() {
+        // RFC-0859 §6.2 fixes the refusal order: intent_id comparison first,
+        // then the intent-type mapping, then validate(registry). Each
+        // attachment below also fails a later check, so moving the intent-id
+        // check after either one changes the returned variant.
+        let empty_registry = ProofTypeRegistry::default();
+        let att = IntentProofAttachment::new(
+            [0xAB; 32],
+            ProofType::RelayProof as u16, // unregistered and wrong for 0x0001
+            vec![1, 2, 3],
+            vec![[0xBB; 32]],
+        );
+        assert!(matches!(
+            att.validate_for_intent(&[0xAA; 32], 0x0001, &empty_registry),
+            Err(PceError::IntentMismatch { .. })
+        ));
+        // Unknown intent_type would return MalformedProof for a matching id.
+        assert!(matches!(
+            att.validate_for_intent(&[0xAA; 32], 0xFFFF, &empty_registry),
+            Err(PceError::IntentMismatch { .. })
+        ));
+        // A bad commitment would return CommitmentMismatch for a matching id.
+        let reg = registry_with(ProofType::InferenceProof, accepting_verify);
+        let mut bad_commitment = IntentProofAttachment::new(
+            [0xAA; 32],
+            ProofType::InferenceProof as u16,
+            vec![1, 2, 3],
+            vec![[0xBB; 32]],
+        );
+        bad_commitment.proof_commitment = [0x00; 32];
+        assert!(matches!(
+            bad_commitment.validate_for_intent(&[0xAA; 32], 0x0001, &reg),
+            Err(PceError::CommitmentMismatch)
+        ));
+        // Wrong intent id with a matching proof type still reports the intent
+        // mismatch before validate's UnsupportedProofType.
+        let matching_type = IntentProofAttachment::new(
+            [0xAB; 32],
+            ProofType::InferenceProof as u16,
+            vec![1, 2, 3],
+            vec![[0xBB; 32]],
+        );
+        assert!(matches!(
+            matching_type.validate_for_intent(&[0xAA; 32], 0x0001, &empty_registry),
+            Err(PceError::IntentMismatch { .. })
+        ));
     }
 
     #[test]
@@ -663,16 +730,26 @@ mod tests {
 
     #[test]
     fn test_validate_proof_type_all_intent_types() {
-        // All 8 intent types should have a mapping
-        for intent_type in 1..=8u16 {
+        // Pin the RFC-0859 §6.2 mapping table against concrete values so a
+        // drift in any entry fails here rather than comparing the function to
+        // itself.
+        let table = [
+            (0x0001u16, ProofType::InferenceProof as u16),
+            (0x0002, ProofType::MissionExecutionProof as u16),
+            (0x0003, ProofType::InferenceProof as u16),
+            (0x0004, ProofType::ValidatorAttestation as u16),
+            (0x0005, ProofType::AggregatedProof as u16),
+            (0x0006, ProofType::StateTransitionProof as u16),
+            (0x0007, ProofType::MembershipProof as u16),
+            (0x0008, ProofType::RelayProof as u16),
+        ];
+        for (intent_type, proof_type) in table {
+            assert_eq!(expected_proof_type(intent_type), Some(proof_type));
             assert!(
-                validate_proof_type_for_intent(
-                    intent_type,
-                    expected_proof_type(intent_type).unwrap()
-                )
-                .is_ok(),
-                "intent type {:#06x} should map to a proof type",
-                intent_type
+                validate_proof_type_for_intent(intent_type, proof_type).is_ok(),
+                "intent type {:#06x} should map to proof type {:#06x}",
+                intent_type,
+                proof_type
             );
         }
     }

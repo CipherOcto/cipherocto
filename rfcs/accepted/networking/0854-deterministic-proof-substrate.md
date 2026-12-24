@@ -1,7 +1,7 @@
 ---
 title: "RFC-0854: Deterministic Proof Substrate (DPS)"
 status: Accepted
-version: 1.1.11
+version: 1.1.12
 created: 2026-05-25
 updated: 2026-12-24
 authors:
@@ -19,7 +19,7 @@ related:
 
 ## Status
 
-Accepted (v1.1.11)
+Accepted (v1.1.12)
 
 Ratified v1.1.8 (2026-12-22) after the adversarial review rounds of 2026-12-20
 closed the substantive findings; the residual items were LOW/Meta citation and
@@ -512,10 +512,10 @@ DOT / DGP Networking
 | Invalid proof acceptance | Critical | Deterministic verification                                                                                                                                      |
 | Prover side-channel      | Medium   | Proof boundary isolation                                                                                                                                        |
 | Witness manipulation     | High     | DQA/DFP deterministic numerics                                                                                                                                  |
-| Backend compromise       | High     | Cryptographic agility (swap backend)                                                                                                                            |
+| Backend compromise       | High     | Planned: cryptographic agility (swap backend); no migration logic is shipped (§8)                                                                               |
 | Proof replay             | High     | Freshness bound via logical timestamp + mission_id; replay detection via the RFC-0850 §11.2 replay cache keyed by `envelope_id` (PCE verification is stateless) |
 | Malformed proof DoS      | High     | Size limits, sandboxed verification, timeout                                                                                                                    |
-| VK compromise            | Critical | Rotation via Mission 0853a, dual-verification window                                                                                                            |
+| VK compromise            | Critical | Planned: rotation via Mission 0853a with a dual-verification window; no rotation logic is shipped (§8)                                                          |
 | Proof malleability       | Medium   | Proof commitment = BLAKE3-256(canonical_proof_bytes)                                                                                                            |
 
 ## Implementation Phases
@@ -557,7 +557,7 @@ DOT / DGP Networking
 | Consensus isolation violation      | Critical | Canonical proof boundary — consensus depends only on verification result                                                        | Boundary enforcement test                                |
 | Prover DoS                         | Medium   | Rate limiting + economic friction (OCTO-A stake)                                                                                | Rate limit test                                          |
 | Recursive aggregation manipulation | High     | Deterministic aggregation order + Merkle commitment                                                                             | Aggregation consistency test                             |
-| Backend compromise                 | High     | Cryptographic agility — swap to alternate backend                                                                               | Backend migration test                                   |
+| Backend compromise                 | High     | Planned: cryptographic agility — swap to alternate backend; no migration logic is shipped (§8)                                  | No migration test shipped                                |
 | Witness manipulation               | High     | DQA/DFP deterministic witness generation                                                                                        | Witness determinism test                                 |
 
 ## Compatibility
@@ -584,7 +584,7 @@ Proof-system selection is per-mission, allowing different privacy/cost tradeoffs
 - `ProofSuiteId` is extensible (new backends without protocol changes)
 - Proof blobs are opaque to consensus (only verification result matters)
 - `ProofCircuitModel` enum supports future circuit types
-- Backend migration is possible via dual-verification during transition
+- Backend migration is planned via dual-verification during transition; no migration logic is shipped (§8)
 
 ## Test Vectors
 
@@ -823,6 +823,7 @@ A single global proof system forces all missions to accept the same tradeoffs. M
 | 1.1.9   | 2026-12-23 | **Amendment — RFC-0859 alignment.** §4's `ProofCarryingEnvelope` gains `proof_signature: [u8; 64]` (8 fields) and the canonical definition is `dot::pce::envelope`, with `dps::envelope` re-exporting it; §4's construction/verification flow and the PCE test vectors match RFC-0859's DCS layout, binding leaf, signing preimage, refusal order and `PceError` shapes; §5's consensus-boundary list defers to RFC-0859 §5.4 and the generation vector uses `Ok(Valid)`. **No proof-suite identifier, witness shape, aggregation shape or DPS verifier registry changed** — the amendment follows the RFC-0859 clean break.                                                                                                                                                                                                                                                                                                                   |
 | 1.1.10  | 2026-12-23 | **Amendment — the consensus list and the security claims match the shipped code and RFC-0859.** §5 no longer restates the RFC-0859 §5.4 consensus inputs (it defers to that single enumeration). The security rows for proof replay and invalid verifier keys state what exists: replay detection is delegated to the RFC-0850 §11.2 replay cache keyed by `envelope_id`, and verifier-key validation and a committed key registry are not shipped. **No proof-suite identifier, witness shape, aggregation shape or DPS verifier registry changed** — the amendment follows RFC-0859 §2.1, §5.2 and §7.2.                                                                                                                                                                                                                                                                                                                                     |
 | 1.1.11  | 2026-12-24 | **Amendment — verification-key and aggregation claims match what exists.** §8 marks the VK Merkle commitment, dual-verification rotation, revocation and OCrypt VK-signing-key derivation as planned rather than shipped (the shipped `VerifierRegistry` is a `BTreeMap`); §5 notes the shared eviction epoch that produces `verifier_registry_state`; and the aggregation cost claims in §9, the metrics table, Phase 3 and the Level-3 example qualify structural verification as O(`proof_count`) with O(1) only for the backend check, matching RFC-0859 §7.3. **No proof-suite identifier, witness shape, aggregation shape or DPS verifier registry changed** — the amendment follows RFC-0859 §5.2, §7.3 and §10.                                                                                                                                                                                                                       |
+| 1.1.12  | 2026-12-24 | **Amendment — the security table and forward-compatibility list match §8's planned status.** The VK-compromise mitigation now reads as planned (no rotation logic is shipped) and backend migration is marked planned (no migration logic is shipped), matching §8. **No proof-suite identifier, witness shape, aggregation shape or DPS verifier registry changed** — the amendment follows RFC-0859 §2.1, §5.2 and §10.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 ## Related RFCs
 

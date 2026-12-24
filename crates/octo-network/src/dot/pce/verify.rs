@@ -7,7 +7,7 @@
 //!    non-empty blob → non-zero public input root → commitment →
 //!    parent invariant
 //! 2. PCE signature over `signing_bytes`, keyed by `envelope.source_peer`
-//! 3. mission policy (`MissionProofPolicy::check`): network id, mission id,
+//! 3. mission policy (`MissionProofPolicy::check`): mission id, network id,
 //!    allowed systems, aggregation requirement and logical-time age
 //! 4. public input root over `[binding_leaf] || public_inputs`
 //! 5. verifier lookup in `VerifierRegistry` and backend verification
@@ -15,7 +15,8 @@
 //! Step 2 proves possession of the key named by `envelope.source_peer`; it
 //! does not authorize that key for the mission. Step 5 reads the registry as
 //! passed: `verify_pce` never consults `expires_at`, so the caller must call
-//! [`VerifierRegistry::evict_expired`] with its declared epoch first.
+//! [`VerifierRegistry::evict_expired`] with the shared admission
+//! `current_epoch` first (RFC-0859 §5.2, §5.4).
 //!
 //! No proof-system backend is wired in this crate. The real STWO verifier
 //! lives at `crates/zk-vendor/stwo-sys`, so a structurally sound envelope is
@@ -56,7 +57,7 @@ pub fn verify_pce(
     )
     .map_err(|e| PceError::InvalidSignature(e.to_string()))?;
 
-    // 3. Mission policy: network id, mission id, allowed systems, aggregation
+    // 3. Mission policy: mission id, network id, allowed systems, aggregation
     //    requirement, age.
     policy.check(pce, current_timestamp)?;
 
@@ -73,6 +74,10 @@ pub fn verify_pce(
     //    of the verification key; no proof-system backend is wired here.
     //    The registry is read as passed: expires_at is not consulted, and the
     //    caller is responsible for evict_expired(current_epoch) beforehand.
+    //    Step 4 checks the root over `binding_leaf` and `public_inputs`, but
+    //    a backend verifies only `public_inputs` and `proof_blob`; the
+    //    binding leaf is authenticated by the signed root, not by the proof
+    //    (RFC-0859 §2.1).
     let entry = registry
         .lookup(pce.proof_system_id)
         .ok_or(PceError::NoVerifierWired(pce.proof_system_id))?;

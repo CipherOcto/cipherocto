@@ -11,9 +11,12 @@ use crate::dot::pce::MAX_PROOF_BLOB_SIZE;
 /// An aggregated proof combining multiple envelope proofs (RFC-0859 §7.1).
 ///
 /// This record carries no signature, mission id or network id and is not
-/// independently authenticated. An admitted aggregated proof MUST be carried
-/// inside a signed `ProofCarryingEnvelope` (`execution_model = Recursive`)
-/// whose `proof_commitment` covers the aggregated blob (RFC-0859 §7.3).
+/// independently authenticated. No canonical wire encoding or admission path
+/// is shipped (RFC-0859 §7.1, §7.3). A future admission path MUST carry the
+/// aggregate inside a signed `ProofCarryingEnvelope` (`execution_model =
+/// Recursive`) whose `proof_commitment` covers the aggregate blob, and MUST
+/// ALSO decode the aggregate and run [`AggregatedProof::verify_structure`] /
+/// `verify_aggregated`; `verify_pce` never parses `proof_blob`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AggregatedProof {
     /// Commitments to the inner proofs being aggregated

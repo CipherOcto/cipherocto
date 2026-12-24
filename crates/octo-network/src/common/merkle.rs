@@ -1,8 +1,8 @@
 //! RFC 6962 domain-separated Merkle root computation.
 //!
-//! This module is the shared helper for `mon`, `gdp` and `dgp` Merkle roots.
-//! It is not universal: the PCE public-input and aggregation roots are
-//! computed by the PCE-local domain-tagged RFC 6962 functions in
+//! This module is the shared helper for `mon`, `gdp`, `dgp`, `dps` and `dom`
+//! Merkle roots. It is not universal: the PCE public-input and aggregation
+//! roots are computed by the PCE-local domain-tagged RFC 6962 functions in
 //! `dot::pce::verify` (RFC-0859 §2.1), which do not duplicate an odd leaf.
 //!
 //! Leaf hash: BLAKE3(0x00 || data)

@@ -11,6 +11,12 @@ pub enum PceError {
     #[error("proof_commitment does not match proof_blob")]
     CommitmentMismatch,
 
+    #[error("attachment intent mismatch: expected {expected:?}, got {actual:?}")]
+    IntentMismatch {
+        expected: [u8; 32],
+        actual: [u8; 32],
+    },
+
     #[error("Unsupported proof_system_id: {0:#06x}")]
     UnsupportedSystem(u16),
 
@@ -59,6 +65,12 @@ mod tests {
 
         let err = PceError::CommitmentMismatch;
         assert!(err.to_string().contains("commitment"));
+
+        let err = PceError::IntentMismatch {
+            expected: [0xAA; 32],
+            actual: [0xBB; 32],
+        };
+        assert!(err.to_string().contains("intent mismatch"));
 
         let err = PceError::UnsupportedSystem(0x0099);
         assert!(err.to_string().contains("0x0099"));

@@ -11,6 +11,8 @@ use crate::dot::pce::proof_type::ProofCircuitModel;
 /// `verify_pce` calls; no field is inert.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MissionProofPolicy {
+    /// Network identifier this policy applies to
+    pub network_id: u32,
     /// Mission identifier this policy applies to
     pub mission_id: [u8; 32],
     /// Allowed proof systems (`ProofSystemId` identifiers)
@@ -44,6 +46,12 @@ impl MissionProofPolicy {
                 expected: self.mission_id,
                 actual: pce.envelope.mission_id,
             });
+        }
+        if pce.envelope.network_id != self.network_id {
+            return Err(PceError::PolicyRejected(format!(
+                "envelope network_id {} differs from policy network_id {}",
+                pce.envelope.network_id, self.network_id
+            )));
         }
         if !self.is_system_allowed(pce.proof_system_id) {
             return Err(PceError::PolicyRejected(format!(
@@ -108,6 +116,7 @@ mod tests {
 
     fn default_policy() -> MissionProofPolicy {
         MissionProofPolicy {
+            network_id: 1,
             mission_id: [0xAAu8; 32],
             allowed_proof_systems: vec![
                 ProofSystemId::STWO.as_u16(),
@@ -147,6 +156,17 @@ mod tests {
         let mut policy = default_policy();
         policy.allowed_proof_systems = vec![ProofSystemId::Groth16.as_u16()];
         let pce = make_pce(ProofCircuitModel::AIR, None);
+        assert!(matches!(
+            policy.check(&pce, 1000),
+            Err(PceError::PolicyRejected(_))
+        ));
+    }
+
+    #[test]
+    fn test_policy_check_wrong_network() {
+        let policy = default_policy();
+        let mut pce = make_pce(ProofCircuitModel::AIR, None);
+        pce.envelope.network_id = 2;
         assert!(matches!(
             policy.check(&pce, 1000),
             Err(PceError::PolicyRejected(_))

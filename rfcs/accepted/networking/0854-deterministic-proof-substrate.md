@@ -1,9 +1,9 @@
 ---
 title: "RFC-0854: Deterministic Proof Substrate (DPS)"
 status: Accepted
-version: 1.1.10
+version: 1.1.11
 created: 2026-05-25
-updated: 2026-12-23
+updated: 2026-12-24
 authors:
   - CipherOcto Core Team
 related:
@@ -19,7 +19,7 @@ related:
 
 ## Status
 
-Accepted (v1.1.10)
+Accepted (v1.1.11)
 
 Ratified v1.1.8 (2026-12-22) after the adversarial review rounds of 2026-12-20
 closed the substantive findings; the residual items were LOW/Meta citation and
@@ -281,7 +281,7 @@ re-exports `crate::dot::pce::envelope::ProofCarryingEnvelope`.
 
 1. Validate structure: proof system, circuit model, blob bound, non-empty blob, non-zero root, commitment, parent invariant
 2. Verify the PCE signature over the RFC-0859 §2.3 preimage
-3. Evaluate the mission policy (mission id, allowed systems, aggregation requirement, age)
+3. Evaluate the mission policy (network id, mission id, allowed systems, aggregation requirement, age)
 4. Verify `public_input_root = Merkle([binding_leaf] || public_inputs)`
 5. Look up the verification key in `crate::dot::pce::registry::VerifierRegistry` (RFC-0859 §10) by `proof_system_id` and perform backend verification — the shipped pipeline has no verifier wired, so `verify_pce` returns `PceError::NoVerifierWired` at this step (RFC-0859 §5)
 
@@ -291,7 +291,7 @@ This enables: verifiable AI inference, mission correctness proofs, validator pro
 
 **Consensus MUST NEVER depend on:** prover runtime, hardware acceleration, proving time, measured verification latency or node hardware speed, memory layout, parallel execution order, witness generation order, proof blob byte equality.
 
-**Consensus MAY depend ONLY on:** the RFC-0859 §5.4 canonical proof boundary inputs, which are the single enumeration and cover every caller-supplied input to `verify_pce`.
+**Consensus MAY depend ONLY on:** the RFC-0859 §5.4 canonical proof boundary inputs, which are the single enumeration and cover every caller-supplied input to `verify_pce` plus the shared eviction epoch that produces `verifier_registry_state`.
 
 ### 6. Deterministic Witness Model
 
@@ -392,11 +392,11 @@ struct MissionProofRequirement {
 
 **VK Generation:** A verifier backend generates its VKs during setup: STARK verifiers derive VKs transparently from the circuit description, while SNARK/PLONK verifiers require a trusted setup ceremony. No verifier backend is wired in DPS today; the STWO verifier lives at `crates/zk-vendor/stwo-sys`.
 
-**VK Distribution:** VKs are distributed via GDP (RFC-0851) as part of gateway capability advertisement. VKs are committed in Merkle trees under `capabilities_root`.
+**VK Distribution:** VKs are distributed via GDP (RFC-0851) as part of gateway capability advertisement. The planned VK distribution commits VKs in Merkle trees under `capabilities_root`; no committed verification-key registry or Merkle commitment is shipped today — `VerifierRegistry` is an in-process `BTreeMap` keyed by `proof_system_id` (RFC-0859 §10).
 
-**VK Rotation:** VKs rotate when backend parameters change. Rotation uses dual-verification period (old + new VK accepted) with configurable transition window. VK revocation uses DGP gossip (RFC-0852) when available.
+**VK Rotation:** VKs rotate when backend parameters change. The planned rotation uses a dual-verification period (old + new VK accepted) with a configurable transition window; no rotation logic is shipped. Revocation is planned over DGP gossip (RFC-0852) when available; no revocation path is shipped.
 
-**VK Relationship to OCrypt:** VKs are protected by OCrypt (RFC-0853) key hierarchy. VK signing keys derive from the mission root key via `HKDF-BLAKE3(mission_root_key, "dps:vk:sign:v1", mission_id, 32)`.
+**VK Relationship to OCrypt:** The planned protection is the OCrypt (RFC-0853) key hierarchy: a VK signing key would derive from the mission root key via `HKDF-BLAKE3(mission_root_key, "dps:vk:sign:v1", mission_id, 32)`. No VK signing key or derivation is shipped.
 
 ### 9. Recursive Aggregation
 
@@ -470,7 +470,7 @@ Level 2: Regional proofs (per-region per-epoch)
 Level 3: Global proof (per-epoch)
 ```
 
-Verification at any level is O(1) regardless of child count.
+Backend verification at any level is O(1) regardless of child count once a backend exists; the structural root recomputation is O(`proof_count`) (RFC-0859 §7.3).
 
 **Double-aggregation resolution (RFC-0650 first-seen-wins):**
 
@@ -496,14 +496,14 @@ DOT / DGP Networking
 
 ## Performance Targets
 
-| Metric                        | Target                   |
-| ----------------------------- | ------------------------ |
-| Proof verification (single)   | <10ms                    |
-| Proof generation              | <1s (hardware-dependent) |
-| Recursive aggregation         | <100ms per level         |
-| Aggregated proof verification | <10ms (O(1))             |
-| Proof size (STARK)            | <50KB                    |
-| Proof size (aggregated)       | <10KB                    |
+| Metric                        | Target                                          |
+| ----------------------------- | ----------------------------------------------- |
+| Proof verification (single)   | <10ms                                           |
+| Proof generation              | <1s (hardware-dependent)                        |
+| Recursive aggregation         | <100ms per level                                |
+| Aggregated proof verification | <10ms (backend O(1); structural O(proof_count)) |
+| Proof size (STARK)            | <50KB                                           |
+| Proof size (aggregated)       | <10KB                                           |
 
 ## Security Considerations
 
@@ -538,7 +538,7 @@ DOT / DGP Networking
 ### Phase 3: Recursive Aggregation (Months 6-9)
 
 - Multi-level aggregation pipeline
-- O(1) aggregated verification
+- O(1) backend aggregate verification (structural root check O(`proof_count`))
 - Regional and global aggregation
 
 ### Phase 4: Multi-Verifier and Agility (Months 9-12)
@@ -724,7 +724,7 @@ Recursive aggregation reduces per-proof verification cost:
 effective_cost = proof_cost / aggregation_factor
 ```
 
-At Level 3 (global), 1000 individual proofs compress to 1 aggregated proof with O(1) verification.
+At Level 3 (global), 1000 individual proofs compress to 1 aggregated proof with O(1) backend verification (the structural root check is O(`proof_count`), RFC-0859 §7.3).
 
 ## Alternatives Considered
 
@@ -822,6 +822,7 @@ A single global proof system forces all missions to accept the same tradeoffs. M
 | 1.1.8   | 2026-12-22 | **Promoted from Draft to Accepted — Ratified v1.1.8.** The adversarial review rounds on 2026-12-20 closed the substantive findings; the residual items were LOW/Meta citation and wording corrections. **No proof-suite identifier, envelope, verifier-registry, aggregation, witness shape, field, byte, wire-format or verification rule changed** — this revision records the status change and the acceptance.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | 1.1.9   | 2026-12-23 | **Amendment — RFC-0859 alignment.** §4's `ProofCarryingEnvelope` gains `proof_signature: [u8; 64]` (8 fields) and the canonical definition is `dot::pce::envelope`, with `dps::envelope` re-exporting it; §4's construction/verification flow and the PCE test vectors match RFC-0859's DCS layout, binding leaf, signing preimage, refusal order and `PceError` shapes; §5's consensus-boundary list defers to RFC-0859 §5.4 and the generation vector uses `Ok(Valid)`. **No proof-suite identifier, witness shape, aggregation shape or DPS verifier registry changed** — the amendment follows the RFC-0859 clean break.                                                                                                                                                                                                                                                                                                                   |
 | 1.1.10  | 2026-12-23 | **Amendment — the consensus list and the security claims match the shipped code and RFC-0859.** §5 no longer restates the RFC-0859 §5.4 consensus inputs (it defers to that single enumeration). The security rows for proof replay and invalid verifier keys state what exists: replay detection is delegated to the RFC-0850 §11.2 replay cache keyed by `envelope_id`, and verifier-key validation and a committed key registry are not shipped. **No proof-suite identifier, witness shape, aggregation shape or DPS verifier registry changed** — the amendment follows RFC-0859 §2.1, §5.2 and §7.2.                                                                                                                                                                                                                                                                                                                                     |
+| 1.1.11  | 2026-12-24 | **Amendment — verification-key and aggregation claims match what exists.** §8 marks the VK Merkle commitment, dual-verification rotation, revocation and OCrypt VK-signing-key derivation as planned rather than shipped (the shipped `VerifierRegistry` is a `BTreeMap`); §5 notes the shared eviction epoch that produces `verifier_registry_state`; and the aggregation cost claims in §9, the metrics table, Phase 3 and the Level-3 example qualify structural verification as O(`proof_count`) with O(1) only for the backend check, matching RFC-0859 §7.3. **No proof-suite identifier, witness shape, aggregation shape or DPS verifier registry changed** — the amendment follows RFC-0859 §5.2, §7.3 and §10.                                                                                                                                                                                                                       |
 
 ## Related RFCs
 

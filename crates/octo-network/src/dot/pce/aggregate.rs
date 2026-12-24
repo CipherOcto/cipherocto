@@ -29,11 +29,6 @@ pub struct AggregatedProof {
 }
 
 impl AggregatedProof {
-    /// Compute the aggregated proof commitment.
-    pub fn compute_aggregated_commitment(&self) -> [u8; 32] {
-        *blake3::hash(&self.aggregated_blob).as_bytes()
-    }
-
     /// Verify the aggregated proof structure and root derivation.
     ///
     /// `aggregated_public_input_root` MUST equal the

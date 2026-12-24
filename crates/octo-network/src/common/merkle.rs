@@ -1,7 +1,9 @@
 //! RFC 6962 domain-separated Merkle root computation.
 //!
-//! All Merkle root computations in octo-network MUST use this module
-//! to ensure consistent domain separation across all modules.
+//! This module is the shared helper for `mon`, `gdp` and `dgp` Merkle roots.
+//! It is not universal: the PCE public-input and aggregation roots are
+//! computed by the PCE-local domain-tagged RFC 6962 functions in
+//! `dot::pce::verify` (RFC-0859 §2.1), which do not duplicate an odd leaf.
 //!
 //! Leaf hash: BLAKE3(0x00 || data)
 //! Internal hash: BLAKE3(0x01 || left || right)

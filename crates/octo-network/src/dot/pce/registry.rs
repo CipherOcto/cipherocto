@@ -150,6 +150,21 @@ mod tests {
     }
 
     #[test]
+    fn test_registry_evict_expired_boundary() {
+        let mut retained = VerifierRegistry::new();
+        retained.register(make_expiring_entry(ProofSystemId::STWO, 100, 200));
+        // current_epoch < expiry is retained.
+        assert_eq!(retained.evict_expired(199), 0);
+        assert!(retained.lookup(ProofSystemId::STWO.as_u16()).is_some());
+
+        let mut evicted = VerifierRegistry::new();
+        evicted.register(make_expiring_entry(ProofSystemId::STWO, 100, 200));
+        // current_epoch == expiry is evicted.
+        assert_eq!(evicted.evict_expired(200), 1);
+        assert!(evicted.lookup(ProofSystemId::STWO.as_u16()).is_none());
+    }
+
+    #[test]
     fn test_registry_deterministic_ordering() {
         let mut reg = VerifierRegistry::new();
         reg.register(make_entry(ProofSystemId::Cairo, 100));

@@ -1,9 +1,9 @@
 ---
 title: "RFC-0859: Proof-Carrying Envelopes (PCE)"
 status: Draft
-version: 2.0.2
+version: 2.0.3
 created: 2026-05-25
-updated: 2026-12-23
+updated: 2026-12-24
 authors:
   - CipherOcto Core Team
 related:
@@ -19,7 +19,7 @@ related:
 
 ## Status
 
-Draft (v2.0.2)
+Draft (v2.0.3)
 
 ## Authors
 
@@ -141,9 +141,9 @@ PCE enables **cryptographically attested overlay civilizations** where every com
 
 1. **PCE signing** — only the key whose public bytes equal `envelope.source_peer` holds signing authority for that PCE's `proof_signature`. The verifying algorithm is resolved by the verifier from its own registry and never read from the PCE (§2.3). `verify_pce` proves possession of that key only; whether the key is authorized for the mission is an out-of-band admission-layer check via RFC-0009 identity and mission membership (§5.2).
 2. **Verification-key provisioning** — a `VerifierRegistry` entry is the only source of a `verification_key` for a `proof_system_id`; a missing entry yields `NoVerifierWired` (§5.2).
-3. **Mission policy** — a `MissionProofPolicy` is published by the mission (RFC-0855) and evaluates the mission id, allowed proof systems, aggregation requirement and maximum proof age (§8.1).
+3. **Mission policy** — a `MissionProofPolicy` is published by the mission (RFC-0855) and evaluates the network id, mission id, allowed proof systems, aggregation requirement and maximum proof age (§8.1).
 4. **Intent-attachment verification** — a `ProofTypeRegistry` entry registers the `VerifyFn` used for an `IntentProofAttachment`; the default registry is empty and fails closed (§6.2).
-5. **Aggregation** — a caller may request aggregation, but `aggregate_proofs` refuses at the unwired recursive-proving step and never fabricates an aggregated blob (§7.2). An `AggregatedProof` carries no signature; it is authenticated only by an enclosing signed PCE admitted through `verify_pce` (§7.1, §7.3).
+5. **Aggregation** — a caller may request aggregation, but `aggregate_proofs` refuses at the unwired recursive-proving step and never fabricates an aggregated blob (§7.2). An `AggregatedProof` carries no signature and has no canonical encoding or shipped admission path; a future caller MUST verify both the enclosing signed PCE with `verify_pce` and the decoded aggregate with `verify_aggregated` (§7.1, §7.3).
 
 ### Role transitions
 
@@ -256,8 +256,11 @@ parent_or_zeros32)` where `domain = "cipherocto/pce/binding/v2"`,
   wire form commits every RFC-0850 field — including `network_id`,
   `mission_id`, `envelope_id`, `source_peer`, `origin_gateway`,
   `logical_timestamp`, `ttl_hops`, `payload_hash`, `route_trace_root`, `flags`
-  and `signature` — so a proof cannot be moved to a different envelope or
-  network without changing the leaf.
+  and `signature` — so changing any envelope field, including `network_id`,
+  changes the leaf. Because a sender can recompute the leaf, root and signature
+  for a different `network_id`, binding a proof to the receiving network is
+  enforced by `MissionProofPolicy::network_id` in `verify_pce` (§5.2 step 3,
+  §8.1), not by the root alone.
 - `public_input_root = Merkle([binding_leaf] || public_inputs)` under the
   domain tag `"cipherocto/pce/public-inputs/v1"`.
 - **Merkle construction** (implemented in `crates/octo-network/src/dot/pce/verify.rs`;
@@ -280,16 +283,16 @@ parent_or_zeros32)` where `domain = "cipherocto/pce/binding/v2"`,
 The PCE is encoded with RFC-0126 DCS as a struct whose field ids are 1 through
 8 in declared order:
 
-| Field | ID  | Type                      | Encoding                                                           |
-| ----- | --- | ------------------------- | ------------------------------------------------------------------ |
-| 1     | 1   | embedded DOT envelope     | DCS bytes of the 282-byte `DeterministicEnvelope::to_wire_bytes()` |
-| 2     | 2   | `proof_system_id`         | `u16` big-endian                                                   |
-| 3     | 3   | `proof_commitment`        | 32 raw bytes                                                       |
-| 4     | 4   | `public_input_root`       | 32 raw bytes                                                       |
-| 5     | 5   | `proof_blob`              | DCS byte string (4-byte big-endian length + bytes)                 |
-| 6     | 6   | `execution_model`         | `u16` big-endian                                                   |
-| 7     | 7   | `parent_proof_commitment` | DCS `Option`: `0x00` for `None`, `0x01` then 32 bytes for `Some`   |
-| 8     | 8   | `proof_signature`         | 64 raw bytes                                                       |
+| Field ID | Type                      | Encoding                                                           |
+| -------- | ------------------------- | ------------------------------------------------------------------ |
+| 1        | embedded DOT envelope     | DCS bytes of the 282-byte `DeterministicEnvelope::to_wire_bytes()` |
+| 2        | `proof_system_id`         | `u16` big-endian                                                   |
+| 3        | `proof_commitment`        | 32 raw bytes                                                       |
+| 4        | `public_input_root`       | 32 raw bytes                                                       |
+| 5        | `proof_blob`              | DCS byte string (4-byte big-endian length + bytes)                 |
+| 6        | `execution_model`         | `u16` big-endian                                                   |
+| 7        | `parent_proof_commitment` | DCS `Option`: `0x00` for `None`, `0x01` then 32 bytes for `Some`   |
+| 8        | `proof_signature`         | 64 raw bytes                                                       |
 
 - `MAX_PROOF_BLOB_SIZE = 1_048_576` (1 MiB, the `octo-determin` DCS length
   limit `DCS_MAX_LENGTH = 1 << 20`, which matches the RFC-0126 §String
@@ -547,6 +550,8 @@ function verify_pce(pce, public_inputs, policy, current_timestamp,
     // 3. Mission policy (§8.1)
     if pce.envelope.mission_id != policy.mission_id:
         return Err(MissionMismatch)
+    if pce.envelope.network_id != policy.network_id:
+        return Err(PolicyRejected)
     if pce.proof_system_id not in policy.allowed_proof_systems:
         return Err(PolicyRejected)
     if policy.require_aggregation and pce.execution_model != Recursive:
@@ -579,11 +584,16 @@ the `verification_key`.
 
 **Preconditions on the caller.** Step 2 proves possession of the Ed25519 key
 named by `envelope.source_peer`; it does NOT authorize that key for the
-mission or network, which MUST be checked by the admission layer through
-RFC-0009 identity and mission membership. Step 5 reads the registry exactly as
-passed: `verify_pce` does not consult `expires_at`, so the caller MUST call
-`VerifierRegistry::evict_expired(current_epoch)` for its declared epoch before
-calling, and the post-eviction registry is the consensus input (§5.4).
+mission, which MUST be checked by the admission layer through RFC-0009
+identity and mission membership. Network binding is enforced by step 3: the
+caller supplies a policy whose `network_id` equals the receiving network, so a
+PCE minted for another network (even with a recomputed root and a valid
+signature) is refused with `PolicyRejected`. Step 5 reads the registry exactly
+as passed: `verify_pce` does not consult `expires_at`, so the caller MUST call
+`VerifierRegistry::evict_expired(current_epoch)` before calling. `current_epoch`
+is the shared admission epoch: every verifying node MUST use the same
+`current_epoch` for an admission decision, so the post-eviction registry —
+derived from that shared epoch — is the consensus input (§5.4, §10).
 `verify_pce` is stateless and performs no replay detection; the RFC-0850 §11.2
 replay cache keyed by `envelope_id` is the admission-layer replay check, and
 `max_proof_age` is only a freshness bound.
@@ -630,10 +640,11 @@ This is the hard determinism boundary for PCE. Violation is a consensus-critical
 - `pce` — the decoded `ProofCarryingEnvelope` record: its `envelope` (all RFC-0850 fields, including `mission_id`, `logical_timestamp`, `network_id`, `source_peer`, `payload_hash`, `route_trace_root`, `flags`, `ttl_hops` and `signature`), `proof_commitment`, `public_input_root`, `execution_model`, `parent_proof_commitment` and `proof_signature`; every field is covered by the binding leaf, the signing preimage or the checks of §2 and §5.2 (including the §5.2 step 2 signature check)
 - `proof_system_id` — the proof system identifier from the envelope
 - `verification_key` — the key resolved from the verifier registry for that system
-- `verifier_registry_state` — the `VerifierRegistry` after `evict_expired(current_epoch)` for the node's declared eviction epoch; `verify_pce` reads that state as-is (§5.2, §10)
+- `current_epoch` — the shared admission epoch passed to `evict_expired(current_epoch)` to produce `verifier_registry_state`; verifying nodes MUST use the same `current_epoch` for an admission decision (the same class of requirement as `current_timestamp`), and `verify_pce` does not take the epoch itself (§5.2, §10)
+- `verifier_registry_state` — the `VerifierRegistry` after `evict_expired(current_epoch)` for that shared epoch; `verify_pce` reads that state as-is (§5.2, §10)
 - `canonical_verifier` — the proof system's deterministic verification algorithm
 - `proof_bytes` — the serialized proof blob (as committed in `proof_commitment`)
-- `mission_policy` — the mission id, allowed systems, aggregation requirement and logical-time age bound
+- `mission_policy` — the network id, mission id, allowed systems, aggregation requirement and logical-time age bound
 - `current_timestamp` — the caller-supplied logical timestamp used by the policy age and future-time check (§8.1); verifying nodes MUST use the same logical time for an admission decision
 - `sender_algorithm` — the RFC-0009 algorithm identifier the verifier resolves from its own registry for `envelope.source_peer` (§2.3); the PCE carries no algorithm field
 - `verification_result` — the deterministic result (`Valid` / `Invalid`)
@@ -645,8 +656,9 @@ a single PCE and `verify_aggregated` handles an `AggregatedProof` (§7.3). Both
 refuse at their verifier step with `PceError::NoVerifierWired` because no
 backend is wired, and no consensus integration point calls either yet (§9,
 Future Work F9). A caller that admits or acts on a PCE MUST call `verify_pce`;
-a caller that admits or acts on an aggregated proof MUST call
-`verify_aggregated`. The rule that consensus depends only on the inputs above
+a caller that admits or acts on an aggregated proof MUST call `verify_pce` on
+its enclosing signed PCE and `verify_aggregated` on the decoded aggregate
+(`verify_pce` alone does not inspect aggregate structure). The rule that consensus depends only on the inputs above
 is a requirement on the integrator and is not enforced by a caller outside
 `#[cfg(test)]` in this tree.
 
@@ -691,19 +703,31 @@ pub type VerifyFn = fn(&[u8], &[[u8; 32]]) -> Result<(), PceError>;
 ```
 
 - `proof_commitment = BLAKE3-256("cipherocto/pce/attachment/v1" || intent_id ||
-proof_type_be16 || proof_blob)`. Changing `intent_id` or `proof_type` therefore
-  changes the commitment and fails validation with `CommitmentMismatch`, so an
-  attachment cannot be transplanted to another intent or proof type.
-- `IntentProofAttachment::validate(registry)` refuses, in order: an unregistered
-  `proof_type` with `PceError::UnsupportedProofType(proof_type)`; a blob larger
-  than `MAX_PROOF_BLOB_SIZE` with `ProofBlobTooLarge`; a commitment mismatch
-  (over `intent_id`, `proof_type` and `proof_blob`) with `CommitmentMismatch`;
-  and an empty blob or empty `public_inputs` with `MalformedProof`.
-- `IntentProofAttachment::validate_for_intent(intent_type, registry)` first
-  checks that `proof_type` is the type `intent_type` expects
-  (`validate_proof_type_for_intent`) and then runs `validate`.
-- `IntentProofAttachment::verify(registry)` validates, then calls the registered
-  `VerifyFn`; the registered function decides the outcome.
+proof_type_be16 || proof_blob)` is an unkeyed integrity checksum over the
+  attachment's public fields. It detects accidental or corrupt edits to
+  `intent_id`, `proof_type` and `proof_blob` (a changed field without a
+  recomputed commitment fails `verify_commitment` and `validate` returns
+  `CommitmentMismatch`), but it does NOT authenticate them: anyone can build a
+  new attachment for a different `intent_id` or `proof_type` with a matching
+  recomputed commitment. It does not cover `public_inputs`; integrity of
+  `public_inputs` comes from the registered `VerifyFn` proof check.
+- `IntentProofAttachment::validate(registry)` performs the structural checks,
+  in order: an unregistered `proof_type` with
+  `PceError::UnsupportedProofType(proof_type)`; a blob larger than
+  `MAX_PROOF_BLOB_SIZE` with `ProofBlobTooLarge`; a commitment mismatch (over
+  `intent_id`, `proof_type` and `proof_blob`) with `CommitmentMismatch`; and an
+  empty blob or empty `public_inputs` with `MalformedProof`.
+- `IntentProofAttachment::validate_for_intent(expected_intent_id, intent_type,
+registry)` anchors the attachment to the intent actually being processed and
+  fails closed, in order: `intent_id != expected_intent_id` with
+  `PceError::IntentMismatch { expected, actual }`; an unrecognized `intent_type`
+  or a `proof_type` different from the type `intent_type` expects with
+  `MalformedProof` (`validate_proof_type_for_intent`, mapping below); then
+  `validate(registry)`.
+- `IntentProofAttachment::verify(expected_intent_id, intent_type, registry)`
+  runs `validate_for_intent` with the caller's expected intent id and intent
+  type, then calls the registered `VerifyFn`; the registered function decides
+  the outcome. There is no verification path that skips these checks.
 - `ProofTypeRegistry::default()` registers nothing and fails closed.
 - Shipped intent-type → proof-type mapping (`expected_proof_type`):
 
@@ -717,7 +741,12 @@ proof_type_be16 || proof_blob)`. Changing `intent_id` or `proof_type` therefore
 | ResourceLease      | 0x0006 | StateTransitionProof (0x0008)  |
 | GovernanceProposal | 0x0007 | MembershipProof (0x0007)       |
 | RelayCommitment    | 0x0008 | RelayProof (0x0004)            |
-| Unknown            | other  | StateTransitionProof (0x0008)  |
+| Any other value    | other  | refused: `MalformedProof`      |
+
+Transplant protection therefore rests on the caller passing the target intent's
+`intent_id` and `intent_type` to `validate_for_intent` or `verify`; the unkeyed
+commitment alone cannot stop a recomputed transplant, and cross-party
+authenticity requires an authenticated carrier, which is not shipped (§9).
 
 This attachment layer is not wired into DOM admission; see §9.
 
@@ -764,11 +793,17 @@ pub struct AggregatedProof {
 ```
 
 `AggregatedProof` carries no signature, no mission id and no network id, so it
-is NOT independently authenticated. An admitted aggregated proof MUST be
-carried inside a signed `ProofCarryingEnvelope` (`execution_model = Recursive`,
-whose `proof_blob` encodes the aggregated proof) so that the PCE signature and
-binding leaf of §2.1/§2.3 authenticate the sender, mission and network; a bare
-`AggregatedProof` is only structurally checked by `verify_aggregated`.
+is NOT independently authenticated. This RFC defines no canonical wire encoding
+of `AggregatedProof` and ships no aggregate admission path (§9), so no
+consensus caller may admit an `AggregatedProof` today. A future admission path
+MUST carry the aggregate inside a signed `ProofCarryingEnvelope`
+(`execution_model = Recursive`, whose `proof_blob` holds the aggregate's
+canonical encoding) — `verify_pce` authenticates only that enclosing PCE and
+never parses `proof_blob`, so the admitting caller MUST ALSO decode the
+aggregate and run `verify_aggregated` on it. The enclosing `Recursive` PCE
+requires a non-zero `parent_proof_commitment` (§2.4 step 6); the parent chosen
+for a top-level aggregate is defined by the enclosing protocol and is not
+specified here.
 
 #### 7.2 Aggregation Algorithm
 
@@ -809,9 +844,11 @@ O(`proof_count`) because it recomputes the Merkle root over the carried
 commitments; only the backend cryptographic check of `aggregated_blob` is O(1)
 in the number of inner proofs once a backend exists. `verify_aggregated`
 proves only structural consistency and the backend verdict; it does not
-authenticate a sender or bind a mission, so a consensus caller MUST admit an
-aggregate only through a signed `ProofCarryingEnvelope` verified by
-`verify_pce` (§7.1).
+authenticate a sender or bind a mission. A consensus caller MUST admit an
+aggregate only by verifying the enclosing signed `ProofCarryingEnvelope` with
+`verify_pce` AND running `verify_aggregated` on the decoded aggregate;
+`verify_pce` alone does not check `AggregatedProof` structure or its root
+(§7.1). No canonical aggregate encoding or admission path is shipped.
 
 ### 8. Mission-Scoped Proofs
 
@@ -825,6 +862,8 @@ which `verify_pce` calls; no field is inert.
 /// Mission-scoped proof requirements (RFC-0859 §8.1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MissionProofPolicy {
+    /// Network identifier this policy applies to
+    pub network_id: u32,
     /// Mission identifier this policy applies to
     pub mission_id: [u8; 32],
     /// Allowed proof systems (ProofSystemId identifiers)
@@ -836,6 +875,10 @@ pub struct MissionProofPolicy {
 }
 ```
 
+- `network_id` MUST equal `pce.envelope.network_id` or the refusal is
+  `PceError::PolicyRejected`; this is the cross-network replay check (a sender
+  can recompute a root and signature for another network, so the policy is the
+  enforcement point, §5.2 step 3).
 - `mission_id` MUST equal `pce.envelope.mission_id` or the refusal is
   `PceError::MissionMismatch { expected, actual }`.
 - `proof_system_id` MUST be in `allowed_proof_systems` or the refusal is
@@ -900,8 +943,9 @@ verification/attachment functions. The only lifecycle-bearing element is a
 `evict_expired(current_epoch)` (`current_epoch < expiry` retained). It has no
 signing requirement and no consensus-critical transition beyond that eviction:
 verification does not inspect `expires_at`, so the caller MUST call
-`evict_expired(current_epoch)` before `verify_pce` and use the post-eviction
-registry as the consensus input (§5.2, §5.4, §10).
+`evict_expired(current_epoch)` with the admission epoch shared by all
+verifying nodes before `verify_pce` and use the post-eviction registry as the
+consensus input (§5.2, §5.4, §10).
 
 ### Determinism Requirements
 
@@ -926,6 +970,8 @@ pub enum PceError {
     InvalidSignature(String),
     /// proof_commitment does not match proof_blob
     CommitmentMismatch,
+    /// attachment intent id differs from the expected intent id
+    IntentMismatch { expected: [u8; 32], actual: [u8; 32] },
     /// Unsupported proof_system_id
     UnsupportedSystem(u16),
     /// Unsupported proof type
@@ -969,8 +1015,9 @@ and keys it by `entry.proof_system`, so the map key and the entry's
 `proof_system` field cannot disagree. It is the source of the `verification_key`
 used by the verifier backend. `verify_pce` and `verify_aggregated` read the
 registry as passed and do not consult `expires_at`; the caller MUST call
-`evict_expired(current_epoch)` first, and the post-eviction registry state is a
-consensus input (§5.2, §5.4). `dps::verifier::VerifierRegistry` (RFC-0854 §7) is the
+`evict_expired(current_epoch)` first, where `current_epoch` is the admission
+epoch shared by every verifying node for that admission decision, and the
+post-eviction registry state is a consensus input (§5.2, §5.4). `dps::verifier::VerifierRegistry` (RFC-0854 §7) is the
 separate suite-keyed registry for DPS suite metadata and is not the verifier
 lookup used by `verify_pce`.
 
@@ -1031,48 +1078,50 @@ result (§5.4). Verification work is bounded deterministically by
 
 ## Implicit Assumptions Audit
 
-| Assumption                                                                           | Where Relied Upon | Blast Radius if False                                                            | Mitigation / Status                                                                                                                                                                                |
-| ------------------------------------------------------------------------------------ | ----------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No proof-system backend is wired; `verify_pce` refuses at step 5                     | §5.2, §7.2        | High: no proof is ever accepted until a backend ships                            | Documented refusal; backend integration is Future Work F11                                                                                                                                         |
-| `envelope.source_peer` is the correct Ed25519 public key of the signer               | §2.3              | High: wrong key accepts/rejects PCE signatures                                   | Verifier resolves the algorithm from its own registry; key resolution/rotation follows RFC-0009                                                                                                    |
-| `envelope.source_peer` is authorized for the mission                                 | §2.3, §5.2        | High: any key can sign a PCE for any mission id                                  | `verify_pce` proves possession of the named key only; the admission layer MUST check authorization through RFC-0009 identity and mission membership before admitting (§5.2)                        |
-| The caller evicts expired `VerifierRegistry` entries before verification             | §5.2, §5.4, §10   | High: an expired verification key stays usable after a backend is wired          | `verify_pce` does not consult `expires_at`; the caller MUST call `evict_expired(current_epoch)` and the post-eviction registry is the consensus input (§5.2, §5.4)                                 |
-| The admission layer performs replay detection for `envelope_id`                      | §5.2, §9          | High: a valid PCE is replayable within `max_proof_age`                           | `verify_pce` is stateless; replay detection is delegated to the RFC-0850 §11.2 replay cache keyed by `envelope_id`; `max_proof_age` is only a freshness bound (§5.2)                               |
-| An `AggregatedProof` is admitted only inside a signed PCE                            | §7.1, §7.3        | High: a bare unauthenticated aggregate has no sender, mission or network binding | `AggregatedProof` carries no signature; the caller MUST authenticate it through an enclosing signed `ProofCarryingEnvelope` verified by `verify_pce` (§7.1, §7.3)                                  |
-| `verify_pce` does not itself verify `envelope.signature`                             | §2.3, §5.2, §9    | High: a PCE could carry an envelope whose RFC-0850 signature was not checked     | A receiver that relies on the embedded DOT envelope's own signature MUST verify it under RFC-0850 in addition to calling `verify_pce`; altering `envelope.signature` invalidates the PCE signature |
-| `VerifierRegistry` entries carry the intended `verification_key` for a system        | §5.2, §10         | High: a wrong key rejects valid proofs or accepts forged ones                    | Key provisioning is an explicit registry write with `registered_at`/`expires_at`; rotation is out of scope of this RFC                                                                             |
-| `MissionProofPolicy` is authored by the mission authority and is current             | §8.1              | High: too-permissive mission policy admits a disallowed system                   | Policy is a mission-level input (RFC-0855); `check` evaluates every field; a policy with an empty allow-list rejects all systems                                                                   |
-| Logical timestamps are monotonic and shared across verifying nodes                   | §8.1              | Medium: divergent age evaluation                                                 | Uses `envelope.logical_timestamp` and a caller-supplied logical `current_timestamp`, never wall-clock                                                                                              |
-| `octo-determin` DCS length limit is 1 MiB and both encoder/decoder enforce it        | §2.2              | Medium: oversized records rejected or framed differently                         | `MAX_PROOF_BLOB_SIZE = 1_048_576` is one constant; decoder rejects oversize; tests assert the 455/487-byte framing                                                                                 |
-| BLAKE3 and Ed25519 are collision-resistant and deterministic                         | §2.1, §2.3        | Critical: commitment/signature forgeable                                         | Protocol-level assumption shared with RFC-0850/0853; no mitigation inside PCE                                                                                                                      |
-| No consensus path calls `verify_pce` yet                                             | §5.4, §9          | High: a caller could implement a different admission rule                        | Stated as an integrator requirement; admission hook is Future Work F9; this RFC claims no shipped enforcement point                                                                                |
-| Relays forwarding opaque PCE bytes do not alter them                                 | Compatibility     | Low: altered bytes fail commitment/signature at the receiver                     | `proof_commitment` and `proof_signature` cover the proof fields; the receiver re-verifies                                                                                                          |
-| Merkle depth for public inputs is bounded by the number of caller-supplied leaves    | §2.1, §5.2        | Medium: unbounded caller input can cost work                                     | Callers bound `public_inputs`; the PCE Merkle function is deterministic (RFC 6962 split, depth O(log n)); no consensus caller is shipped yet                                                       |
-| The tree is pre-production; no stored DID, envelope or proof depends on the v1 shape | Compatibility     | Low: an external implementation of the old 7-field record would not interoperate | Clean break deletes the old shape; no compatibility window is owed or specified                                                                                                                    |
+| Assumption                                                                           | Where Relied Upon | Blast Radius if False                                                             | Mitigation / Status                                                                                                                                                                                                                     |
+| ------------------------------------------------------------------------------------ | ----------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No proof-system backend is wired; `verify_pce` refuses at step 5                     | §5.2, §7.2        | High: no proof is ever accepted until a backend ships                             | Documented refusal; backend integration is Future Work F11                                                                                                                                                                              |
+| `envelope.source_peer` is the correct Ed25519 public key of the signer               | §2.3              | High: wrong key accepts/rejects PCE signatures                                    | Verifier resolves the algorithm from its own registry; key resolution/rotation follows RFC-0009                                                                                                                                         |
+| `envelope.source_peer` is authorized for the mission                                 | §2.3, §5.2        | High: any key can sign a PCE for any mission id                                   | `verify_pce` proves possession of the named key only; the admission layer MUST check authorization through RFC-0009 identity and mission membership before admitting (§5.2)                                                             |
+| Verifying nodes share one eviction epoch and evict `VerifierRegistry` entries        | §5.2, §5.4, §10   | High: an expired verification key stays usable or nodes diverge on registry state | `verify_pce` does not consult `expires_at`; the caller MUST call `evict_expired(current_epoch)` with the shared admission epoch and the post-eviction registry is the consensus input (§5.2, §5.4)                                      |
+| The admission layer performs replay detection for `envelope_id`                      | §5.2, §9          | High: a valid PCE is replayable within `max_proof_age`                            | `verify_pce` is stateless; replay detection is delegated to the RFC-0850 §11.2 replay cache keyed by `envelope_id`; `max_proof_age` is only a freshness bound (§5.2)                                                                    |
+| No consensus caller admits an `AggregatedProof` until an encoding and path ship      | §7.1, §7.3        | High: a bare unauthenticated aggregate has no sender, mission or network binding  | `AggregatedProof` carries no signature and has no canonical encoding; a future caller MUST both verify the enclosing PCE with `verify_pce` and run `verify_aggregated` on the decoded aggregate (§7.1, §7.3)                            |
+| `verify_pce` does not itself verify `envelope.signature`                             | §2.3, §5.2, §9    | High: a PCE could carry an envelope whose RFC-0850 signature was not checked      | A receiver that relies on the embedded DOT envelope's own signature MUST verify it under RFC-0850 in addition to calling `verify_pce`; altering `envelope.signature` invalidates the PCE signature                                      |
+| `VerifierRegistry` entries carry the intended `verification_key` for a system        | §5.2, §10         | High: a wrong key rejects valid proofs or accepts forged ones                     | Key provisioning is an explicit registry write with `registered_at`/`expires_at`; rotation is out of scope of this RFC                                                                                                                  |
+| `MissionProofPolicy` is authored by the mission authority and is current             | §8.1              | High: too-permissive mission policy admits a disallowed system                    | Policy is a mission-level input (RFC-0855); `check` evaluates every field; a policy with an empty allow-list rejects all systems                                                                                                        |
+| Logical timestamps are monotonic and shared across verifying nodes                   | §8.1              | Medium: divergent age evaluation                                                  | Uses `envelope.logical_timestamp` and a caller-supplied logical `current_timestamp`, never wall-clock                                                                                                                                   |
+| `octo-determin` DCS length limit is 1 MiB and both encoder/decoder enforce it        | §2.2              | Medium: oversized records rejected or framed differently                          | `MAX_PROOF_BLOB_SIZE = 1_048_576` is one constant; decoder rejects oversize; tests assert the 455/487-byte framing                                                                                                                      |
+| BLAKE3 and Ed25519 are collision-resistant and deterministic                         | §2.1, §2.3        | Critical: commitment/signature forgeable                                          | Protocol-level assumption shared with RFC-0850/0853; no mitigation inside PCE                                                                                                                                                           |
+| No consensus path calls `verify_pce` yet                                             | §5.4, §9          | High: a caller could implement a different admission rule                         | Stated as an integrator requirement; admission hook is Future Work F9; this RFC claims no shipped enforcement point                                                                                                                     |
+| Relays forwarding opaque PCE bytes do not alter them                                 | Compatibility     | Low: altered bytes fail commitment/signature at the receiver                      | `proof_commitment` and `proof_signature` cover the proof fields; the receiver re-verifies                                                                                                                                               |
+| Merkle depth for public inputs is bounded by the number of caller-supplied leaves    | §2.1, §5.2        | Medium: unbounded caller input can cost work                                      | Callers bound `public_inputs`; the PCE Merkle function is deterministic (RFC 6962 split, depth O(log n)); no consensus caller is shipped yet                                                                                            |
+| The tree is pre-production; no stored DID, envelope or proof depends on the v1 shape | Compatibility     | Low: an external implementation of the old 7-field record would not interoperate  | Clean break deletes the old shape; no compatibility window is owed or specified                                                                                                                                                         |
+| `MissionProofPolicy::network_id` equals the receiving network                        | §5.2, §8.1        | High: a PCE minted for another network is accepted on this one                    | Policy is caller-supplied and evaluated at step 3 (`PolicyRejected` on mismatch); the binding leaf commits `envelope.network_id` but does not compare it to the verifier's network (§2.1)                                               |
+| The attachment caller passes the target intent's `intent_id` and `intent_type`       | §6.2              | High: an attachment rebuilt for another intent is accepted                        | `validate_for_intent`/`verify` compare against the caller's expected intent id (`IntentMismatch`) and the intent-type mapping (unknown types refused); the unkeyed checksum is integrity only and does not cover `public_inputs` (§6.2) |
 
 ## Security Considerations
 
 ### Consensus Attacks
 
-| Attack                        | Impact   | Mitigation                                                                                                                                                                                |
-| ----------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Proof forgery                 | Critical | Proof system cryptographic guarantees (not wired in this crate)                                                                                                                           |
-| Verification bypass           | Critical | `verify_pce` and `verify_aggregated` are the only non-test pipeline functions returning `VerificationResult` and both refuse until a backend is wired; no consensus caller shipped (§5.4) |
-| Consensus boundary violation  | Critical | Class A pipeline and fixed consensus input list (§5.3, §5.4)                                                                                                                              |
-| Public input manipulation     | High     | Binding leaf inside `public_input_root` (§2.1) and signed preimage (§2.3)                                                                                                                 |
-| Envelope substitution         | High     | `binding_leaf` hashes the full 282-byte `envelope.to_wire_bytes()`, so any changed envelope field changes the root (§2.1)                                                                 |
-| Cross-mission replay          | Medium   | `mission_id` is in the hashed envelope and signing preimage; policy requires mission match (§8.1)                                                                                         |
-| Cross-network replay          | Medium   | `network_id` is in the hashed envelope, so a proof bound to one network fails the input-root check on another (§2.1)                                                                      |
-| Sender not authorized         | High     | Out-of-band caller check via RFC-0009 identity and mission membership; `verify_pce` proves possession of `envelope.source_peer` only (§5.2)                                               |
-| Proof replay on same envelope | Medium   | Admission-layer RFC-0850 §11.2 replay cache keyed by `envelope_id`; `verify_pce` is stateless and `max_proof_age` is a freshness bound only (§5.2)                                        |
+| Attack                        | Impact   | Mitigation                                                                                                                                                                                                   |
+| ----------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Proof forgery                 | Critical | Proof system cryptographic guarantees (not wired in this crate)                                                                                                                                              |
+| Verification bypass           | Critical | `verify_pce` and `verify_aggregated` are the only non-test pipeline functions returning `VerificationResult` and both refuse until a backend is wired; no consensus caller shipped (§5.4)                    |
+| Consensus boundary violation  | Critical | Class A pipeline and fixed consensus input list (§5.3, §5.4)                                                                                                                                                 |
+| Public input manipulation     | High     | Binding leaf inside `public_input_root` (§2.1) and signed preimage (§2.3)                                                                                                                                    |
+| Envelope substitution         | High     | `binding_leaf` hashes the full 282-byte `envelope.to_wire_bytes()`, so any changed envelope field changes the root (§2.1)                                                                                    |
+| Cross-mission replay          | Medium   | `mission_id` is in the hashed envelope and signing preimage; policy requires mission match (§8.1)                                                                                                            |
+| Cross-network replay          | Medium   | `MissionProofPolicy::network_id` refuses a mismatched `envelope.network_id` with `PolicyRejected` at §5.2 step 3; the binding leaf commits `network_id` so changing it requires a new signature (§2.1, §8.1) |
+| Sender not authorized         | High     | Out-of-band caller check via RFC-0009 identity and mission membership; `verify_pce` proves possession of `envelope.source_peer` only (§5.2)                                                                  |
+| Proof replay on same envelope | Medium   | Admission-layer RFC-0850 §11.2 replay cache keyed by `envelope_id`; `verify_pce` is stateless and `max_proof_age` is a freshness bound only (§5.2)                                                           |
 
 ### Economic Exploits
 
-| Attack                      | Impact | Mitigation                                                                                                                           |
-| --------------------------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Proof spam                  | Medium | No PCE-specific admission fee or rate limit is shipped (Future Work F10); envelope and proof-size bounds limit work per record       |
-| Verification DoS            | Medium | `MAX_PROOF_BLOB_SIZE = 1 MiB`, `MAX_AGGREGATION_PROOFS = 1024`, fixed-field parsing; no wall-clock rejection (§Performance Targets)  |
-| Proof reuse without binding | Low    | The full-envelope binding leaf and mission policy prevent transplanting a proof to another envelope, network or mission (§2.1, §8.1) |
+| Attack                      | Impact | Mitigation                                                                                                                                                                                |
+| --------------------------- | ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Proof spam                  | Medium | No PCE-specific admission fee or rate limit is shipped (Future Work F10); envelope and proof-size bounds limit work per record                                                            |
+| Verification DoS            | Medium | `MAX_PROOF_BLOB_SIZE = 1 MiB`, `MAX_AGGREGATION_PROOFS = 1024`, fixed-field parsing; no wall-clock rejection (§Performance Targets)                                                       |
+| Proof reuse without binding | Low    | The full-envelope binding leaf, `MissionProofPolicy::network_id` and the mission/allowed-system policy prevent transplanting a proof to another envelope, network or mission (§2.1, §8.1) |
 
 ### Privacy Attacks
 
@@ -1084,21 +1133,21 @@ result (§5.4). Verification work is bounded deterministically by
 
 ## Adversarial Review
 
-| Threat                           | Impact   | Mitigation                                                                       | Verification                                                                                                                               |
-| -------------------------------- | -------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| Invalid proof acceptance         | Critical | No verifier wired; `verify_pce` refuses with `NoVerifierWired`                   | `test_verify_pce_refuses_without_a_verifier`                                                                                               |
-| Valid proof rejection            | High     | One documented refusal order matches the RFC                                     | `test_verify_pce_*` refusal tests; `test_pce_full_pipeline`                                                                                |
-| Proof system downgrade attack    | Medium   | Mission `allowed_proof_systems` policy enforced in `MissionProofPolicy::check`   | `test_verify_pce_rejects_policy_system_and_age`                                                                                            |
-| Recursive proof manipulation     | High     | `Recursive` requires a non-zero parent; parent is in binding leaf and preimage   | `test_pce_validation_rejects_zero_root_and_bad_parent`, `test_aggregated_proof_verify_structure_*`                                         |
-| Consensus boundary breach        | Critical | Execution class mapping and fixed consensus inputs (§5.3, §5.4)                  | No shipped consensus caller claimed; `verify_pce` and `verify_aggregated` are the only verdict functions and both refuse `NoVerifierWired` |
-| Proof blob tampering             | High     | `proof_commitment = BLAKE3-256(proof_blob)`, covered by signature                | `test_verify_pce_commitment_mismatch`                                                                                                      |
-| Cross-mission proof replay       | Medium   | `mission_id` bound in leaf/preimage and checked against policy                   | `test_verify_pce_rejects_wrong_mission`                                                                                                    |
-| Envelope / network substitution  | High     | Full 282-byte envelope wire form hashed into the binding leaf                    | `test_verify_pce_binding_leaf_prevents_root_substitution`, `test_pce_binding_leaf_depends_on_fields_and_parent_presence`                   |
-| Intent attachment substitution   | High     | Attachment commitment binds `intent_id` and `proof_type` (domain-separated)      | `test_attachment_commitment_binds_intent_id_and_proof_type`                                                                                |
-| Unauthenticated aggregate        | High     | `AggregatedProof` carries no signature; admitted only inside a signed PCE (§7.3) | `test_aggregated_root_rejects_public_inputs_domain`, `test_verify_aggregated_refuses_without_backend`                                      |
-| Merkle second-preimage ambiguity | High     | RFC 6962 split without odd-leaf duplication and per-domain leaf tags             | `test_merkle_root_odd_leaf_is_not_duplicated`, `test_merkle_root_domains_are_separated`                                                    |
-| PCE signature tampering          | High     | Ed25519 over domain-separated preimage covering envelope and proof fields        | `test_verify_pce_rejects_bad_signature`, `test_verify_pce_signature_covers_proof_system_and_mission`                                       |
-| Oversized PCE / aggregation      | Medium   | 1 MiB blob bound and 1024-proof aggregation bound                                | `test_pce_new_rejects_empty_and_oversized_blob`, `test_aggregate_count_bound`                                                              |
+| Threat                           | Impact   | Mitigation                                                                                                                                                                                               | Verification                                                                                                                                                                                         |
+| -------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Invalid proof acceptance         | Critical | No verifier wired; `verify_pce` refuses with `NoVerifierWired`                                                                                                                                           | `test_verify_pce_refuses_without_a_verifier`                                                                                                                                                         |
+| Valid proof rejection            | High     | One documented refusal order matches the RFC                                                                                                                                                             | `test_verify_pce_*` refusal tests; `test_pce_full_pipeline`                                                                                                                                          |
+| Proof system downgrade attack    | Medium   | Mission `allowed_proof_systems` policy enforced in `MissionProofPolicy::check`                                                                                                                           | `test_verify_pce_rejects_policy_system_and_age`                                                                                                                                                      |
+| Recursive proof manipulation     | High     | `Recursive` requires a non-zero parent; parent is in binding leaf and preimage                                                                                                                           | `test_pce_validation_rejects_zero_root_and_bad_parent`, `test_aggregated_proof_verify_structure_*`                                                                                                   |
+| Consensus boundary breach        | Critical | Execution class mapping and fixed consensus inputs (§5.3, §5.4)                                                                                                                                          | No shipped consensus caller claimed; `verify_pce` and `verify_aggregated` are the only verdict functions and both refuse `NoVerifierWired`                                                           |
+| Proof blob tampering             | High     | `proof_commitment = BLAKE3-256(proof_blob)`, covered by signature                                                                                                                                        | `test_verify_pce_commitment_mismatch`                                                                                                                                                                |
+| Cross-mission proof replay       | Medium   | `mission_id` bound in leaf/preimage and checked against policy                                                                                                                                           | `test_verify_pce_rejects_wrong_mission`                                                                                                                                                              |
+| Envelope / network substitution  | High     | Full 282-byte envelope wire form hashed into the binding leaf and `MissionProofPolicy::network_id` refuses another network                                                                               | `test_verify_pce_binding_leaf_prevents_root_substitution`, `test_pce_binding_leaf_depends_on_fields_and_parent_presence`, `test_verify_pce_rejects_cross_network_replay_with_recomputed_root`        |
+| Intent attachment substitution   | High     | Unkeyed domain-separated checksum detects field edits; `validate_for_intent`/`verify` compare `intent_id` to the caller's expected intent (`IntentMismatch`) and refuse unknown intent types fail-closed | `test_attachment_validate_for_intent_rejects_transplant_with_recomputed_commitment`, `test_attachment_commitment_concrete_vector`, `test_attachment_validate_for_intent_rejects_unknown_intent_type` |
+| Unauthenticated aggregate        | High     | `AggregatedProof` carries no signature and no canonical encoding or admission path is shipped; a future caller MUST both verify the enclosing PCE with `verify_pce` and run `verify_aggregated`          | `test_aggregated_root_rejects_public_inputs_domain`, `test_verify_aggregated_refuses_without_backend`                                                                                                |
+| Merkle second-preimage ambiguity | High     | RFC 6962 split without odd-leaf duplication and per-domain leaf tags                                                                                                                                     | `test_merkle_root_odd_leaf_is_not_duplicated`, `test_merkle_root_domains_are_separated`                                                                                                              |
+| PCE signature tampering          | High     | Ed25519 over domain-separated preimage covering envelope and proof fields                                                                                                                                | `test_verify_pce_rejects_bad_signature`, `test_verify_pce_signature_covers_proof_system_and_mission`                                                                                                 |
+| Oversized PCE / aggregation      | Medium   | 1 MiB blob bound and 1024-proof aggregation bound                                                                                                                                                        | `test_pce_new_rejects_empty_and_oversized_blob`, `test_aggregate_count_bound`                                                                                                                        |
 
 ## Adversary Analysis
 
@@ -1223,6 +1272,8 @@ Input:
   proof_blob = [0x00, 0x01, ..., 0xFF] (256 bytes)
   public_inputs = [[0xAA; 32], [0xBB; 32]]
   parent_proof_commitment = None
+  attachment intent_id = 0x77 repeated 32
+  attachment proof_type = 0x0001 (InferenceProof)
 
 Expected:
   binding_leaf =
@@ -1236,10 +1287,16 @@ Expected:
     340aed58e156fbaf52b8171ac4f05788976856718169ed0b02c1d8ab6b9e4331
     de06780a8b0a24041d369350a272e0352dcd60e62e6ffc8df7841756d94ab301
   canonical DCS record length = 455 + 256 = 711 bytes (no parent)
+  attachment proof_commitment =
+    BLAKE3-256("cipherocto/pce/attachment/v1" || [0x77;32] || 0x0001 || proof_blob) =
+    329f562e39391fe2ea4855b6c1f6f05c8147a86f7b7279eca0b03b45e123626f
 ```
 
 The shipped `test_pce_concrete_wire_vector` in
-`crates/octo-network/src/dot/pce/envelope.rs` asserts these exact values.
+`crates/octo-network/src/dot/pce/envelope.rs` asserts these exact values;
+`test_attachment_commitment_concrete_vector` in
+`crates/octo-network/src/dot/pce/attachment.rs` asserts the attachment
+commitment value.
 
 ### DCS Layout Sizes
 
@@ -1386,7 +1443,7 @@ is not shipped because the PCE record carries no proof type.
 | `crates/octo-network/src/dot/pce/registry.rs`   | `VerifierRegistry` keyed by `proof_system_id`                                 |
 | `crates/octo-network/src/dot/pce/attachment.rs` | Proof type registry and intent attachment protocol                            |
 | `crates/octo-network/src/dot/pce/error.rs`      | `PceError` variants                                                           |
-| `crates/octo-network/src/dot/pce/verify.rs`     | Deterministic verification pipeline and Merkle delegation                     |
+| `crates/octo-network/src/dot/pce/verify.rs`     | Deterministic verification pipeline and PCE-local domain-tagged Merkle roots  |
 | `crates/octo-network/src/dot/pce/aggregate.rs`  | Aggregation record, structural verifier and refusal path                      |
 | `crates/octo-network/src/dot/pce/policy.rs`     | Mission proof policy evaluation                                               |
 
@@ -1447,6 +1504,7 @@ Without aggregation, N proofs require N verifications. With recursive aggregatio
 | 2.0.0   | 2026-12-23 | **Clean break — PCE corrected end to end after the Round 1 adversarial review.** Defines the canonical 8-field `ProofCarryingEnvelope` (adds `proof_signature`; `dps::envelope` re-exports the one type), the RFC-0126 DCS field ids 1–8 and 455/487-byte framing, `MAX_PROOF_BLOB_SIZE = 1 MiB` as one constant, the RFC-6962-style Merkle rules, the binding-leaf derivation inside `public_input_root`, and a domain-separated signing preimage covering the full envelope and proof fields. Defines `verify_pce(pce, public_inputs, policy, current_timestamp, sender_algorithm, registry)` with one documented refusal order, `VerificationResult::{Valid, Invalid}`-only verdicts, a `VerifierRegistry` keyed by `proof_system_id` as the verification-key source, an evaluated `MissionProofPolicy` (removes unevaluable `required_proof_types`/`min_security_level`), and `PceError`'s 11 variants. Rewrites aggregation (`aggregated_public_input_root = Merkle(inner_proof_commitments)`, per-inner validation, bound 1024, honest refusal at the unwired prover/verifier step, `verify_aggregated`), removes the latency-based consensus rejection, corrects execution classes to RFC-0854, removes the OCrypt encryption claim, reconciles privacy/economics/performance tables and the DOM-integration claims (§9 is planned; no shipped `check_admission` hook), aligns §6 attachment with the shipped `IntentProofAttachment` and intent-type mapping, corrects the `RelayProof` RFC-0860 citation, and adds Roles and Authorities, Lifecycle, Determinism, Error Handling, Implicit Assumptions Audit and Adversary Analysis sections. Version pins in `docs/architecture/octo-network-architecture.md` are synchronized; RFC-0854 §4 is amended to add `proof_signature`. |
 | 2.0.1   | 2026-12-23 | **Round 2 adversarial review fixes.** §5.4's consensus-input list now names `current_timestamp` and `sender_algorithm`; the Proof Attachment and DCS Layout vector is concrete (fields, hashes, signature, length) with a shipped asserting test; §8.2's proof-type column is marked illustrative because proof-type routing is not carried or enforced; G7 and the Privacy Attacks table enumerate every exposed wire field; §2.3, §9 and the Implicit Assumptions Audit state that `verify_pce` does not verify the embedded DOT envelope's `envelope.signature`; §10 records that `VerifierRegistry::register` keys by `entry.proof_system`; `ProofTypeEntry::requires_aggregation` is removed; the binding-leaf and doc-citation tests are corrected. No wire layout, DCS field list, binding-leaf or signing-preimage byte rule changed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | 2.0.2   | 2026-12-23 | **Round 3 adversarial review fixes.** The binding leaf now hashes the full 282-byte `envelope.to_wire_bytes()` under `cipherocto/pce/binding/v2` (commits `network_id`, `mission_id`, `envelope_id`, `logical_timestamp`, `payload_hash`, `route_trace_root`, `flags`, `ttl_hops` and the DOT signature); the PCE Merkle root is the RFC 6962 split rule with domain-tagged leaves and no odd-leaf duplication (`cipherocto/pce/public-inputs/v1`; aggregation root uses `cipherocto/pce/aggregation/v1`); `IntentProofAttachment` binds `intent_id` and `proof_type` into its commitment and adds `validate_for_intent`; the RFC states the registry-eviction precondition, sender authorization, stateless replay delegation to RFC-0850 §11.2, and that an `AggregatedProof` is authenticated only through a signed PCE; O(1) aggregated-verification claims are qualified (structural check O(`proof_count`)); §6.2 and §2 match the code; the stranded Version History row is joined to the table; RFC-0854 §5 defers to RFC-0859 §5.4, its replay and verifier-key claims are corrected and its version pins dropped.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| 2.0.3   | 2026-12-24 | **Round 4 adversarial review fixes.** `MissionProofPolicy` gains `network_id` and `check` refuses a mismatched `envelope.network_id` with `PolicyRejected`, so cross-network replay is enforced (the binding leaf only commits the sender-chosen `network_id`); `IntentProofAttachment` adds `IntentMismatch`, `validate_for_intent(expected_intent_id, intent_type, registry)` and `verify(expected_intent_id, intent_type, registry)` compare the attachment against the caller's target intent, unknown intent types are refused fail-closed, and the commitment is documented as an unkeyed checksum whose integrity does not cover `public_inputs`; `AggregatedProof` authentication is stated as requiring both `verify_pce` on an enclosing PCE and `verify_aggregated` (no canonical aggregate encoding or admission path is shipped and `verify_pce` never parses `proof_blob`); the shared eviction epoch is enumerated as a consensus input; a fixed attachment-commitment vector and decoder, validator and registry-boundary tests pin the guards; the DCS field table drops its duplicate id column and the Key Files row no longer says "Merkle delegation"; RFC-0854 §8's VK Merkle-commitment and O(1) wording are corrected and `common::merkle`'s non-universal doc is fixed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 
 ## Related RFCs
 
@@ -1468,7 +1526,7 @@ Without aggregation, N proofs require N verifications. With recursive aggregatio
 
 ---
 
-**Version:** 2.0.2
+**Version:** 2.0.3
 **Submission Date:** 2026-05-25
-**Last Updated:** 2026-12-23
-**Changes:** Round 3 fixes: full-envelope binding leaf, RFC 6962 domain-tagged Merkle roots, intent attachment commitment binding, aggregation domain separation and authentication requirement, registry eviction and replay-delegation statements.
+**Last Updated:** 2026-12-24
+**Changes:** Round 4 fixes: `MissionProofPolicy::network_id` network enforcement, anchored intent-attachment checks with fail-closed unknown intent types, corrected unkeyed-commitment and aggregate-authentication statements, shared eviction epoch as consensus input, fixed attachment vector and refusal tests, DCS table and Key Files corrections, RFC-0854 §8 and `common::merkle` wording fixes.

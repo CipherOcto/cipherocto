@@ -1,0 +1,606 @@
+# Fix record for the RFC-0859 PCE v2.0.3 Round 4 corrections.
+# Filled per docs/05-process/fix-protocol.md; `scripts/fix-protocol.py check`
+# validates the model of the fix.
+id: 2026-12-24-rfc-0859-r4
+kind: mechanism
+object: "The RFC-0859 PCE v2.0.3 Round 4 corrections: MissionProofPolicy gains network_id and check refuses a mismatched envelope.network_id with PolicyRejected; IntentProofAttachment adds IntentMismatch and requires the caller's expected intent_id and intent_type in validate_for_intent/verify, unknown intent types are refused fail-closed, and the unkeyed checksum and its public_inputs gap are documented; AggregatedProof authentication is stated as needing both verify_pce on an enclosing PCE and verify_aggregated on the decoded aggregate (no canonical aggregate encoding or admission path is shipped); the shared eviction epoch is enumerated as a consensus input; decoder, validator, attachment vector and registry-boundary tests pin the guards; the DCS field table and Key Files row are corrected; RFC-0854 §8, its aggregation cost claims and common::merkle's doc are corrected; version pins are synchronized at RFC-0859 v2.0.3 and RFC-0854 v1.1.11."
+acceptance: Two implementations holding the same PCE bytes, public inputs, policy (including network_id), logical timestamp, sender algorithm, shared eviction epoch and registry state MUST reach the same leaf, root, verdict and error code. A PCE minted for another network with a recomputed root and a valid signature MUST be refused with PolicyRejected by a policy whose network_id is the receiving network. An attachment rebuilt for another intent with a recomputed commitment MUST be refused with IntentMismatch when validated or verified against the target intent, and an unknown intent type MUST be refused with MalformedProof rather than mapped to a default type. The unkeyed checksum MUST NOT be described as authenticating intent_id, proof_type or public_inputs. AggregatedProof MUST NOT be described as verified by verify_pce alone, and no canonical aggregate encoding or admission path may be claimed. The shared current_epoch that produces verifier_registry_state MUST be named as a consensus input. RFC-0854 §8 MUST mark unshipped verification-key mechanisms as planned, and every aggregation cost statement MUST keep structural verification O(proof_count) and O(1) only for the backend check.
+acceptance_test: Read the edited RFC-0859 v2.0.3, RFC-0854 v1.1.11, the architecture pins and every changed PCE module against the code and tests; recomputed the attachment commitment vector with an independent Python BLAKE3 script; ran cargo test -p octo-network --lib dot::pce (97 passed), --lib dps (68 passed), --lib common::merkle (8 passed), --test dps_proofs (18 passed) and --test e2e_live_scenarios (14 passed); cargo fmt --check -p octo-network; default-feature clippy; Prettier on the three edited markdown files; the document linters (lint-rule-copies, lint-version-history-order, lint-version-pins, lint-version-row-copies, lint-version-record-consistency, lint-mission-paths, lint-markdown-links, lint-line-refs, lint-rfc-anchors, lint-doc-paths, lint-claim-sweeps, lint-markdown-tables, lint-rfc-type-refs, lint_frontmatter) and lint_status_vh_sync.sh; python3 scripts/fix-protocol.py check, verify-quotes and self-test; and an independent read-only verifier lens before committing.
+documents:
+  - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+  - rfcs/accepted/networking/0854-deterministic-proof-substrate.md
+  - docs/architecture/octo-network-architecture.md
+  - crates/octo-network/src/common/merkle.rs
+  - crates/octo-network/src/dot/pce/aggregate.rs
+  - crates/octo-network/src/dot/pce/attachment.rs
+  - crates/octo-network/src/dot/pce/envelope.rs
+  - crates/octo-network/src/dot/pce/error.rs
+  - crates/octo-network/src/dot/pce/mod.rs
+  - crates/octo-network/src/dot/pce/policy.rs
+  - crates/octo-network/src/dot/pce/registry.rs
+  - crates/octo-network/src/dot/pce/verify.rs
+  - crates/octo-network/tests/e2e_live_scenarios.rs
+cases:
+  - id: network-binding-policy
+    trigger: verify_pce is called with a policy and a PCE whose envelope.network_id differs from the receiving network
+    rule: MissionProofPolicy carries network_id and check refuses pce.envelope.network_id != policy.network_id with PolicyRejected at step 3, before the allowed-system, aggregation and age checks; the binding leaf commits the sender-chosen network_id but cannot enforce the receiving network.
+    scope: applies to policy.rs, verify.rs, RFC-0859 §2.1/§5.2/§5.4/§8.1 and the security tables
+    symbols:
+      - symbol: policy network field
+        kind: construction
+        resolves_to: decision
+        resolution: "MissionProofPolicy gains network_id: u32 and check compares it with pce.envelope.network_id"
+        authority: crates/octo-network/src/dot/pce/policy.rs
+        authority_quote: Network identifier this policy applies to
+      - symbol: network refusal branch
+        kind: predicate
+        resolves_to: decision
+        resolution: return PolicyRejected when pce.envelope.network_id != self.network_id
+        evaluated_at: MissionProofPolicy::check, called by verify_pce step 3
+        reads: pce.envelope.network_id and policy.network_id
+        when_absent: a PCE minted for another network with a recomputed root and valid signature would reach the verifier step
+        authority: crates/octo-network/src/dot/pce/policy.rs
+        authority_quote: if pce.envelope.network_id != self.network_id {
+      - symbol: RFC network policy rule
+        kind: predicate
+        resolves_to: decision
+        resolution: the RFC requires network_id to equal pce.envelope.network_id or refuse with PolicyRejected
+        evaluated_at: reading RFC-0859 §8.1
+        reads: RFC-0859 §8.1 network_id bullet
+        when_absent: the RFC would again claim the root alone binds the receiving network
+        authority: RFC-0859 §8.1
+        authority_quote: "- `network_id` MUST equal `pce.envelope.network_id` or the refusal is"
+  - id: intent-attachment-anchoring
+    trigger: an IntentProofAttachment is validated or verified for an intent, or its commitment is computed
+    rule: proof_commitment is an unkeyed BLAKE3 integrity checksum over intent_id, proof_type and proof_blob and does not cover public_inputs; validate_for_intent(expected_intent_id, intent_type, registry) and verify(expected_intent_id, intent_type, registry) compare intent_id with the caller's expected intent id (IntentMismatch), refuse an unknown intent type or wrong proof type with MalformedProof, then run validate; expected_proof_type returns Option and never defaults.
+    scope: applies to attachment.rs, error.rs, mod.rs, e2e_live_scenarios.rs, RFC-0859 §6.2, §Error Handling and Test Vectors
+    symbols:
+      - symbol: attachment commitment construction
+        kind: construction
+        resolves_to: bytes
+        resolution: BLAKE3-256 of cipherocto/pce/attachment/v1, intent_id, proof_type_be16 and proof_blob
+        authority: crates/octo-network/src/dot/pce/attachment.rs
+        authority_quote: Domain-separation label for the intent-attachment commitment
+      - symbol: expected intent id comparison
+        kind: predicate
+        resolves_to: decision
+        resolution: return IntentMismatch when self.intent_id != expected_intent_id
+        evaluated_at: IntentProofAttachment::validate_for_intent and verify
+        reads: self.intent_id and the caller-supplied expected_intent_id
+        when_absent: an attachment rebuilt for another intent with a recomputed commitment would pass
+        authority: crates/octo-network/src/dot/pce/attachment.rs
+        authority_quote: "Refusal order: `intent_id` differs from `expected_intent_id`"
+      - symbol: unknown intent type refusal
+        kind: predicate
+        resolves_to: decision
+        resolution: expected_proof_type returns None for an unrecognized intent type and validate_proof_type_for_intent returns MalformedProof
+        evaluated_at: validate_proof_type_for_intent called from validate_for_intent
+        reads: intent_type and the shipped mapping
+        when_absent: an unknown intent type would default to StateTransitionProof and accept that type
+        authority: crates/octo-network/src/dot/pce/attachment.rs
+        authority_quote: "fn expected_proof_type(intent_type: u16) -> Option<u16> {"
+      - symbol: public_inputs coverage boundary
+        kind: predicate
+        resolves_to: decision
+        resolution: the commitment does not cover public_inputs; the registered VerifyFn receives public_inputs for the proof check
+        evaluated_at: IntentProofAttachment::verify after validate_for_intent
+        reads: self.public_inputs and self.proof_blob passed to VerifyFn
+        when_absent: a reader would assume the attachment checksum protects public_inputs
+        authority: crates/octo-network/src/dot/pce/attachment.rs
+        authority_quote: public_inputs` is not covered by the
+  - id: aggregate-authentication-and-encoding
+    trigger: an AggregatedProof is admitted or the RFC states how it is authenticated
+    rule: AggregatedProof carries no signature and no canonical wire encoding or admission path is shipped; verify_pce never parses proof_blob and checks no aggregate structure; a future caller MUST verify the enclosing signed PCE with verify_pce AND run verify_aggregated on the decoded aggregate; the top-level Recursive parent is left to the enclosing protocol.
+    scope: applies to aggregate.rs, verify.rs and RFC-0859 §7.1/§7.3, §5.4 Enforcement status, Security tables and Implicit Assumptions
+    symbols:
+      - symbol: aggregate verification boundary
+        kind: predicate
+        resolves_to: decision
+        resolution: verify_aggregated checks only structural consistency and the backend verdict; authentication and structure of an enclosing PCE are separate checks
+        evaluated_at: when reading RFC-0859 §7.1 and §7.3 against verify_aggregated
+        reads: AggregatedProof fields, verify_structure and the enclosing PCE
+        when_absent: the RFC would claim verify_pce checks the aggregate structure it never parses
+        authority: crates/octo-network/src/dot/pce/aggregate.rs
+        authority_quote: Verify the aggregated proof structure and root derivation.
+      - symbol: no canonical aggregate encoding
+        kind: predicate
+        resolves_to: decision
+        resolution: RFC-0859 §7.1 states no canonical wire encoding or admission path for AggregatedProof is shipped
+        evaluated_at: reading RFC-0859 §7.1 and §7.3
+        reads: RFC-0859 §7.1 and §7.3
+        when_absent: two implementers could not agree on aggregate bytes or the required checks
+        authority: RFC-0859 §7.3
+        authority_quote: (§7.1). No canonical aggregate encoding or admission path is shipped.
+  - id: shared-eviction-epoch
+    trigger: verify_pce step 5 reads a VerifierRegistry whose entries have expires_at
+    rule: verify_pce does not take or inspect current_epoch; the caller calls evict_expired(current_epoch) with the admission epoch shared by every verifying node for that admission decision, and that shared epoch is named in the §5.4 consensus input list alongside verifier_registry_state.
+    scope: applies to RFC-0859 §5.2, §5.4, Lifecycle, §10, Implicit Assumptions; registry.rs; verify.rs; RFC-0854 §5
+    symbols:
+      - symbol: eviction epoch construction
+        kind: construction
+        resolves_to: value
+        resolution: evict_expired(current_epoch) retains entries with current_epoch < expiry and evicts current_epoch == expiry
+        authority: crates/octo-network/src/dot/pce/registry.rs
+        authority_quote: "pub fn evict_expired(&mut self, current_epoch: u64) -> usize {"
+      - symbol: shared epoch consensus input
+        kind: predicate
+        resolves_to: decision
+        resolution: all verifying nodes MUST use the same current_epoch for an admission decision; the post-eviction registry state is the consensus input
+        evaluated_at: before verify_pce step 5 at the admission layer
+        reads: current_epoch passed to evict_expired and the resulting VerifierRegistry
+        when_absent: nodes using different epochs could obtain different verifier entries and diverge
+        authority: RFC-0859 §5.4
+        authority_quote: "- `current_epoch` — the shared admission epoch passed to `evict_expired(current_epoch)` to produce"
+  - id: rfc-0854-and-merkle-doc-alignment
+    trigger: RFC-0854 or common::merkle or the architecture document states verification-key, aggregation-cost or dependency facts
+    rule: RFC-0854 §8 marks the VK Merkle commitment, dual-verification rotation, revocation and OCrypt VK signing-key derivation as planned (no committed key registry is shipped); every RFC-0854 aggregation cost statement keeps O(1) only for the backend and O(proof_count) for the structural root; §5 names the shared eviction epoch; common::merkle's doc no longer claims universal use; the architecture matrix shows DPS depends on PCE; architecture pins are v2.0.3 and v1.1.11.
+    scope: applies to RFC-0854, common/merkle.rs and docs/architecture/octo-network-architecture.md
+    symbols:
+      - symbol: RFC-0854 VK distribution claim
+        kind: predicate
+        resolves_to: decision
+        resolution: the VK Merkle commitment is written as planned and the shipped registry is an in-process BTreeMap
+        evaluated_at: reading RFC-0854 §8
+        reads: RFC-0854 §8 and RFC-0859 §10
+        when_absent: RFC-0854 would assert a Merkle commitment that no code implements
+        authority: RFC-0854
+        authority_quote: The planned VK distribution commits VKs in Merkle trees under
+      - symbol: RFC-0854 aggregation cost
+        kind: predicate
+        resolves_to: decision
+        resolution: backend verification is O(1) and structural root recomputation is O(proof_count)
+        evaluated_at: reading RFC-0854 §9 and its cost tables
+        reads: RFC-0854 §9, metrics table, Phase 3 and Level-3 example
+        when_absent: RFC-0854 would claim total O(1) verification contradicted by verify_structure
+        authority: RFC-0854
+        authority_quote: Backend verification at any level is O(1) regardless of child count once a backend exists; the structural root recomputation is O(`proof_count`) (RFC-0859 §7.3).
+      - symbol: common::merkle scope
+        kind: construction
+        resolves_to: decision
+        resolution: the module doc limits the helper to mon, gdp and dgp and points PCE at dot::pce::verify
+        authority: crates/octo-network/src/common/merkle.rs
+        authority_quote: "It is not universal: the PCE public-input and aggregation roots are"
+  - id: pce-hygiene-and-refusal-coverage
+    trigger: the DCS encoder, decoder, validator, registry eviction boundary or attachment/signing tests are exercised
+    rule: to_canonical_dcs_bytes performs the proof-system check once through validate(); AggregatedProof has no uncalled compute_aggregated_commitment helper; the decoder refusal branches (unknown system, unknown model, bad option tag, oversized blob, truncation) and validate refusals (unknown system, unknown model, oversized blob) have direct tests; the registry eviction boundary tests current_epoch == expiry; the attachment commitment has a fixed expected digest; the signing test name no longer says signature is covered by the preimage; the DCS table has one Field ID column and the Key Files row says PCE-local Merkle roots.
+    scope: applies to envelope.rs, aggregate.rs, registry.rs, attachment.rs and RFC-0859 §2.2/Key Files
+    symbols:
+      - symbol: encoder validation entry
+        kind: construction
+        resolves_to: decision
+        resolution: to_canonical_dcs_bytes calls self.validate()? once and does not repeat the proof-system check
+        authority: crates/octo-network/src/dot/pce/envelope.rs
+        authority_quote: pub fn to_canonical_dcs_bytes(&self) -> Result<Vec<u8>, PceError> {
+      - symbol: decoder refusal tests
+        kind: predicate
+        resolves_to: decision
+        resolution: test_pce_decoder_rejects_bad_fields_and_bounds exercises unknown system, unknown model, bad option tag, oversized proof_blob length and truncation
+        evaluated_at: cargo test -p octo-network --lib dot::pce
+        reads: canonical DCS bytes at known field offsets
+        when_absent: the decoder refusal branches could regress with no test failing
+        authority: crates/octo-network/src/dot/pce/envelope.rs
+        authority_quote: "// make_pce has a 5-byte blob and no parent: 455 + 5 = 460 bytes."
+      - symbol: attachment commitment fixed vector
+        kind: predicate
+        resolves_to: decision
+        resolution: test_attachment_commitment_concrete_vector asserts the fixed digest so the domain tag cannot be removed silently
+        evaluated_at: cargo test -p octo-network --lib dot::pce
+        reads: blob 0x00..0xFF, intent_id 0x77 repeated and proof_type 0x0001
+        when_absent: all attachment tests compare against the same function and the domain tag could regress
+        authority: crates/octo-network/src/dot/pce/attachment.rs
+        authority_quote: Fixed vector pinning the domain tag and field order (RFC-0859
+sweep_method: Computed git status --short after the Round 4 fixes, read every changed file in full, recomputed the attachment commitment vector with an independent Python BLAKE3 script, and searched RFC-0859, RFC-0854, the architecture document, the changed PCE modules and common::merkle for every restatement of each affected rule, claim and version pin, including Security Considerations, Adversary Analysis, Implicit Assumptions, Key Files and Test Vectors.
+closure:
+  universe: every file changed by the Round 4 review fixes and every normative section or code site those changes restate
+  derivation: computed git status --short after the fixes and read each returned path in full
+  result: "thirteen changed files: ten Rust source/test files, one architecture document, one accepted RFC and one draft RFC"
+  members:
+    - crates/octo-network/src/common/merkle.rs
+    - crates/octo-network/src/dot/pce/aggregate.rs
+    - crates/octo-network/src/dot/pce/attachment.rs
+    - crates/octo-network/src/dot/pce/envelope.rs
+    - crates/octo-network/src/dot/pce/error.rs
+    - crates/octo-network/src/dot/pce/mod.rs
+    - crates/octo-network/src/dot/pce/policy.rs
+    - crates/octo-network/src/dot/pce/registry.rs
+    - crates/octo-network/src/dot/pce/verify.rs
+    - crates/octo-network/tests/e2e_live_scenarios.rs
+    - docs/architecture/octo-network-architecture.md
+    - rfcs/accepted/networking/0854-deterministic-proof-substrate.md
+    - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+  count: 13
+  derivation_output:
+    - crates/octo-network/src/common/merkle.rs
+    - crates/octo-network/src/dot/pce/aggregate.rs
+    - crates/octo-network/src/dot/pce/attachment.rs
+    - crates/octo-network/src/dot/pce/envelope.rs
+    - crates/octo-network/src/dot/pce/error.rs
+    - crates/octo-network/src/dot/pce/mod.rs
+    - crates/octo-network/src/dot/pce/policy.rs
+    - crates/octo-network/src/dot/pce/registry.rs
+    - crates/octo-network/src/dot/pce/verify.rs
+    - crates/octo-network/tests/e2e_live_scenarios.rs
+    - docs/architecture/octo-network-architecture.md
+    - rfcs/accepted/networking/0854-deterministic-proof-substrate.md
+    - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+  non_members: []
+  layers_note: The Round 4 change edits PCE modules, the shared Merkle helper doc, tests and the documents that state their rules; no cross-layer mechanism is introduced.
+falsification:
+  - case: network-binding-policy
+    check: removed the network_id comparison from MissionProofPolicy::check
+    witness: test_verify_pce_rejects_cross_network_replay_with_recomputed_root signs a network-2 PCE with a recomputed root and expects PolicyRejected under the network-1 policy; test_policy_check_wrong_network checks the same branch directly
+    outcome: the cross-network PCE reaches the unwired verifier step and returns NoVerifierWired instead of PolicyRejected
+  - case: intent-attachment-anchoring
+    check: removed the expected_intent_id comparison and restored the default StateTransitionProof arm
+    witness: test_attachment_validate_for_intent_rejects_transplant_with_recomputed_commitment rebuilds the attachment for another intent with a matching commitment and expects IntentMismatch; test_expected_proof_type_unknown asserts the mapping returns None and refuses proof_type 0x0008; test_attachment_validate_for_intent_rejects_unknown_intent_type passes 0x0000, 0x0009 and 0xFFFF for both InferenceProof- and StateTransitionProof-typed attachments
+    outcome: the transplant validates as Ok and unknown intent types map to StateTransitionProof instead of returning MalformedProof
+  - case: aggregate-authentication-and-encoding
+    check: restored the MUST that verify_pce alone authenticates an aggregate
+    witness: read verify.rs step 5 (never reads proof_blob, returns NoVerifierWired) and aggregate.rs verify_structure/verify_aggregated against the RFC §7.1/§7.3 text; test_verify_aggregated_refuses_without_backend exercises the structural path
+    outcome: verify_pce cannot check aggregate structure, so the old MUST was unbuildable and the RFC now requires both checks
+  - case: shared-eviction-epoch
+    check: removed the current_epoch consensus input bullet from §5.4
+    witness: test_registry_evict_expired_boundary shows current_epoch 199 retains and 200 evicts; verify.rs step 5 is inspected and contains no read of expires_at, and test_verify_pce_reads_registry_as_passed_without_expiry_check confirms an expired entry still returns NoVerifierWired with the registry unchanged
+    outcome: the epoch that produces verifier_registry_state is no longer named as a consensus input, and RFC-0854 §5 would again leave it unnamed
+  - case: rfc-0854-and-merkle-doc-alignment
+    check: restored the VK Merkle commitment, the unqualified O(1) sentences and the universal Merkle doc
+    witness: lint-version-pins.py, lint-version-record-consistency.py, lint-markdown-tables.py and lint_status_vh_sync.sh; RFC-0854 text read against verify_structure and registry.rs; common/merkle.rs doc read against dot/pce/verify.rs
+    outcome: RFC-0854 and common::merkle again contradict the shipped code, and the architecture matrix drops DPS→PCE
+  - case: pce-hygiene-and-refusal-coverage
+    check: removed the decoder/validator refusal tests, the registry boundary test and the fixed attachment vector
+    witness: test_pce_decoder_rejects_bad_fields_and_bounds, test_pce_validate_rejects_unknown_system_model_and_oversized_blob, test_registry_evict_expired_boundary and test_attachment_commitment_concrete_vector
+    outcome: the guards can regress with no failing test and the attachment domain tag is no longer pinned
+objects_touched:
+  - PCE network binding policy
+  - PCE intent attachment anchoring
+  - PCE aggregation authentication and encoding claims
+  - PCE shared eviction epoch consensus input
+  - RFC-0854 verification-key and cost claims
+  - PCE code hygiene and refusal coverage
+  - PCE version pins and version history
+claims:
+  - claim: MissionProofPolicy carries network_id
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/dot/pce/policy.rs
+    authority_quote: Network identifier this policy applies to
+    document_quote: Network identifier this policy applies to
+    measurement: read policy.rs MissionProofPolicy and RFC-0859 §8.1 struct block
+  - claim: MissionProofPolicy::check refuses a mismatched envelope.network_id with PolicyRejected
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/dot/pce/policy.rs
+    authority_quote: if pce.envelope.network_id != self.network_id {
+    document_quote: "- `network_id` MUST equal `pce.envelope.network_id` or the refusal is"
+    measurement: ran test_policy_check_wrong_network and test_verify_pce_rejects_cross_network_replay_with_recomputed_root
+  - claim: the binding leaf commits network_id but the policy enforces the receiving network
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: RFC-0859 §2.1
+    authority_quote: enforced by `MissionProofPolicy::network_id` in `verify_pce` (§5.2 step 3,
+    document_quote: enforced by `MissionProofPolicy::network_id` in `verify_pce` (§5.2 step 3,
+    measurement: read §2.1 against verify.rs step 3 and policy.rs check
+  - claim: the attachment commitment is an unkeyed integrity checksum over public fields
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/dot/pce/attachment.rs
+    authority_quote: Domain-separation label for the intent-attachment commitment
+    document_quote: proof_type_be16 || proof_blob)` is an unkeyed integrity checksum over the
+    measurement: read attachment.rs compute_attachment_commitment and the RFC §6.2 bullet
+  - claim: the attachment commitment does not cover public_inputs
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/dot/pce/attachment.rs
+    authority_quote: public_inputs` is not covered by the
+    document_quote: recomputed commitment. It does not cover `public_inputs`; integrity of
+    measurement: read compute_attachment_commitment (no public_inputs input) and verify calling VerifyFn
+  - claim: validate_for_intent compares intent_id with the caller's expected intent id and refuses an IntentMismatch
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/dot/pce/attachment.rs
+    authority_quote: "Refusal order: `intent_id` differs from `expected_intent_id`"
+    document_quote: registry)` anchors the attachment to the intent actually being processed and
+    measurement: read attachment.rs validate_for_intent and ran test_attachment_validate_for_intent_rejects_transplant_with_recomputed_commitment
+  - claim: an unknown intent type is refused fail-closed with MalformedProof
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/dot/pce/attachment.rs
+    authority_quote: '"unknown intent type {intent_type:#06x}"'
+    document_quote: "| Any other value    | other  | refused: `MalformedProof`      |"
+    measurement: ran test_expected_proof_type_unknown and test_attachment_validate_for_intent_rejects_unknown_intent_type
+  - claim: the attachment commitment has a fixed expected digest
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/dot/pce/attachment.rs
+    authority_quote: Fixed vector pinning the domain tag and field order (RFC-0859
+    document_quote: BLAKE3-256("cipherocto/pce/attachment/v1" || [0x77;32] || 0x0001 || proof_blob) =
+    measurement: recomputed the digest with an independent Python BLAKE3 script and ran the test
+  - claim: PceError gains an IntentMismatch variant
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/dot/pce/error.rs
+    authority_quote: "attachment intent mismatch: expected {expected:?}, got {actual:?}"
+    document_quote: "IntentMismatch { expected: [u8; 32], actual: [u8; 32] },"
+    measurement: read error.rs enum and RFC-0859 Error Handling block
+  - claim: verify_pce alone does not check aggregate structure; a caller must also run verify_aggregated
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: RFC-0859 §7.3
+    authority_quote: "`verify_pce` AND running `verify_aggregated` on the decoded aggregate;"
+    document_quote: "`verify_pce` AND running `verify_aggregated` on the decoded aggregate;"
+    measurement: read verify_pce step 5 (never parses proof_blob) and verify_aggregated
+  - claim: no canonical aggregate encoding or admission path is shipped
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: RFC-0859 §7.3
+    authority_quote: (§7.1). No canonical aggregate encoding or admission path is shipped.
+    document_quote: (§7.1). No canonical aggregate encoding or admission path is shipped.
+    measurement: read aggregate.rs and searched for an AggregatedProof DCS encoder or admission caller
+  - claim: the shared eviction epoch is a consensus input
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: RFC-0859 §5.4
+    authority_quote: "- `current_epoch` — the shared admission epoch passed to `evict_expired(current_epoch)` to produce"
+    document_quote: "- `current_epoch` — the shared admission epoch passed to `evict_expired(current_epoch)` to produce"
+    measurement: read §5.4 against registry.rs evict_expired and verify.rs step 5
+  - claim: RFC-0854 §5 includes the shared eviction epoch in the §5.4 pointer
+    document: rfcs/accepted/networking/0854-deterministic-proof-substrate.md
+    authority: RFC-0854
+    authority_quote: plus the shared eviction epoch that produces `verifier_registry_state`.
+    document_quote: plus the shared eviction epoch that produces `verifier_registry_state`.
+    measurement: read RFC-0854 §5 and RFC-0859 §5.4
+  - claim: RFC-0854 §8 marks the VK Merkle commitment as planned and says no committed key registry is shipped
+    document: rfcs/accepted/networking/0854-deterministic-proof-substrate.md
+    authority: RFC-0854
+    authority_quote: The planned VK distribution commits VKs in Merkle trees under
+    document_quote: The planned VK distribution commits VKs in Merkle trees under
+    measurement: read RFC-0854 §8 against registry.rs and searched for a VK Merkle commitment in crates/
+  - claim: RFC-0854 aggregation cost is O(1) for the backend and O(proof_count) for the structural root
+    document: rfcs/accepted/networking/0854-deterministic-proof-substrate.md
+    authority: RFC-0854
+    authority_quote: Backend verification at any level is O(1) regardless of child count once a backend exists; the structural root recomputation is O(`proof_count`) (RFC-0859 §7.3).
+    document_quote: Backend verification at any level is O(1) regardless of child count once a backend exists; the structural root recomputation is O(`proof_count`) (RFC-0859 §7.3).
+    measurement: read RFC-0854 §9, metrics table, Phase 3 and Level-3 example against aggregate.rs verify_structure
+  - claim: common::merkle is documented as not universal and PCE uses its own RFC 6962 roots
+    document: crates/octo-network/src/common/merkle.rs
+    authority: crates/octo-network/src/common/merkle.rs
+    authority_quote: "It is not universal: the PCE public-input and aggregation roots are"
+    document_quote: "It is not universal: the PCE public-input and aggregation roots are"
+    measurement: read common/merkle.rs doc and dot/pce/verify.rs mth
+  - claim: the DCS field table has a single Field ID column
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: RFC-0859 §2.2
+    authority_quote: "| Field ID | Type                      | Encoding                                                           |"
+    document_quote: "| Field ID | Type                      | Encoding                                                           |"
+    measurement: read §2.2 table against envelope.rs to_canonical_dcs_bytes field order
+  - claim: the Key Files row names PCE-local domain-tagged Merkle roots
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: RFC-0859
+    authority_quote: Deterministic verification pipeline and PCE-local domain-tagged Merkle roots
+    document_quote: Deterministic verification pipeline and PCE-local domain-tagged Merkle roots
+    measurement: read the Key Files row against dot/pce/verify.rs
+  - claim: the architecture document pins RFC-0859 to v2.0.3
+    document: docs/architecture/octo-network-architecture.md
+    authority: RFC-0859 §Version History
+    authority_quote: "| 2.0.3   | 2026-12-24 | **Round 4 adversarial review fixes.**"
+    document_quote: "**RFC:** 0859 | **Version:** v2.0.3 | **Files:** 9"
+    measurement: read architecture §12 and diagram/table/version-list pins and ran lint-version-pins.py and lint_status_vh_sync.sh
+  - claim: the architecture document pins RFC-0854 to v1.1.11
+    document: docs/architecture/octo-network-architecture.md
+    authority: RFC-0854
+    authority_quote: "| 1.1.11  | 2026-12-24 | **Amendment — verification-key and aggregation claims match what exists.**"
+    document_quote: "**RFC:** 0854 | **Version:** v1.1.11 | **Files:** 7"
+    measurement: read architecture pins and RFC-0854 Version History 1.1.11 row
+sweep:
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §2.1, §2.2, §5.2, §5.4, §8.1, Implicit Assumptions and security tables for the network binding rule
+    object: PCE network binding policy
+    asserts: the binding leaf commits network_id but the policy checks it; verify_pce pseudocode and the tables name the PolicyRejected branch and its test
+    rule_subject: network binding and cross-network replay
+    qualifiers_present: "yes"
+    method: read each section against policy.rs check and verify.rs tests
+    status: changed
+    note: corrected the false input-root cross-network claim and added the policy field/rule
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §6.2, §Error Handling and Test Vectors
+    object: PCE intent attachment anchoring
+    asserts: the commitment is an unkeyed checksum not covering public_inputs; validate_for_intent/verify take expected_intent_id and refuse IntentMismatch and unknown intent types; the mapping table refuses other values and the vector pins the digest
+    rule_subject: intent attachment binding and validation
+    qualifiers_present: "yes"
+    method: read §6.2, Error Handling and Test Vectors against attachment.rs, error.rs and the tests
+    status: changed
+    note: rewrote the commitment claim, validation order, mapping table and vector
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §5.4 Enforcement status, §7.1, §7.2, §7.3, Security tables and §7.1 summary bullet
+    object: PCE aggregation authentication and encoding claims
+    asserts: no canonical aggregate encoding or admission path is shipped; verify_pce never parses proof_blob; a future caller runs verify_pce and verify_aggregated; the top-level Recursive parent is left to the enclosing protocol
+    rule_subject: aggregated proof authentication and encoding
+    qualifiers_present: "yes"
+    method: read §5.4, §7.1, §7.3 and the tables against aggregate.rs and verify.rs
+    status: changed
+    note: replaced the unbuildable MUST and added the encoding and parent limits
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §5.2, §5.4, Lifecycle, §10, Implicit Assumptions; rfcs/accepted/networking/0854-deterministic-proof-substrate.md §5
+    object: PCE shared eviction epoch consensus input
+    asserts: the shared current_epoch is enumerated in §5.4 and required to be the same across verifying nodes; RFC-0854 §5 includes it in the pointer
+    rule_subject: eviction epoch consensus input
+    qualifiers_present: "yes"
+    method: read §5.2, §5.4, Lifecycle, §10 and RFC-0854 §5 against registry.rs
+    status: changed
+    note: named the shared epoch and its consensus class
+  - site: rfcs/accepted/networking/0854-deterministic-proof-substrate.md §8, §9, metrics table, Phase 3 and Level-3 example; crates/octo-network/src/common/merkle.rs module doc; docs/architecture/octo-network-architecture.md §14.1 and version pins
+    object: RFC-0854 verification-key and cost claims
+    asserts: RFC-0854 marks VK Merkle/rotation/revocation/derivation as planned, qualifies every aggregation cost claim, common::merkle is non-universal, the matrix has DPS→PCE and pins are v2.0.3/v1.1.11
+    rule_subject: verification-key claims, aggregation cost, Merkle scope and dependency matrix
+    qualifiers_present: "yes"
+    method: read each site against registry.rs, aggregate.rs, verify.rs and ran lint-version-pins.py
+    status: changed
+    note: corrected the unshipped VK mechanisms, the O(1) sentences, the Merkle doc and the matrix row
+  - site: crates/octo-network/src/dot/pce/envelope.rs, crates/octo-network/src/dot/pce/aggregate.rs, crates/octo-network/src/dot/pce/registry.rs, crates/octo-network/src/dot/pce/attachment.rs and their tests
+    object: PCE code hygiene and refusal coverage
+    asserts: the encoder check appears once; compute_aggregated_commitment is removed; decoder and validator refusal tests, the registry boundary test and the fixed attachment vector exist; the signing test name matches its assertion
+    rule_subject: encoder hygiene and refusal test coverage
+    qualifiers_present: "yes"
+    method: read the modules and ran cargo test -p octo-network --lib dot::pce
+    status: changed
+    note: removed the dead duplicate check and uncalled helper and added refusal tests
+  - site: crates/octo-network/src/dot/pce/policy.rs and crates/octo-network/src/dot/pce/verify.rs tests
+    object: PCE network binding policy
+    asserts: policy.rs has network_id and the refusal branch; tests cover wrong network and a recomputed-root cross-network PCE
+    rule_subject: network binding predicate and tests
+    qualifiers_present: "yes"
+    method: read policy.rs and verify.rs and ran their tests
+    status: changed
+    note: added the field, the check, the policy test and the cross-network test
+  - site: crates/octo-network/src/dot/pce/error.rs, crates/octo-network/src/dot/pce/mod.rs and crates/octo-network/tests/e2e_live_scenarios.rs
+    object: PCE intent attachment anchoring
+    asserts: IntentMismatch is a PceError variant with a display test; the policy literals include network_id
+    rule_subject: error variant and policy literal construction
+    qualifiers_present: "yes"
+    method: read the files and ran cargo test -p octo-network --lib dot::pce and --test e2e_live_scenarios
+    status: changed
+    note: added the variant and updated the literals
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md Key Files and Version History; rfcs/accepted/networking/0854-deterministic-proof-substrate.md Status and Version History; docs/architecture/octo-network-architecture.md §7 and §12 headings
+    object: PCE version pins and version history
+    asserts: the Key Files row no longer says Merkle delegation; the 2.0.3 and 1.1.11 rows are contiguous and the pins agree
+    rule_subject: version pins and history rows
+    qualifiers_present: "yes"
+    method: ran lint-version-history-order.py, lint-version-pins.py, lint-version-row-copies.py and lint_status_vh_sync.sh
+    status: changed
+    note: bumped versions, added rows and updated every pin site
+defect_class: a claim of binding, authentication, freshness, domain separation or verification cost outruns the shipped bytes and checks, or an unshipped mechanism, version pin or code hygiene item is described as present
+class_sweep:
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md Security Considerations, Adversary Analysis and Implicit Assumptions
+    method: read all three tables against the code and the new §5.2/§6.2/§7.1/§8.1 rules
+    finding: the cross-network replay, intent attachment substitution, unauthenticated aggregate and eviction rows now state the enforcing mechanism or caller obligation and name the tests
+    class: Substantive
+    disposition: not_an_instance
+    disposition_note: the Round 4 sweep reached the sections the Round 3 sweep omitted and found no remaining overclaim
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §2.3 signature coverage and §2.4 construction
+    method: read §2.3 and §2.4 against envelope.rs signing_bytes and recomputed the 408-byte preimage
+    finding: the preimage and construction steps still match the code; step 6 states the non-zero Recursive parent
+    class: Substantive
+    disposition: not_an_instance
+    disposition_note: no defect was found in the preimage this round
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §8.2 mission proof examples and §9 DOM integration
+    method: read §8.2 and §9 against the code and the policy fields
+    finding: §8.2 remains illustrative and §9 remains planned; no claim depends on the removed default mapping
+    class: Substantive
+    disposition: not_an_instance
+    disposition_note: no defect was found in these sections this round
+  - site: rfcs/accepted/networking/0854-deterministic-proof-substrate.md security tables, §8, §9 and cost tables
+    method: read the security rows and every cost statement against registry.rs and aggregate.rs
+    finding: the VK mechanisms are marked planned and the cost statements keep backend O(1) and structural O(proof_count)
+    class: Substantive
+    disposition: not_an_instance
+    disposition_note: the Round 4 changes corrected the remaining VK and cost claims
+  - site: docs/reviews/rfc-0859-adversarial-review-2026-12-23-r4.md
+    method: read the gitignored Round 4 review artifact
+    finding: the review scratchpad records the Round 4 findings and is not committed
+    class: Drift
+    disposition: out_of_scope
+    disposition_note: gitignored adversarial review artifact, not a committed document
+  - site: docs/05-process/fix-records/2026-12-23-rfc-0859-r3.yaml
+    method: read the landed Round 3 record against the Lens C Meta and Sweep notes
+    finding: four claims bundle two behaviors, several document quotes are clipped prefixes, the linter count is non-derivable and the intent-attachment falsification did not attempt the recomputation bypass; the record is committed and is not edited
+    class: Meta
+    disposition: out_of_scope
+    disposition_note: landed fix record; the Round 4 record supersedes its claims and records the bypass in its falsification
+  - site: docs/05-process/fix-records/2026-12-23-rfc-0859-r2.yaml and docs/05-process/fix-records/2026-12-23-rfc-0859-pce-v2.yaml
+    method: ran fix-protocol.py verify-quotes over the landed records
+    finding: their historical architecture pins no longer match the v2.0.3/v1.1.11 architecture document
+    class: Drift
+    disposition: out_of_scope
+    disposition_note: landed fix records are not edited; the drift is expected and disclosed
+  - site: crates/octo-identity-resolver-node/src/handlers/registration.rs and Cargo.toml workspace unused dependencies
+    method: ran the repository linters named in the acceptance test plus observed lint-asserted-identity and lint-unused-deps failures
+    finding: lint-asserted-identity.py and lint-unused-deps.py exit 1 on pre-existing code and workspace dependencies untouched by this change
+    class: Drift
+    disposition: out_of_scope
+    disposition_note: pre-existing failures outside the PCE change; not introduced or claimed fixed by this round
+  - site: missions/open/pce-pipeline-has-no-verifier-behind-its-refusal.md and docs/research/deterministic-overlay-transport.md
+    method: grepped PCE references outside the edited files
+    finding: the open mission and research note still describe the pre-v2 pipeline and envelope
+    class: Drift
+    disposition: out_of_scope
+    disposition_note: unedited documents recorded in out_of_scope from Round 3
+surface_added:
+  - surface: MissionProofPolicy::network_id and the PolicyRejected branch for a mismatched envelope.network_id
+    purpose: enforces binding to the receiving network because the binding leaf only commits the sender-chosen network_id
+    kind: precondition
+    bypass_attempted: built a network-2 PCE with a recomputed binding leaf, public-input root and valid signature and verified it under a network-1 policy; step 3 refuses with PolicyRejected, while a network-2 policy passes step 3 and reaches the unwired verifier
+  - surface: a MUST that callers pass the target intent_id and intent_type to validate_for_intent or verify
+    purpose: anchors the unkeyed attachment checksum to the intent actually being processed and refuses unknown intent types fail-closed
+    kind: must
+    party: every caller of IntentProofAttachment::validate_for_intent or verify
+    party_holds: the target intent's intent_id and intent_type
+    party_holds_object: PCE intent attachment anchoring
+    bypass_attempted: rebuilt the attachment for intent 0xAB with a matching recomputed commitment and called validate_for_intent/verify for intent 0xAA; both return IntentMismatch, and validate_proof_type_for_intent(0x0099, 0x0008) returns MalformedProof
+  - surface: the PceError::IntentMismatch variant
+    purpose: distinguishes an attachment built for another intent from a corrupted commitment
+    kind: error_variant
+    bypass_attempted: tried returning CommitmentMismatch for a transplanted attachment whose commitment is valid; the commitment verifies, so the mismatch is between the caller's expected intent id and the attachment intent id
+  - surface: a MUST that a consensus caller verify both the enclosing signed PCE with verify_pce and the decoded aggregate with verify_aggregated
+    purpose: states the two checks needed because verify_pce never parses proof_blob and no canonical aggregate encoding or admission path is shipped
+    kind: must
+    party: a consensus caller admitting an AggregatedProof in a future admission path
+    party_holds: the enclosing signed ProofCarryingEnvelope and the decoded AggregatedProof
+    party_holds_object: PCE aggregation authentication and encoding claims
+    bypass_attempted: "verified an envelope with an aggregate blob through verify_pce: it authenticates only the enclosing PCE and never reads proof_blob, and verify_aggregated checks structure and refuses at the unwired backend; neither alone authenticates and checks the aggregate"
+  - surface: the current_epoch consensus input in §5.4
+    purpose: names the shared admission epoch that produces verifier_registry_state so verify_pce's registry input has no undeclared degree of freedom
+    kind: precondition
+    bypass_attempted: evicted a registry entry with current_epoch 200 and retained it with 199 (test_registry_evict_expired_boundary), and verified that verify_pce reads the registry as passed without consulting expires_at; two epochs can yield different registry states, so the shared epoch is named as a consensus input
+  - surface: RFC-0854 §8 plan markers and qualified aggregation cost statements
+    purpose: removes claims of unshipped verification-key mechanisms and total O(1) aggregation verification
+    kind: other
+    bypass_attempted: searched crates/ for a verification-key Merkle commitment and found none, and counted the work in verify_structure (one root computation over proof_count commitments); the old claims contradicted the shipped code
+conflicts_checked:
+  - rule: RFC-0850 §3 defines DeterministicEnvelope with a network_id field
+    verdict: compatible
+    note: MissionProofPolicy::network_id compares against the existing envelope.network_id without changing the RFC-0850 wire shape
+    counterexample: tried requiring a new envelope field naming the receiving network; RFC-0850 already defines network_id, so the policy supplies the receiving network value
+  - rule: RFC-0009 defines identity and algorithm dispatch
+    verdict: compatible
+    note: the policy network and mission checks are separate from the RFC-0009 sender authorization still performed out of band
+    counterexample: tried treating the policy match as sender authorization; a fresh key with its own source_peer still passes steps 1-4 for a matching policy, so authorization remains an admission-layer check
+  - rule: RFC-0854 §5 points at RFC-0859 §5.4 as the single consensus-input enumeration
+    verdict: compatible
+    note: §5.4 now names current_epoch and RFC-0854 §5 names the shared eviction epoch in the pointer
+    counterexample: tried leaving current_epoch out of §5.4; two nodes using different epochs could obtain different verifier entries, so the enumeration would not cover the registry input
+  - rule: RFC-0855 mission overlay networks define proof policies per mission
+    verdict: compatible
+    note: network_id is a policy field alongside mission_id; a policy is scoped to one network and one mission
+    counterexample: tried placing network_id only in the envelope; a sender constructs the envelope, so only a caller-supplied policy value binds to the receiving network
+  - rule: RFC-0650 defines recursive aggregation and O(1) verification
+    verdict: compatible
+    note: RFC-0854 and RFC-0859 both state backend O(1) and structural O(proof_count)
+    counterexample: tried keeping total O(1); verify_structure recomputes the root over inner_proof_commitments, so the shipped structural cost is O(proof_count)
+  - rule: common::merkle serves mon, gdp and dgp with odd-leaf duplication
+    verdict: compatible
+    note: common::merkle's doc no longer claims universal use and points PCE at dot::pce::verify
+    counterexample: tried using common::merkle for PCE; it duplicates odd leaves and takes no domain tag, conflicting with RFC-0859 §2.1
+  - rule: "Tree is pre-production: clean breaks with no compatibility window"
+    verdict: compatible
+    note: the policy field, attachment signatures and new error variant change together in the unreleased v2.0.3 draft with no compatibility window
+    counterexample: tried keeping the old validate_for_intent(intent_type, registry) signature; it compares no expected intent id, so the transplant bypass would remain
+divergence:
+  answer: "no"
+  evidence: "The Round 4 changes add no non-deterministic input: network_id is a caller-supplied policy field compared to the envelope field; validate_for_intent/verify compare an explicit caller-supplied expected intent id and intent type; the unknown intent type refusal is a pure mapping returning Option; the aggregate statements add obligations without new computation; and current_epoch is named as an explicit shared consensus input. Two implementations with identical PCE bytes, public inputs, policy, logical timestamp, sender algorithm, shared epoch, expected intent context and registry state reach the same verdict and error code."
+out_of_scope:
+  - site: docs/reviews/rfc-0859-adversarial-review-2026-12-23-r4.md
+    reason: gitignored Round 4 review scratchpad recording the findings; not committed
+  - site: docs/05-process/fix-records/2026-12-23-rfc-0859-r3.yaml
+    reason: landed fix record; its clipped quotes, bundled claims, non-derivable linter count and falsification gap are recorded in class_sweep and not edited
+  - site: docs/05-process/fix-records/2026-12-23-rfc-0859-r2.yaml
+    reason: landed fix record; its historical architecture pin quote no longer matches the architecture document
+  - site: docs/05-process/fix-records/2026-12-23-rfc-0859-pce-v2.yaml
+    reason: landed fix record; its historical architecture pin quote no longer matches the architecture document
+  - site: missions/open/pce-pipeline-has-no-verifier-behind-its-refusal.md
+    reason: open mission describes the pre-v2 pipeline; Drift flagged in Round 3 and not edited
+  - site: docs/research/deterministic-overlay-transport.md
+    reason: research document shows a pre-v2 envelope; Drift flagged in Round 3 and not edited
+  - site: missions/archived/0859-pce-proof-carrying-envelopes.md
+    reason: archived mission history cites old envelope shapes; not edited
+  - site: docs/research/networking-rfc-cross-reference-analysis.md
+    reason: separate analysis document calls PCE unimplemented; not edited
+  - site: docs/07-developers/networking-implementation-guide.md
+    reason: developer guide cites old PCE error and registry steps; not edited
+  - site: missions/archived/0859a-pce-proof-types-aggregation.md
+    reason: archived mission cites stale file counts and admission-time attachment; not edited
+  - site: missions/deferred/0858e-orr-protocol-features.md
+    reason: deferred mission mentions a non-existent ProofSubmissionIntent; not edited
+  - site: crates/octo-identity-resolver-node/src/handlers/registration.rs
+    reason: lint-asserted-identity.py fails on this untouched file; pre-existing and outside the PCE change
+  - site: Cargo.toml workspace unused dependencies
+    reason: lint-unused-deps.py fails workspace-wide on dependencies untouched by this change
+  - site: Future Work F9 DOM admission hook
+    reason: no DOM admission hook or ProofSubmissionIntent is implemented; §9 stays planned
+  - site: Future Work F11 verifier backend wiring
+    reason: no proof-system backend is wired in octo-network; verify_pce and verify_aggregated still refuse with NoVerifierWired
+  - site: Future Work F12 proof-type routing and capability registry
+    reason: proof-type routing and ProofSystemCapabilities remain future work

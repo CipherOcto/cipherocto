@@ -7,7 +7,8 @@
 //!    non-empty blob → non-zero public input root → commitment →
 //!    parent invariant
 //! 2. PCE signature over `signing_bytes`, keyed by `envelope.source_peer`
-//! 3. mission policy (`MissionProofPolicy::check`)
+//! 3. mission policy (`MissionProofPolicy::check`): network id, mission id,
+//!    allowed systems, aggregation requirement and logical-time age
 //! 4. public input root over `[binding_leaf] || public_inputs`
 //! 5. verifier lookup in `VerifierRegistry` and backend verification
 //!
@@ -55,7 +56,8 @@ pub fn verify_pce(
     )
     .map_err(|e| PceError::InvalidSignature(e.to_string()))?;
 
-    // 3. Mission policy: mission id, allowed systems, aggregation requirement, age.
+    // 3. Mission policy: network id, mission id, allowed systems, aggregation
+    //    requirement, age.
     policy.check(pce, current_timestamp)?;
 
     // 4. Public input root: Merkle over the binding leaf followed by the
@@ -166,6 +168,7 @@ mod tests {
 
     fn default_policy(mission: [u8; 32]) -> MissionProofPolicy {
         MissionProofPolicy {
+            network_id: 1,
             mission_id: mission,
             allowed_proof_systems: vec![ProofSystemId::STWO.as_u16()],
             require_aggregation: false,
@@ -420,20 +423,86 @@ mod tests {
         ));
 
         // A different network_id is likewise covered by the full-envelope
-        // binding leaf: re-signing does not keep the original root valid.
+        // binding leaf: re-signing does not keep the original root valid. The
+        // policy for network 2 lets the check reach step 4; the network 1
+        // policy refuses it earlier at step 3 (see the cross-network test).
         let mut other_network = pce.clone();
         other_network.envelope.network_id = 2;
         other_network.proof_signature = sk.sign(&other_network.signing_bytes()).to_bytes();
+        let mut policy_network_2 = default_policy(mission);
+        policy_network_2.network_id = 2;
         assert!(matches!(
             verify(
                 &other_network,
                 &inputs,
-                &default_policy(mission),
+                &policy_network_2,
                 1000,
                 &VerifierRegistry::new()
             ),
             Err(PceError::InputMismatch)
         ));
+    }
+
+    #[test]
+    fn test_verify_pce_rejects_cross_network_replay_with_recomputed_root() {
+        let inputs = vec![[0xAAu8; 32]];
+        let (pce, sk, mission) = signed_pce(&inputs);
+
+        // A sender constructing the same proof for network 2 recomputes the
+        // binding leaf, the public-input root and the signature, so steps 1,
+        // 2 and 4 pass on network 2. The policy's network_id is what refuses
+        // it on network 1 (step 3).
+        let mut moved = pce.clone();
+        moved.envelope.network_id = 2;
+        let mut leaves = vec![moved.binding_leaf()];
+        leaves.extend_from_slice(&inputs);
+        moved.public_input_root = compute_merkle_root(&leaves);
+        moved.proof_signature = sk.sign(&moved.signing_bytes()).to_bytes();
+
+        assert!(matches!(
+            verify(
+                &moved,
+                &inputs,
+                &default_policy(mission),
+                1000,
+                &VerifierRegistry::new()
+            ),
+            Err(PceError::PolicyRejected(_))
+        ));
+
+        let mut policy_network_2 = default_policy(mission);
+        policy_network_2.network_id = 2;
+        assert!(matches!(
+            verify(
+                &moved,
+                &inputs,
+                &policy_network_2,
+                1000,
+                &VerifierRegistry::new()
+            ),
+            Err(PceError::NoVerifierWired(_))
+        ));
+    }
+
+    #[test]
+    fn test_verify_pce_reads_registry_as_passed_without_expiry_check() {
+        let inputs = vec![[0xAAu8; 32]];
+        let (pce, _sk, mission) = signed_pce(&inputs);
+        let mut reg = VerifierRegistry::new();
+        reg.register(VerifierEntry {
+            proof_system: ProofSystemId::STWO,
+            verification_key: vec![0xAA; 64],
+            registered_at: 100,
+            expires_at: Some(150),
+        });
+
+        // verify_pce never consults expires_at and never mutates the registry;
+        // an expired entry is still present until the caller evicts it.
+        assert!(matches!(
+            verify(&pce, &inputs, &default_policy(mission), 1000, &reg),
+            Err(PceError::NoVerifierWired(id)) if id == ProofSystemId::STWO.as_u16()
+        ));
+        assert!(reg.lookup(ProofSystemId::STWO.as_u16()).is_some());
     }
 
     #[test]

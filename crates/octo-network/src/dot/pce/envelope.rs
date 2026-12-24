@@ -284,9 +284,6 @@ impl ProofCarryingEnvelope {
     /// 8 proof_signature (64 raw bytes).
     pub fn to_canonical_dcs_bytes(&self) -> Result<Vec<u8>, PceError> {
         self.validate()?;
-        if ProofSystemId::from_u16(self.proof_system_id).is_none() {
-            return Err(PceError::UnsupportedSystem(self.proof_system_id));
-        }
         let envelope_bytes = self.envelope.to_wire_bytes();
         let envelope_field =
             octo_determin::dcs::dcs_serialize_bytes(&envelope_bytes).map_err(|e| {
@@ -553,7 +550,7 @@ mod tests {
     }
 
     #[test]
-    fn test_pce_signing_bytes_cover_parent_presence_and_signature() {
+    fn test_pce_signing_bytes_cover_parent_presence_not_own_signature() {
         let pce = make_pce();
         let base = pce.signing_bytes();
         assert!(base.starts_with(PCE_SIGNING_DOMAIN));
@@ -639,6 +636,76 @@ mod tests {
         assert!(matches!(
             ProofCarryingEnvelope::from_canonical_dcs_bytes(&oversized_envelope),
             Err(PceError::MalformedProof(_))
+        ));
+    }
+
+    #[test]
+    fn test_pce_decoder_rejects_bad_fields_and_bounds() {
+        let pce = make_pce();
+        let dcs = pce.to_canonical_dcs_bytes().unwrap();
+        // make_pce has a 5-byte blob and no parent: 455 + 5 = 460 bytes.
+        assert_eq!(dcs.len(), 460);
+
+        // field 2 value (proof_system_id) at 294..296
+        let mut unknown_system = dcs.clone();
+        unknown_system[294..296].copy_from_slice(&0x9999u16.to_be_bytes());
+        assert!(matches!(
+            ProofCarryingEnvelope::from_canonical_dcs_bytes(&unknown_system),
+            Err(PceError::UnsupportedSystem(0x9999))
+        ));
+
+        // field 6 value (execution_model) at 385..387
+        let mut unknown_model = dcs.clone();
+        unknown_model[385..387].copy_from_slice(&0x7777u16.to_be_bytes());
+        assert!(matches!(
+            ProofCarryingEnvelope::from_canonical_dcs_bytes(&unknown_model),
+            Err(PceError::MalformedProof(_))
+        ));
+
+        // field 7 option tag at 391
+        let mut bad_tag = dcs.clone();
+        bad_tag[391] = 0x02;
+        assert!(matches!(
+            ProofCarryingEnvelope::from_canonical_dcs_bytes(&bad_tag),
+            Err(PceError::MalformedProof(_))
+        ));
+
+        // field 5 length at 372..376, checked before the bytes are read
+        let mut oversized_blob = dcs.clone();
+        oversized_blob[372..376].copy_from_slice(&((MAX_PROOF_BLOB_SIZE as u32) + 1).to_be_bytes());
+        assert!(matches!(
+            ProofCarryingEnvelope::from_canonical_dcs_bytes(&oversized_blob),
+            Err(PceError::ProofBlobTooLarge { .. })
+        ));
+
+        // truncation
+        assert!(matches!(
+            ProofCarryingEnvelope::from_canonical_dcs_bytes(&dcs[..dcs.len() - 1]),
+            Err(PceError::MalformedProof(_))
+        ));
+    }
+
+    #[test]
+    fn test_pce_validate_rejects_unknown_system_model_and_oversized_blob() {
+        let mut unknown_system = make_pce();
+        unknown_system.proof_system_id = 0x9999;
+        assert!(matches!(
+            unknown_system.validate(),
+            Err(PceError::UnsupportedSystem(0x9999))
+        ));
+
+        let mut unknown_model = make_pce();
+        unknown_model.execution_model = 0x7777;
+        assert!(matches!(
+            unknown_model.validate(),
+            Err(PceError::MalformedProof(_))
+        ));
+
+        let mut oversized = make_pce();
+        oversized.proof_blob = vec![0u8; MAX_PROOF_BLOB_SIZE + 1];
+        assert!(matches!(
+            oversized.validate(),
+            Err(PceError::ProofBlobTooLarge { .. })
         ));
     }
 

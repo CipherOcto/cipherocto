@@ -80,6 +80,7 @@ mod tests {
 
     fn policy(mission_id: [u8; 32], system: ProofSystemId) -> MissionProofPolicy {
         MissionProofPolicy {
+            network_id: 1,
             mission_id,
             allowed_proof_systems: vec![system.as_u16()],
             require_aggregation: false,

@@ -723,6 +723,7 @@ async fn scenario8_pce_round_trip_aggregate_verify() {
     pce.proof_signature = sk.sign(&pce.signing_bytes()).to_bytes();
 
     let policy = MissionProofPolicy {
+        network_id: 1,
         mission_id: [0x55; 32],
         allowed_proof_systems: vec![ProofSystemId::STWO.as_u16()],
         require_aggregation: false,

@@ -95,13 +95,18 @@ impl Default for ProofTypeRegistry {
 
 /// Proof attachment to a DOM intent (RFC-0859 §6).
 ///
-/// An `IntentProofAttachment` binds a proof to a specific intent and proof
-/// type through `proof_commitment`:
-/// `BLAKE3-256("cipherocto/pce/attachment/v1" || intent_id ||
-/// proof_type_be16 || proof_blob)`. Changing `intent_id` or `proof_type`
-/// therefore fails [`Self::verify_commitment`] and [`Self::validate`] returns
-/// `CommitmentMismatch`; [`Self::validate_for_intent`] additionally checks
-/// that `proof_type` is the type the caller's intent type expects.
+/// An `IntentProofAttachment` carries an unkeyed integrity checksum
+/// `proof_commitment = BLAKE3-256("cipherocto/pce/attachment/v1" || intent_id ||
+/// proof_type_be16 || proof_blob)`. Because the checksum is unkeyed and
+/// recomputable, it detects accidental or corrupt edits to `intent_id`,
+/// `proof_type` or `proof_blob` but does NOT authenticate them: anyone can
+/// build a fresh attachment with a different `intent_id` or `proof_type` and a
+/// matching commitment. Binding to the intent actually being processed
+/// therefore requires the caller to pass its expected `intent_id` and
+/// `intent_type` to [`Self::validate_for_intent`] or [`Self::verify`], which
+/// compare `intent_id` against the caller's value and refuse with
+/// [`PceError::IntentMismatch`]. `public_inputs` is not covered by the
+/// commitment; its integrity comes from the registered `VerifyFn` proof check.
 #[derive(Debug, Clone)]
 pub struct IntentProofAttachment {
     /// The intent ID this proof is attached to
@@ -187,23 +192,44 @@ impl IntentProofAttachment {
         Ok(())
     }
 
-    /// Validate this attachment for an intent type (RFC-0859 §6.2).
+    /// Validate this attachment against the intent being processed
+    /// (RFC-0859 §6.2).
     ///
-    /// Checks that `proof_type` is the type `intent_type` expects
-    /// ([`validate_proof_type_for_intent`]), then runs
-    /// [`Self::validate`].
+    /// Refusal order: `intent_id` differs from `expected_intent_id`
+    /// (`IntentMismatch`); `intent_type` is unknown or `proof_type` is not the
+    /// type it expects (`MalformedProof`, fail-closed); then [`Self::validate`].
+    /// The comparison against the caller's expected intent id is what anchors
+    /// the unkeyed commitment to the target intent.
     pub fn validate_for_intent(
         &self,
+        expected_intent_id: &[u8; 32],
         intent_type: u16,
         registry: &ProofTypeRegistry,
     ) -> Result<(), PceError> {
+        if self.intent_id != *expected_intent_id {
+            return Err(PceError::IntentMismatch {
+                expected: *expected_intent_id,
+                actual: self.intent_id,
+            });
+        }
         validate_proof_type_for_intent(intent_type, self.proof_type)?;
         self.validate(registry)
     }
 
-    /// Verify the proof using the registry's verification function.
-    pub fn verify(&self, registry: &ProofTypeRegistry) -> Result<(), PceError> {
-        self.validate(registry)?;
+    /// Verify the proof for the intent being processed using the registry's
+    /// verification function.
+    ///
+    /// Runs [`Self::validate_for_intent`] against `expected_intent_id` and
+    /// `intent_type`, then calls the registered `VerifyFn`. There is no
+    /// verification path that skips the expected-intent and intent-type
+    /// checks.
+    pub fn verify(
+        &self,
+        expected_intent_id: &[u8; 32],
+        intent_type: u16,
+        registry: &ProofTypeRegistry,
+    ) -> Result<(), PceError> {
+        self.validate_for_intent(expected_intent_id, intent_type, registry)?;
         let verify_fn = registry
             .get_verify_fn(self.proof_type)
             .ok_or(PceError::UnsupportedProofType(self.proof_type))?;
@@ -216,7 +242,11 @@ impl IntentProofAttachment {
 /// Maps intent types to their expected proof types; RFC-0859 §6.2 publishes
 /// the shipped mapping and §4.1 defines the proof types.
 pub fn validate_proof_type_for_intent(intent_type: u16, proof_type: u16) -> Result<(), PceError> {
-    let expected = expected_proof_type(intent_type);
+    let Some(expected) = expected_proof_type(intent_type) else {
+        return Err(PceError::MalformedProof(format!(
+            "unknown intent type {intent_type:#06x}"
+        )));
+    };
     if expected != proof_type {
         return Err(PceError::MalformedProof(format!(
             "intent type {:#06x} expects proof type {:#06x}, got {:#06x}",
@@ -229,18 +259,19 @@ pub fn validate_proof_type_for_intent(intent_type: u16, proof_type: u16) -> Resu
 /// Get the expected proof type for a given intent type.
 ///
 /// Shipped intent-type-to-proof-type mapping; RFC-0859 §6.2 publishes it and
-/// §4.1 defines the proof types.
-fn expected_proof_type(intent_type: u16) -> u16 {
+/// §4.1 defines the proof types. An unrecognized intent type returns `None`
+/// and is refused by [`validate_proof_type_for_intent`] (fail-closed).
+fn expected_proof_type(intent_type: u16) -> Option<u16> {
     match intent_type {
-        0x0001 => ProofType::InferenceProof as u16, // Transaction → Inference
-        0x0002 => ProofType::MissionExecutionProof as u16, // MissionCommand → Execution
-        0x0003 => ProofType::InferenceProof as u16, // AIExecution → Inference
-        0x0004 => ProofType::ValidatorAttestation as u16, // ConsensusVote → Attestation
-        0x0005 => ProofType::AggregatedProof as u16, // ProofSubmission → Aggregated
-        0x0006 => ProofType::StateTransitionProof as u16, // ResourceLease → State
-        0x0007 => ProofType::MembershipProof as u16, // GovernanceProposal → Membership
-        0x0008 => ProofType::RelayProof as u16,     // RelayCommitment → Relay
-        _ => ProofType::StateTransitionProof as u16, // Default
+        0x0001 => Some(ProofType::InferenceProof as u16), // Transaction → Inference
+        0x0002 => Some(ProofType::MissionExecutionProof as u16), // MissionCommand → Execution
+        0x0003 => Some(ProofType::InferenceProof as u16), // AIExecution → Inference
+        0x0004 => Some(ProofType::ValidatorAttestation as u16), // ConsensusVote → Attestation
+        0x0005 => Some(ProofType::AggregatedProof as u16), // ProofSubmission → Aggregated
+        0x0006 => Some(ProofType::StateTransitionProof as u16), // ResourceLease → State
+        0x0007 => Some(ProofType::MembershipProof as u16), // GovernanceProposal → Membership
+        0x0008 => Some(ProofType::RelayProof as u16),     // RelayCommitment → Relay
+        _ => None,
     }
 }
 
@@ -299,7 +330,7 @@ mod tests {
             "an empty registry must not validate a proof"
         );
         assert!(
-            att.verify(&reg).is_err(),
+            att.verify(&[0xAA; 32], 0x0001, &reg).is_err(),
             "an empty registry must not verify a proof"
         );
     }
@@ -348,11 +379,11 @@ mod tests {
         );
 
         let accepting = registry_with(ProofType::InferenceProof, accepting_verify);
-        assert!(att.verify(&accepting).is_ok());
+        assert!(att.verify(&[0xAA; 32], 0x0001, &accepting).is_ok());
 
         let refusing = registry_with(ProofType::InferenceProof, refusing_verify);
         assert!(
-            att.verify(&refusing).is_err(),
+            att.verify(&[0xAA; 32], 0x0001, &refusing).is_err(),
             "a registered verifier that refuses must decide the outcome"
         );
     }
@@ -455,12 +486,103 @@ mod tests {
             vec![[0xBB; 32]],
         );
         // Transaction (0x0001) expects InferenceProof (0x0001).
-        assert!(att.validate_for_intent(0x0001, &reg).is_ok());
+        assert!(att.validate_for_intent(&[0xAA; 32], 0x0001, &reg).is_ok());
         // ConsensusVote (0x0004) expects ValidatorAttestation (0x0005).
         assert!(matches!(
-            att.validate_for_intent(0x0004, &reg),
+            att.validate_for_intent(&[0xAA; 32], 0x0004, &reg),
             Err(PceError::MalformedProof(_))
         ));
+    }
+
+    #[test]
+    fn test_attachment_validate_for_intent_rejects_transplant_with_recomputed_commitment() {
+        let reg = registry_with(ProofType::InferenceProof, accepting_verify);
+        let blob = vec![1, 2, 3];
+        let inputs = vec![[0xBB; 32]];
+
+        // An attacker holding a valid (blob, inputs) for intent 0xAA rebuilds
+        // the attachment for intent 0xAB with a matching recomputed
+        // commitment. The checksum alone accepts it; the expected-intent-id
+        // comparison refuses it for intent 0xAA.
+        let transplanted = IntentProofAttachment::new(
+            [0xAB; 32],
+            ProofType::InferenceProof as u16,
+            blob.clone(),
+            inputs.clone(),
+        );
+        assert!(transplanted.verify_commitment());
+        assert!(matches!(
+            transplanted.validate_for_intent(&[0xAA; 32], 0x0001, &reg),
+            Err(PceError::IntentMismatch { expected, actual })
+                if expected == [0xAA; 32] && actual == [0xAB; 32]
+        ));
+        assert!(matches!(
+            transplanted.verify(&[0xAA; 32], 0x0001, &reg),
+            Err(PceError::IntentMismatch { .. })
+        ));
+
+        // Recomputing the commitment with a different proof_type does not move
+        // the attachment to an intent type that expects a different type.
+        let mut both = registry_with(ProofType::InferenceProof, accepting_verify);
+        both.register(ProofTypeEntry {
+            proof_type: ProofTypeValue::Standard(ProofType::RelayProof),
+            name: "Relay",
+            verify_fn: accepting_verify,
+        });
+        let retyped =
+            IntentProofAttachment::new([0xAA; 32], ProofType::RelayProof as u16, blob, inputs);
+        assert!(retyped.verify_commitment());
+        assert!(matches!(
+            retyped.validate_for_intent(&[0xAA; 32], 0x0001, &both),
+            Err(PceError::MalformedProof(_))
+        ));
+    }
+
+    #[test]
+    fn test_attachment_validate_for_intent_rejects_unknown_intent_type() {
+        let reg = registry_with(ProofType::InferenceProof, accepting_verify);
+        let att = IntentProofAttachment::new(
+            [0xAA; 32],
+            ProofType::InferenceProof as u16,
+            vec![1, 2, 3],
+            vec![[0xBB; 32]],
+        );
+        // The pre-fix default mapping would have accepted an attachment typed
+        // StateTransitionProof (0x0008) for any unknown intent type.
+        let state_att = IntentProofAttachment::new(
+            [0xAA; 32],
+            ProofType::StateTransitionProof as u16,
+            vec![1, 2, 3],
+            vec![[0xBB; 32]],
+        );
+        for unknown in [0x0000u16, 0x0009, 0xFFFF] {
+            assert!(matches!(
+                att.validate_for_intent(&[0xAA; 32], unknown, &reg),
+                Err(PceError::MalformedProof(_))
+            ));
+            assert!(matches!(
+                state_att.validate_for_intent(&[0xAA; 32], unknown, &reg),
+                Err(PceError::MalformedProof(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn test_attachment_commitment_concrete_vector() {
+        // Fixed vector pinning the domain tag and field order (RFC-0859
+        // §Test Vectors). Removing or changing the domain tag changes this
+        // digest, so domain separation cannot regress silently.
+        let blob: Vec<u8> = (0..=255u8).collect();
+        let commitment = IntentProofAttachment::compute_attachment_commitment(
+            &[0x77u8; 32],
+            ProofType::InferenceProof as u16,
+            &blob,
+        );
+        let hex: String = commitment.iter().map(|b| format!("{b:02x}")).collect();
+        assert_eq!(
+            hex,
+            "329f562e39391fe2ea4855b6c1f6f05c8147a86f7b7279eca0b03b45e123626f"
+        );
     }
 
     #[test]
@@ -544,8 +666,11 @@ mod tests {
         // All 8 intent types should have a mapping
         for intent_type in 1..=8u16 {
             assert!(
-                validate_proof_type_for_intent(intent_type, expected_proof_type(intent_type))
-                    .is_ok(),
+                validate_proof_type_for_intent(
+                    intent_type,
+                    expected_proof_type(intent_type).unwrap()
+                )
+                .is_ok(),
                 "intent type {:#06x} should map to a proof type",
                 intent_type
             );
@@ -554,10 +679,11 @@ mod tests {
 
     #[test]
     fn test_expected_proof_type_unknown() {
-        // Unknown intent type maps to StateTransitionProof
-        assert_eq!(
-            expected_proof_type(0x0099),
-            ProofType::StateTransitionProof as u16
-        );
+        // Unknown intent types map to nothing and are refused (fail-closed).
+        assert_eq!(expected_proof_type(0x0099), None);
+        assert!(matches!(
+            validate_proof_type_for_intent(0x0099, ProofType::StateTransitionProof as u16),
+            Err(PceError::MalformedProof(_))
+        ));
     }
 }

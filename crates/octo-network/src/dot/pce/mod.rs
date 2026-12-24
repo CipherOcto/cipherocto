@@ -26,7 +26,9 @@ pub use verify::{compute_merkle_root, verify_pce};
 /// PCE protocol version (bumped for the v2 canonical wire record).
 pub const PCE_PROTOCOL_VERSION: u16 = 2;
 
-/// Maximum proof blob size (1 MiB — the `octo-determin` DCS length limit).
+/// Shipped maximum proof blob size (1 MiB — the `octo-determin` DCS length
+/// limit). RFC-0859 v2.1.3 raises this to 16_777_216 in the implementation
+/// mission; this crate has not adopted that bound yet.
 pub const MAX_PROOF_BLOB_SIZE: usize = 1_048_576;
 
 /// Maximum number of inner proofs in one aggregation.

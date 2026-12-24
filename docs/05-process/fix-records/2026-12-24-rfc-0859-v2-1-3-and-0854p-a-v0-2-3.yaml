@@ -1,0 +1,324 @@
+# Fix record for the RFC-0859 v2.1.3 / RFC-0854p-a v0.2.3 low/meta closure.
+# Filled per docs/05-process/fix-protocol.md; scripts/fix-protocol.py check
+# validates the model of the fix.
+id: 2026-12-24-rfc-0859-v2-1-3-and-0854p-a-v0-2-3
+kind: mechanism
+object: "Follow-up closure of the remaining low/meta lens items on RFC-0859 v2.1.3 and RFC-0854p-a v0.2.3: full OverlayIntent enumeration in the admission input list, wrapper-header cross-reference wording, the aggregate total-encoding error variant, the IntentProofAttachment::validate_structure qualifier, the architecture §14.1 dependency matrix rows and the missing DRS --> PoRelay graph edge, alignment of stale shipped PCE comments with v2.1.3, and in RFC-0854p-a the typed expires_at Option expression, the revoked_at == valid_from edge, state_at's validation precondition, and the Version History wording clarification."
+acceptance: "Two implementations reading RFC-0859 v2.1.3 and RFC-0854p-a v0.2.3 MUST agree on every listed clarification. RFC-0859 §5.4 names all OverlayIntent fields and lists the attachment proof_type once. §5.6 cites the recipe's NOT_RETURNING_HEADER_SIZE = 6 wrapper-header record instead of asserting upstream verify_program behavior. §7.3 returns PceError::ProofBlobTooLarge { actual: aggregated_blob.len(), limit: 16_777_150 - 32*proof_count } above the effective limit and the §7.1.1 codec wraps it as MalformedProof. §9.1 names IntentProofAttachment::validate_structure. RFC-0854p-a §8 step 9 uses valid_until_epoch.or(revoked_at_epoch) when status == 0x01, and §9 covers revoked_at_epoch == valid_from_epoch. The architecture §14.1 matrix rows match each RFC's Requires list and the Mermaid edges, and the graph includes DRS --> PoRelay, which RFC-0856 requires. Shipped comments distinguish shipped behavior from the specification. No shipped wire shape, constant or code path changed."
+acceptance_test: Read both drafts and the five shipped PCE comment sites against RFC-0853, RFC-0854, RFC-0859, RFC-0126 and RFC-0127; compared every architecture §14.1 matrix row and §2.1 Mermaid edge with the Requires lists of RFC-0850 through RFC-0860; recomputed the expires_at witness at epochs 3, 5, 9 and 10 for valid_until_epoch Some(5) and None; grepped for stale copies and for validate_structure definitions; ran Prettier on the markdown files and cargo fmt -p octo-network; ran the document lint battery, lint_status_vh_sync.sh, fix-protocol.py check, verify-quotes and self-test; and ran a fresh read-only verifier lens.
+documents:
+  - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+  - rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+  - docs/architecture/octo-network-architecture.md
+cases:
+  - id: overlay-hook-inputs
+    trigger: a consensus caller enumerates the §9.1 admission hook inputs in §5.4
+    rule: the hook-input list names every OverlayIntent field (intent_id, intent_type, mission_id, sender_id, sequence, logical_timestamp, expiration, payload_root, economic_weight, execution_class and signature) and names the attachment proof_type as one input, not two.
+    scope: RFC-0859 §5.4 hook-input paragraph
+    predicates_note: no conditional; this case records a complete input enumeration, not a branch
+    symbols:
+      - symbol: OverlayIntent all fields
+        kind: construction
+        resolves_to: decision
+        resolution: the parenthetical lists every shipped OverlayIntent field and its signature
+        authority: RFC-0859 §5.4
+        authority_quote: "all fields: `intent_id`, `intent_type`, `mission_id`, `sender_id`"
+      - symbol: attachment.proof_type single input
+        kind: construction
+        resolves_to: decision
+        resolution: the same value is listed once and described as the attachment's claimed routing label
+        authority: RFC-0859 §5.4
+        authority_quote: the claimed routing label carried by the `IntentProofAttachment`
+  - id: aggregate-total-encoding-error
+    trigger: verify_structure finds the AggregatedProof total encoding above MAX_PROOF_BLOB_SIZE
+    rule: "the refusal is PceError::ProofBlobTooLarge { actual: aggregated_blob.len(), limit: 16_777_150 - 32*proof_count }; the §7.1.1 from_canonical_dcs_bytes path wraps it as MalformedProof."
+    scope: RFC-0859 §7.3 and §7.1.1
+    symbols:
+      - symbol: ProofBlobTooLarge effective limit
+        kind: construction
+        resolves_to: decision
+        resolution: actual is aggregated_blob.len(); limit is 16_777_150 minus 32 times proof_count
+        authority: RFC-0859
+        authority_quote: above the effective limit returns
+      - symbol: total encoding > MAX_PROOF_BLOB_SIZE
+        kind: predicate
+        resolves_to: decision
+        resolution: 66 + 32*proof_count + aggregated_blob.len() > 16_777_216 refuses with ProofBlobTooLarge at limit 16_777_150 - 32*proof_count
+        evaluated_at: AggregatedProof::verify_structure after the commitment count check
+        reads: proof_count and aggregated_blob.len()
+        when_absent: an oversized aggregate would pass structure as in shipped code
+        authority: RFC-0859
+        authority_quote: whose whole canonical encoding
+      - symbol: codec wraps as MalformedProof
+        kind: construction
+        resolves_to: decision
+        resolution: the decoder caller observes MalformedProof for every verify_structure failure
+        authority: RFC-0859
+        authority_quote: wraps it as `MalformedProof`
+  - id: vk-expires-option
+    trigger: RFC-0854p-a resolves an Active revoked-status record at current_epoch
+    rule: expires_at for status 0x01 is valid_until_epoch.or(revoked_at_epoch), which equals the earlier present bound because §7 requires a present valid_until_epoch to be at most revoked_at_epoch; revoked_at_epoch == valid_from_epoch is NotYetActive before the revocation epoch and Revoked from it onward.
+    scope: RFC-0854p-a §8 step 9 and §9
+    symbols:
+      - symbol: valid_until_epoch.or(revoked_at_epoch)
+        kind: construction
+        resolves_to: value
+        resolution: Some(valid_until) when present, else Some(revoked_at_epoch); never Option::min's None ordering
+        authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+        authority_quote: valid_until_epoch.or(revoked_at_epoch) when status == 0x01
+      - symbol: revoked_at_epoch == valid_from_epoch
+        kind: predicate
+        resolves_to: decision
+        resolution: before revoked_at_epoch the record is NotYetActive; at and after it the record is Revoked
+        evaluated_at: resolve_vk_manifest step 8 and VkRecord::state_at
+        reads: status, revoked_at_epoch, valid_from_epoch and current_epoch
+        when_absent: the equality edge is unclassified in prose though state_at decides it
+        authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+        authority_quote: revoked at or before its `valid_from_epoch`
+  - id: vk-state-at-precondition
+    trigger: a caller invokes VkRecord::state_at on a record
+    rule: state_at documents that it requires a record that passed §2 validation so status 0x01 implies revoked_at_epoch is Some, and it remains panic-free on unvalidated values.
+    scope: RFC-0854p-a §9 state_at doc comment
+    predicates_note: no conditional; this case records a documented precondition
+    symbols:
+      - symbol: state_at validation precondition
+        kind: construction
+        resolves_to: decision
+        resolution: the doc comment states the §2 precondition; the code uses is_some_and and has no unwrap
+        authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+        authority_quote: Requires a record that passed §2 validation
+sweep_method: computed the working-tree change set, read every changed file's edited region in full, grepped both RFCs and the architecture document for the superseded low/meta phrasings, grepped the PCE source for stale shipped comments, and recomputed the expires_at witness before and after the edits.
+closure:
+  universe: every file changed by the follow-up low/meta batch
+  derivation: computed git status --short after the edits and read every returned path's changed region
+  result: "eight files: two RFC drafts, the architecture pins document and five shipped PCE source comment sites"
+  members:
+    - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    - rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+    - docs/architecture/octo-network-architecture.md
+    - crates/octo-network/src/dot/pce/mod.rs
+    - crates/octo-network/src/dot/pce/aggregate.rs
+    - crates/octo-network/src/dot/pce/verify.rs
+    - crates/octo-network/src/dot/pce/attachment.rs
+    - crates/octo-network/src/dot/pce/envelope.rs
+  count: 8
+  derivation_output:
+    - rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    - rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+    - docs/architecture/octo-network-architecture.md
+    - crates/octo-network/src/dot/pce/mod.rs
+    - crates/octo-network/src/dot/pce/aggregate.rs
+    - crates/octo-network/src/dot/pce/verify.rs
+    - crates/octo-network/src/dot/pce/attachment.rs
+    - crates/octo-network/src/dot/pce/envelope.rs
+  non_members: []
+  layers_note: Rust changes are comments only; no shipped behavior, constant or wire shape changes. The batch edits Layer B documentation and RFC drafts.
+falsification:
+  - case: overlay-hook-inputs
+    check: delete the full OverlayIntent field enumeration and restore the partial parenthetical
+    witness: an OverlayIntent with sender_id, sequence, expiration, economic_weight or execution_class differing between two nodes
+    outcome: the §5.4 ONLY list omits an input the §9.1 hook reads, so a consensus caller cannot tell it must agree on it
+  - case: aggregate-total-encoding-error
+    check: delete the ProofBlobTooLarge sentence from §7.3
+    witness: proof_count = 1 and aggregated_blob.len() = 16_777_216, 98 bytes over the effective limit
+    outcome: two direct verify_structure implementations can return AggregationError or ProofBlobTooLarge without a contradiction
+  - case: vk-expires-option
+    check: restore Option::min in §8 step 9
+    witness: status 0x01, valid_from_epoch 0, valid_until_epoch None, revoked_at_epoch Some(10)
+    outcome: Option::min yields None and evict_expired never removes the revoked entry, contradicting vector 917's Some(10)
+  - case: vk-state-at-precondition
+    check: delete the state_at validation-precondition doc comment
+    witness: a pub-constructed VkRecord with status 0x01 and revoked_at_epoch None
+    outcome: a caller cannot tell whether the method requires validated input or must return an error for that value
+objects_touched:
+  - OverlayIntent
+  - AggregatedProof
+  - VkRecord
+  - architecture dependency matrix, graph edge and PCE pins
+  - shipped PCE comments
+claims:
+  - claim: OverlayIntent carries intent_id, intent_type, mission_id, sender_id, sequence, logical_timestamp, expiration, payload_root, economic_weight, execution_class and signature
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/dom/intent.rs
+    authority_quote: Economic weight for fee calculation and ordering
+    document_quote: "`economic_weight`, `execution_class` and `signature`"
+    measurement: read crates/octo-network/src/dom/intent.rs OverlayIntent fields and the RFC-0859 §5.4 parenthetical
+  - claim: the aggregate total-encoding refusal pins ProofBlobTooLarge with the effective blob limit and the codec wraps structural failures as MalformedProof
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/dot/pce/aggregate.rs
+    authority_quote: if self.aggregated_blob.len() > MAX_PROOF_BLOB_SIZE {
+    document_quote: the decoder path of §7.1.1 wraps it as `MalformedProof`
+    measurement: read aggregate.rs verify_structure and the RFC-0859 §7.1.1/§7.3 codec and structural bounds
+  - claim: RFC-0854p-a step 9 uses the typed or expression and §9 covers revoked_at_epoch equal to valid_from_epoch
+    document: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+    authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+    authority_quote: valid_until_epoch.or(revoked_at_epoch) when status == 0x01
+    document_quote: revoked at or before its `valid_from_epoch`
+    measurement: simulated VkRecord::state_at and expires_at at epochs 3, 5, 9 and 10 for the two witnesses
+  - claim: shipped aggregate.rs comment distinguishes shipped behavior from the v2.1.3 aggregate spec
+    document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
+    authority: crates/octo-network/src/dot/pce/aggregate.rs
+    authority_quote: none of that is implemented in this crate yet
+    document_quote: the canonical `AggregatedProof` encoding and admission path (§7.1.1, §7.4)
+    measurement: read the changed comment in aggregate.rs and the RFC-0859 v2.1.3 history row
+  - claim: the architecture §14.1 matrix lists each module's required network dependencies and the Mermaid graph includes DRS --> PoRelay
+    document: docs/architecture/octo-network-architecture.md
+    authority: docs/architecture/octo-network-architecture.md
+    authority_quote: "| DPS     | ✓   |     |     | ✓      | —   |     |     |     |     |     |         |"
+    document_quote: "| PCE     | ✓   |     |     | ✓      | ✓   | —   |     |     |     |     |         |"
+    measurement: compared every §14.1 matrix row and §2.1 Mermaid edge with the Requires lists of RFC-0850 through RFC-0860
+sweep:
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §5.4
+    object: OverlayIntent
+    asserts: the hook-input parenthetical enumerates every OverlayIntent field and lists attachment.proof_type once
+    rule_subject: the §9.1 hook-input consensus boundary
+    qualifiers_present: "yes"
+    method: read §5.4 and §9.1 and the OverlayIntent struct
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §5.6
+    object: PceBackend
+    asserts: the proof-encoding cross-reference points to the named-system bullets and the wrapper-header sentence cites NOT_RETURNING_HEADER_SIZE = 6
+    rule_subject: the STWO binding bullet
+    qualifiers_present: "yes"
+    method: read §5.6 and the recipe's §9 table
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §7.3
+    object: AggregatedProof
+    asserts: the total-encoding failure variant is ProofBlobTooLarge with limit 16_777_150 - 32*proof_count and the codec wraps it as MalformedProof
+    rule_subject: structural verification of AggregatedProof
+    qualifiers_present: "yes"
+    method: read §7.1.1 and §7.3 against aggregate.rs verify_structure
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §9.1
+    object: IntentProofAttachment
+    asserts: the shipped-status sentence names IntentProofAttachment::validate_structure rather than every validate_structure
+    rule_subject: the hook's not-shipped claim
+    qualifiers_present: "yes"
+    method: grepped crates/octo-network for validate_structure definitions
+    status: changed
+    note: ""
+  - site: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md §8 step 9 and §9
+    object: VkRecord
+    asserts: expires_at uses valid_until_epoch.or(revoked_at_epoch), the equality edge is covered and state_at documents its §2 precondition
+    rule_subject: VK active-record expiry and state classification
+    qualifiers_present: "yes"
+    method: enumerated epochs 3, 5, 9 and 10 for valid_until Some(5)/None and revoked_at Some(10)
+    status: changed
+    note: ""
+  - site: docs/architecture/octo-network-architecture.md §2.1 and §14.1
+    object: architecture dependency matrix, graph edge and PCE pins
+    asserts: every matrix row matches its RFC Requires list, the Mermaid graph includes DRS --> PoRelay, and the four PCE pins read v2.1.3
+    rule_subject: the module dependency diagram
+    qualifiers_present: "yes"
+    method: compared every §14.1 matrix row and Mermaid edge with the RFC Requires lists
+    status: changed
+    note: ""
+  - site: crates/octo-network/src/dot/pce/mod.rs
+    object: shipped PCE comments
+    asserts: the constant comment distinguishes the shipped 1 MiB bound from the v2.1.3 16_777_216 specification
+    rule_subject: the shipped blob-bound comment
+    qualifiers_present: "yes"
+    method: read mod.rs and confirmed the constant and test remain 1_048_576
+    status: changed
+    note: ""
+  - site: crates/octo-network/src/dot/pce/aggregate.rs
+    object: shipped PCE comments
+    asserts: the AggregatedProof comment no longer says verify_pce never parses proof_blob as a spec claim and distinguishes the v2.1.3 specified path
+    rule_subject: the shipped aggregate comment
+    qualifiers_present: "yes"
+    method: read the comment and the shipped verify_structure body
+    status: changed
+    note: ""
+  - site: crates/octo-network/src/dot/pce/verify.rs
+    object: shipped PCE comments
+    asserts: the backend comment names verification_key, PceStatement and proof_blob or the Recursive aggregate rather than public_inputs and proof_blob only
+    rule_subject: the shipped verify_pce comment
+    qualifiers_present: "yes"
+    method: read the step-5 comment and the shipped NoVerifierWired return
+    status: changed
+    note: ""
+  - site: crates/octo-network/src/dot/pce/attachment.rs
+    object: shipped PCE comments
+    asserts: the validate comment distinguishes the shipped 1 MiB bound from the v2.1.3 16_777_216 specification
+    rule_subject: the shipped attachment blob-bound comment
+    qualifiers_present: "yes"
+    method: read the validate comment and the MAX_PROOF_BLOB_SIZE check
+    status: changed
+    note: ""
+  - site: crates/octo-network/src/dot/pce/envelope.rs
+    object: shipped PCE comments
+    asserts: the field-5 doc comment marks DCS bytes as shipped behavior and the RFC-0127 Blob / 16_777_216 bound as the v2.1.3 specification
+    rule_subject: the shipped envelope field-5 comment
+    qualifiers_present: "yes"
+    method: read the to_canonical_dcs_bytes doc comment and the shipped dcs_serialize_bytes call
+    status: changed
+    note: ""
+  - site: rfcs/accepted/networking/0854-deterministic-proof-substrate.md §Test Vectors
+    object: RFC-0854 error-path vector
+    asserts: still pins ProofBlobTooLarge with limit 1_048_576
+    rule_subject: the 1 MiB blob-bound error vector
+    qualifiers_present: "no"
+    method: read RFC-0854's error-path vector while sweeping the blob-bound comments
+    status: unchanged
+    note: Pre-existing Drift recorded in out_of_scope and class_sweep; the Accepted RFC is not edited here.
+defect_class: a clarification that remains in only one copy while another copy of the same rule still states the old form, or an error/variant name left unpinned; plus shipped comments that describe the pre-amendment behavior without marking them as shipped-only
+class_sweep:
+  - site: rfcs/draft/networking/0859-proof-carrying-envelopes.md §5.4, §5.6, §7.3 and §9.1
+    method: re-read every copy of the hook-input list, wrapper-header comparison, total-encoding failure and validate_structure not-shipped claim
+    finding: all four low/meta items were found and corrected; no other copy of the stale wording remains outside historical Version History rows
+    class: Substantive
+    disposition: superseded
+    disposition_note: ""
+  - site: crates/octo-network/src/dot/pce/aggregate.rs
+    method: grepped the PCE source (mod, aggregate, verify, attachment, envelope) for 1 MiB, never parses proof_blob, public_inputs and proof_blob only, and DCS bytes
+    finding: five shipped comment sites still stated pre-amendment behavior; each now marks shipped behavior and the v2.1.3 specification separately without changing code
+    class: Drift
+    disposition: superseded
+    disposition_note: ""
+  - site: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md §8 step 9 and §9
+    method: read the Option expression, the equality-edge sentence and the state_at doc comment
+    finding: the untyped map_or form, missing equality edge and undocumented precondition were corrected
+    class: Substantive
+    disposition: superseded
+    disposition_note: ""
+  - site: docs/architecture/octo-network-architecture.md §14.1
+    method: compared the matrix rows with the RFC Requires lists and Mermaid edges
+    finding: the matrix rows disagreed with the RFC Requires lists across DOT, GDP, DGP, OCrypt, PoRelay, DRS, DOM and ORR as well as the PCE and DPS rows, and the graph omitted DRS --> PoRelay; all corrected to match the Requires lists
+    class: Substantive
+    disposition: superseded
+    disposition_note: ""
+  - site: rfcs/accepted/networking/0854-deterministic-proof-substrate.md §Test Vectors
+    method: read the accepted error-path vector
+    finding: the Accepted RFC's vector still expects ProofBlobTooLarge at 1_048_576 bytes
+    class: Drift
+    disposition: out_of_scope
+    disposition_note: ""
+surface_added:
+  - surface: RFC-0859 §7.3 ProofBlobTooLarge variant for the total-encoding bound
+    purpose: pin the error variant so direct verify_aggregated callers return the same error for the same oversized aggregate
+    kind: construction
+    bypass_attempted: tried an aggregate with proof_count 1 and aggregated_blob.len() 16_777_216; the effective limit 16_777_118 is exceeded and the pinned variant is ProofBlobTooLarge with actual and limit, or MalformedProof through the §7.1.1 codec
+  - surface: RFC-0854p-a §8 step 9 valid_until_epoch.or(revoked_at_epoch) expression
+    purpose: make the Option handling type-correct and unambiguous when valid_until_epoch is None
+    kind: construction
+    bypass_attempted: tried valid_until_epoch None and revoked_at_epoch Some(10); or yields Some(10), matching vector 917, while Option::min would have yielded None
+conflicts_checked:
+  - rule: RFC-0859 §7.1.1 wraps every AggregatedProof verify_structure failure as MalformedProof
+    verdict: compatible
+    note: §7.3 pins ProofBlobTooLarge on the direct verify_structure path and §7.1.1 wraps it for codec callers; direct and codec callers are distinct entry points
+    counterexample: tried treating the two as the same caller; the direct verify_aggregated path reads ProofBlobTooLarge while from_canonical_dcs_bytes returns MalformedProof, which §7.4 collapses to a refusal
+  - rule: RFC-0854p-a §7 requires valid_until_epoch <= revoked_at_epoch when present
+    verdict: compatible
+    note: valid_until_epoch.or(revoked_at_epoch) therefore equals the earlier present bound
+    counterexample: tried valid_until_epoch Some(15) and revoked_at_epoch Some(10); §7 rejects it as Malformed before step 9, so the or expression never sees that pair
+divergence:
+  answer: "no"
+  evidence: Every change is either a documentation enumeration or a deterministic classification. The OverlayIntent field list matches the struct; the wrapper-header sentence cites the recipe's six-word constant; the aggregate error variant is a function of proof_count and aggregated_blob.len(); expires_at is valid_until_epoch.or(revoked_at_epoch), a total function once §7 rejects a presentation order violating valid_until <= revoked_at; state_at returns the same VkRecordState in a fixed precedence order. No clock, randomness or network order is introduced, and the Rust changes are comments only.
+out_of_scope:
+  - site: rfcs/accepted/networking/0854-deterministic-proof-substrate.md §Test Vectors
+    reason: the Accepted RFC error-path vector still expects ProofBlobTooLarge at 1_048_576; tracked with RFC-0854p-a §13 for acceptance rather than edited here
+  - site: docs/reviews/
+    reason: gitignored adversarial review artifacts are not committed

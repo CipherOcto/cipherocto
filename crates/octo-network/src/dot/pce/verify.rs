@@ -74,10 +74,13 @@ pub fn verify_pce(
     //    of the verification key; no proof-system backend is wired here.
     //    The registry is read as passed: expires_at is not consulted, and the
     //    caller is responsible for evict_expired(current_epoch) beforehand.
-    //    Step 4 checks the root over `binding_leaf` and `public_inputs`, but
-    //    a backend verifies only `public_inputs` and `proof_blob`; the
-    //    binding leaf is authenticated by the signed root, not by the proof
-    //    (RFC-0859 §2.1).
+    //    Step 4 checks the root over `binding_leaf` and `public_inputs`. The
+    //    RFC-0859 v2.1.3 amendment specifies the backend input as
+    //    `verification_key`, `PceStatement { proof_system_id, execution_model,
+    //    public_inputs }` and `proof_blob` (or the canonical aggregate for a
+    //    `Recursive` PCE); this shipped path wires no backend. The binding
+    //    leaf is authenticated by the signed root, not by the proof
+    //    (RFC-0859 §2.1, §5.6).
     let entry = registry
         .lookup(pce.proof_system_id)
         .ok_or(PceError::NoVerifierWired(pce.proof_system_id))?;

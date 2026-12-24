@@ -168,7 +168,9 @@ impl IntentProofAttachment {
     ///
     /// Checks:
     /// 1. Proof type is registered
-    /// 2. Proof blob is at most `MAX_PROOF_BLOB_SIZE` (1 MiB)
+    /// 2. Proof blob is at most `MAX_PROOF_BLOB_SIZE` (shipped 1 MiB;
+    ///    RFC-0859 v2.1.3 raises it to 16_777_216 in the implementation
+    ///    mission)
     /// 3. Proof commitment matches intent_id, proof_type and blob
     /// 4. Proof blob is non-empty
     /// 5. Public inputs are non-empty

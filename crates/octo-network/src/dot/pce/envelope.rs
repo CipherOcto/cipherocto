@@ -279,7 +279,9 @@ impl ProofCarryingEnvelope {
     ///
     /// Field ids in declared order: 1 envelope (DCS bytes of the 282-byte DOT
     /// wire form), 2 proof_system_id (u16), 3 proof_commitment (32 raw bytes),
-    /// 4 public_input_root (32 raw bytes), 5 proof_blob (DCS bytes), 6
+    /// 4 public_input_root (32 raw bytes), 5 proof_blob (DCS bytes in shipped
+    /// code; RFC-0859 v2.1.3 specifies an RFC-0127 Blob with the 16_777_216
+    /// byte bound in the implementation mission), 6
     /// execution_model (u16), 7 parent_proof_commitment (Option<32 raw bytes>),
     /// 8 proof_signature (64 raw bytes).
     pub fn to_canonical_dcs_bytes(&self) -> Result<Vec<u8>, PceError> {

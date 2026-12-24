@@ -11,12 +11,15 @@ use crate::dot::pce::MAX_PROOF_BLOB_SIZE;
 /// An aggregated proof combining multiple envelope proofs (RFC-0859 §7.1).
 ///
 /// This record carries no signature, mission id or network id and is not
-/// independently authenticated. No canonical wire encoding or admission path
-/// is shipped (RFC-0859 §7.1, §7.3). A future admission path MUST carry the
-/// aggregate inside a signed `ProofCarryingEnvelope` (`execution_model =
-/// Recursive`) whose `proof_commitment` covers the aggregate blob, and MUST
-/// ALSO decode the aggregate and run [`AggregatedProof::verify_structure`] /
-/// `verify_aggregated`; `verify_pce` never parses `proof_blob`.
+/// independently authenticated. RFC-0859 v2.1.3 specifies the canonical DCS
+/// encoding (§7.1.1) and aggregate admission path (§7.4), and routes a
+/// `Recursive` PCE's `proof_blob` through
+/// `AggregatedProof::from_canonical_dcs_bytes` and `verify_aggregate` in
+/// `verify_pce` step 5; none of that is implemented in this crate yet. Until
+/// the implementation mission lands it, this type has no canonical wire
+/// encoding, `verify_pce` does not parse `proof_blob`, and an admitting
+/// caller must decode the aggregate and run
+/// [`AggregatedProof::verify_structure`] / `verify_aggregated` itself.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AggregatedProof {
     /// Commitments to the inner proofs being aggregated

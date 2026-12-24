@@ -1,7 +1,7 @@
 ---
 title: "RFC-0854p-a: Verification Key Lifecycle — Merkle Commitment, Rotation and Revocation"
 status: Draft
-version: 0.2.2
+version: 0.2.3
 created: 2026-12-24
 updated: 2026-12-24
 authors:
@@ -20,7 +20,7 @@ related:
 
 ## Status
 
-Draft (v0.2.2) — first amendment in the RFC-0854 patch family (`0854p-a`),
+Draft (v0.2.3) — first amendment in the RFC-0854 patch family (`0854p-a`),
 matching the patch-family naming already cited by RFC-0859 §5.6.1 and followed
 by `0850p-*`, `0851p-*`, `0855p-*` and `0862p-*`. It consumes no new number
 from the 0800–0899 networking range; if CipherOcto maintainers prefer a
@@ -578,9 +578,10 @@ MUST apply these steps in order:
    d. otherwise -> Active, include
 9. Build VerifierRegistry entries keyed by proof_system_id from the Active
    records, setting verification_key, registered_at = manifest.epoch and
-   expires_at = valid_until_epoch.map_or(Some(revoked_at_epoch), |u|
-   Some(u.min(revoked_at_epoch))) when status == 0x01 (the record is Active
-   only until the earlier present bound) else valid_until_epoch; the backend field per RFC-0859
+   expires_at = valid_until_epoch.or(revoked_at_epoch) when status == 0x01
+   (the record is Active only until the earlier present bound; §7 enforces
+   valid_until_epoch <= revoked_at_epoch when present) else valid_until_epoch;
+   the backend field per RFC-0859
    §5.6 is set by the caller, not by the manifest
 ```
 
@@ -648,6 +649,9 @@ pub enum VkRecordState {
 }
 
 impl VkRecord {
+    /// Requires a record that passed §2 validation (status 0x01 implies
+    /// revoked_at_epoch is Some). An unvalidated record still returns a
+    /// classification without panicking.
     pub fn state_at(&self, current_epoch: u64) -> VkRecordState {
         if self.status == 0x01
             && self.revoked_at_epoch.is_some_and(|t| current_epoch >= t)
@@ -688,7 +692,7 @@ stateDiagram-v2
 For a record with `status = 0x01`, a `current_epoch` in
 `[valid_from_epoch, revoked_at_epoch)` is Active until the earlier present
 bound of `valid_until_epoch` and `revoked_at_epoch`, preserving
-non-retroactivity. A record revoked before its `valid_from_epoch` is
+non-retroactivity. A record revoked at or before its `valid_from_epoch` is
 NotYetActive before the revocation epoch and Revoked from that epoch onward, so
 it never becomes active.
 
@@ -849,8 +853,8 @@ not edit those Accepted/Draft documents:
 
 ## Compatibility
 
-Per BLUEPRINT §Compatibility the tree is pre-production: this RFC introduces a
-clean break, not a compatibility window.
+Per `docs/BLUEPRINT.md` (Compatibility) the tree is pre-production: this RFC
+introduces a clean break, not a compatibility window.
 
 - **No fleet migration.** There is no shipped VK registry commitment, so
   nothing is dual-written and no retired-key compatibility window exists.
@@ -999,6 +1003,7 @@ re-judged.
 | 0.2.0   | 2026-12-24 | **Round 1 adversarial review fixes.** `version` is fixed at `0x0001` (format version, not a sequence); manifest ordering is the `previous_vk_root` chain plus a strictly increasing `epoch` against `last_accepted: Option<AcceptedVkManifest>`, adding `NonMonotonicEpoch`, refusing a first manifest with a predecessor, and making chains acyclic. The §4 inclusion-proof algorithm is replaced by a top-down direction path folded bottom-up (correct for every index at `n > 2`) with an `n = 3` non-leftmost check vector. §7/§8/§9 make Revoked and Expired record states (`VkRecordState`) that omit a record without failing resolution; precedence is Revoked → NotYetActive → Expired → Active; `expires_at` is `revoked_at_epoch` for a revoked record still before revocation; mandatory epoch-boundary re-resolution installs rotated-in records; `KeyRevoked`/`KeyExpired` errors are removed. `vk_version` is per-manifest unique, not cross-manifest monotonic. Signing-preimage tag length is corrected to 25 bytes; the KDF prose matches RFC-0853 §1.1's salt truncation and named arguments; manifest-signing authority names the provisioned public key and §8 step 3; RFC-0853 §12's scope is stated in §7 and §13; the lifecycle diagram/table cover `None` and `NotYetActive`; `ProofSystemId` extensibility, anchors, refusal vectors, `dot/pce/mod.rs` and version pins are corrected. No shipped wire shape or code path changed. |
 | 0.2.1   | 2026-12-24 | **Round 2 adversarial review fixes.** `expires_at` for a revoked record is `min(valid_until_epoch, revoked_at_epoch)`, so an earlier expiry is honored and `evict_expired` removes the entry at its first inactive epoch; the refusal vectors add `valid_until < revoked_at` Active/Expired cases. `resolve_vk_manifest` now returns `ResolvedVk { registry, accepted }`; a successful resolution MUST advance `last_accepted = { vk_root, epoch }` even with zero Active records, and a failure MUST NOT mutate either. listed-order precedence within a step is stated. The §13 KDF tag typo, the revoked-before-active NotYetActive sentence, the per-`previous_vk_root` overhead (`179`/`211`), the "cannot cycle back" overclaim, the VK-qualified revocation shipped-status sentence, the RFC-0853 §12 key enumeration and the stale footer opening are corrected. No shipped wire shape or code path changed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 0.2.2   | 2026-12-24 | **Round 3 adversarial review fixes.** The surviving `expires_at = revoked_at_epoch` copies in Security Considerations and the Adversary Decision Table now state the earlier present bound of `valid_until_epoch` and `revoked_at_epoch`, matching §8 step 9/§9; `expires_at` for `None` is written explicitly as `Some(revoked_at_epoch)` (no `Option::min` ambiguity) in step 9, the table and prose; the §9 pre-revocation Active sentence now includes the `valid_from_epoch` lower bound; `ResolvedVk.accepted` is defined as the value stored in `last_accepted`; `state_at` no longer calls `unwrap()` on `revoked_at_epoch`; Version History 0.2.1 wording says listed-order precedence. No shipped wire shape or code path changed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 0.2.3   | 2026-12-24 | **Round 4 adversarial review low/meta fixes.** §8 step 9 uses the typed `valid_until_epoch.or(revoked_at_epoch)` (valid because §7 binds any present `valid_until_epoch` to be at most `revoked_at_epoch`); the §9 prose covers `revoked_at_epoch == valid_from_epoch`; `VkRecord::state_at` documents its §2 validation precondition and remains panic-free; step 9 now spells the explicit-None behavior as `valid_until_epoch.or(revoked_at_epoch)`, the lifecycle table states `Some(revoked_at_epoch)` for `valid_until_epoch = None`, and prose/vectors use the earlier-present-bound form. No shipped wire shape or code path changed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 ## Related RFCs
 
@@ -1019,7 +1024,7 @@ re-judged.
 
 ---
 
-**Version:** 0.2.2
+**Version:** 0.2.3
 **Submission Date:** 2026-12-24
 **Last Updated:** 2026-12-24
-**Changes:** Verification-key lifecycle amendment — `VkRecord`/`VkManifest` DCS codecs, `vk_root` Merkle commitment and inclusion proof, HKDF-BLAKE3 VK signing key and manifest signature, non-overlapping epoch rotation, signed non-retroactive revocation, DGP `VkManifest = 0x0009` carrier, ordered resolution into `VerifierRegistry` (`VkError`), and the RFC-0854/RFC-0852 sentences superseded on acceptance. v0.2.0 closes the first adversarial review: fixed format version with epoch-ordered predecessor chain, corrected inclusion-proof algorithm and n=3 vector, revocation/expiry as omitted record states with precedence and mandatory epoch-boundary re-resolution, per-manifest `vk_version`, tag/KDF/authority/RFC-0853-scope corrections, lifecycle diagram, extensibility, anchors, refusal vectors and Key Files. v0.2.1 closes the second review: `expires_at` as the earlier of `valid_until_epoch` and `revoked_at_epoch`, the `ResolvedVk` output and mandatory `last_accepted` advance, and listed-order `VkError` precedence. v0.2.2 propagates the earlier-bound `expires_at` rule to Security/Adversary, makes the `None` handling explicit, bounds the pre-revocation Active sentence by `valid_from_epoch`, defines `ResolvedVk.accepted`, and removes the `unwrap()` from `state_at`. Specified but not shipped.
+**Changes:** Verification-key lifecycle amendment — `VkRecord`/`VkManifest` DCS codecs, `vk_root` Merkle commitment and inclusion proof, HKDF-BLAKE3 VK signing key and manifest signature, non-overlapping epoch rotation, signed non-retroactive revocation, DGP `VkManifest = 0x0009` carrier, ordered resolution into `VerifierRegistry` (`VkError`), and the RFC-0854/RFC-0852 sentences superseded on acceptance. v0.2.0 closes the first adversarial review: fixed format version with epoch-ordered predecessor chain, corrected inclusion-proof algorithm and n=3 vector, revocation/expiry as omitted record states with precedence and mandatory epoch-boundary re-resolution, per-manifest `vk_version`, tag/KDF/authority/RFC-0853-scope corrections, lifecycle diagram, extensibility, anchors, refusal vectors and Key Files. v0.2.1 closes the second review: `expires_at` as the earlier of `valid_until_epoch` and `revoked_at_epoch`, the `ResolvedVk` output and mandatory `last_accepted` advance, and listed-order `VkError` precedence. v0.2.2 propagates the earlier-bound `expires_at` rule to Security/Adversary, makes the `None` handling explicit, bounds the pre-revocation Active sentence by `valid_from_epoch`, defines `ResolvedVk.accepted`, and removes the `unwrap()` from `state_at`. v0.2.3 uses typed `Option::or` for `expires_at`, covers the `revoked_at_epoch == valid_from_epoch` edge and documents the `state_at` precondition. Specified but not shipped.

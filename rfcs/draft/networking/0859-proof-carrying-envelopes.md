@@ -1,7 +1,7 @@
 ---
 title: "RFC-0859: Proof-Carrying Envelopes (PCE)"
 status: Draft
-version: 2.1.2
+version: 2.1.3
 created: 2026-05-25
 updated: 2026-12-24
 authors:
@@ -19,7 +19,7 @@ related:
 
 ## Status
 
-Draft (v2.1.2)
+Draft (v2.1.3)
 
 ## Authors
 
@@ -768,7 +768,7 @@ This is the hard determinism boundary for PCE. Violation is a consensus-critical
 - `verification_result` — the deterministic result (`Valid` / `Invalid`)
 - the PCE signature check over the §2.3 preimage
 
-**Upon admission, consensus MAY additionally depend ONLY on the §9.1 hook inputs:** the `OverlayIntent` (`intent_id`, `intent_type`, `mission_id`, `payload_root` and intent signature), the attachment `payload` bytes, `attachment.proof_type`, `proof_type` (the claimed routing label carried by the `IntentProofAttachment`, part of the signed DOM intent payload), `required_proof_types` (via `policy.check_proof_type`), `replay_cache`, `sequence_tracker`, `pending_count`, `config`, `envelope_replay_cache` and the out-of-band sender authorization of §9.1 step 16. These are the existing DOM admission inputs and the deterministic check list of §9.1; they are not extra `verify_pce` inputs. A consensus caller that admits through §9.1 MUST use exactly these inputs.
+**Upon admission, consensus MAY additionally depend ONLY on the §9.1 hook inputs:** the `OverlayIntent` (all fields: `intent_id`, `intent_type`, `mission_id`, `sender_id`, `sequence`, `logical_timestamp`, `expiration`, `payload_root`, `economic_weight`, `execution_class` and `signature`), the attachment `payload` bytes, `attachment.proof_type` (the claimed routing label carried by the `IntentProofAttachment`, part of the signed DOM intent payload), `required_proof_types` (via `policy.check_proof_type`), `replay_cache`, `sequence_tracker`, `pending_count`, `config`, `envelope_replay_cache` and the out-of-band sender authorization of §9.1 step 16. These are the existing DOM admission inputs and the deterministic check list of §9.1; they are not extra `verify_pce` inputs. A consensus caller that admits through §9.1 MUST use exactly these inputs.
 
 **Enforcement status.** Within this crate, `verify_pce` and `verify_aggregated`
 are the only non-test pipeline functions that return a `VerificationResult`: `verify_pce` handles
@@ -872,9 +872,10 @@ pub trait PceBackend: std::fmt::Debug + Send + Sync {
      A mismatch is `Err(PceError::StatementMismatch(...))` on the first
      mismatching check, in the order program identity → public inputs → system
      and model. A system whose proof encoding carries no separate declared
-     system/model field (such as STWO in §5.6.1) satisfies item 3 by checking
-     that `statement` names the system and execution model the adapter
-     implements; that check still runs last, after items 1 and 2. A backend
+     system/model field (such as STWO; see the named-system bullets below)
+     satisfies item 3 by checking that `statement` names the system and
+     execution model the adapter implements; that check still runs last, after
+     items 1 and 2. A backend
      MUST NOT trust a proof's self-described statement; the
      `verify_cairo` upstream check validates that a proof is internally
      consistent for _whatever_ claim it carries, so comparing that claim to
@@ -918,10 +919,10 @@ pub trait PceBackend: std::fmt::Debug + Send + Sync {
     first program identity — compare `proof.preprocessed_trace_variant` to the
     VK variant and compare the full
     `proof.claim.public_data.public_memory.program` values, in order, to the
-    VK program values, requiring equal length (this is wider than
-    `verify_cairo`'s `verify_program`, which checks only the six-word
-    executable wrapper header recorded in
-    `docs/architecture/zk-stwo-cairo-executable-recipe.md` §9); then public
+    VK program values, requiring equal length (this is wider than the six-word
+    wrapper-header constant `NOT_RETURNING_HEADER_SIZE = 6` recorded in
+    `docs/architecture/zk-stwo-cairo-executable-recipe.md` §9; the PCE adapter
+    compares the full program values); then public
     inputs — compare `proof.claim.public_data.public_memory.output` to the
     statement, requiring `output.len() == statement.public_inputs.len()` and,
     for each index `i`, `output[i].1` equal to the `[u32; 8]` word decoded
@@ -1281,7 +1282,10 @@ satisfies `66 + 32*proof_count + aggregated_blob.len() <= MAX_PROOF_BLOB_SIZE`
 (effective blob bound `16_777_150 - 32*proof_count`, §7.1.1), known
 `aggregation_system`, and `aggregated_public_input_root ==
 Merkle_agg(inner_proof_commitments)` under the
-`"cipherocto/pce/aggregation/v1"` domain. The shipped `verify_structure` only
+`"cipherocto/pce/aggregation/v1"` domain. An `aggregated_blob` above the
+effective limit returns `PceError::ProofBlobTooLarge { actual:
+aggregated_blob.len(), limit: 16_777_150 - 32*proof_count }`; the decoder path
+of §7.1.1 wraps it as `MalformedProof`. The shipped `verify_structure` only
 checks `aggregated_blob.len() <= MAX_PROOF_BLOB_SIZE`; the implementation
 mission narrows it to the total-encoding bound. `verify_aggregated(agg, registry)`
 then looks up `verification_key` and `backend` by `aggregation_system` and
@@ -1566,8 +1570,8 @@ parent mismatch, `0x0012` `verify_aggregated` refusal, `0x0013`
 two enum variants keep the namespaces apart.
 
 **Shipped status.** Neither `check_proof_admission`, `ProofRejected`, the
-attachment codec (§6.3), nor `validate_structure` exists in the tree, and
-`check_admission` does not call `verify_pce`. No non-test mempool admission
+attachment codec (§6.3), nor `IntentProofAttachment::validate_structure` exists
+in the tree, and `check_admission` does not call `verify_pce`. No non-test mempool admission
 caller calls `check_admission` today. Until the implementation mission adds the
 hook and a non-test caller, PCE proof verification is not part of DOM
 admission, and no shipped code claims it is.
@@ -2209,6 +2213,7 @@ Without aggregation, N proofs require N verifications. With recursive aggregatio
 | 2.1.0   | 2026-12-24 | **Amendment — backend boundary, aggregate admission, DOM admission hook and proof-type routing.** §2.2 raises `MAX_PROOF_BLOB_SIZE` to `16_777_216` (a reference STWO proof is 6,289,495 bytes) and makes field 5 an RFC-0127 Blob, adds `MAX_PUBLIC_INPUTS = 1024`; §3.3 ships the `ProofSystemCapabilities` table as a normative capability check used in §5.2 step 3; §4.2 makes `ProofMetadata` a derived view; §5.6 defines the `PceBackend` trait, `PceStatement`, the statement-binding obligation (program identity, exact public inputs, system/model), deterministic verdict order, FFI panic isolation and the STWO VK encoding; §6.2 changes `ProofSubmission` to accept any allocated proof type and §6.3 defines the canonical `IntentProofAttachment` DCS codec; §7.1.1 defines the canonical `AggregatedProof` DCS codec and vector (133 bytes), §7.4 defines the aggregate admission path with `PCE_TOP_LEVEL_AGGREGATE_PARENT`; §8.1 restores `required_proof_types` with `check_proof_type`; §9.1 defines `check_proof_admission`, the DGP fragment payload reconciliation, the ordered refusal list and `DomError::ProofRejected` reason table; `PceError` gains `StatementMismatch`. Every specified item records itself as not shipped where the code does not enforce it. **No shipped wire shape changed in this revision**; the blob-bound and Blob-encoding changes are clean-break requirements for the implementation mission.                                                                                                                                                                                                                                                                                                                                 |
 | 2.1.1   | 2026-12-24 | **Round 1 adversarial review fixes on the v2.1.0 amendment.** A `Recursive` PCE is an execution mode of a supporting system, not a capability `execution_model` value: §3.3 and §5.2 step 3 now require `supports_recursion` for `Recursive` and compare `execution_model` only for non-recursive PCEs; §5.2 step 5 routes a `Recursive` PCE to `entry.backend.verify_aggregate` after decoding the canonical aggregate and checking `aggregation_system`, and §5.6/§7.1/§7.3/§7.4/§9.1 step 15 state that routing (the STWO `verify_proof` path accepts only AIR); nested bounds are stated: an `AggregatedProof` encoding is at most `MAX_PROOF_BLOB_SIZE` (`aggregated_blob <= 16_777_150 - 32*proof_count`, replacing the unreachable 16_810_050 maximum) and a PCE carried by an attachment has an inner blob `<= 16_776_729` bytes; §4.2's `ProofMetadata::from_parts` takes the caller's `expected_intent_id`; §6.2 defines `validate_structure()` and labels the shipped `ProofSubmission` mapping; §6.3 drops the non-existent field-1/3 length check; the STWO adapter parses before binding and cites the recipe's six-word wrapper header; §8.2, the policy/authority rows, the proof-reuse/aggregate rows, the performance table and the step cross-reference are corrected; §3.3 sets Halo2 `supports_recursion = Yes` to match RFC-0854 §3. **No shipped wire shape or code path changed.**                                                                                                                                                                                                                                                                                                                                                                                 |
 | 2.1.2   | 2026-12-24 | **Round 2 adversarial review fixes on the v2.1.0 amendment.** §6.2 now states that §9.1 requires no `ProofTypeRegistry` entry (step 6 checks the intent-type mapping, step 8 is `policy.check_proof_type`); §5.6 puts the STWO adapter's binding checks in the normative order (program identity and VK variant, then public inputs/output, then the statement system/model check) and notes that a proof encoding with no declared system/model is checked at the statement level last; §7.1.1 wraps every `from_canonical_dcs_bytes`/`verify_structure` failure as `MalformedProof`, and §7.3 adds the total-encoding bound to `verify_structure` (shipped code is noted as weaker); §6.3 states the attachment-carried inner-blob limit per framing (16_776_761 parentless, 16_776_729 with parent) and notes §9.1 enforces it through the outer blob bound plus PCE `validate`; §5.4 scopes the consensus-input list to `verify_pce` and enumerates the §9.1 hook inputs separately; §9.1 step 15 now checks the parent sentinel first and marks the remaining re-derivations as defensive; the duplicate `### 8. Mission-Scoped Proofs` heading is removed and stale `verify_aggregated` MUSTs, the cross-reference and the implicit-assumption row title are corrected. **No shipped wire shape or code path changed.**                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| 2.1.3   | 2026-12-24 | **Round 3 adversarial review low/meta fixes.** §5.4 enumerates all `OverlayIntent` fields and lists `attachment.proof_type` once; §5.6's proof-encoding cross-reference now points to the named-system bullets and the wrapper-header sentence cites the recipe's six-word `NOT_RETURNING_HEADER_SIZE = 6` record instead of asserting upstream `verify_program` behavior; §7.3 pins `ProofBlobTooLarge { actual, limit: 16_777_150 - 32*proof_count }` for the total-encoding bound (wrapped as `MalformedProof` by the §7.1.1 codec); §9.1's not-shipped sentence names `IntentProofAttachment::validate_structure`; the architecture dependency matrix rows and Mermaid graph are aligned to the RFC `Requires:` lists, including `DRS --> PoRelay`; stale shipped PCE comments are aligned with v2.1.3. **No shipped wire shape or code path changed.**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 ## Related RFCs
 
@@ -2230,7 +2235,7 @@ Without aggregation, N proofs require N verifications. With recursive aggregatio
 
 ---
 
-**Version:** 2.1.2
+**Version:** 2.1.3
 **Submission Date:** 2026-05-25
 **Last Updated:** 2026-12-24
-**Changes:** Amendment for the four PCE-side gaps: the verifier backend boundary and STWO statement binding (§5.6), the canonical `AggregatedProof` encoding and admission path (§7.1.1, §7.4), the DOM proof-submission admission hook (§9.1), and proof-type routing with the capability table (§3.3, §4.2, §6.2, §8.1). Blob bound raised to 16 MiB with RFC-0127 Blob framing and `MAX_PUBLIC_INPUTS = 1024`. Each new normative item is marked not shipped where the tree does not enforce it. v2.1.1 closes the adversarial review round-1 findings: recursive-PCE capability and backend routing, nested size bounds, `validate_structure`, the `ProofMetadata` intent parameter, and stale-copy corrections. v2.1.2 closes the round-2 findings: the hook/registry wording, STWO binding order, the aggregate total-encoding structural bound, codec error mapping, the per-framing attachment sub-limit, the scoped consensus-input list, the reachable step-15 codes, and stale copies.
+**Changes:** Amendment for the four PCE-side gaps: the verifier backend boundary and STWO statement binding (§5.6), the canonical `AggregatedProof` encoding and admission path (§7.1.1, §7.4), the DOM proof-submission admission hook (§9.1), and proof-type routing with the capability table (§3.3, §4.2, §6.2, §8.1). Blob bound raised to 16 MiB with RFC-0127 Blob framing and `MAX_PUBLIC_INPUTS = 1024`. Each new normative item is marked not shipped where the tree does not enforce it. v2.1.1 closes the adversarial review round-1 findings: recursive-PCE capability and backend routing, nested size bounds, `validate_structure`, the `ProofMetadata` intent parameter, and stale-copy corrections. v2.1.2 closes the round-2 findings: the hook/registry wording, STWO binding order, the aggregate total-encoding structural bound, codec error mapping, the per-framing attachment sub-limit, the scoped consensus-input list, the reachable step-15 codes, and stale copies. v2.1.3 closes the remaining low/meta items: full `OverlayIntent` enumeration, the wrapper-header cross-reference, the total-encoding error variant, the `IntentProofAttachment::validate_structure` qualifier, the architecture dependency matrix and graph edge, and stale shipped comments.

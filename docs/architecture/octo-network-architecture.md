@@ -137,12 +137,12 @@ graph TD
     GDP[GDP<br/>RFC-0851<br/>v1.1.4]
     DGP[DGP<br/>RFC-0852<br/>v1.0.1]
     OCrypt[OCrypt<br/>RFC-0853<br/>v1.7.0]
-    DPS[DPS<br/>RFC-0854<br/>v1.1.9]
+    DPS[DPS<br/>RFC-0854<br/>v1.1.10]
     MON[MON<br/>RFC-0855<br/>v1.3.0]
     DRS[DRS<br/>RFC-0856<br/>v2.2.0]
     DOM[DOM<br/>RFC-0857<br/>v1.2.1]
     ORR[ORR<br/>RFC-0858<br/>v1.115.0]
-    PCE[PCE<br/>RFC-0859<br/>v2.0.1]
+    PCE[PCE<br/>RFC-0859<br/>v2.0.2]
     PoRelay[PoRelay<br/>RFC-0860<br/>v1.6.1]
 
     GDP --> DOT
@@ -189,8 +189,8 @@ graph TD
 | **OCrypt**  | 0853 | v1.7.0   | 10    | Encryption: session handshake, onion layers, mission keys                                                                                                                                  |
 | **GDP**     | 0851 | v1.1.4   | 11    | Gateway discovery: advertisements, heartbeat, anti-sybil                                                                                                                                   |
 | **PoRelay** | 0860 | v1.6.1   | 13    | Proof-of-relay: bandwidth, uptime, availability, scoring                                                                                                                                   |
-| **DPS**     | 0854 | v1.1.9   | 7     | Proof substrate: suite IDs, proof-carrying envelopes, verifier registry, recursive aggregation                                                                                             |
-| **PCE**     | 0859 | v2.0.1   | 9     | Proof-carrying envelopes: proof attachment, verification pipeline, aggregation                                                                                                             |
+| **DPS**     | 0854 | v1.1.10  | 7     | Proof substrate: suite IDs, proof-carrying envelopes, verifier registry, recursive aggregation                                                                                             |
+| **PCE**     | 0859 | v2.0.2   | 9     | Proof-carrying envelopes: proof attachment, verification pipeline, aggregation                                                                                                             |
 | **MON**     | 0855 | v1.3.0   | 34    | Mission networks: lifecycle, membership, topology, governance                                                                                                                              |
 | **DRS**     | 0856 | v2.2.0   | 11    | Route selection: committed trust verification, deterministic ordering, revocation, multi-path, domain routing                                                                              |
 | **DOM**     | 0857 | v1.2.1   | 9     | Overlay mempool: intents, admission, ordering, eviction                                                                                                                                    |
@@ -217,8 +217,8 @@ graph TD
 > RFC-0850, RFC-0853, RFC-0855 and RFC-0856 and left these four standing).
 >
 > **The pins read**: RFC-0850 **v2.2.0**, RFC-0851 **v1.1.4**, RFC-0852 **v1.0.1**,
-> RFC-0853 **v1.7.0**, RFC-0854 **v1.1.9**, RFC-0855 **v1.3.0**, RFC-0856 **v2.2.0**,
-> RFC-0857 **v1.2.1**, RFC-0858 **v1.115.0**, RFC-0859 **v2.0.1** and RFC-0860 **v1.6.1**. **The three places that record them — the
+> RFC-0853 **v1.7.0**, RFC-0854 **v1.1.10**, RFC-0855 **v1.3.0**, RFC-0856 **v2.2.0**,
+> RFC-0857 **v1.2.1**, RFC-0858 **v1.115.0**, RFC-0859 **v2.0.2** and RFC-0860 **v1.6.1**. **The three places that record them — the
 > Mermaid module table, the Module Summary table and the per-section headings — now
 > agree**, and `scripts/lint-version-record-consistency.py` is the check that keeps them
 > agreeing.
@@ -432,7 +432,7 @@ pub struct MissionKeyHierarchy {
 
 ## 7. DPS — Deterministic Proof Substrate
 
-**RFC:** 0854 | **Version:** v1.1.9 | **Files:** 7
+**RFC:** 0854 | **Version:** v1.1.10 | **Files:** 7
 
 ### 7.1 Proof System Identifiers
 
@@ -601,7 +601,7 @@ RFC-0858 explicitly does **not** provide.
 
 ## 12. PCE — Proof-Carrying Envelopes
 
-**RFC:** 0859 | **Version:** v2.0.1 | **Files:** 9
+**RFC:** 0859 | **Version:** v2.0.2 | **Files:** 9
 
 ### 12.1 Proof-Carrying Envelope
 

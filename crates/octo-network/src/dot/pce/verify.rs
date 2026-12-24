@@ -11,6 +11,11 @@
 //! 4. public input root over `[binding_leaf] || public_inputs`
 //! 5. verifier lookup in `VerifierRegistry` and backend verification
 //!
+//! Step 2 proves possession of the key named by `envelope.source_peer`; it
+//! does not authorize that key for the mission. Step 5 reads the registry as
+//! passed: `verify_pce` never consults `expires_at`, so the caller must call
+//! [`VerifierRegistry::evict_expired`] with its declared epoch first.
+//!
 //! No proof-system backend is wired in this crate. The real STWO verifier
 //! lives at `crates/zk-vendor/stwo-sys`, so a structurally sound envelope is
 //! refused with [`PceError::NoVerifierWired`] rather than reported valid.
@@ -64,6 +69,8 @@ pub fn verify_pce(
 
     // 5. Verifier lookup and backend verification. The registry is the source
     //    of the verification key; no proof-system backend is wired here.
+    //    The registry is read as passed: expires_at is not consulted, and the
+    //    caller is responsible for evict_expired(current_epoch) beforehand.
     let entry = registry
         .lookup(pce.proof_system_id)
         .ok_or(PceError::NoVerifierWired(pce.proof_system_id))?;
@@ -71,13 +78,64 @@ pub fn verify_pce(
     Err(PceError::NoVerifierWired(pce.proof_system_id))
 }
 
-/// Compute a Merkle root with RFC 6962 domain separation.
+/// Domain tag for PCE public-input roots (RFC-0859 §2.1).
+pub const PCE_PUBLIC_INPUTS_DOMAIN: &[u8] = b"cipherocto/pce/public-inputs/v1";
+
+/// Domain tag for aggregation roots (RFC-0859 §7.2).
+pub const PCE_AGGREGATION_DOMAIN: &[u8] = b"cipherocto/pce/aggregation/v1";
+
+/// Compute the PCE public-input Merkle root (RFC-0859 §2.1).
 ///
-/// Delegates to the shared `common::merkle` module: leaf =
-/// `BLAKE3(0x00 || leaf)`, internal = `BLAKE3(0x01 || left || right)`, the odd
-/// last leaf is duplicated, and an empty input yields `[0u8; 32]`.
+/// Uses the RFC 6962 Merkle Tree Hash split rule (no odd-leaf duplication)
+/// over domain-tagged leaves: `leaf_hash = BLAKE3(0x00 || domain || leaf)`,
+/// `internal = BLAKE3(0x01 || left || right)`, and for `n > 1` the tree splits
+/// at the largest power of two strictly less than `n`. An empty input yields
+/// `[0u8; 32]`.
 pub fn compute_merkle_root(leaves: &[[u8; 32]]) -> [u8; 32] {
-    crate::common::merkle::compute_merkle_root(leaves)
+    compute_merkle_root_domain(PCE_PUBLIC_INPUTS_DOMAIN, leaves)
+}
+
+/// Compute a Merkle root under an explicit domain tag (RFC-0859 §2.1).
+///
+/// The domain tag is prefixed into every leaf hash, so roots over the same
+/// leaves under different domains are unrelated. `public_input_root` uses
+/// [`PCE_PUBLIC_INPUTS_DOMAIN`]; `aggregated_public_input_root` uses
+/// [`PCE_AGGREGATION_DOMAIN`].
+pub fn compute_merkle_root_domain(domain: &[u8], leaves: &[[u8; 32]]) -> [u8; 32] {
+    if leaves.is_empty() {
+        return [0u8; 32];
+    }
+    mth(domain, leaves)
+}
+
+/// RFC 6962 Merkle Tree Hash over `leaves`: split at the largest power of two
+/// strictly less than `n`; never duplicate an odd trailing leaf.
+fn mth(domain: &[u8], leaves: &[[u8; 32]]) -> [u8; 32] {
+    if leaves.len() == 1 {
+        return leaf_hash(domain, &leaves[0]);
+    }
+    let k = leaves.len().next_power_of_two() / 2;
+    let left = mth(domain, &leaves[..k]);
+    let right = mth(domain, &leaves[k..]);
+    internal_hash(&left, &right)
+}
+
+/// Leaf hash: `BLAKE3(0x00 || domain || leaf)`.
+fn leaf_hash(domain: &[u8], leaf: &[u8; 32]) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&[0x00]);
+    hasher.update(domain);
+    hasher.update(leaf);
+    *hasher.finalize().as_bytes()
+}
+
+/// Internal node hash: `BLAKE3(0x01 || left || right)`.
+fn internal_hash(left: &[u8; 32], right: &[u8; 32]) -> [u8; 32] {
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&[0x01]);
+    hasher.update(left);
+    hasher.update(right);
+    *hasher.finalize().as_bytes()
 }
 
 #[cfg(test)]
@@ -360,6 +418,22 @@ mod tests {
             ),
             Err(PceError::InputMismatch)
         ));
+
+        // A different network_id is likewise covered by the full-envelope
+        // binding leaf: re-signing does not keep the original root valid.
+        let mut other_network = pce.clone();
+        other_network.envelope.network_id = 2;
+        other_network.proof_signature = sk.sign(&other_network.signing_bytes()).to_bytes();
+        assert!(matches!(
+            verify(
+                &other_network,
+                &inputs,
+                &default_policy(mission),
+                1000,
+                &VerifierRegistry::new()
+            ),
+            Err(PceError::InputMismatch)
+        ));
     }
 
     #[test]
@@ -371,7 +445,7 @@ mod tests {
     fn test_merkle_root_single() {
         let leaf = [0xAAu8; 32];
         let root = compute_merkle_root(&[leaf]);
-        let expected = crate::common::merkle::hash_leaf(&leaf);
+        let expected = leaf_hash(PCE_PUBLIC_INPUTS_DOMAIN, &leaf);
         assert_eq!(root, expected);
         assert_ne!(
             root, leaf,
@@ -384,19 +458,47 @@ mod tests {
         let a = [0xAAu8; 32];
         let b = [0xBBu8; 32];
         let root = compute_merkle_root(&[a, b]);
-        let ha = crate::common::merkle::hash_leaf(&a);
-        let hb = crate::common::merkle::hash_leaf(&b);
-        let expected = crate::common::merkle::hash_internal(&ha, &hb);
+        let ha = leaf_hash(PCE_PUBLIC_INPUTS_DOMAIN, &a);
+        let hb = leaf_hash(PCE_PUBLIC_INPUTS_DOMAIN, &b);
+        let expected = internal_hash(&ha, &hb);
         assert_eq!(root, expected);
     }
 
     #[test]
-    fn test_merkle_root_three_leaves() {
+    fn test_merkle_root_three_leaves_splits_without_duplication() {
         let a = [0xAAu8; 32];
         let b = [0xBBu8; 32];
         let c = [0xCCu8; 32];
         let root = compute_merkle_root(&[a, b, c]);
-        assert_ne!(root, [0u8; 32]);
+        let ha = leaf_hash(PCE_PUBLIC_INPUTS_DOMAIN, &a);
+        let hb = leaf_hash(PCE_PUBLIC_INPUTS_DOMAIN, &b);
+        let hc = leaf_hash(PCE_PUBLIC_INPUTS_DOMAIN, &c);
+        // RFC 6962 split: n = 3 -> k = 2, so the last leaf is a subtree of
+        // its own, not duplicated.
+        let expected = internal_hash(&internal_hash(&ha, &hb), &hc);
+        assert_eq!(root, expected);
+    }
+
+    #[test]
+    fn test_merkle_root_odd_leaf_is_not_duplicated() {
+        let base = [0x01u8; 32];
+        let x = [0xAAu8; 32];
+        let y = [0xBBu8; 32];
+        assert_ne!(
+            compute_merkle_root(&[base, x, y]),
+            compute_merkle_root(&[base, x, y, y]),
+            "a trailing duplicate leaf must yield a different root"
+        );
+    }
+
+    #[test]
+    fn test_merkle_root_domains_are_separated() {
+        let leaves = [[0xAAu8; 32], [0xBBu8; 32]];
+        assert_ne!(
+            compute_merkle_root_domain(PCE_PUBLIC_INPUTS_DOMAIN, &leaves),
+            compute_merkle_root_domain(PCE_AGGREGATION_DOMAIN, &leaves),
+            "public-input and aggregation roots must not share a domain"
+        );
     }
 
     #[test]

@@ -4,11 +4,16 @@ use crate::dot::pce::envelope::ProofCarryingEnvelope;
 use crate::dot::pce::error::PceError;
 use crate::dot::pce::proof_type::{ProofSystemId, VerificationResult};
 use crate::dot::pce::registry::VerifierRegistry;
-use crate::dot::pce::verify::compute_merkle_root;
+use crate::dot::pce::verify::{compute_merkle_root_domain, PCE_AGGREGATION_DOMAIN};
 use crate::dot::pce::MAX_AGGREGATION_PROOFS;
 use crate::dot::pce::MAX_PROOF_BLOB_SIZE;
 
 /// An aggregated proof combining multiple envelope proofs (RFC-0859 §7.1).
+///
+/// This record carries no signature, mission id or network id and is not
+/// independently authenticated. An admitted aggregated proof MUST be carried
+/// inside a signed `ProofCarryingEnvelope` (`execution_model = Recursive`)
+/// whose `proof_commitment` covers the aggregated blob (RFC-0859 §7.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AggregatedProof {
     /// Commitments to the inner proofs being aggregated
@@ -31,9 +36,11 @@ impl AggregatedProof {
 
     /// Verify the aggregated proof structure and root derivation.
     ///
-    /// `aggregated_public_input_root` MUST equal
-    /// `Merkle(inner_proof_commitments)` so the verifier can recompute the
-    /// root from the leaves the record carries (RFC-0859 §7.2).
+    /// `aggregated_public_input_root` MUST equal the
+    /// `cipherocto/pce/aggregation/v1`-domain Merkle root of
+    /// `inner_proof_commitments` (§2.1 rules) so the verifier can recompute
+    /// the root from the leaves the record carries (RFC-0859 §7.2). Structural
+    /// checking is O(`proof_count`); it is not a signature or mission check.
     pub fn verify_structure(&self) -> Result<(), PceError> {
         if self.proof_count == 0 {
             return Err(PceError::AggregationError {
@@ -69,7 +76,8 @@ impl AggregatedProof {
         if ProofSystemId::from_u16(self.aggregation_system).is_none() {
             return Err(PceError::UnsupportedSystem(self.aggregation_system));
         }
-        let expected_root = compute_merkle_root(&self.inner_proof_commitments);
+        let expected_root =
+            compute_merkle_root_domain(PCE_AGGREGATION_DOMAIN, &self.inner_proof_commitments);
         if expected_root != self.aggregated_public_input_root {
             return Err(PceError::AggregationError {
                 reason:
@@ -164,7 +172,7 @@ mod tests {
     }
 
     fn make_agg(commitments: Vec<[u8; 32]>) -> AggregatedProof {
-        let root = compute_merkle_root(&commitments);
+        let root = compute_merkle_root_domain(PCE_AGGREGATION_DOMAIN, &commitments);
         AggregatedProof {
             proof_count: commitments.len() as u32,
             inner_proof_commitments: commitments,
@@ -235,7 +243,7 @@ mod tests {
             inner_proof_commitments: vec![],
             aggregated_blob: vec![1, 2, 3],
             aggregation_system: ProofSystemId::STWO.as_u16(),
-            aggregated_public_input_root: compute_merkle_root(&[]),
+            aggregated_public_input_root: compute_merkle_root_domain(PCE_AGGREGATION_DOMAIN, &[]),
             proof_count: 0,
         };
         assert!(matches!(
@@ -250,7 +258,10 @@ mod tests {
             inner_proof_commitments: vec![[0u8; 32]], // 1 commitment
             aggregated_blob: vec![1, 2, 3],
             aggregation_system: ProofSystemId::STWO.as_u16(),
-            aggregated_public_input_root: compute_merkle_root(&[[0u8; 32]]),
+            aggregated_public_input_root: compute_merkle_root_domain(
+                PCE_AGGREGATION_DOMAIN,
+                &[[0u8; 32]],
+            ),
             proof_count: 2, // claims 2
         };
         assert!(matches!(
@@ -265,7 +276,10 @@ mod tests {
             inner_proof_commitments: vec![[0xA1u8; 32]],
             aggregated_blob: vec![],
             aggregation_system: ProofSystemId::STWO.as_u16(),
-            aggregated_public_input_root: compute_merkle_root(&[[0xA1u8; 32]]),
+            aggregated_public_input_root: compute_merkle_root_domain(
+                PCE_AGGREGATION_DOMAIN,
+                &[[0xA1u8; 32]],
+            ),
             proof_count: 1,
         };
         assert!(matches!(
@@ -281,6 +295,20 @@ mod tests {
         assert!(matches!(
             agg.verify_structure(),
             Err(PceError::UnsupportedSystem(0x0099))
+        ));
+    }
+
+    #[test]
+    fn test_aggregated_root_rejects_public_inputs_domain() {
+        let commitments = vec![[0xA1u8; 32], [0xB2u8; 32]];
+        let mut agg = make_agg(commitments.clone());
+        // A root computed under the public-inputs domain must not verify as
+        // an aggregation root.
+        agg.aggregated_public_input_root =
+            crate::dot::pce::verify::compute_merkle_root(&commitments);
+        assert!(matches!(
+            agg.verify_structure(),
+            Err(PceError::AggregationError { .. })
         ));
     }
 

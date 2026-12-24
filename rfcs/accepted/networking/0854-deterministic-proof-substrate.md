@@ -1,7 +1,7 @@
 ---
 title: "RFC-0854: Deterministic Proof Substrate (DPS)"
 status: Accepted
-version: 1.1.9
+version: 1.1.10
 created: 2026-05-25
 updated: 2026-12-23
 authors:
@@ -19,7 +19,7 @@ related:
 
 ## Status
 
-Accepted (v1.1.9)
+Accepted (v1.1.10)
 
 Ratified v1.1.8 (2026-12-22) after the adversarial review rounds of 2026-12-20
 closed the substantive findings; the residual items were LOW/Meta citation and
@@ -291,7 +291,7 @@ This enables: verifiable AI inference, mission correctness proofs, validator pro
 
 **Consensus MUST NEVER depend on:** prover runtime, hardware acceleration, proving time, measured verification latency or node hardware speed, memory layout, parallel execution order, witness generation order, proof blob byte equality.
 
-**Consensus MAY depend ONLY on:** the RFC-0859 §5.4 inputs — `public_inputs`, `proof_system_id`, `verification_key`, `canonical_verifier`, `proof_bytes`, `mission_policy`, `verification_result` (`Valid` / `Invalid`), and the PCE signature check.
+**Consensus MAY depend ONLY on:** the RFC-0859 §5.4 canonical proof boundary inputs, which are the single enumeration and cover every caller-supplied input to `verify_pce`.
 
 ### 6. Deterministic Witness Model
 
@@ -507,16 +507,16 @@ DOT / DGP Networking
 
 ## Security Considerations
 
-| Threat                   | Impact   | Mitigation                                           |
-| ------------------------ | -------- | ---------------------------------------------------- |
-| Invalid proof acceptance | Critical | Deterministic verification                           |
-| Prover side-channel      | Medium   | Proof boundary isolation                             |
-| Witness manipulation     | High     | DQA/DFP deterministic numerics                       |
-| Backend compromise       | High     | Cryptographic agility (swap backend)                 |
-| Proof replay             | High     | Epoch + nonce in proof, replay cache per mission     |
-| Malformed proof DoS      | High     | Size limits, sandboxed verification, timeout         |
-| VK compromise            | Critical | Rotation via Mission 0853a, dual-verification window |
-| Proof malleability       | Medium   | Proof commitment = BLAKE3-256(canonical_proof_bytes) |
+| Threat                   | Impact   | Mitigation                                                                                                                                                      |
+| ------------------------ | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Invalid proof acceptance | Critical | Deterministic verification                                                                                                                                      |
+| Prover side-channel      | Medium   | Proof boundary isolation                                                                                                                                        |
+| Witness manipulation     | High     | DQA/DFP deterministic numerics                                                                                                                                  |
+| Backend compromise       | High     | Cryptographic agility (swap backend)                                                                                                                            |
+| Proof replay             | High     | Freshness bound via logical timestamp + mission_id; replay detection via the RFC-0850 §11.2 replay cache keyed by `envelope_id` (PCE verification is stateless) |
+| Malformed proof DoS      | High     | Size limits, sandboxed verification, timeout                                                                                                                    |
+| VK compromise            | Critical | Rotation via Mission 0853a, dual-verification window                                                                                                            |
+| Proof malleability       | Medium   | Proof commitment = BLAKE3-256(canonical_proof_bytes)                                                                                                            |
 
 ## Implementation Phases
 
@@ -549,16 +549,16 @@ DOT / DGP Networking
 
 ## Adversarial Review
 
-| Threat                             | Impact   | Mitigation                                                               | Verification                 |
-| ---------------------------------- | -------- | ------------------------------------------------------------------------ | ---------------------------- |
-| Proof forgery                      | Critical | Deterministic verification with canonical verifier                       | Invalid proof rejection test |
-| Invalid verifier key               | Critical | Verification key commitment in Merkle tree                               | Key validation test          |
-| Replay of old proofs               | High     | Proof freshness via logical timestamp + mission_id                       | Replay detection test        |
-| Consensus isolation violation      | Critical | Canonical proof boundary — consensus depends only on verification result | Boundary enforcement test    |
-| Prover DoS                         | Medium   | Rate limiting + economic friction (OCTO-A stake)                         | Rate limit test              |
-| Recursive aggregation manipulation | High     | Deterministic aggregation order + Merkle commitment                      | Aggregation consistency test |
-| Backend compromise                 | High     | Cryptographic agility — swap to alternate backend                        | Backend migration test       |
-| Witness manipulation               | High     | DQA/DFP deterministic witness generation                                 | Witness determinism test     |
+| Threat                             | Impact   | Mitigation                                                                                                                      | Verification                                             |
+| ---------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Proof forgery                      | Critical | Deterministic verification with canonical verifier                                                                              | Invalid proof rejection test                             |
+| Invalid verifier key               | Critical | Registry write is the trust boundary; key validation and a committed key registry are not shipped (RFC-0859 §10)                | Registry keying test; no key-validation test shipped     |
+| Replay of old proofs               | High     | Freshness bound via logical timestamp + mission_id; replay detection via the RFC-0850 §11.2 replay cache keyed by `envelope_id` | Freshness policy test; replay detection test in RFC-0850 |
+| Consensus isolation violation      | Critical | Canonical proof boundary — consensus depends only on verification result                                                        | Boundary enforcement test                                |
+| Prover DoS                         | Medium   | Rate limiting + economic friction (OCTO-A stake)                                                                                | Rate limit test                                          |
+| Recursive aggregation manipulation | High     | Deterministic aggregation order + Merkle commitment                                                                             | Aggregation consistency test                             |
+| Backend compromise                 | High     | Cryptographic agility — swap to alternate backend                                                                               | Backend migration test                                   |
+| Witness manipulation               | High     | DQA/DFP deterministic witness generation                                                                                        | Witness determinism test                                 |
 
 ## Compatibility
 
@@ -820,7 +820,8 @@ A single global proof system forces all missions to accept the same tradeoffs. M
 | 1.1.6   | 2026-12-20 | **Round 4 adversarial review fixes.** §9 documents the shipped `AggregationRegistry` fields and first-seen-wins API, and §3's `ProofSuiteId` snippet drops the non-existent `#[repr(C)]` and adds the shipped `Hash` derive. **No wire format, proof suite identifier or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | 1.1.7   | 2026-12-20 | **Round 5 adversarial review fix.** §7's `CryptoSuiteId` reference now cites RFC-0853 §1.1, where the struct is defined, instead of RFC-0853 Section 3. **No wire format, proof suite identifier or verification rule changed** — documentation correction only                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | 1.1.8   | 2026-12-22 | **Promoted from Draft to Accepted — Ratified v1.1.8.** The adversarial review rounds on 2026-12-20 closed the substantive findings; the residual items were LOW/Meta citation and wording corrections. **No proof-suite identifier, envelope, verifier-registry, aggregation, witness shape, field, byte, wire-format or verification rule changed** — this revision records the status change and the acceptance.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| 1.1.9   | 2026-12-23 | **Amendment — RFC-0859 v2.0.0 alignment.** §4's `ProofCarryingEnvelope` gains `proof_signature: [u8; 64]` (8 fields) and the canonical definition is `dot::pce::envelope`, with `dps::envelope` re-exporting it; §4's construction/verification flow and the PCE test vectors match RFC-0859 v2.0.0's DCS layout, binding leaf, signing preimage, refusal order and `PceError` shapes; §5's consensus-boundary list defers to RFC-0859 §5.4 and the generation vector uses `Ok(Valid)`. **No proof-suite identifier, witness shape, aggregation shape or DPS verifier registry changed** — the amendment follows the RFC-0859 v2.0.0 clean break.                                                                                                                                                                                                                                                                                              |
+| 1.1.9   | 2026-12-23 | **Amendment — RFC-0859 alignment.** §4's `ProofCarryingEnvelope` gains `proof_signature: [u8; 64]` (8 fields) and the canonical definition is `dot::pce::envelope`, with `dps::envelope` re-exporting it; §4's construction/verification flow and the PCE test vectors match RFC-0859's DCS layout, binding leaf, signing preimage, refusal order and `PceError` shapes; §5's consensus-boundary list defers to RFC-0859 §5.4 and the generation vector uses `Ok(Valid)`. **No proof-suite identifier, witness shape, aggregation shape or DPS verifier registry changed** — the amendment follows the RFC-0859 clean break.                                                                                                                                                                                                                                                                                                                   |
+| 1.1.10  | 2026-12-23 | **Amendment — the consensus list and the security claims match the shipped code and RFC-0859.** §5 no longer restates the RFC-0859 §5.4 consensus inputs (it defers to that single enumeration). The security rows for proof replay and invalid verifier keys state what exists: replay detection is delegated to the RFC-0850 §11.2 replay cache keyed by `envelope_id`, and verifier-key validation and a committed key registry are not shipped. **No proof-suite identifier, witness shape, aggregation shape or DPS verifier registry changed** — the amendment follows RFC-0859 §2.1, §5.2 and §7.2.                                                                                                                                                                                                                                                                                                                                     |
 
 ## Related RFCs
 

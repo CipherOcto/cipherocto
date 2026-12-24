@@ -6,7 +6,11 @@
 use std::collections::BTreeMap;
 
 use crate::dot::pce::proof_type::{ProofType, ProofTypeValue};
-use crate::dot::pce::PceError;
+use crate::dot::pce::{PceError, MAX_PROOF_BLOB_SIZE};
+
+/// Domain-separation label for the intent-attachment commitment
+/// (RFC-0859 §6.2).
+pub const PCE_ATTACHMENT_DOMAIN: &[u8] = b"cipherocto/pce/attachment/v1";
 
 /// Verification function signature.
 ///
@@ -91,15 +95,20 @@ impl Default for ProofTypeRegistry {
 
 /// Proof attachment to a DOM intent (RFC-0859 §6).
 ///
-/// An `IntentProofAttachment` binds a proof to a specific intent,
-/// enabling verification that the proof is valid for that intent's type.
+/// An `IntentProofAttachment` binds a proof to a specific intent and proof
+/// type through `proof_commitment`:
+/// `BLAKE3-256("cipherocto/pce/attachment/v1" || intent_id ||
+/// proof_type_be16 || proof_blob)`. Changing `intent_id` or `proof_type`
+/// therefore fails [`Self::verify_commitment`] and [`Self::validate`] returns
+/// `CommitmentMismatch`; [`Self::validate_for_intent`] additionally checks
+/// that `proof_type` is the type the caller's intent type expects.
 #[derive(Debug, Clone)]
 pub struct IntentProofAttachment {
     /// The intent ID this proof is attached to
     pub intent_id: [u8; 32],
     /// The proof type (must match the intent's expected proof type)
     pub proof_type: u16,
-    /// BLAKE3-256 commitment to the proof blob
+    /// BLAKE3-256 commitment to intent_id, proof_type and the proof blob
     pub proof_commitment: [u8; 32],
     /// The proof blob itself
     pub proof_blob: Vec<u8>,
@@ -115,7 +124,8 @@ impl IntentProofAttachment {
         proof_blob: Vec<u8>,
         public_inputs: Vec<[u8; 32]>,
     ) -> Self {
-        let proof_commitment = *blake3::hash(&proof_blob).as_bytes();
+        let proof_commitment =
+            Self::compute_attachment_commitment(&intent_id, proof_type, &proof_blob);
         Self {
             intent_id,
             proof_type,
@@ -125,9 +135,25 @@ impl IntentProofAttachment {
         }
     }
 
-    /// Verify the proof commitment matches the blob.
+    /// Compute the attachment commitment over intent id, proof type and blob
+    /// (RFC-0859 §6.2).
+    pub fn compute_attachment_commitment(
+        intent_id: &[u8; 32],
+        proof_type: u16,
+        proof_blob: &[u8],
+    ) -> [u8; 32] {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(PCE_ATTACHMENT_DOMAIN);
+        hasher.update(intent_id);
+        hasher.update(&proof_type.to_be_bytes());
+        hasher.update(proof_blob);
+        *hasher.finalize().as_bytes()
+    }
+
+    /// Verify the proof commitment matches intent_id, proof_type and blob.
     pub fn verify_commitment(&self) -> bool {
-        let expected = *blake3::hash(&self.proof_blob).as_bytes();
+        let expected =
+            Self::compute_attachment_commitment(&self.intent_id, self.proof_type, &self.proof_blob);
         self.proof_commitment == expected
     }
 
@@ -135,12 +161,19 @@ impl IntentProofAttachment {
     ///
     /// Checks:
     /// 1. Proof type is registered
-    /// 2. Proof commitment matches blob
-    /// 3. Proof blob is non-empty
-    /// 4. Public inputs are non-empty
+    /// 2. Proof blob is at most `MAX_PROOF_BLOB_SIZE` (1 MiB)
+    /// 3. Proof commitment matches intent_id, proof_type and blob
+    /// 4. Proof blob is non-empty
+    /// 5. Public inputs are non-empty
     pub fn validate(&self, registry: &ProofTypeRegistry) -> Result<(), PceError> {
         if !registry.is_registered(self.proof_type) {
             return Err(PceError::UnsupportedProofType(self.proof_type));
+        }
+        if self.proof_blob.len() > MAX_PROOF_BLOB_SIZE {
+            return Err(PceError::ProofBlobTooLarge {
+                actual: self.proof_blob.len(),
+                limit: MAX_PROOF_BLOB_SIZE,
+            });
         }
         if !self.verify_commitment() {
             return Err(PceError::CommitmentMismatch);
@@ -152,6 +185,20 @@ impl IntentProofAttachment {
             return Err(PceError::MalformedProof("empty public_inputs".into()));
         }
         Ok(())
+    }
+
+    /// Validate this attachment for an intent type (RFC-0859 §6.2).
+    ///
+    /// Checks that `proof_type` is the type `intent_type` expects
+    /// ([`validate_proof_type_for_intent`]), then runs
+    /// [`Self::validate`].
+    pub fn validate_for_intent(
+        &self,
+        intent_type: u16,
+        registry: &ProofTypeRegistry,
+    ) -> Result<(), PceError> {
+        validate_proof_type_for_intent(intent_type, self.proof_type)?;
+        self.validate(registry)
     }
 
     /// Verify the proof using the registry's verification function.
@@ -205,10 +252,10 @@ mod tests {
 
     /// A verifier that accepts, for tests that need a registered type.
     ///
-    /// This lives in the test module on purpose. The production stub it
-    /// replaces was reachable through `Default`, so the fact that nothing was
-    /// actually verified was invisible at every call site; a test-local
-    /// verifier makes it visible in the test that wants it.
+    /// This lives in the test module on purpose. The stub it replaces was
+    /// reachable through `Default`, so the fact that nothing was actually
+    /// verified was invisible at every call site; a test-local verifier makes
+    /// it visible in the test that wants it.
     fn accepting_verify(_blob: &[u8], _inputs: &[[u8; 32]]) -> Result<(), PceError> {
         Ok(())
     }
@@ -339,7 +386,81 @@ mod tests {
         );
         assert_eq!(att.intent_id, [0xAA; 32]);
         assert_eq!(att.proof_type, ProofType::InferenceProof as u16);
-        assert_eq!(att.proof_commitment, *blake3::hash(&blob).as_bytes());
+        assert_eq!(
+            att.proof_commitment,
+            IntentProofAttachment::compute_attachment_commitment(
+                &[0xAA; 32],
+                ProofType::InferenceProof as u16,
+                &blob
+            )
+        );
+    }
+
+    #[test]
+    fn test_attachment_commitment_binds_intent_id_and_proof_type() {
+        let reg = registry_with(ProofType::InferenceProof, accepting_verify);
+        let att = IntentProofAttachment::new(
+            [0xAA; 32],
+            ProofType::InferenceProof as u16,
+            vec![1, 2, 3],
+            vec![[0xBB; 32]],
+        );
+
+        let mut other_intent = att.clone();
+        other_intent.intent_id = [0xAB; 32];
+        assert!(!other_intent.verify_commitment());
+        assert!(matches!(
+            other_intent.validate(&reg),
+            Err(PceError::CommitmentMismatch)
+        ));
+
+        let mut both = registry_with(ProofType::InferenceProof, accepting_verify);
+        both.register(ProofTypeEntry {
+            proof_type: ProofTypeValue::Standard(ProofType::RelayProof),
+            name: "Relay",
+            verify_fn: accepting_verify,
+        });
+        assert!(att.validate(&both).is_ok());
+        let mut other_type = att.clone();
+        other_type.proof_type = ProofType::RelayProof as u16;
+        assert!(!other_type.verify_commitment());
+        assert!(matches!(
+            other_type.validate(&both),
+            Err(PceError::CommitmentMismatch)
+        ));
+    }
+
+    #[test]
+    fn test_attachment_validate_rejects_oversized_blob() {
+        let reg = registry_with(ProofType::InferenceProof, accepting_verify);
+        let att = IntentProofAttachment::new(
+            [0xAA; 32],
+            ProofType::InferenceProof as u16,
+            vec![0u8; MAX_PROOF_BLOB_SIZE + 1],
+            vec![[0xBB; 32]],
+        );
+        assert!(matches!(
+            att.validate(&reg),
+            Err(PceError::ProofBlobTooLarge { .. })
+        ));
+    }
+
+    #[test]
+    fn test_attachment_validate_for_intent_checks_mapping() {
+        let reg = registry_with(ProofType::InferenceProof, accepting_verify);
+        let att = IntentProofAttachment::new(
+            [0xAA; 32],
+            ProofType::InferenceProof as u16,
+            vec![1, 2, 3],
+            vec![[0xBB; 32]],
+        );
+        // Transaction (0x0001) expects InferenceProof (0x0001).
+        assert!(att.validate_for_intent(0x0001, &reg).is_ok());
+        // ConsensusVote (0x0004) expects ValidatorAttestation (0x0005).
+        assert!(matches!(
+            att.validate_for_intent(0x0004, &reg),
+            Err(PceError::MalformedProof(_))
+        ));
     }
 
     #[test]

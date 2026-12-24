@@ -10,7 +10,7 @@ use crate::dot::pce::proof_type::{ProofCircuitModel, ProofSystemId};
 use crate::dot::pce::MAX_PROOF_BLOB_SIZE;
 
 /// Domain-separation label for the PCE binding leaf (RFC-0859 §2.1).
-pub const PCE_BINDING_DOMAIN: &[u8] = b"cipherocto/pce/binding/v1";
+pub const PCE_BINDING_DOMAIN: &[u8] = b"cipherocto/pce/binding/v2";
 
 /// Domain-separation label for the PCE signing preimage (RFC-0859 §2.3).
 pub const PCE_SIGNING_DOMAIN: &[u8] = b"cipherocto/pce/signing/v1";
@@ -152,18 +152,22 @@ impl ProofCarryingEnvelope {
         expected == self.proof_commitment
     }
 
-    /// Canonical binding leaf that binds the proof to its envelope identity,
-    /// mission, proof system, execution model and parent commitment.
+    /// Canonical binding leaf that binds the proof to the full embedded
+    /// envelope, proof system, execution model and parent commitment.
     ///
-    /// `BLAKE3-256("cipherocto/pce/binding/v1" || envelope_id || mission_id ||
-    /// proof_system_id_be16 || execution_model_be16 || parent_tag ||
-    /// parent_or_zeros32)`, where `parent_tag` is `0x00` when the parent is
-    /// absent and `0x01` when present (RFC-0859 §2.1).
+    /// `BLAKE3-256("cipherocto/pce/binding/v2" ||
+    /// envelope.to_wire_bytes() (282 bytes) || proof_system_id_be16 ||
+    /// execution_model_be16 || parent_tag || parent_or_zeros32)`, where
+    /// `parent_tag` is `0x00` when the parent is absent and `0x01` when
+    /// present (RFC-0859 §2.1). Hashing the full wire form commits every
+    /// RFC-0850 field — including `network_id`, `mission_id`,
+    /// `envelope_id`, `logical_timestamp`, `payload_hash`, `route_trace_root`,
+    /// `flags`, `ttl_hops` and `signature` — so changing any of them changes
+    /// the leaf.
     pub fn binding_leaf(&self) -> [u8; 32] {
         let mut hasher = blake3::Hasher::new();
         hasher.update(PCE_BINDING_DOMAIN);
-        hasher.update(&self.envelope.envelope_id);
-        hasher.update(&self.envelope.mission_id);
+        hasher.update(&self.envelope.to_wire_bytes());
         hasher.update(&self.proof_system_id.to_be_bytes());
         hasher.update(&self.execution_model.to_be_bytes());
         self.write_parent(&mut hasher);
@@ -518,6 +522,18 @@ mod tests {
         other_envelope.envelope.envelope_id = [0x67u8; 32];
         assert_ne!(base, other_envelope.binding_leaf());
 
+        let mut other_network = pce.clone();
+        other_network.envelope.network_id = 2;
+        assert_ne!(base, other_network.binding_leaf());
+
+        let mut other_payload = pce.clone();
+        other_payload.envelope.payload_hash = [0x68u8; 32];
+        assert_ne!(base, other_payload.binding_leaf());
+
+        let mut other_timestamp = pce.clone();
+        other_timestamp.envelope.logical_timestamp = 2000;
+        assert_ne!(base, other_timestamp.binding_leaf());
+
         let mut other_system = pce.clone();
         other_system.proof_system_id = ProofSystemId::PLONK as u16;
         assert_ne!(base, other_system.binding_leaf());
@@ -719,7 +735,7 @@ mod tests {
         );
         assert_eq!(
             hex(&pce.binding_leaf()),
-            "6f6f7c1147540a3f02ee0b76314c3beebe04cb9b64c500a7e294aa3b7a27445d"
+            "0b1343e1a0e0aa01cd6140d77e1a1f2fe45f11104f2ad7ab9963df0b834e4f2b"
         );
         assert_eq!(
             hex(&pce.proof_commitment),
@@ -727,12 +743,12 @@ mod tests {
         );
         assert_eq!(
             hex(&pce.public_input_root),
-            "4f0f6b897746354c5ff73e303a70527b70fc487b7a76fedac1c01c6567d8b06b"
+            "25f53441cc96cd8b96e839692ce6e6ba4434af87359755d55613d16b530fa8f0"
         );
         assert_eq!(pce.signing_bytes().len(), 408);
         assert_eq!(
             hex(&pce.proof_signature),
-            "a2858d65cd1b1ca2134419ec81db36e88bee571303cc5f9ca30b9b06b8710871bf94fcfc1d2883593f001842e0eaee2225d18c706a4064d5e830316c89dbcf05"
+            "340aed58e156fbaf52b8171ac4f05788976856718169ed0b02c1d8ab6b9e4331de06780a8b0a24041d369350a272e0352dcd60e62e6ffc8df7841756d94ab301"
         );
         assert_eq!(pce.to_canonical_dcs_bytes().unwrap().len(), 711);
     }

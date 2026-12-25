@@ -171,8 +171,8 @@ manifest with a strictly higher `epoch` chained through `previous_vk_root`
 This amendment specifies only the verification-key lifecycle. `ProofSuiteId`,
 `ProofSystemId`, the proof-carrying envelope, aggregation and the witness model
 remain owned by RFC-0854 and RFC-0859. Where this RFC and an Accepted RFC differ,
-the difference is listed in §13 as a sentence to delete on acceptance; this draft
-does not edit the Accepted text.
+the difference is recorded in §13; the acceptance edit applied those
+replacements to RFC-0854 and RFC-0852.
 
 Within this document, "record bytes" always means the canonical DCS encoding of
 `VkRecord` (§2) and "manifest bytes" means the canonical DCS encoding of
@@ -867,8 +867,8 @@ introduces a clean break, not a compatibility window.
 
 - **No fleet migration.** There is no shipped VK registry commitment, so
   nothing is dual-written and no retired-key compatibility window exists.
-- **Relation to RFC-0854.** RFC-0854 remains the proof substrate; on acceptance
-  the §13 sentences are deleted and §8 points to this RFC.
+- **Relation to RFC-0854.** RFC-0854 remains the proof substrate; the §13
+  sentences were deleted at acceptance and §8 points to this RFC.
 - **Relation to RFC-0859.** RFC-0859 §5.6.1 already defers VK distribution to
   this RFC, and its §10 registry keeps one `VerifierEntry` per `proof_system_id`.
   This RFC's non-overlap invariant makes that shape sufficient without changing

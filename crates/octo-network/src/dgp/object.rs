@@ -17,7 +17,7 @@ pub enum GossipObjectType {
     ZkProof = 0x0006,
     DiscoveryAdvertisement = 0x0007,
     SnapshotFragment = 0x0008,
-    /// Verification-key manifest (RFC-0854p-a §8; RFC-0852 §3 on acceptance).
+    /// Verification-key manifest (RFC-0854p-a §8; RFC-0852 §3).
     /// The object payload is the canonical `VkManifest` bytes of at most
     /// `16_781_587` bytes, gossiped in the `MISSION` domain. A relay MAY
     /// forward unverified bytes; a consuming node MUST run

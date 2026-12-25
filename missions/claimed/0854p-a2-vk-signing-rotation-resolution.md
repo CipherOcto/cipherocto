@@ -17,7 +17,7 @@ metadata:
 
 ## Status
 
-Claimed (2026-12-24). RFC-0854p-a is Draft; nothing in this mission is shipped.
+Claimed and implemented (2026-12-24). RFC-0854p-a remains Draft; the implementation follows its v0.2.3 text.
 
 ## RFC
 
@@ -95,17 +95,17 @@ manifest.epoch }`; the caller advances `last_accepted` to it on success
 
 ## Acceptance Criteria
 
-- [ ] `vk_signing_seed` matches RFC-0853 §1.1's `HKDF-BLAKE3` with the §5 named
+- [x] `vk_signing_seed` matches RFC-0853 §1.1's `HKDF-BLAKE3` with the §5 named
       arguments and the preimage verifies under `vk_signing_public_key`.
-- [ ] `resolve_vk_manifest` follows the §8 order, returns `ResolvedVk`, and
+- [x] `resolve_vk_manifest` follows the §8 order, returns `ResolvedVk`, and
       leaves the caller's registry and `last_accepted` untouched on failure.
-- [ ] The §6 non-overlap invariant and §7 revocation bounds are enforced.
-- [ ] `expires_at` follows the §8 step 9 expression for active and revoked
+- [x] The §6 non-overlap invariant and §7 revocation bounds are enforced.
+- [x] `expires_at` follows the §8 step 9 expression for active and revoked
       records.
-- [ ] `GossipObjectType::VkManifest = 0x0009` is added with its payload bound
+- [x] `GossipObjectType::VkManifest = 0x0009` is added with its payload bound
       and domain.
-- [ ] The refusal vectors pass; `cargo fmt -p octo-network` and `cargo clippy
-  --all-targets --all-features -- -D warnings` are clean.
+- [x] The refusal vectors pass; `cargo fmt -p octo-network` and `cargo clippy
+--all-targets --all-features -- -D warnings` are clean.
 
 ### Type Coverage
 

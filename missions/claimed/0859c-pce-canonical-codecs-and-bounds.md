@@ -17,7 +17,7 @@ metadata:
 
 ## Status
 
-Claimed (2026-12-24). The RFC-0859 v2.1.0 amendment is specified; nothing here is shipped.
+Claimed and implemented (2026-12-24).
 
 ## RFC
 
@@ -80,17 +80,17 @@ limit: 16_777_150 - 32*proof_count }` (effective limit `16_744_382` at
 
 ## Acceptance Criteria
 
-- [ ] `MAX_PROOF_BLOB_SIZE = 16_777_216`, `MAX_PUBLIC_INPUTS = 1024`, and PCE
+- [x] `MAX_PROOF_BLOB_SIZE = 16_777_216`, `MAX_PUBLIC_INPUTS = 1024`, and PCE
       field 5 uses the RFC-0127 `Blob` encoding with the 455/487 framing.
-- [ ] `IntentProofAttachment` has both canonical codec methods with the §6.3
+- [x] `IntentProofAttachment` has both canonical codec methods with the §6.3
       bounds and refusal rules; a round-trip vector passes.
-- [ ] `AggregatedProof` has both canonical codec methods with the §7.1.1
+- [x] `AggregatedProof` has both canonical codec methods with the §7.1.1
       layout, the encoder calls `verify_structure`, the decoder wraps failures
       as `MalformedProof`, and the §7.1.1 vector passes.
-- [ ] `verify_structure` enforces the total-encoding bound and returns
+- [x] `verify_structure` enforces the total-encoding bound and returns
       `ProofBlobTooLarge` with `limit = 16_777_150 - 32*proof_count`.
-- [ ] `cargo fmt -p octo-network` and `cargo clippy --all-targets
-  --all-features -- -D warnings` are clean; the new tests pass.
+- [x] `cargo fmt -p octo-network` and `cargo clippy --all-targets
+--all-features -- -D warnings` are clean; the new tests pass.
 
 ### Type Coverage
 

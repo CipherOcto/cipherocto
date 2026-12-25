@@ -19,7 +19,7 @@ metadata:
 
 ## Status
 
-Claimed (2026-12-24). RFC-0854p-a is Draft; nothing in this mission is shipped.
+Claimed and implemented (2026-12-24); the §13 acceptance edits remain deferred until RFC-0854p-a is accepted. RFC-0854p-a remains Draft.
 
 ## RFC
 
@@ -74,15 +74,15 @@ revoked_at_epoch`.
 
 ## Acceptance Criteria
 
-- [ ] Resolved entries reach `VerifierRegistry` with the RFC-0859 §5.6
+- [x] Resolved entries reach `VerifierRegistry` with the RFC-0859 §5.6
       `backend` field and the §8 step 9 `expires_at`.
-- [ ] A failed resolution mutates neither the caller's registry nor
+- [x] A failed resolution mutates neither the caller's registry nor
       `last_accepted`; a successful one advances `last_accepted`.
-- [ ] Revocation and rotation-boundary tests pass, including the equality and
+- [x] Revocation and rotation-boundary tests pass, including the equality and
       earlier-valid-until edges.
-- [ ] The §13 edits are applied to RFC-0854 and RFC-0852 only on acceptance.
-- [ ] `cargo fmt -p octo-network` and `cargo clippy --all-targets
-  --all-features -- -D warnings` are clean.
+- [ ] The §13 edits are applied to RFC-0854 and RFC-0852 only on acceptance (deferred: RFC-0854p-a is Draft).
+- [x] `cargo fmt -p octo-network` and `cargo clippy --all-targets
+--all-features -- -D warnings` are clean.
 
 ### Type Coverage
 

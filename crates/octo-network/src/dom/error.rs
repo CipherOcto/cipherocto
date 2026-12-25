@@ -40,6 +40,12 @@ pub enum DomError {
 
     #[error("Admission rejected for intent {intent_id:?}: reason {reason:#x}")]
     AdmissionRejected { intent_id: [u8; 32], reason: u16 },
+
+    /// Proof-submission admission refused at a deterministic check
+    /// (RFC-0859 §9.1). Reasons `0x0001`–`0x0013` are defined by §9.1; this is
+    /// a separate namespace from `AdmissionRejected`.
+    #[error("Proof submission rejected for intent {intent_id:?}: reason {reason:#06x}")]
+    ProofRejected { intent_id: [u8; 32], reason: u16 },
 }
 
 #[cfg(test)]

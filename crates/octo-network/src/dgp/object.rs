@@ -17,7 +17,16 @@ pub enum GossipObjectType {
     ZkProof = 0x0006,
     DiscoveryAdvertisement = 0x0007,
     SnapshotFragment = 0x0008,
+    /// Verification-key manifest (RFC-0854p-a §8; RFC-0852 §3 on acceptance).
+    /// The object payload is the canonical `VkManifest` bytes of at most
+    /// `16_781_587` bytes, gossiped in the `MISSION` domain. A relay MAY
+    /// forward unverified bytes; a consuming node MUST run
+    /// `resolve_vk_manifest` before trusting the keys.
+    VkManifest = 0x0009,
 }
+
+/// DGP object type allocated to the VK manifest carrier (RFC-0854p-a §8).
+pub const GOSSIP_OBJECT_TYPE_VK_MANIFEST: u16 = 0x0009;
 
 impl GossipObjectType {
     /// Parse from u16.
@@ -31,6 +40,7 @@ impl GossipObjectType {
             0x0006 => Some(Self::ZkProof),
             0x0007 => Some(Self::DiscoveryAdvertisement),
             0x0008 => Some(Self::SnapshotFragment),
+            0x0009 => Some(Self::VkManifest),
             _ => None,
         }
     }

@@ -5,31 +5,45 @@
 
 pub mod aggregate;
 pub mod attachment;
+pub mod backend;
+pub mod dcs;
 pub mod envelope;
 pub mod error;
 pub mod policy;
 pub mod proof_type;
 pub mod registry;
 pub mod verify;
+pub mod vk;
 
-pub use aggregate::{aggregate_proofs, verify_aggregated, AggregatedProof};
-pub use attachment::{IntentProofAttachment, ProofTypeEntry, ProofTypeRegistry};
+pub use aggregate::{
+    aggregate_proofs, verify_aggregated, AggregatedProof, PCE_TOP_LEVEL_AGGREGATE_PARENT,
+};
+pub use attachment::{IntentProofAttachment, ProofMetadata, ProofTypeEntry, ProofTypeRegistry};
+pub use backend::{PceBackend, PceStatement};
+pub use dcs::serialize_blob;
 pub use envelope::ProofCarryingEnvelope;
 pub use error::PceError;
 pub use policy::MissionProofPolicy;
 pub use proof_type::{
-    ProofCircuitModel, ProofSystemId, ProofType, ProofTypeValue, VerificationResult,
+    capabilities, ProofCircuitModel, ProofSystemCapabilities, ProofSystemId, ProofType,
+    ProofTypeValue, VerificationResult,
 };
 pub use registry::{VerifierEntry, VerifierRegistry};
 pub use verify::{compute_merkle_root, verify_pce};
+pub use vk::{
+    compute_vk_root, resolve_vk_manifest, vk_signing_public_key, vk_signing_seed,
+    AcceptedVkManifest, ResolvedVk, VkError, VkInclusionProof, VkManifest, VkRecord, VkRecordState,
+    MAX_VERIFICATION_KEY_SIZE, MAX_VK_MANIFEST_LEN, MAX_VK_RECORDS,
+};
 
 /// PCE protocol version (bumped for the v2 canonical wire record).
 pub const PCE_PROTOCOL_VERSION: u16 = 2;
 
-/// Shipped maximum proof blob size (1 MiB — the `octo-determin` DCS length
-/// limit). RFC-0859 v2.1.3 raises this to 16_777_216 in the implementation
-/// mission; this crate has not adopted that bound yet.
-pub const MAX_PROOF_BLOB_SIZE: usize = 1_048_576;
+/// Maximum proof blob size (16 MiB, RFC-0859 §2.2).
+pub const MAX_PROOF_BLOB_SIZE: usize = 16_777_216;
+
+/// Maximum public inputs accepted by a PCE or an attachment (RFC-0859 §2.2).
+pub const MAX_PUBLIC_INPUTS: usize = 1024;
 
 /// Maximum number of inner proofs in one aggregation.
 pub const MAX_AGGREGATION_PROOFS: usize = 1024;
@@ -85,6 +99,7 @@ mod tests {
             network_id: 1,
             mission_id,
             allowed_proof_systems: vec![system.as_u16()],
+            required_proof_types: Vec::new(),
             require_aggregation: false,
             max_proof_age: 1000,
         }
@@ -93,7 +108,8 @@ mod tests {
     #[test]
     fn test_pce_constants() {
         assert_eq!(PCE_PROTOCOL_VERSION, 2);
-        assert_eq!(MAX_PROOF_BLOB_SIZE, 1_048_576);
+        assert_eq!(MAX_PROOF_BLOB_SIZE, 16_777_216);
+        assert_eq!(MAX_PUBLIC_INPUTS, 1024);
         assert_eq!(MAX_AGGREGATION_PROOFS, 1024);
     }
 

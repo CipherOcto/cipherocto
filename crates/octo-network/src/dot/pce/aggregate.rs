@@ -1,5 +1,6 @@
 //! Recursive Proof Aggregation (RFC-0859 §7)
 
+use crate::dot::pce::dcs::{push_field, push_vec32, serialize_blob, Cursor};
 use crate::dot::pce::envelope::ProofCarryingEnvelope;
 use crate::dot::pce::error::PceError;
 use crate::dot::pce::proof_type::{ProofSystemId, VerificationResult};
@@ -8,18 +9,20 @@ use crate::dot::pce::verify::{compute_merkle_root_domain, PCE_AGGREGATION_DOMAIN
 use crate::dot::pce::MAX_AGGREGATION_PROOFS;
 use crate::dot::pce::MAX_PROOF_BLOB_SIZE;
 
+/// Fixed domain-separated sentinel carried as the parent commitment of a
+/// top-level aggregate PCE (RFC-0859 §7.1).
+pub const PCE_TOP_LEVEL_AGGREGATE_PARENT: [u8; 32] = [
+    0xc6, 0xca, 0x4a, 0x2e, 0xc5, 0x9a, 0xca, 0x37, 0xb7, 0x1b, 0x5a, 0x11, 0x18, 0x0b, 0x97, 0xa8,
+    0xaa, 0x15, 0x76, 0x89, 0xc6, 0x8a, 0xb2, 0x00, 0x44, 0x54, 0xbf, 0x85, 0x50, 0x8c, 0x24, 0xc6,
+];
+
 /// An aggregated proof combining multiple envelope proofs (RFC-0859 §7.1).
 ///
 /// This record carries no signature, mission id or network id and is not
-/// independently authenticated. RFC-0859 v2.1.3 specifies the canonical DCS
-/// encoding (§7.1.1) and aggregate admission path (§7.4), and routes a
-/// `Recursive` PCE's `proof_blob` through
-/// `AggregatedProof::from_canonical_dcs_bytes` and `verify_aggregate` in
-/// `verify_pce` step 5; none of that is implemented in this crate yet. Until
-/// the implementation mission lands it, this type has no canonical wire
-/// encoding, `verify_pce` does not parse `proof_blob`, and an admitting
-/// caller must decode the aggregate and run
-/// [`AggregatedProof::verify_structure`] / `verify_aggregated` itself.
+/// independently authenticated. It is admitted only inside a signed
+/// `ProofCarryingEnvelope` (`execution_model = Recursive`), whose
+/// `proof_blob` is its canonical DCS encoding (§7.1.1); `verify_pce` step 5
+/// decodes it and calls the backend's `verify_aggregate`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AggregatedProof {
     /// Commitments to the inner proofs being aggregated
@@ -68,10 +71,16 @@ impl AggregatedProof {
         if self.aggregated_blob.is_empty() {
             return Err(PceError::MalformedProof("empty aggregated_blob".into()));
         }
-        if self.aggregated_blob.len() > MAX_PROOF_BLOB_SIZE {
+        // Whole canonical encoding length is 66 + 32*proof_count +
+        // aggregated_blob.len() (RFC-0859 §7.1.1); the effective blob limit is
+        // MAX_PROOF_BLOB_SIZE - 66 - 32*proof_count.
+        let effective_limit = MAX_PROOF_BLOB_SIZE
+            .saturating_sub(66)
+            .saturating_sub(32 * self.proof_count as usize);
+        if self.aggregated_blob.len() > effective_limit {
             return Err(PceError::ProofBlobTooLarge {
                 actual: self.aggregated_blob.len(),
-                limit: MAX_PROOF_BLOB_SIZE,
+                limit: effective_limit,
             });
         }
         if ProofSystemId::from_u16(self.aggregation_system).is_none() {
@@ -87,6 +96,66 @@ impl AggregatedProof {
             });
         }
         Ok(())
+    }
+
+    /// Canonical DCS encoding of the aggregate (RFC-0859 §7.1.1).
+    ///
+    /// Calls [`Self::verify_structure`] first and refuses an invalid
+    /// aggregate rather than encoding it. Field ids 1–5 in declared order:
+    /// commitments (`DVEC<32-byte>`), `aggregated_blob` (RFC-0127 `Blob`),
+    /// `aggregation_system` (u16), `aggregated_public_input_root` (32 raw
+    /// bytes), `proof_count` (u32).
+    pub fn to_canonical_dcs_bytes(&self) -> Result<Vec<u8>, PceError> {
+        self.verify_structure()?;
+        let mut commitments = Vec::with_capacity(4 + 32 * self.inner_proof_commitments.len());
+        push_vec32(&mut commitments, &self.inner_proof_commitments);
+        let blob = serialize_blob(&self.aggregated_blob, MAX_PROOF_BLOB_SIZE)?;
+        let mut out = Vec::new();
+        push_field(&mut out, 1, &commitments);
+        push_field(&mut out, 2, &blob);
+        push_field(&mut out, 3, &self.aggregation_system.to_be_bytes());
+        push_field(&mut out, 4, &self.aggregated_public_input_root);
+        push_field(&mut out, 5, &self.proof_count.to_be_bytes());
+        Ok(out)
+    }
+
+    /// Decode a canonical aggregate (RFC-0859 §7.1.1).
+    ///
+    /// Expects field ids 1–5 in order and then calls
+    /// [`Self::verify_structure`]. Every failure (layout, bound, or structural)
+    /// is returned as `Err(PceError::MalformedProof(...))` carrying the
+    /// underlying reason, so a caller of the codec observes one error variant
+    /// for every malformed aggregate.
+    pub fn from_canonical_dcs_bytes(bytes: &[u8]) -> Result<Self, PceError> {
+        fn decode(bytes: &[u8]) -> Result<AggregatedProof, PceError> {
+            let mut cursor = Cursor::new(bytes);
+            cursor.field_id(1)?;
+            let inner_proof_commitments = cursor.vec32(MAX_AGGREGATION_PROOFS)?;
+            cursor.field_id(2)?;
+            let aggregated_blob = cursor.blob(MAX_PROOF_BLOB_SIZE)?;
+            if aggregated_blob.is_empty() {
+                return Err(PceError::MalformedProof("empty aggregated_blob".into()));
+            }
+            cursor.field_id(3)?;
+            let aggregation_system = cursor.u16()?;
+            cursor.field_id(4)?;
+            let aggregated_public_input_root = cursor.array32()?;
+            cursor.field_id(5)?;
+            let proof_count = cursor.u32()?;
+            cursor.finish()?;
+            Ok(AggregatedProof {
+                inner_proof_commitments,
+                aggregated_blob,
+                aggregation_system,
+                aggregated_public_input_root,
+                proof_count,
+            })
+        }
+        let aggregate = decode(bytes).map_err(|e| PceError::MalformedProof(e.to_string()))?;
+        aggregate
+            .verify_structure()
+            .map_err(|e| PceError::MalformedProof(e.to_string()))?;
+        Ok(aggregate)
     }
 }
 
@@ -124,8 +193,8 @@ pub fn aggregate_proofs(
 
 /// Verify an aggregated proof (RFC-0859 §7.3).
 ///
-/// Structural and root checks run first; the cryptographic verdict requires a
-/// wired verifier backend, so an unwired system returns
+/// Structural and root checks run first; the cryptographic verdict comes from
+/// the registered backend. An absent entry or a `None` backend is
 /// [`PceError::NoVerifierWired`].
 pub fn verify_aggregated(
     agg: &AggregatedProof,
@@ -135,8 +204,11 @@ pub fn verify_aggregated(
     let entry = registry
         .lookup(agg.aggregation_system)
         .ok_or(PceError::NoVerifierWired(agg.aggregation_system))?;
-    let _verification_key: &[u8] = &entry.verification_key;
-    Err(PceError::NoVerifierWired(agg.aggregation_system))
+    let backend = entry
+        .backend
+        .as_ref()
+        .ok_or(PceError::NoVerifierWired(agg.aggregation_system))?;
+    backend.verify_aggregate(&entry.verification_key, agg)
 }
 
 #[cfg(test)]
@@ -322,6 +394,7 @@ mod tests {
             verification_key: vec![0xAA; 32],
             registered_at: 100,
             expires_at: None,
+            backend: None,
         });
         assert!(matches!(
             verify_aggregated(&agg, &reg),
@@ -331,5 +404,131 @@ mod tests {
             verify_aggregated(&agg, &VerifierRegistry::new()),
             Err(PceError::NoVerifierWired(id)) if id == ProofSystemId::STWO.as_u16()
         ));
+    }
+
+    fn hex_string(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    fn vector_aggregate() -> AggregatedProof {
+        let commitments = vec![[0x11u8; 32], [0x22u8; 32]];
+        let root = compute_merkle_root_domain(PCE_AGGREGATION_DOMAIN, &commitments);
+        AggregatedProof {
+            inner_proof_commitments: commitments,
+            aggregated_blob: vec![0xAA, 0xBB, 0xCC],
+            aggregation_system: 0x0001,
+            aggregated_public_input_root: root,
+            proof_count: 2,
+        }
+    }
+
+    #[test]
+    fn test_aggregated_proof_vector_encoding() {
+        let agg = vector_aggregate();
+        assert_eq!(
+            hex_string(&agg.aggregated_public_input_root),
+            "98bedc1bdcdee615ef55abb2de0f115872d60ed9322d4a32a1c18782c7c018bf"
+        );
+        let encoded = agg.to_canonical_dcs_bytes().unwrap();
+        assert_eq!(encoded.len(), 133);
+        assert_eq!(
+            hex_string(&encoded),
+            "0000000100000002111111111111111111111111111111111111111111111111111111111111111122222222222222222222222222222222222222222222222222222222222222220000000200000003aabbcc0000000300010000000498bedc1bdcdee615ef55abb2de0f115872d60ed9322d4a32a1c18782c7c018bf0000000500000002"
+        );
+        assert_eq!(
+            AggregatedProof::from_canonical_dcs_bytes(&encoded).unwrap(),
+            agg
+        );
+    }
+
+    #[test]
+    fn test_aggregated_proof_codec_refusals() {
+        let agg = vector_aggregate();
+        let encoded = agg.to_canonical_dcs_bytes().unwrap();
+
+        // Trailing byte.
+        let mut trailing = encoded.clone();
+        trailing.push(0x00);
+        assert!(matches!(
+            AggregatedProof::from_canonical_dcs_bytes(&trailing),
+            Err(PceError::MalformedProof(_))
+        ));
+
+        // Wrong field id: field 1's id -> 2.
+        let mut wrong_id = encoded.clone();
+        wrong_id[3] = 2;
+        assert!(matches!(
+            AggregatedProof::from_canonical_dcs_bytes(&wrong_id),
+            Err(PceError::MalformedProof(_))
+        ));
+
+        // Zero blob length.
+        let mut zero_blob = encoded.clone();
+        // field 2 blob length is at offset 72 + 4 = 76.
+        zero_blob[76..80].copy_from_slice(&0u32.to_be_bytes());
+        assert!(matches!(
+            AggregatedProof::from_canonical_dcs_bytes(&zero_blob),
+            Err(PceError::MalformedProof(_))
+        ));
+
+        // Commitments count > MAX_AGGREGATION_PROOFS.
+        let mut too_many = encoded;
+        too_many[4..8].copy_from_slice(&((MAX_AGGREGATION_PROOFS as u32) + 1).to_be_bytes());
+        assert!(matches!(
+            AggregatedProof::from_canonical_dcs_bytes(&too_many),
+            Err(PceError::MalformedProof(_))
+        ));
+
+        // A structurally invalid aggregate is wrapped as MalformedProof by
+        // the decoder (wrong root).
+        let mut bad_root = vector_aggregate();
+        bad_root.aggregated_public_input_root = [0u8; 32];
+        assert!(matches!(
+            bad_root.to_canonical_dcs_bytes(),
+            Err(PceError::AggregationError { .. })
+        ));
+        let mut tampered = agg.to_canonical_dcs_bytes().unwrap();
+        let root_offset = 72 + 11 + 6 + 4;
+        tampered[root_offset] ^= 0xFF;
+        assert!(matches!(
+            AggregatedProof::from_canonical_dcs_bytes(&tampered),
+            Err(PceError::MalformedProof(_))
+        ));
+    }
+
+    #[test]
+    fn test_aggregated_proof_total_encoding_boundary() {
+        // effective blob limit = 16_777_150 - 32*proof_count
+        let proof_count = 1u32;
+        let effective = 16_777_150usize - 32 * proof_count as usize;
+        let commitments = vec![[0xA1u8; 32]];
+        let root = compute_merkle_root_domain(PCE_AGGREGATION_DOMAIN, &commitments);
+
+        let taken = AggregatedProof {
+            inner_proof_commitments: commitments.clone(),
+            aggregated_blob: vec![0u8; effective],
+            aggregation_system: ProofSystemId::STWO.as_u16(),
+            aggregated_public_input_root: root,
+            proof_count,
+        };
+        assert_eq!(taken.verify_structure(), Ok(()));
+
+        let refused = AggregatedProof {
+            inner_proof_commitments: commitments,
+            aggregated_blob: vec![0u8; effective + 1],
+            aggregation_system: ProofSystemId::STWO.as_u16(),
+            aggregated_public_input_root: root,
+            proof_count,
+        };
+        assert_eq!(
+            refused.verify_structure(),
+            Err(PceError::ProofBlobTooLarge {
+                actual: effective + 1,
+                limit: effective,
+            })
+        );
+
+        // Limit at the largest allowed proof_count: 16_744_382.
+        assert_eq!(16_777_150usize - 32 * MAX_AGGREGATION_PROOFS, 16_744_382);
     }
 }

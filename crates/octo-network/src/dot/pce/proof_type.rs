@@ -79,6 +79,91 @@ impl ProofCircuitModel {
     }
 }
 
+/// Normative capability record for one allocated `ProofSystemId`
+/// (RFC-0859 §3.3). Returned by [`capabilities`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProofSystemCapabilities {
+    pub system_id: ProofSystemId,
+    pub execution_model: ProofCircuitModel,
+    pub requires_trusted_setup: bool,
+    pub supports_recursion: bool,
+    pub quantum_resistant: bool,
+}
+
+/// Return the capability row for an allocated proof system, or `None` for an
+/// unallocated id (RFC-0859 §3.3).
+pub fn capabilities(system_id: u16) -> Option<ProofSystemCapabilities> {
+    let row = |system_id: ProofSystemId,
+               execution_model: ProofCircuitModel,
+               requires_trusted_setup: bool,
+               supports_recursion: bool,
+               quantum_resistant: bool| ProofSystemCapabilities {
+        system_id,
+        execution_model,
+        requires_trusted_setup,
+        supports_recursion,
+        quantum_resistant,
+    };
+    Some(match ProofSystemId::from_u16(system_id)? {
+        ProofSystemId::STWO => row(
+            ProofSystemId::STWO,
+            ProofCircuitModel::AIR,
+            false,
+            true,
+            true,
+        ),
+        ProofSystemId::RiscZero => row(
+            ProofSystemId::RiscZero,
+            ProofCircuitModel::ZkVm,
+            false,
+            true,
+            true,
+        ),
+        ProofSystemId::SP1 => row(
+            ProofSystemId::SP1,
+            ProofCircuitModel::ZkVm,
+            false,
+            true,
+            true,
+        ),
+        ProofSystemId::Winterfell => row(
+            ProofSystemId::Winterfell,
+            ProofCircuitModel::AIR,
+            false,
+            true,
+            true,
+        ),
+        ProofSystemId::Halo2 => row(
+            ProofSystemId::Halo2,
+            ProofCircuitModel::PLONKISH,
+            false,
+            true,
+            false,
+        ),
+        ProofSystemId::Groth16 => row(
+            ProofSystemId::Groth16,
+            ProofCircuitModel::R1CS,
+            true,
+            false,
+            false,
+        ),
+        ProofSystemId::PLONK => row(
+            ProofSystemId::PLONK,
+            ProofCircuitModel::PLONKISH,
+            false,
+            true,
+            false,
+        ),
+        ProofSystemId::Cairo => row(
+            ProofSystemId::Cairo,
+            ProofCircuitModel::AIR,
+            false,
+            true,
+            true,
+        ),
+    })
+}
+
 /// Proof type classification (RFC-0859 §4.1)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(u16)]
@@ -203,5 +288,79 @@ mod tests {
     fn test_verification_result_equality() {
         assert_eq!(VerificationResult::Valid, VerificationResult::Valid);
         assert_ne!(VerificationResult::Valid, VerificationResult::Invalid);
+    }
+
+    #[test]
+    fn capability_table_matches_the_eight_rows() {
+        let rows = [
+            (
+                ProofSystemId::STWO,
+                ProofCircuitModel::AIR,
+                false,
+                true,
+                true,
+            ),
+            (
+                ProofSystemId::RiscZero,
+                ProofCircuitModel::ZkVm,
+                false,
+                true,
+                true,
+            ),
+            (
+                ProofSystemId::SP1,
+                ProofCircuitModel::ZkVm,
+                false,
+                true,
+                true,
+            ),
+            (
+                ProofSystemId::Winterfell,
+                ProofCircuitModel::AIR,
+                false,
+                true,
+                true,
+            ),
+            (
+                ProofSystemId::Halo2,
+                ProofCircuitModel::PLONKISH,
+                false,
+                true,
+                false,
+            ),
+            (
+                ProofSystemId::Groth16,
+                ProofCircuitModel::R1CS,
+                true,
+                false,
+                false,
+            ),
+            (
+                ProofSystemId::PLONK,
+                ProofCircuitModel::PLONKISH,
+                false,
+                true,
+                false,
+            ),
+            (
+                ProofSystemId::Cairo,
+                ProofCircuitModel::AIR,
+                false,
+                true,
+                true,
+            ),
+        ];
+        for (system, model, trusted, recursion, quantum) in rows {
+            let caps = capabilities(system.as_u16()).expect("allocated id");
+            assert_eq!(caps.system_id, system);
+            assert_eq!(caps.execution_model, model);
+            assert_eq!(caps.requires_trusted_setup, trusted);
+            assert_eq!(caps.supports_recursion, recursion);
+            assert_eq!(caps.quantum_resistant, quantum);
+        }
+        // Unallocated ids return None.
+        assert!(capabilities(0x0000).is_none());
+        assert!(capabilities(0x0009).is_none());
+        assert!(capabilities(0xFFFF).is_none());
     }
 }

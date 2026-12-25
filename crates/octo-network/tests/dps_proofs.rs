@@ -120,7 +120,7 @@ fn test_proof_envelope_parent_chain() {
 #[test]
 fn test_proof_envelope_rejects_oversized_blob() {
     let envelope = make_envelope(1);
-    let huge_blob = vec![0u8; 2_000_000]; // 2MB > 1MB limit
+    let huge_blob = vec![0u8; octo_network::dot::pce::MAX_PROOF_BLOB_SIZE + 1];
 
     let result = ProofCarryingEnvelope::new(
         envelope,

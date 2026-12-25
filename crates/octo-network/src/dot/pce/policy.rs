@@ -2,13 +2,15 @@
 
 use crate::dot::pce::envelope::ProofCarryingEnvelope;
 use crate::dot::pce::error::PceError;
-use crate::dot::pce::proof_type::ProofCircuitModel;
+use crate::dot::pce::proof_type::{capabilities, ProofCircuitModel};
 
 /// Mission-scoped proof requirements (RFC-0859 §8.1).
 ///
 /// Each Mission Overlay Network (RFC-0855) MAY define its own proof
-/// requirements. Every field is evaluated by [`Self::check`], which
-/// `verify_pce` calls; no field is inert.
+/// requirements. Every field is evaluated: [`Self::check`] evaluates the
+/// envelope-bound fields and capability compatibility, and
+/// [`Self::check_proof_type`] evaluates `required_proof_types` at the DOM
+/// admission hook (`verify_pce` receives no proof type).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MissionProofPolicy {
     /// Network identifier this policy applies to
@@ -17,6 +19,9 @@ pub struct MissionProofPolicy {
     pub mission_id: [u8; 32],
     /// Allowed proof systems (`ProofSystemId` identifiers)
     pub allowed_proof_systems: Vec<u16>,
+    /// Required proof types (`ProofType` identifiers); empty means any
+    /// allocated proof type. Evaluated by [`Self::check_proof_type`].
+    pub required_proof_types: Vec<u16>,
     /// Whether the envelope must carry a `Recursive` aggregated proof
     pub require_aggregation: bool,
     /// Maximum proof age in logical timestamps
@@ -32,6 +37,18 @@ impl MissionProofPolicy {
     /// Check if a proof age is within the policy limit.
     pub fn is_age_valid(&self, proof_age: u64) -> bool {
         proof_age <= self.max_proof_age
+    }
+
+    /// Check a sender-claimed proof type against `required_proof_types`
+    /// (RFC-0859 §8.1). An empty list accepts every proof type.
+    pub fn check_proof_type(&self, proof_type: u16) -> Result<(), PceError> {
+        if self.required_proof_types.is_empty() || self.required_proof_types.contains(&proof_type) {
+            Ok(())
+        } else {
+            Err(PceError::PolicyRejected(format!(
+                "proof type {proof_type:#06x} is not in the mission's required_proof_types"
+            )))
+        }
     }
 
     /// Evaluate the policy against a PCE at `current_timestamp`
@@ -56,6 +73,26 @@ impl MissionProofPolicy {
         if !self.is_system_allowed(pce.proof_system_id) {
             return Err(PceError::PolicyRejected(format!(
                 "proof system {:#06x} is not in the mission's allowed_proof_systems",
+                pce.proof_system_id
+            )));
+        }
+        // Capability compatibility (RFC-0859 §5.2 step 3): a Recursive PCE
+        // requires a system that supports recursion; every other model must
+        // equal the system's native execution model.
+        let caps = capabilities(pce.proof_system_id)
+            .ok_or(PceError::UnsupportedSystem(pce.proof_system_id))?;
+        if pce.circuit_model() == Some(ProofCircuitModel::Recursive) {
+            if !caps.supports_recursion {
+                return Err(PceError::PolicyRejected(format!(
+                    "proof system {:#06x} does not support Recursive execution_model",
+                    pce.proof_system_id
+                )));
+            }
+        } else if caps.execution_model.as_u16() != pce.execution_model {
+            return Err(PceError::PolicyRejected(format!(
+                "execution_model {:#06x} is not the native model {:#06x} of proof system {:#06x}",
+                pce.execution_model,
+                caps.execution_model.as_u16(),
                 pce.proof_system_id
             )));
         }
@@ -122,6 +159,7 @@ mod tests {
                 ProofSystemId::STWO.as_u16(),
                 ProofSystemId::PLONK.as_u16(),
             ],
+            required_proof_types: Vec::new(),
             require_aggregation: false,
             max_proof_age: 1000,
         }

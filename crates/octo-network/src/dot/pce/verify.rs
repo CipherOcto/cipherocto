@@ -18,15 +18,20 @@
 //! [`VerifierRegistry::evict_expired`] with the shared admission
 //! `current_epoch` first (RFC-0859 §5.2, §5.4).
 //!
-//! No proof-system backend is wired in this crate. The real STWO verifier
-//! lives at `crates/zk-vendor/stwo-sys`, so a structurally sound envelope is
-//! refused with [`PceError::NoVerifierWired`] rather than reported valid.
+//! Step 5 reads `entry.backend` (RFC-0859 §5.6) and dispatches: a `Recursive`
+//! PCE decodes `proof_blob` as the canonical `AggregatedProof` and calls
+//! `verify_aggregate`; every other model calls `verify_proof` with the
+//! canonical statement. A missing entry or `None` backend is
+//! [`PceError::NoVerifierWired`].
 
+use crate::dot::pce::aggregate::AggregatedProof;
+use crate::dot::pce::backend::PceStatement;
 use crate::dot::pce::envelope::ProofCarryingEnvelope;
 use crate::dot::pce::error::PceError;
 use crate::dot::pce::policy::MissionProofPolicy;
-use crate::dot::pce::proof_type::VerificationResult;
+use crate::dot::pce::proof_type::{ProofCircuitModel, VerificationResult};
 use crate::dot::pce::registry::VerifierRegistry;
+use crate::dot::pce::MAX_PUBLIC_INPUTS;
 
 /// Verify a Proof-Carrying Envelope through the deterministic pipeline
 /// (RFC-0859 §5.2).
@@ -61,8 +66,13 @@ pub fn verify_pce(
     //    requirement, age.
     policy.check(pce, current_timestamp)?;
 
-    // 4. Public input root: Merkle over the binding leaf followed by the
-    //    application's public inputs.
+    // 4. Public input bound and root: at most MAX_PUBLIC_INPUTS inputs, then
+    //    the Merkle root over the binding leaf followed by the inputs.
+    if public_inputs.len() > MAX_PUBLIC_INPUTS {
+        return Err(PceError::MalformedProof(
+            "public_inputs exceed MAX_PUBLIC_INPUTS".into(),
+        ));
+    }
     let mut leaves = Vec::with_capacity(public_inputs.len() + 1);
     leaves.push(pce.binding_leaf());
     leaves.extend_from_slice(public_inputs);
@@ -70,22 +80,34 @@ pub fn verify_pce(
         return Err(PceError::InputMismatch);
     }
 
-    // 5. Verifier lookup and backend verification. The registry is the source
-    //    of the verification key; no proof-system backend is wired here.
-    //    The registry is read as passed: expires_at is not consulted, and the
-    //    caller is responsible for evict_expired(current_epoch) beforehand.
-    //    Step 4 checks the root over `binding_leaf` and `public_inputs`. The
-    //    RFC-0859 v2.1.3 amendment specifies the backend input as
-    //    `verification_key`, `PceStatement { proof_system_id, execution_model,
-    //    public_inputs }` and `proof_blob` (or the canonical aggregate for a
-    //    `Recursive` PCE); this shipped path wires no backend. The binding
-    //    leaf is authenticated by the signed root, not by the proof
-    //    (RFC-0859 §2.1, §5.6).
+    // 5. Verifier lookup and backend verification (RFC-0859 §5.2 step 5,
+    //    §5.6). The registry is read as passed: `expires_at` is not consulted,
+    //    and the caller is responsible for `evict_expired(current_epoch)`
+    //    beforehand. An absent entry or `None` backend is `NoVerifierWired`.
+    //    For a `Recursive` PCE, `proof_blob` is the canonical `AggregatedProof`
+    //    encoding and `verify_aggregate` is called; every other model calls
+    //    `verify_proof` with the canonical statement.
     let entry = registry
         .lookup(pce.proof_system_id)
         .ok_or(PceError::NoVerifierWired(pce.proof_system_id))?;
-    let _verification_key: &[u8] = &entry.verification_key;
-    Err(PceError::NoVerifierWired(pce.proof_system_id))
+    let backend = entry
+        .backend
+        .as_ref()
+        .ok_or(PceError::NoVerifierWired(pce.proof_system_id))?;
+    if pce.circuit_model() == Some(ProofCircuitModel::Recursive) {
+        let aggregate = AggregatedProof::from_canonical_dcs_bytes(&pce.proof_blob)?;
+        if aggregate.aggregation_system != pce.proof_system_id {
+            return Err(PceError::StatementMismatch("aggregation_system".into()));
+        }
+        backend.verify_aggregate(&entry.verification_key, &aggregate)
+    } else {
+        let statement = PceStatement {
+            proof_system_id: pce.proof_system_id,
+            execution_model: pce.execution_model,
+            public_inputs: public_inputs.to_vec(),
+        };
+        backend.verify_proof(&entry.verification_key, &statement, &pce.proof_blob)
+    }
 }
 
 /// Domain tag for PCE public-input roots (RFC-0859 §2.1).
@@ -179,6 +201,7 @@ mod tests {
             network_id: 1,
             mission_id: mission,
             allowed_proof_systems: vec![ProofSystemId::STWO.as_u16()],
+            required_proof_types: Vec::new(),
             require_aggregation: false,
             max_proof_age: 1000,
         }
@@ -212,6 +235,7 @@ mod tests {
             verification_key: vec![0xAA; 64],
             registered_at: 100,
             expires_at: None,
+            backend: None,
         });
         reg
     }
@@ -502,6 +526,7 @@ mod tests {
             verification_key: vec![0xAA; 64],
             registered_at: 100,
             expires_at: Some(150),
+            backend: None,
         });
 
         // verify_pce never consults expires_at and never mutates the registry;
@@ -584,5 +609,236 @@ mod tests {
         let r1 = compute_merkle_root(&leaves);
         let r2 = compute_merkle_root(&leaves);
         assert_eq!(r1, r2);
+    }
+
+    // -- §5.2 step 3 capability checks, step 4 bound, step 5 dispatch --
+
+    #[test]
+    fn test_step3_capability_checks() {
+        let inputs = vec![[0xAAu8; 32]];
+
+        // A non-Recursive PCE whose model is not the system's native model is
+        // refused with PolicyRejected. STWO is AIR (0x0001); R1CS differs.
+        let sk = SigningKey::from_bytes(&[0x42u8; 32]);
+        let mission = [0x55u8; 32];
+        let envelope = make_envelope(sk.verifying_key().to_bytes(), mission, 900);
+        let mut pce = ProofCarryingEnvelope::new(
+            envelope.clone(),
+            ProofSystemId::STWO,
+            ProofCircuitModel::R1CS,
+            vec![1, 2, 3, 4, 5],
+        )
+        .unwrap();
+        let mut leaves = vec![pce.binding_leaf()];
+        leaves.extend_from_slice(&inputs);
+        pce.public_input_root = compute_merkle_root(&leaves);
+        pce.proof_signature = sk.sign(&pce.signing_bytes()).to_bytes();
+        assert!(matches!(
+            verify(
+                &pce,
+                &inputs,
+                &default_policy(mission),
+                1000,
+                &VerifierRegistry::new()
+            ),
+            Err(PceError::PolicyRejected(_))
+        ));
+
+        // A Recursive PCE naming a system that does not support recursion
+        // (Groth16) is refused with PolicyRejected.
+        let mut policy = default_policy(mission);
+        policy.allowed_proof_systems = vec![ProofSystemId::Groth16.as_u16()];
+        let mut pce = ProofCarryingEnvelope::new(
+            envelope.clone(),
+            ProofSystemId::Groth16,
+            ProofCircuitModel::Recursive,
+            vec![1, 2, 3, 4, 5],
+        )
+        .unwrap();
+        pce.parent_proof_commitment = Some([0xDDu8; 32]);
+        let mut leaves = vec![pce.binding_leaf()];
+        leaves.extend_from_slice(&inputs);
+        pce.public_input_root = compute_merkle_root(&leaves);
+        pce.proof_signature = sk.sign(&pce.signing_bytes()).to_bytes();
+        assert!(matches!(
+            verify(&pce, &inputs, &policy, 1000, &VerifierRegistry::new()),
+            Err(PceError::PolicyRejected(_))
+        ));
+
+        // A Recursive PCE naming a system that supports recursion (STWO)
+        // passes step 3 and reaches step 5.
+        let mut pce = ProofCarryingEnvelope::new(
+            envelope.clone(),
+            ProofSystemId::STWO,
+            ProofCircuitModel::Recursive,
+            vec![1, 2, 3, 4, 5],
+        )
+        .unwrap();
+        pce.parent_proof_commitment = Some([0xDDu8; 32]);
+        let mut leaves = vec![pce.binding_leaf()];
+        leaves.extend_from_slice(&inputs);
+        pce.public_input_root = compute_merkle_root(&leaves);
+        pce.proof_signature = sk.sign(&pce.signing_bytes()).to_bytes();
+        assert!(matches!(
+            verify(
+                &pce,
+                &inputs,
+                &default_policy(mission),
+                1000,
+                &registry_with_stwo_entry()
+            ),
+            Err(PceError::NoVerifierWired(_))
+        ));
+    }
+
+    #[test]
+    fn test_step4_public_input_bound() {
+        let inputs = vec![[0xAAu8; 32]; MAX_PUBLIC_INPUTS + 1];
+        let (pce, _sk, mission) = signed_pce(&inputs[..2]);
+        assert!(matches!(
+            verify(
+                &pce,
+                &inputs,
+                &default_policy(mission),
+                1000,
+                &VerifierRegistry::new()
+            ),
+            Err(PceError::MalformedProof(m)) if m == "public_inputs exceed MAX_PUBLIC_INPUTS"
+        ));
+    }
+
+    #[derive(Debug)]
+    struct MockBackend {
+        verdict: VerificationResult,
+    }
+
+    impl crate::dot::pce::backend::PceBackend for MockBackend {
+        fn verify_proof(
+            &self,
+            _verification_key: &[u8],
+            statement: &crate::dot::pce::backend::PceStatement,
+            _proof_blob: &[u8],
+        ) -> Result<VerificationResult, PceError> {
+            if statement.execution_model == ProofCircuitModel::Recursive.as_u16() {
+                return Err(PceError::StatementMismatch("recursive statement".into()));
+            }
+            Ok(self.verdict)
+        }
+
+        fn verify_aggregate(
+            &self,
+            _verification_key: &[u8],
+            aggregate: &crate::dot::pce::aggregate::AggregatedProof,
+        ) -> Result<VerificationResult, PceError> {
+            if aggregate.aggregation_system != ProofSystemId::STWO.as_u16() {
+                return Err(PceError::StatementMismatch("aggregation_system".into()));
+            }
+            Ok(self.verdict)
+        }
+    }
+
+    fn registry_with_backend(verdict: VerificationResult) -> VerifierRegistry {
+        let mut reg = VerifierRegistry::new();
+        reg.register(VerifierEntry {
+            proof_system: ProofSystemId::STWO,
+            verification_key: vec![0xAA; 64],
+            registered_at: 100,
+            expires_at: None,
+            backend: Some(std::sync::Arc::new(MockBackend { verdict })),
+        });
+        reg
+    }
+
+    #[test]
+    fn test_step5_dispatches_wired_backend_verdict() {
+        let inputs = vec![[0xAAu8; 32]];
+        let (pce, _sk, mission) = signed_pce(&inputs);
+        let reg = registry_with_backend(VerificationResult::Valid);
+        assert_eq!(
+            verify(&pce, &inputs, &default_policy(mission), 1000, &reg).unwrap(),
+            VerificationResult::Valid
+        );
+        let reg = registry_with_backend(VerificationResult::Invalid);
+        assert_eq!(
+            verify(&pce, &inputs, &default_policy(mission), 1000, &reg).unwrap(),
+            VerificationResult::Invalid
+        );
+        // No backend on the entry is still NoVerifierWired.
+        assert!(matches!(
+            verify(
+                &pce,
+                &inputs,
+                &default_policy(mission),
+                1000,
+                &registry_with_stwo_entry()
+            ),
+            Err(PceError::NoVerifierWired(_))
+        ));
+    }
+
+    #[test]
+    fn test_step5_recursive_dispatches_verify_aggregate() {
+        use crate::dot::pce::aggregate::AggregatedProof;
+        use crate::dot::pce::verify::compute_merkle_root_domain;
+        use crate::dot::pce::MAX_AGGREGATION_PROOFS;
+
+        let sk = SigningKey::from_bytes(&[0x42u8; 32]);
+        let mission = [0x55u8; 32];
+        let inputs = vec![[0xAAu8; 32]];
+        let commitments = vec![[0x11u8; 32], [0x22u8; 32]];
+        let aggregate = AggregatedProof {
+            inner_proof_commitments: commitments.clone(),
+            aggregated_blob: vec![0xAA, 0xBB, 0xCC],
+            aggregation_system: ProofSystemId::STWO.as_u16(),
+            aggregated_public_input_root: compute_merkle_root_domain(
+                PCE_AGGREGATION_DOMAIN,
+                &commitments,
+            ),
+            proof_count: commitments.len() as u32,
+        };
+        assert!(aggregate.proof_count <= MAX_AGGREGATION_PROOFS as u32);
+        let aggregate_bytes = aggregate.to_canonical_dcs_bytes().unwrap();
+
+        let envelope = make_envelope(sk.verifying_key().to_bytes(), mission, 900);
+        let mut pce = ProofCarryingEnvelope::new(
+            envelope,
+            ProofSystemId::STWO,
+            ProofCircuitModel::Recursive,
+            aggregate_bytes,
+        )
+        .unwrap();
+        pce.parent_proof_commitment = Some([0xDDu8; 32]);
+        let mut leaves = vec![pce.binding_leaf()];
+        leaves.extend_from_slice(&inputs);
+        pce.public_input_root = compute_merkle_root(&leaves);
+        pce.proof_signature = sk.sign(&pce.signing_bytes()).to_bytes();
+
+        let reg = registry_with_backend(VerificationResult::Valid);
+        assert_eq!(
+            verify(&pce, &inputs, &default_policy(mission), 1000, &reg).unwrap(),
+            VerificationResult::Valid
+        );
+
+        // A Recursive PCE whose aggregate names another system is
+        // StatementMismatch before the backend is called.
+        let mut wrong_system = aggregate.clone();
+        wrong_system.aggregation_system = ProofSystemId::PLONK.as_u16();
+        let wrong_bytes = wrong_system.to_canonical_dcs_bytes().unwrap();
+        let mut pce_wrong = ProofCarryingEnvelope::new(
+            make_envelope(sk.verifying_key().to_bytes(), mission, 900),
+            ProofSystemId::STWO,
+            ProofCircuitModel::Recursive,
+            wrong_bytes,
+        )
+        .unwrap();
+        pce_wrong.parent_proof_commitment = Some([0xDDu8; 32]);
+        let mut leaves = vec![pce_wrong.binding_leaf()];
+        leaves.extend_from_slice(&inputs);
+        pce_wrong.public_input_root = compute_merkle_root(&leaves);
+        pce_wrong.proof_signature = sk.sign(&pce_wrong.signing_bytes()).to_bytes();
+        assert!(matches!(
+            verify(&pce_wrong, &inputs, &default_policy(mission), 1000, &reg),
+            Err(PceError::StatementMismatch(_))
+        ));
     }
 }

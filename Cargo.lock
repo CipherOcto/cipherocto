@@ -8248,6 +8248,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "octo-pce-stwo"
+version = "0.1.0"
+dependencies = [
+ "libloading",
+ "octo-network",
+ "serde_json",
+ "thiserror 2.0.21",
+ "zk-vendor",
+]
+
+[[package]]
 name = "octo-policy"
 version = "0.1.0"
 dependencies = [

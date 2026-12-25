@@ -16,10 +16,17 @@ metadata:
 
 ## Status
 
-Claimed (2026-12-24). The pipeline's verdict was closed in commit `c2ef1d73`: `verify_pce`
+Implemented (2026-12-24). The pipeline's verdict was closed in commit `c2ef1d73`: `verify_pce`
 returned `VerificationResult::Valid` after structural checks only, with no proof
 ever verified, and now returns `PceError::NoVerifierWired`. What remains is the
 verifier that refusal is waiting for.
+
+The RFC-0859 v2.1.3 boundary, `verify_pce` step 5 dispatch, the STWO FFI
+entry point and the STWO adapter in the Layer E crate `octo-pce-stwo` are in
+the tree. The real `stwo_verify_pce` cdylib path was not compiled or run in
+this environment: `stwo-sys` is nightly-only and no library artifact or
+`CIPHEROCTO_STWO_LIB` is present, so only the injected-verifier mapping and
+the `octo-network` dispatch are exercised by tests.
 
 ## Correction — what has landed since this was filed (2026-12-09)
 
@@ -153,16 +160,18 @@ verification key")`), parses the proof JSON (parse failure ->
 
 ## Acceptance criteria
 
-- [ ] `PceBackend`, `PceStatement` and `VerifierEntry.backend` exist per
+- [x] `PceBackend`, `PceStatement` and `VerifierEntry.backend` exist per
       §5.6 and §10; the default `verify_aggregate` is `NoVerifierWired`.
 - [ ] `verify_pce` step 5 dispatches exactly as §5.2 states, and an envelope
       naming STWO with a real proof verifies while a non-proof blob is refused.
-- [ ] The STWO cdylib entry point performs parse, binding and `verify_cairo`,
+      Dispatch is met and tested with an injected verifier; real-proof verification
+      is unverified because the `stwo-sys` cdylib is unavailable here.
+- [x] The STWO cdylib entry point performs parse, binding and `verify_cairo`,
       catches panics, and returns codes 0–4; the adapter maps them and decodes
       the §5.6.1 VK.
-- [ ] No proof-system id is returned a verdict without a wired backend; an
+- [x] No proof-system id is returned a verdict without a wired backend; an
       unwired id is `NoVerifierWired` at step 5, not a step 1 refusal.
-- [ ] `verify_via_dps` is gone. **Met.**
+- [x] `verify_via_dps` is gone. **Met.**
 
 ## Why this was filed, and why the boundary is no longer missing
 

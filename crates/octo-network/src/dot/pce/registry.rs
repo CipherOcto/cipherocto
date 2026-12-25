@@ -4,8 +4,10 @@
 //! Keyed by `proof_system_id`, because the PCE wire record carries a
 //! `proof_system_id` and no proof commitment selected the verifier.
 
+use crate::dot::pce::backend::PceBackend;
 use crate::dot::pce::proof_type::ProofSystemId;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// Entry in the verifier registry.
 #[derive(Debug, Clone)]
@@ -19,6 +21,9 @@ pub struct VerifierEntry {
     pub registered_at: u64,
     /// Optional expiration epoch (None = never expires)
     pub expires_at: Option<u64>,
+    /// The wired verifier backend (RFC-0859 §5.6). `None` is indistinguishable
+    /// from a missing entry at `verify_pce` step 5: both are `NoVerifierWired`.
+    pub backend: Option<Arc<dyn PceBackend>>,
 }
 
 /// Deterministic verifier registry using BTreeMap for canonical ordering.
@@ -61,6 +66,22 @@ impl VerifierRegistry {
         self.entries.remove(&proof_system_id).is_some()
     }
 
+    /// Attach a backend to an existing entry (RFC-0859 §5.6, RFC-0854p-a §8
+    /// step 9). Returns true if an entry for the system existed.
+    ///
+    /// `resolve_vk_manifest` builds entries without a backend because the
+    /// manifest carries keys, not implementations; the caller sets the backend
+    /// here.
+    pub fn set_backend(&mut self, proof_system_id: u16, backend: Arc<dyn PceBackend>) -> bool {
+        match self.entries.get_mut(&proof_system_id) {
+            Some(entry) => {
+                entry.backend = Some(backend);
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Evict expired entries. Returns the number removed.
     pub fn evict_expired(&mut self, current_epoch: u64) -> usize {
         let before = self.entries.len();
@@ -91,6 +112,8 @@ impl Default for VerifierRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dot::pce::error::PceError;
+    use crate::dot::pce::proof_type::VerificationResult;
 
     fn make_entry(system: ProofSystemId, epoch: u64) -> VerifierEntry {
         VerifierEntry {
@@ -98,6 +121,7 @@ mod tests {
             verification_key: vec![0xAA; 32],
             registered_at: epoch,
             expires_at: None,
+            backend: None,
         }
     }
 
@@ -107,6 +131,7 @@ mod tests {
             verification_key: vec![0xBB; 32],
             registered_at: epoch,
             expires_at: Some(expires),
+            backend: None,
         }
     }
 
@@ -187,5 +212,48 @@ mod tests {
     fn test_registry_lookup_nonexistent() {
         let reg = VerifierRegistry::new();
         assert!(reg.lookup(0x0099).is_none());
+    }
+
+    // ── RFC-0854p-a §8 step 9 / RFC-0859 §5.6 backend attachment ──────────
+
+    #[derive(Debug)]
+    struct DummyBackend;
+
+    impl PceBackend for DummyBackend {
+        fn verify_proof(
+            &self,
+            _verification_key: &[u8],
+            _statement: &crate::dot::pce::backend::PceStatement,
+            _proof_blob: &[u8],
+        ) -> Result<VerificationResult, PceError> {
+            Ok(VerificationResult::Valid)
+        }
+
+        fn verify_aggregate(
+            &self,
+            _verification_key: &[u8],
+            _aggregate: &crate::dot::pce::aggregate::AggregatedProof,
+        ) -> Result<VerificationResult, PceError> {
+            Ok(VerificationResult::Valid)
+        }
+    }
+
+    #[test]
+    fn registry_set_backend_round_trips_and_refuses_missing_entries() {
+        let mut reg = VerifierRegistry::new();
+        let id = ProofSystemId::STWO.as_u16();
+        reg.register(make_entry(ProofSystemId::STWO, 100));
+        assert!(reg.lookup(id).unwrap().backend.is_none());
+
+        let backend: Arc<dyn PceBackend> = Arc::new(DummyBackend);
+        assert!(reg.set_backend(id, backend));
+        let entry = reg.lookup(id).unwrap();
+        assert!(entry.backend.is_some());
+        assert_eq!(entry.verification_key, vec![0xAA; 32]);
+        assert_eq!(entry.registered_at, 100);
+
+        // An absent entry is a refusal, not a creation.
+        assert!(!reg.set_backend(ProofSystemId::PLONK.as_u16(), Arc::new(DummyBackend)));
+        assert!(reg.lookup(ProofSystemId::PLONK.as_u16()).is_none());
     }
 }

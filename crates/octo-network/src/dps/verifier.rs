@@ -2,6 +2,12 @@
 //!
 //! BTreeMap-backed registry for deterministic iteration.
 //! Each entry holds a proof suite and verification key.
+//!
+//! Verification-key lifecycle is owned by RFC-0854p-a: a resolved `VkManifest`
+//! populates [`crate::dot::pce::registry::VerifierRegistry`] keyed by
+//! `proof_system_id` via [`crate::dot::pce::vk::resolve_vk_manifest`]. This
+//! suite-keyed registry is a pointer to that lifecycle and holds no duplicate
+//! VK manifest or epoch state.
 
 use std::collections::BTreeMap;
 

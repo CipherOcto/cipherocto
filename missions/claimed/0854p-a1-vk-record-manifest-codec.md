@@ -18,7 +18,7 @@ metadata:
 
 ## Status
 
-Claimed (2026-12-24). RFC-0854p-a is Draft; nothing in this mission is shipped.
+Claimed and implemented (2026-12-24). RFC-0854p-a remains Draft; the implementation follows its v0.2.3 text.
 
 ## RFC
 
@@ -77,15 +77,15 @@ RFC dependencies: RFC-0854p-a (Draft), RFC-0854, RFC-0853, RFC-0126, RFC-0127.
 
 ## Acceptance Criteria
 
-- [ ] `VkRecord` and `VkManifest` canonical codecs match §2–§3 byte for byte
+- [x] `VkRecord` and `VkManifest` canonical codecs match §2–§3 byte for byte
       with the bounds and refusal variants.
-- [ ] `vk_root` and `VkInclusionProof` match §4, including the `n = 3`
+- [x] `vk_root` and `VkInclusionProof` match §4, including the `n = 3`
       non-leftmost path.
-- [ ] `VkError` carries exactly the §12 variants.
-- [ ] `VkRecordState::state_at` is panic-free and follows the §9 precedence.
-- [ ] The §Test Vectors manifest vector and root pass.
-- [ ] `cargo fmt -p octo-network` and `cargo clippy --all-targets
-  --all-features -- -D warnings` are clean.
+- [x] `VkError` carries exactly the §12 variants.
+- [x] `VkRecordState::state_at` is panic-free and follows the §9 precedence.
+- [x] The §Test Vectors manifest vector and root pass.
+- [x] `cargo fmt -p octo-network` and `cargo clippy --all-targets
+--all-features -- -D warnings` are clean.
 
 ### Type Coverage
 

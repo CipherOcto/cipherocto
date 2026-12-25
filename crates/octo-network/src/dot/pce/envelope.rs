@@ -279,11 +279,10 @@ impl ProofCarryingEnvelope {
     ///
     /// Field ids in declared order: 1 envelope (DCS bytes of the 282-byte DOT
     /// wire form), 2 proof_system_id (u16), 3 proof_commitment (32 raw bytes),
-    /// 4 public_input_root (32 raw bytes), 5 proof_blob (DCS bytes in shipped
-    /// code; RFC-0859 v2.1.3 specifies an RFC-0127 Blob with the 16_777_216
-    /// byte bound in the implementation mission), 6
-    /// execution_model (u16), 7 parent_proof_commitment (Option<32 raw bytes>),
-    /// 8 proof_signature (64 raw bytes).
+    /// 4 public_input_root (32 raw bytes), 5 proof_blob (RFC-0127 DCS `Blob`,
+    /// bounded by `MAX_PROOF_BLOB_SIZE`), 6 execution_model (u16), 7
+    /// parent_proof_commitment (Option<32 raw bytes>), 8 proof_signature (64
+    /// raw bytes).
     pub fn to_canonical_dcs_bytes(&self) -> Result<Vec<u8>, PceError> {
         self.validate()?;
         let envelope_bytes = self.envelope.to_wire_bytes();
@@ -292,9 +291,7 @@ impl ProofCarryingEnvelope {
                 PceError::MalformedProof(format!("envelope DCS encoding failed: {e:?}"))
             })?;
         let proof_blob_field =
-            octo_determin::dcs::dcs_serialize_bytes(&self.proof_blob).map_err(|e| {
-                PceError::MalformedProof(format!("proof_blob DCS encoding failed: {e:?}"))
-            })?;
+            crate::dot::pce::dcs::serialize_blob(&self.proof_blob, MAX_PROOF_BLOB_SIZE)?;
         let parent_field = match &self.parent_proof_commitment {
             Some(parent) => octo_determin::dcs::dcs_serialize_option_some(parent),
             None => octo_determin::dcs::dcs_serialize_option_none(),

@@ -19,7 +19,7 @@ metadata:
 
 ## Status
 
-Claimed (2026-12-24). The RFC-0859 v2.1.0 amendment is specified; nothing here is shipped.
+Claimed and implemented (2026-12-24).
 
 ## RFC
 
@@ -85,16 +85,16 @@ RFC dependencies: RFC-0859 (Draft), RFC-0854, RFC-0857.
 
 ## Acceptance Criteria
 
-- [ ] `check_proof_admission` exists with the §9.1 signature and ordered
+- [x] `check_proof_admission` exists with the §9.1 signature and ordered
       steps; the first failure is returned with its reason code.
-- [ ] `DomError::ProofRejected { intent_id, reason }` exists and the reason
+- [x] `DomError::ProofRejected { intent_id, reason }` exists and the reason
       table covers `0x0001`–`0x0013`.
-- [ ] The §7.4 aggregate admission checks are enforced for `Recursive` PCEs.
-- [ ] A non-test admission caller calls `check_proof_admission` for
+- [x] The §7.4 aggregate admission checks are enforced for `Recursive` PCEs.
+- [x] A non-test admission caller calls `check_proof_admission` for
       `ProofSubmission` intents before mempool insertion.
-- [ ] Every reason code and the replay ordering have tests; `cargo fmt -p
-  octo-network` and `cargo clippy --all-targets --all-features -- -D
-  warnings` are clean.
+- [x] Every reason code and the replay ordering have tests; `cargo fmt -p
+octo-network` and `cargo clippy --all-targets --all-features -- -D
+warnings` are clean.
 
 ### Type Coverage
 

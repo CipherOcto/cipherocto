@@ -41,6 +41,9 @@ pub enum PceError {
     #[error("Aggregation failure: {reason}")]
     AggregationError { reason: String },
 
+    #[error("Proof statement mismatch: {0}")]
+    StatementMismatch(String),
+
     #[error("Proof blob exceeds maximum size: {actual} bytes (limit: {limit})")]
     ProofBlobTooLarge { actual: usize, limit: usize },
 

@@ -17,7 +17,7 @@ metadata:
 
 ## Status
 
-Claimed (2026-12-24). The RFC-0859 v2.1.0 amendment is specified; nothing here is shipped.
+Claimed and implemented (2026-12-24).
 
 ## RFC
 
@@ -96,20 +96,20 @@ MAX_PUBLIC_INPUTS")`. `validate(registry)` becomes the unregistered
 
 ## Acceptance Criteria
 
-- [ ] `ProofSystemCapabilities` and `capabilities()` match the eight §3.3 rows
+- [x] `ProofSystemCapabilities` and `capabilities()` match the eight §3.3 rows
       exactly; an unallocated id returns `None`.
-- [ ] `verify_pce` enforces the §5.2 step 3 capability checks in the stated
+- [x] `verify_pce` enforces the §5.2 step 3 capability checks in the stated
       order and refuses `public_inputs.len() > MAX_PUBLIC_INPUTS` in step 4.
-- [ ] `ProofMetadata` and `from_parts` exist and refuse intent-id mismatch
+- [x] `ProofMetadata` and `from_parts` exist and refuse intent-id mismatch
       with `PceError::IntentMismatch { expected, actual }`.
-- [ ] `ProofSubmission` accepts any standard proof type `0x0001..=0x0008`;
+- [x] `ProofSubmission` accepts any standard proof type `0x0001..=0x0008`;
       other intent types keep their single expected type; `Custom` is refused.
-- [ ] `IntentProofAttachment::validate_structure` exists with the ordered
+- [x] `IntentProofAttachment::validate_structure` exists with the ordered
       checks and `validate(registry)` delegates to it after the registry check.
-- [ ] `MissionProofPolicy` carries `required_proof_types` and
+- [x] `MissionProofPolicy` carries `required_proof_types` and
       `check_proof_type`; an empty list accepts every proof type.
-- [ ] `cargo fmt -p octo-network` and `cargo clippy --all-targets
-  --all-features -- -D warnings` are clean; the new tests pass.
+- [x] `cargo fmt -p octo-network` and `cargo clippy --all-targets
+--all-features -- -D warnings` are clean; the new tests pass.
 
 ### Type Coverage
 

@@ -1,0 +1,27 @@
+[package]
+name = "octo-pce-stwo"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "STWO implementation of octo_network::dot::pce::backend::PceBackend, loading the stwo-sys cdylib at runtime (RFC-0859 §5.6)."
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+# The Layer B/C PCE backend trait (`PceBackend`, `PceStatement`) and the
+# `VerificationResult`/`PceError` types this adapter maps into. Layer E
+# extension crate depends on the core trait, never the reverse: `octo-network`
+# carries no STWO dependency.
+octo-network = { path = "../octo-network" }
+# Runtime loader for the `libstwo_sys.so` cdylib (STWO is nightly-only, so it
+# is a separate excluded project). `zk-vendor` owns the path resolution and
+# the trust check on the library path; reusing it avoids a second loader.
+zk-vendor = { path = "../zk-vendor" }
+libloading = "0.8"
+# The proof JSON binding fields (program memory, public-memory output,
+# preprocessed trace variant) are read here, before the FFI call, to report
+# `StatementMismatch` with the exact §5.6 order.
+serde_json = { workspace = true }
+thiserror = "2.0"

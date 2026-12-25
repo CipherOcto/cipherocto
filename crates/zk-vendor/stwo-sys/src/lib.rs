@@ -531,7 +531,8 @@ pub unsafe extern "C" fn stwo_prove_from_casm(
 }
 
 /// STWO sys version string. Cipherocto logs this at load time.
-const VERSION: &str = "stwo-sys 0.2.0 (real STWO; cipherocto zk-vendor)\0";
+// ABI 0.3.0 adds the `stwo_verify_pce` PCE boundary entry point (RFC-0859 §5.6).
+const VERSION: &str = "stwo-sys 0.3.0 (real STWO; cipherocto zk-vendor)\0";
 
 /// Return a NUL-terminated C string with the stwo-sys version.
 ///
@@ -754,6 +755,265 @@ pub unsafe extern "C" fn stwo_free_proof(handle: *mut ProofHandle) {
         // SAFETY: contract says this pointer came from `stwo_prove` (Box::into_raw).
         unsafe {
             drop(Box::from_raw(handle));
+        }
+    }
+}
+
+// ---- PCE verifier boundary (RFC-0859 §5.6) --------------------------------
+//
+// `stwo_verify` above is the capability path and ignores its `public` bytes.
+// The PCE boundary needs statement binding: parse the VK and proof, check the
+// proof's committed program and public inputs against the statement, then run
+// `verify_cairo`. The entry point below returns the §5.6 codes:
+// 0 = Valid, 1 = MalformedProof, 2 = Invalid, 3 = StatementMismatch,
+// 4 = internal/panic (mapped to Invalid by the adapter).
+
+const PCE_CODE_VALID: i32 = 0;
+const PCE_CODE_MALFORMED: i32 = 1;
+const PCE_CODE_INVALID: i32 = 2;
+const PCE_CODE_STATEMENT_MISMATCH: i32 = 3;
+const PCE_CODE_PANIC: i32 = 4;
+
+const PCE_STATEMENT_DOMAIN: &[u8] = b"cipherocto/pce/statement/v1";
+
+struct PceStatementParsed {
+    proof_system_id: u16,
+    execution_model: u16,
+    public_inputs: Vec<[u8; 32]>,
+}
+
+struct StwoVkParsed {
+    trace_variant: PreProcessedTraceVariant,
+    program: Vec<[u32; 8]>,
+}
+
+struct PceCursor<'a> {
+    data: &'a [u8],
+    offset: usize,
+}
+
+impl<'a> PceCursor<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        Self { data, offset: 0 }
+    }
+
+    fn remaining(&self) -> usize {
+        self.data.len().saturating_sub(self.offset)
+    }
+
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        let end = self.offset.checked_add(n)?;
+        if end > self.data.len() {
+            return None;
+        }
+        let out = &self.data[self.offset..end];
+        self.offset = end;
+        Some(out)
+    }
+
+    fn field_id(&mut self, expected: u32) -> Option<()> {
+        let bytes = self.take(4)?;
+        let id = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+        if id != expected {
+            return None;
+        }
+        Some(())
+    }
+
+    fn u16(&mut self) -> Option<u16> {
+        let bytes = self.take(2)?;
+        Some(u16::from_be_bytes([bytes[0], bytes[1]]))
+    }
+
+    fn u32(&mut self) -> Option<u32> {
+        let bytes = self.take(4)?;
+        Some(u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+    }
+
+    fn array32(&mut self) -> Option<[u8; 32]> {
+        let bytes = self.take(32)?;
+        let mut out = [0u8; 32];
+        out.copy_from_slice(bytes);
+        Some(out)
+    }
+
+    fn finish(&self) -> bool {
+        self.offset == self.data.len()
+    }
+}
+
+fn parse_pce_statement(bytes: &[u8]) -> Option<PceStatementParsed> {
+    if !bytes.starts_with(PCE_STATEMENT_DOMAIN) {
+        return None;
+    }
+    let mut cursor = PceCursor::new(&bytes[PCE_STATEMENT_DOMAIN.len()..]);
+    cursor.field_id(1)?;
+    let proof_system_id = cursor.u16()?;
+    cursor.field_id(2)?;
+    let execution_model = cursor.u16()?;
+    cursor.field_id(3)?;
+    let count = cursor.u32()? as usize;
+    if count.saturating_mul(32) > cursor.remaining() {
+        return None;
+    }
+    let mut public_inputs = Vec::with_capacity(count);
+    for _ in 0..count {
+        public_inputs.push(cursor.array32()?);
+    }
+    if !cursor.finish() {
+        return None;
+    }
+    Some(PceStatementParsed {
+        proof_system_id,
+        execution_model,
+        public_inputs,
+    })
+}
+
+fn parse_stwo_vk(bytes: &[u8]) -> Option<StwoVkParsed> {
+    let mut cursor = PceCursor::new(bytes);
+    cursor.field_id(1)?;
+    if cursor.u16()? != 0x0001 {
+        return None;
+    }
+    cursor.field_id(2)?;
+    let trace_variant = match cursor.u16()? {
+        0 => PreProcessedTraceVariant::Canonical,
+        1 => PreProcessedTraceVariant::CanonicalWithoutPedersen,
+        2 => PreProcessedTraceVariant::CanonicalSmall,
+        _ => return None,
+    };
+    cursor.field_id(3)?;
+    let count = cursor.u32()? as usize;
+    if count == 0 || count.saturating_mul(32) > cursor.remaining() {
+        return None;
+    }
+    let mut program = Vec::with_capacity(count);
+    for _ in 0..count {
+        let bytes = cursor.take(32)?;
+        let mut words = [0u32; 8];
+        for (i, word) in words.iter_mut().enumerate() {
+            *word = u32::from_be_bytes([
+                bytes[i * 4],
+                bytes[i * 4 + 1],
+                bytes[i * 4 + 2],
+                bytes[i * 4 + 3],
+            ]);
+        }
+        program.push(words);
+    }
+    if !cursor.finish() {
+        return None;
+    }
+    Some(StwoVkParsed {
+        trace_variant,
+        program,
+    })
+}
+
+fn pce_words_from_leaf(leaf: &[u8; 32]) -> [u32; 8] {
+    let mut words = [0u32; 8];
+    for (i, word) in words.iter_mut().enumerate() {
+        *word = u32::from_be_bytes([
+            leaf[i * 4],
+            leaf[i * 4 + 1],
+            leaf[i * 4 + 2],
+            leaf[i * 4 + 3],
+        ]);
+    }
+    words
+}
+
+fn verify_pce_inner(
+    proof_bytes: &[u8],
+    statement_bytes: &[u8],
+    vk_bytes: &[u8],
+) -> i32 {
+    // 1. Parse the VK, proof and statement.
+    let Some(vk) = parse_stwo_vk(vk_bytes) else {
+        return PCE_CODE_MALFORMED;
+    };
+    let proof: CairoProofForRustVerifier<Blake2sMerkleHasher> =
+        match serde_json::from_slice(proof_bytes) {
+            Ok(p) => p,
+            Err(e) => {
+                eprintln!("stwo-sys: pce: invalid STWO proof JSON: {e}");
+                return PCE_CODE_MALFORMED;
+            }
+        };
+    let Some(statement) = parse_pce_statement(statement_bytes) else {
+        return PCE_CODE_MALFORMED;
+    };
+
+    // 2. Binding checks in the normative order: program identity, public
+    //    inputs, then system and model.
+    let public_memory = &proof.claim.public_data.public_memory;
+    if proof.preprocessed_trace_variant != vk.trace_variant
+        || public_memory.program.len() != vk.program.len()
+    {
+        return PCE_CODE_STATEMENT_MISMATCH;
+    }
+    for (i, expected) in vk.program.iter().enumerate() {
+        if public_memory.program[i].1 != *expected {
+            return PCE_CODE_STATEMENT_MISMATCH;
+        }
+    }
+    if public_memory.output.len() != statement.public_inputs.len() {
+        return PCE_CODE_STATEMENT_MISMATCH;
+    }
+    for (i, leaf) in statement.public_inputs.iter().enumerate() {
+        if public_memory.output[i].1 != pce_words_from_leaf(leaf) {
+            return PCE_CODE_STATEMENT_MISMATCH;
+        }
+    }
+    if statement.proof_system_id != 0x0001 || statement.execution_model != 0x0001 {
+        return PCE_CODE_STATEMENT_MISMATCH;
+    }
+
+    // 3. Cryptographic verification.
+    match cairo_air::verifier::verify_cairo::<Blake2sMerkleChannel>(proof) {
+        Ok(()) => PCE_CODE_VALID,
+        Err(e) => {
+            eprintln!("stwo-sys: pce: verify_cairo failed: {e:?}");
+            PCE_CODE_INVALID
+        }
+    }
+}
+
+/// Verify a PCE proof against its canonical statement and STWO VK.
+///
+/// Performs parse, binding and `verify_cairo::<Blake2sMerkleChannel>` inside
+/// the cdylib and returns the RFC-0859 §5.6 code: `0` Valid, `1` MalformedProof,
+/// `2` Invalid, `3` StatementMismatch, `4` internal/panic. An unwinding panic
+/// is caught at this boundary and mapped to `4`; it must never cross the FFI.
+///
+/// # Safety
+///
+/// Each pointer MUST be non-null and point to its stated number of readable
+/// bytes for the duration of the call. Null pointers return `1`.
+#[no_mangle]
+pub unsafe extern "C" fn stwo_verify_pce(
+    proof_ptr: *const u8,
+    proof_len: usize,
+    statement_ptr: *const u8,
+    statement_len: usize,
+    vk_ptr: *const u8,
+    vk_len: usize,
+) -> i32 {
+    if proof_ptr.is_null() || statement_ptr.is_null() || vk_ptr.is_null() {
+        return PCE_CODE_MALFORMED;
+    }
+    // SAFETY: the caller guarantees each pointer is readable for its length.
+    let proof = unsafe { std::slice::from_raw_parts(proof_ptr, proof_len) };
+    let statement = unsafe { std::slice::from_raw_parts(statement_ptr, statement_len) };
+    let vk = unsafe { std::slice::from_raw_parts(vk_ptr, vk_len) };
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        verify_pce_inner(proof, statement, vk)
+    })) {
+        Ok(code) => code,
+        Err(_) => {
+            eprintln!("stwo-sys: pce: caught panic at FFI boundary");
+            PCE_CODE_PANIC
         }
     }
 }

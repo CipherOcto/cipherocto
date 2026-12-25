@@ -1,9 +1,9 @@
 ---
 title: "RFC-0852: Deterministic Gossip Protocol (DGP)"
 status: Draft
-version: 1.0.1
+version: 1.0.2
 created: 2026-05-25
-updated: 2026-11-25
+updated: 2026-12-25
 authors:
   - CipherOcto Core Team
 related:
@@ -55,16 +55,16 @@ The key invariant: **DGP separates transport nondeterminism from consensus deter
 
 ## Design Goals
 
-| Goal | Target | Metric |
-|------|--------|--------|
-| G1: Deterministic Convergence | Same valid state across nodes | 100% convergence given same inputs |
-| G2: Byzantine Tolerance | Adversarial transport resilience | Survive 33% malicious nodes |
-| G3: Replay Resistance | Prevent stale repropagation | Zero replay acceptance |
-| G4: Deduplicated Flooding | Efficient dissemination | 100% duplicate elimination |
-| G5: Partition Healing | Autonomous reconciliation | Convergence within 2x partition duration |
-| G6: Mission Isolation | Scoped propagation | Zero cross-mission leakage |
-| G7: Multi-Transport Federation | Simultaneous heterogeneous propagation | 3+ carriers per object |
-| G8: Censorship Resistance | Carrier-independent redundancy | Survive single-platform block |
+| Goal                           | Target                                 | Metric                                   |
+| ------------------------------ | -------------------------------------- | ---------------------------------------- |
+| G1: Deterministic Convergence  | Same valid state across nodes          | 100% convergence given same inputs       |
+| G2: Byzantine Tolerance        | Adversarial transport resilience       | Survive 33% malicious nodes              |
+| G3: Replay Resistance          | Prevent stale repropagation            | Zero replay acceptance                   |
+| G4: Deduplicated Flooding      | Efficient dissemination                | 100% duplicate elimination               |
+| G5: Partition Healing          | Autonomous reconciliation              | Convergence within 2x partition duration |
+| G6: Mission Isolation          | Scoped propagation                     | Zero cross-mission leakage               |
+| G7: Multi-Transport Federation | Simultaneous heterogeneous propagation | 3+ carriers per object                   |
+| G8: Censorship Resistance      | Carrier-independent redundancy         | Survive single-platform block            |
 
 ## Motivation
 
@@ -118,18 +118,19 @@ struct GossipDomainId {
 }
 ```
 
-| Domain | Purpose | Default TTL |
-|--------|---------|-------------|
-| GLOBAL | Entire overlay | 20 hops |
-| REGIONAL | Geographic cluster | 10 hops |
-| MISSION | Temporary mission mesh | 5 hops |
-| PRIVATE | Encrypted subgroup | 3 hops |
-| LOCAL | Nearby peers | 3 hops |
-| CONSENSUS | Validator propagation | 10 hops |
+| Domain    | Purpose                | Default TTL |
+| --------- | ---------------------- | ----------- |
+| GLOBAL    | Entire overlay         | 20 hops     |
+| REGIONAL  | Geographic cluster     | 10 hops     |
+| MISSION   | Temporary mission mesh | 5 hops      |
+| PRIVATE   | Encrypted subgroup     | 3 hops      |
+| LOCAL     | Nearby peers           | 3 hops      |
+| CONSENSUS | Validator propagation  | 10 hops     |
 
 **Domain ID Mapping (RFC-0850 ↔ RFC-0852):**
 
 When wrapping a DOT `DeterministicEnvelope` as a `GossipObject`:
+
 - `object_type = Envelope (0x0001)`
 - `domain_id.network_id` = envelope's `network_id`
 - `domain_id.mission_id` = envelope's `mission_id`
@@ -151,7 +152,8 @@ enum GossipObjectType {
     ZkProof = 0x0006,
     DiscoveryAdvertisement = 0x0007,
     SnapshotFragment = 0x0008,
-    // 0x0009-0xFFFF: Reserved for future use
+    VkManifest = 0x0009,  // RFC-0854p-a §8
+    // 0x000A-0xFFFF: Reserved for future use
 }
 
 /// Bit layout for GossipObject.propagation_flags: u64
@@ -182,16 +184,16 @@ struct GossipObject {
 
 **Gossipable Payloads:**
 
-| Type | Description | Payload Content |
-|------|-------------|-----------------|
-| Envelope | DOT messages | DCS-serialized `DeterministicEnvelope` |
-| RouteUpdate | Gateway topology | Route change announcement |
-| ConsensusFragment | Partial blocks/checkpoints | Consensus data |
-| MissionState | Mission coordination | Mission lifecycle updates |
-| VectorCommitment | AI/vector state | Merkle root of vector data |
-| ZkProof | Proof propagation | ZK proof bytes |
-| DiscoveryAdvertisement | GDP advertisement | DCS-serialized `GatewayAdvertisement` |
-| SnapshotFragment | State synchronization | Chunk of state snapshot |
+| Type                   | Description                | Payload Content                        |
+| ---------------------- | -------------------------- | -------------------------------------- |
+| Envelope               | DOT messages               | DCS-serialized `DeterministicEnvelope` |
+| RouteUpdate            | Gateway topology           | Route change announcement              |
+| ConsensusFragment      | Partial blocks/checkpoints | Consensus data                         |
+| MissionState           | Mission coordination       | Mission lifecycle updates              |
+| VectorCommitment       | AI/vector state            | Merkle root of vector data             |
+| ZkProof                | Proof propagation          | ZK proof bytes                         |
+| DiscoveryAdvertisement | GDP advertisement          | DCS-serialized `GatewayAdvertisement`  |
+| SnapshotFragment       | State synchronization      | Chunk of state snapshot                |
 
 ### 4. Deterministic Propagation Rules
 
@@ -210,18 +212,19 @@ NOT: receive time, transport order, platform sequence, thread order.
 **Duplicate rule:** If identical `object_hash` received → process once, relay per policy.
 
 **Conflicting payload rule:** If same logical identity but different `object_hash`:
+
 - `FIRST_VALID_HASH_WINS` — the object with the lexicographically lowest `object_hash` that passes signature verification is canonical
 - Tie-breaking when hashes are equal (should not happen with BLAKE3-256, but defined for safety): lowest lexicographic `origin_gateway` wins
 - Deterministic ordering: `(object_hash ASC, origin_gateway ASC)`
 
 ### 6. Gossip Modes
 
-| Mode | Description | Use Case |
-|------|-------------|----------|
-| Flood | Broadcast aggressively | Bootstrap, emergency, partition recovery |
-| Incremental | Only unseen objects | Normal operation |
-| Anti-entropy | Merkle summary exchange | Periodic reconciliation |
-| Directed | Targeted propagation | Mission overlays, validator coordination |
+| Mode         | Description             | Use Case                                 |
+| ------------ | ----------------------- | ---------------------------------------- |
+| Flood        | Broadcast aggressively  | Bootstrap, emergency, partition recovery |
+| Incremental  | Only unseen objects     | Normal operation                         |
+| Anti-entropy | Merkle summary exchange | Periodic reconciliation                  |
+| Directed     | Targeted propagation    | Mission overlays, validator coordination |
 
 ### 7. Anti-Entropy Synchronization
 
@@ -298,57 +301,59 @@ struct GossipReplayCache {
 ```
 
 **Deterministic eviction policy:**
+
 1. Always purge entries outside the replay window first
 2. If still at capacity, evict the entry with smallest `(first_seen, object_hash)` — BTreeMap's natural ordering provides deterministic iteration
 3. Tie-breaking: lexicographic `object_hash` (same as DOT's approach)
 
 ### 13. Retention Classes
 
-| Class | Retention |
-|-------|-----------|
-| Ephemeral | Temporary |
-| Mission | Mission duration |
-| Consensus | Permanent |
-| Archive | Long-term storage |
+| Class     | Retention         |
+| --------- | ----------------- |
+| Ephemeral | Temporary         |
+| Mission   | Mission duration  |
+| Consensus | Permanent         |
+| Archive   | Long-term storage |
 
 ## RFC-0008 Execution Class Mapping
 
-| DGP Operation | Class | Rationale |
-|---------------|-------|-----------|
-| Object hash computation | A | Consensus-critical identity |
-| Canonical processing order | A | Consensus-critical ordering |
-| Deduplication check | A | Consensus-critical identity |
-| Signature verification | A | Consensus-critical validation |
-| Anti-entropy Merkle root | A | Consensus-critical state |
-| Replay cache eviction | A | Must be deterministic across nodes |
-| Fragment reassembly | B | Deterministic given fragments |
-| Gossip propagation | C | Transport-dependent, non-deterministic |
-| Peer discovery | C | Non-deterministic network conditions |
+| DGP Operation              | Class | Rationale                              |
+| -------------------------- | ----- | -------------------------------------- |
+| Object hash computation    | A     | Consensus-critical identity            |
+| Canonical processing order | A     | Consensus-critical ordering            |
+| Deduplication check        | A     | Consensus-critical identity            |
+| Signature verification     | A     | Consensus-critical validation          |
+| Anti-entropy Merkle root   | A     | Consensus-critical state               |
+| Replay cache eviction      | A     | Must be deterministic across nodes     |
+| Fragment reassembly        | B     | Deterministic given fragments          |
+| Gossip propagation         | C     | Transport-dependent, non-deterministic |
+| Peer discovery             | C     | Non-deterministic network conditions   |
 
 ## Performance Targets
 
-| Metric | Target |
-|--------|--------|
-| Object processing | <1ms per object |
-| Deduplication lookup | <1µs |
-| Anti-entropy sync | <5s for 10K objects |
+| Metric                    | Target                |
+| ------------------------- | --------------------- |
+| Object processing         | <1ms per object       |
+| Deduplication lookup      | <1µs                  |
+| Anti-entropy sync         | <5s for 10K objects   |
 | Multi-carrier propagation | <2s across 3 carriers |
-| Fragment reassembly | <10s for 10 fragments |
+| Fragment reassembly       | <10s for 10 fragments |
 
 ## Security Considerations
 
-| Threat | Impact | Mitigation |
-|--------|--------|------------|
-| Flood spam | High | Stake + quotas |
-| Eclipse relay | High | Multi-carrier diversity |
-| Replay storm | High | Hash replay cache |
-| Route poisoning | High | Signature verification |
-| Mutation attack | Critical | Payload commitment |
-| Carrier censorship | Medium | Parallel propagation |
+| Threat             | Impact   | Mitigation              |
+| ------------------ | -------- | ----------------------- |
+| Flood spam         | High     | Stake + quotas          |
+| Eclipse relay      | High     | Multi-carrier diversity |
+| Replay storm       | High     | Hash replay cache       |
+| Route poisoning    | High     | Signature verification  |
+| Mutation attack    | Critical | Payload commitment      |
+| Carrier censorship | Medium   | Parallel propagation    |
 
 ## Implementation Phases
 
 ### Phase 1: Core Gossip (Months 1-3)
+
 - GossipObject with DCS serialization
 - GossipDomainId scoping
 - Deduplication via object_hash
@@ -356,18 +361,21 @@ struct GossipReplayCache {
 - Flood gossip mode
 
 ### Phase 2: Incremental and Anti-Entropy (Months 3-5)
+
 - Incremental gossip (unseen-only propagation)
 - GossipStateSummary exchange
 - Binary Merkle descent reconciliation
 - Bloom filter compression
 
 ### Phase 3: Priority and Mission Scoping (Months 5-8)
+
 - GossipPriority scheduling
 - Mission-scoped gossip domains
 - Directed gossip for mission overlays
 - Fragmentation/reassembly
 
 ### Phase 4: Multi-Transport and Economics (Months 8-12)
+
 - Multi-carrier simultaneous propagation
 - Carrier failover
 - OCTO-B bandwidth accounting for gossip
@@ -375,27 +383,27 @@ struct GossipReplayCache {
 
 ## Adversarial Review
 
-| Threat | Impact | Mitigation | Verification |
-|--------|--------|------------|--------------|
-| Flood spam | High | Economic friction via relay stake + quotas | Rate limit test |
-| Eclipse relay | High | Multi-carrier diversity constraints | Multi-gateway test |
-| Replay storm | High | Hash replay cache with deterministic eviction | Replay detection test |
-| Route poisoning | Medium | Signed advertisements (Ed25519) | Signature verification test |
-| Mutation attack | Critical | Payload commitment (BLAKE3-256 hash) | Hash verification test |
-| Carrier censorship | High | Parallel multi-transport propagation | Blocked carrier test |
-| Consensus manipulation | Critical | Deterministic processing order | Ordering consistency test |
-| Deduplication bypass | Medium | Global object_hash tracking | Duplicate detection test |
+| Threat                 | Impact   | Mitigation                                    | Verification                |
+| ---------------------- | -------- | --------------------------------------------- | --------------------------- |
+| Flood spam             | High     | Economic friction via relay stake + quotas    | Rate limit test             |
+| Eclipse relay          | High     | Multi-carrier diversity constraints           | Multi-gateway test          |
+| Replay storm           | High     | Hash replay cache with deterministic eviction | Replay detection test       |
+| Route poisoning        | Medium   | Signed advertisements (Ed25519)               | Signature verification test |
+| Mutation attack        | Critical | Payload commitment (BLAKE3-256 hash)          | Hash verification test      |
+| Carrier censorship     | High     | Parallel multi-transport propagation          | Blocked carrier test        |
+| Consensus manipulation | Critical | Deterministic processing order                | Ordering consistency test   |
+| Deduplication bypass   | Medium   | Global object_hash tracking                   | Duplicate detection test    |
 
 ## Economic Analysis
 
 ### Token Integration
 
-| Activity | Token | Rationale |
-|----------|-------|-----------|
-| Relay bandwidth | OCTO-B | Primary resource for gossip propagation |
-| Gossip coordination | OCTO-O | Orchestration of multi-domain propagation |
-| Reliable archival | OCTO-S | Storage for retention-class objects |
-| Validator propagation | OCTO-N | Consensus-critical gossip participation |
+| Activity              | Token  | Rationale                                 |
+| --------------------- | ------ | ----------------------------------------- |
+| Relay bandwidth       | OCTO-B | Primary resource for gossip propagation   |
+| Gossip coordination   | OCTO-O | Orchestration of multi-domain propagation |
+| Reliable archival     | OCTO-S | Storage for retention-class objects       |
+| Validator propagation | OCTO-N | Consensus-critical gossip participation   |
 
 ### Gossip Economics
 
@@ -412,14 +420,14 @@ Relay rewards are proportional to:
 cost = base_cost * priority_multiplier
 ```
 
-| Priority | Multiplier | Rationale |
-|----------|-----------|-----------|
-| Critical | 10x | Consensus-critical, highest priority |
-| Consensus | 5x | Block/attestation propagation |
-| Mission | 3x | Mission-critical coordination |
-| Standard | 1x | Normal operational gossip |
-| Bulk | 0.5x | Background synchronization |
-| Archive | 0.1x | Long-term retention, low urgency |
+| Priority  | Multiplier | Rationale                            |
+| --------- | ---------- | ------------------------------------ |
+| Critical  | 10x        | Consensus-critical, highest priority |
+| Consensus | 5x         | Block/attestation propagation        |
+| Mission   | 3x         | Mission-critical coordination        |
+| Standard  | 1x         | Normal operational gossip            |
+| Bulk      | 0.5x       | Background synchronization           |
+| Archive   | 0.1x       | Long-term retention, low urgency     |
 
 ## Compatibility
 
@@ -434,7 +442,7 @@ DGP extends RFC-0843's gossipsub with deterministic semantics:
 
 ### Forward Compatibility
 
-- Gossip object types are extensible (values 0x0009-0xFFFF for future types)
+- Gossip object types are extensible (values 0x000A-0xFFFF for future types)
 - Gossip domains are extensible (scope values 0x0007-0xFFFF)
 - Priority classes are extensible (values 0x0006-0xFFFF)
 
@@ -489,13 +497,13 @@ If roots differ:
 
 ## Alternatives Considered
 
-| Approach | Pros | Cons | Decision |
-|----------|------|------|----------|
-| libp2p gossipsub only | Proven, efficient | No deterministic ordering | Supplemented by DGP |
-| CRDTs for state sync | Eventually consistent | Not deterministic at consensus boundary | Rejected |
-| Raft/Paxos | Strong consistency | Too slow for overlay gossip | Rejected |
-| Blockchain mempool | Deterministic | High latency, expensive | Wrong abstraction |
-| Broadcast flooding | Simple | Bandwidth explosion | Rejected |
+| Approach              | Pros                  | Cons                                    | Decision            |
+| --------------------- | --------------------- | --------------------------------------- | ------------------- |
+| libp2p gossipsub only | Proven, efficient     | No deterministic ordering               | Supplemented by DGP |
+| CRDTs for state sync  | Eventually consistent | Not deterministic at consensus boundary | Rejected            |
+| Raft/Paxos            | Strong consistency    | Too slow for overlay gossip             | Rejected            |
+| Blockchain mempool    | Deterministic         | High latency, expensive                 | Wrong abstraction   |
+| Broadcast flooding    | Simple                | Bandwidth explosion                     | Rejected            |
 
 **Decision:** DGP provides deterministic gossip that extends libp2p with consensus-safe ordering and multi-carrier propagation.
 
@@ -531,18 +539,18 @@ Binary Merkle descent locates divergent objects in O(log n) comparisons.
 
 ## Key Files to Modify
 
-| File | Change |
-|------|--------|
-| `crates/octo-network/src/dgp/mod.rs` | DGP module root |
-| `crates/octo-network/src/dgp/object.rs` | GossipObject |
-| `crates/octo-network/src/dgp/domain.rs` | GossipDomainId |
-| `crates/octo-network/src/dgp/dedup.rs` | Deduplication |
-| `crates/octo-network/src/dgp/ordering.rs` | Canonical processing order |
-| `crates/octo-network/src/dgp/anti_entropy.rs` | Merkle reconciliation |
-| `crates/octo-network/src/dgp/flood.rs` | Flood gossip |
-| `crates/octo-network/src/dgp/incremental.rs` | Incremental gossip |
-| `crates/octo-network/src/dgp/directed.rs` | Directed gossip |
-| `crates/octo-network/src/dgp/fragment.rs` | Fragmentation |
+| File                                          | Change                     |
+| --------------------------------------------- | -------------------------- |
+| `crates/octo-network/src/dgp/mod.rs`          | DGP module root            |
+| `crates/octo-network/src/dgp/object.rs`       | GossipObject               |
+| `crates/octo-network/src/dgp/domain.rs`       | GossipDomainId             |
+| `crates/octo-network/src/dgp/dedup.rs`        | Deduplication              |
+| `crates/octo-network/src/dgp/ordering.rs`     | Canonical processing order |
+| `crates/octo-network/src/dgp/anti_entropy.rs` | Merkle reconciliation      |
+| `crates/octo-network/src/dgp/flood.rs`        | Flood gossip               |
+| `crates/octo-network/src/dgp/incremental.rs`  | Incremental gossip         |
+| `crates/octo-network/src/dgp/directed.rs`     | Directed gossip            |
+| `crates/octo-network/src/dgp/fragment.rs`     | Fragmentation              |
 
 ## Error Types
 
@@ -586,10 +594,11 @@ pub enum DgpError {
 
 ## Version History
 
-| Version | Date | Changes |
-|---------|------|---------|
-| 1.0.0 | 2026-05-27 | Initial draft with Round 1 adversarial review fixes |
-| 1.0.1 | 2026-11-25 | **Amendment — the two `§Related Use Cases` links now resolve.** They said `../../docs/use-cases/…`, which from `rfcs/draft/networking/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist. Both target files exist, at `docs/use-cases/`. The same repair was made in RFC-0850, RFC-0853, RFC-0855 and RFC-0856 by the ORR review's round 74, and this document was left standing because it was not amended then. **No protocol rule, message, field or wire format changed** — this is a documentation correction |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.0.0   | 2026-05-27 | Initial draft with Round 1 adversarial review fixes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 1.0.1   | 2026-11-25 | **Amendment — the two `§Related Use Cases` links now resolve.** They said `../../docs/use-cases/…`, which from `rfcs/draft/networking/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist. Both target files exist, at `docs/use-cases/`. The same repair was made in RFC-0850, RFC-0853, RFC-0855 and RFC-0856 by the ORR review's round 74, and this document was left standing because it was not amended then. **No protocol rule, message, field or wire format changed** — this is a documentation correction |
+| 1.0.2   | 2026-12-25 | **Amendment — `VkManifest = 0x0009` recorded in §3.** RFC-0854p-a §13 acceptance edit records `GossipObjectType::VkManifest = 0x0009` for the signed verification-key manifest carrier (RFC-0854p-a §8), narrowing the reserved range to `0x000A-0xFFFF` in §3 and the Forward Compatibility list. **No other gossip object type, field or wire format changed.**                                                                                                                                                                       |
 
 ## Related RFCs
 

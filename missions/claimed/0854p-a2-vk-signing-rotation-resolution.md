@@ -17,11 +17,11 @@ metadata:
 
 ## Status
 
-Claimed and implemented (2026-12-24). RFC-0854p-a remains Draft; the implementation follows its v0.2.3 text.
+Claimed and implemented (2026-12-24). RFC-0854p-a is Accepted (v0.3.0); the implementation follows its v0.2.3 text, and no rule changed in the acceptance edit.
 
 ## RFC
 
-RFC-0854p-a (Networking): Verification Key Lifecycle — Draft (v0.2.3),
+RFC-0854p-a (Networking): Verification Key Lifecycle — Accepted (v0.3.0),
 §5, §6, §7, §8, §9.
 
 ## Dependencies
@@ -31,7 +31,7 @@ Missions that must be completed before this one:
 - `0854p-a1-vk-record-manifest-codec` — supplies the `VkRecord`/`VkManifest`
   codecs, `vk_root`, `VkRecordState` and `VkError` this mission builds on.
 
-RFC dependencies: RFC-0854p-a (Draft), RFC-0853, RFC-0850.
+RFC dependencies: RFC-0854p-a (Accepted), RFC-0853, RFC-0850.
 
 ## Scope
 

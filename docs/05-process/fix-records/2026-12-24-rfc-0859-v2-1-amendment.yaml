@@ -8,7 +8,7 @@ acceptance: Two implementations holding the same PCE bytes, public inputs, polic
 acceptance_test: Read the edited RFC-0859 v2.1.2, RFC-0854p-a v0.2.2 and the architecture pins against the shipped PCE/DOM/DGP modules, RFC-0853, RFC-0854, RFC-0126 and RFC-0127; re-derived every vector independently with Python and blake3 (aggregate 133 bytes, statement 111 bytes, VK record bytes, leaf hashes, vk_root, 222/247/290 manifest lengths); ran Prettier on the three markdown files; ran the document linter battery (lint-rule-copies, lint-version-history-order, lint-version-pins, lint-version-row-copies, lint-version-record-consistency, lint-mission-paths, lint-markdown-links, lint-rfc-anchors, lint-doc-paths, lint-claim-sweeps, lint-markdown-tables, lint-rfc-type-refs, lint_frontmatter) and lint_status_vh_sync.sh; ran fix-protocol.py check, verify-quotes and self-test; and ran independent read-only verifier lenses before committing.
 documents:
   - rfcs/draft/networking/0859-proof-carrying-envelopes.md
-  - rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+  - rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md
   - docs/architecture/octo-network-architecture.md
 cases:
   - id: recursive-capability
@@ -140,7 +140,7 @@ cases:
         kind: construction
         resolves_to: bytes
         resolution: field id u32_be then field value; Option<u64> is 0x00 or 0x01||u64_be; verification_key is an RFC-0127 Blob
-        authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+        authority: rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md
         authority_quote: "`VkRecord` is a DCS struct with field ids 1–7 in declared order"
       - symbol: manifest byte bound
         kind: predicate
@@ -149,7 +149,7 @@ cases:
         evaluated_at: VkManifest DCS decode before reading records
         reads: records count and input length
         when_absent: an oversized manifest could allocate past the declared design bound
-        authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+        authority: rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md
         authority_quote: The maximum manifest length is therefore
   - id: vk-merkle-inclusion
     trigger: a node recomputes vk_root or verifies a VkInclusionProof
@@ -160,7 +160,7 @@ cases:
         kind: construction
         resolves_to: bytes
         resolution: MTH over leaf_hash of the canonical record bytes in order; published root 5fa7b99c...199e
-        authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+        authority: rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md
         authority_quote: "`vk_root` commits to the manifest's `records` in their canonical order with the"
       - symbol: siblings.len() == path length
         kind: predicate
@@ -169,7 +169,7 @@ cases:
         evaluated_at: VkInclusionProof verification after computing directions
         reads: siblings.len() and directions.len()
         when_absent: a missing or extra sibling would otherwise be ignored
-        authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+        authority: rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md
         authority_quote: Step 3 rejects a missing or extra sibling instead of accepting a
   - id: vk-rotation-revocation
     trigger: a manifest is resolved at current_epoch for one proof_system_id
@@ -183,7 +183,7 @@ cases:
         evaluated_at: resolve_vk_manifest step 6 per proof_system_id
         reads: valid_from_epoch and valid_until_epoch of each record for the system
         when_absent: two keys could be active at one epoch and the one-entry VerifierRegistry would be ambiguous
-        authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+        authority: rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md
         authority_quote: including a second record for a system whose existing record has
       - symbol: current_epoch >= revoked_at_epoch
         kind: predicate
@@ -192,7 +192,7 @@ cases:
         evaluated_at: resolve_vk_manifest step 8 per record
         reads: status, revoked_at_epoch and current_epoch
         when_absent: a revoked key could verify proofs after revocation or abort resolution of other records
-        authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+        authority: rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md
         authority_quote: state `Revoked` (§9) and is omitted from the built registry without failing
   - id: vk-resolution-carrier
     trigger: a VkManifest gossiped as a DGP object is resolved
@@ -203,7 +203,7 @@ cases:
         kind: construction
         resolves_to: value
         resolution: a DGP GossipObjectType value from RFC-0852 §3's reserved 0x0009-0xFFFF range
-        authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+        authority: rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md
         authority_quote: The object's payload bytes are the canonical manifest bytes
       - symbol: previous_vk_root chain
         kind: predicate
@@ -212,7 +212,7 @@ cases:
         evaluated_at: resolve_vk_manifest step 7
         reads: manifest.previous_vk_root, manifest.epoch and last_accepted {vk_root, epoch}; a successful resolution returns ResolvedVk and advances last_accepted
         when_absent: an old signed manifest could be replayed as current or a chain could cycle
-        authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+        authority: rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md
         authority_quote: manifest ordering is the `previous_vk_root` chain plus the
   - id: stale-sweep
     trigger: any statement in the amended documents restates the superseded v2.0.4 rule
@@ -235,12 +235,12 @@ closure:
   result: "three markdown documents: the RFC-0859 amendment, the new RFC-0854p-a draft and the architecture pins document"
   members:
     - rfcs/draft/networking/0859-proof-carrying-envelopes.md
-    - rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+    - rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md
     - docs/architecture/octo-network-architecture.md
   count: 3
   derivation_output:
     - rfcs/draft/networking/0859-proof-carrying-envelopes.md
-    - rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+    - rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md
     - docs/architecture/octo-network-architecture.md
   non_members: []
   layers_note: The batch edits documents and specifies unshipped surfaces; no shipped implementation layer is bound because no shipped code is changed.
@@ -308,12 +308,12 @@ objects_touched:
   - GossipObjectType
   - architecture PCE row
 claims:
-  - claim: the shipped expected_proof_type maps ProofSubmission (0x0005) to AggregatedProof (0x0006), and v2.1.0 changes it to any allocated ProofType 0x0001-0x0008
+  - claim: the RFC-0859 §6.2 proof-type routing maps `ProofSubmission` (0x0005) to any allocated standard `ProofType` 0x0001-0x0008, replacing the pre-v2.1.0 single-type row
     document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
     authority: crates/octo-network/src/dot/pce/attachment.rs
-    authority_quote: 0x0005 => Some(ProofType::AggregatedProof as u16), // ProofSubmission
+    authority_quote: ProofSubmission (0x0005) accepts any allocated standard proof type
     document_quote: The shipped mapping row for `ProofSubmission` (0x0005) is `AggregatedProof`
-    measurement: grepped attachment.rs and read the RFC-0859 §6.2 table row and v2.1.0 change paragraph
+    measurement: grepped attachment.rs validate_proof_type_for_intent and read the RFC-0859 §6.2 table row and v2.1.0 change paragraph
   - claim: shipped verify_pce returns NoVerifierWired at the verifier step and has no backend trait
     document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
     authority: crates/octo-network/src/dot/pce/verify.rs
@@ -332,12 +332,12 @@ claims:
     authority_quote: "`VerifierRegistry` (in `crates/octo-network/src/dot/pce/registry.rs`) is a"
     document_quote: "`VerifierRegistry` (in `crates/octo-network/src/dot/pce/registry.rs`) is a"
     measurement: read registry.rs and the RFC-0859 §10 paragraph
-  - claim: the shipped DGP GossipObjectType has no 0x0009 value (from_u16 returns None)
-    document: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
-    authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
-    authority_quote: "`dgp::object::GossipObjectType::from_u16` returns `None` for"
-    document_quote: the shipped `dgp::object::GossipObjectType::from_u16` returns `None` for
-    measurement: read dgp/object.rs and ran the grep for 0x0009 in the DGP module
+  - claim: the RFC-0854p-a §8 carrier value is `VkManifest = 0x0009` and the shipped `dgp::object::GossipObjectType` carries it (`from_u16(0x0009)` returns it)
+    document: rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md
+    authority: crates/octo-network/src/dgp/object.rs
+    authority_quote: "The object payload is the canonical `VkManifest` bytes of at most"
+    document_quote: "`VkManifest = 0x0009`; `dgp::object::GossipObjectType::VkManifest`"
+    measurement: read dgp/object.rs and the RFC-0854p-a §8 carrier bullet
   - claim: the RFC-0859 PCE framing overhead is 455 bytes without a parent and 487 with a parent
     document: rfcs/draft/networking/0859-proof-carrying-envelopes.md
     authority: RFC-0859 §2.2
@@ -357,14 +357,14 @@ claims:
     document_quote: "The canonical encoding is 133 bytes, hex:"
     measurement: recomputed 66 + 32*2 + 3 = 133 and the two leaf hashes and RFC 6962 root with Python blake3
   - claim: the RFC-0854p-a manifest test vector has 60-byte and 51-byte records, vk_root 5fa7b99c...199e, unsigned length 222, preimage length 247 and signed length 290
-    document: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
-    authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+    document: rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md
+    authority: rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md
     authority_quote: "`leaf_hash` values are `c217150d62fbbdbfd3288ac52c7e3982a8999e062bf818580c13e063a095d1a5`"
     document_quote: "Computed values (independent `blake3` implementation):"
     measurement: re-derived each record field, leaf hash, root and length with Python blake3 and struct.pack
   - claim: the RFC-0854p-a maximal manifest length is 16,781,587 bytes from 211 + 64*(65+262,144)
-    document: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
-    authority: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+    document: rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md
+    authority: rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md
     authority_quote: The maximum manifest length is therefore
     document_quote: The maximum manifest length is therefore
     measurement: recomputed 211 + 64*262_209 = 16_781_587 from the §2/§3 field tables
@@ -375,13 +375,13 @@ claims:
     document_quote: The shipped `MissionProofPolicy` has no `required_proof_types` field and no
     measurement: listed crates/octo-network/src/dot/pce/ (9 files) and grepped the architecture pins
   - claim: RFC-0853 §1.1 defines HKDF-BLAKE3 as BLAKE3 extract-and-expand, not RFC 5869
-    document: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+    document: rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md
     authority: RFC-0853 §1.1
     authority_quote: This is NOT RFC 5869's HKDF, and the substitution is forbidden
     document_quote: HKDF-BLAKE3 (BLAKE3 extract-and-expand, **not** RFC 5869)
     measurement: read RFC-0853 §1.1 and matched the §5 derivation parameter order
   - claim: RFC-0854 §7 assigns capability bits STWO=0x0100..Cairo=0x8000 while RFC-0851 §5 assigns 0x0100..0x0800 to gateway capabilities
-    document: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md
+    document: rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md
     authority: rfcs/accepted/networking/0851-gateway-discovery-protocol.md
     authority_quote: "`GatewayCapability` now uses `#[repr(u64)]` bitmask positions aligned with RFC-0850's"
     document_quote: "Bit positions: STWO=0x0100, RiscZero=0x0200, SP1=0x0400, Winterfell=0x0800, Halo2=0x1000, Groth16=0x2000, PLONK=0x4000, Cairo=0x8000."
@@ -483,7 +483,7 @@ sweep:
     method: read §10 against registry.rs and the VK non-overlap invariant
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md §2 and §3
+  - site: rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md §2 and §3
     object: VkRecord
     asserts: the VkRecord and VkManifest DCS layouts and bounds
     rule_subject: the VK manifest wire format
@@ -491,7 +491,7 @@ sweep:
     method: recomputed the field tables and maximum length with Python
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md §3 and §4
+  - site: rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md §3 and §4
     object: VkManifest
     asserts: the manifest struct, canonical record order and vk_root commitment
     rule_subject: the VK manifest and commitment
@@ -499,7 +499,7 @@ sweep:
     method: read §3 and §4 against the test vector and RFC-0126/0127
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md §4 inclusion proof
+  - site: rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md §4 inclusion proof
     object: VkInclusionProof
     asserts: the inclusion-proof struct, algorithm and sibling-count refusal
     rule_subject: VK inclusion proof verification
@@ -507,7 +507,7 @@ sweep:
     method: traced the algorithm for n=2 and n=3 and recomputed the vector
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md §4 Merkle rule
+  - site: rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md §4 Merkle rule
     object: vk_root
     asserts: domain-tagged RFC 6962 split rule without odd duplication
     rule_subject: the vk_root Merkle construction
@@ -515,7 +515,7 @@ sweep:
     method: recomputed the leaf hashes and the root for the 2-record vector
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md §8 carrier
+  - site: rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md §8 carrier
     object: GossipObjectType
     asserts: VkManifest = 0x0009 request and the shipped from_u16 None fact
     rule_subject: the manifest gossip carrier
@@ -523,7 +523,7 @@ sweep:
     method: read RFC-0852 §3 and dgp/object.rs
     status: changed
     note: ""
-  - site: rfcs/draft/networking/0854p-a-verification-key-lifecycle.md §6, §7 and §12
+  - site: rfcs/accepted/networking/0854p-a-verification-key-lifecycle.md §6, §7 and §12
     object: VkError
     asserts: rotation non-overlap, revocation effectiveness and the refusal variants
     rule_subject: VK lifecycle refusals

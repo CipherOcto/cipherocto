@@ -19,11 +19,11 @@ metadata:
 
 ## Status
 
-Claimed and implemented (2026-12-24); the §13 acceptance edits remain deferred until RFC-0854p-a is accepted. RFC-0854p-a remains Draft.
+Claimed and implemented (2026-12-24). RFC-0854p-a is Accepted (v0.3.0) and the §13 acceptance edits were applied on acceptance (2026-12-25).
 
 ## RFC
 
-RFC-0854p-a (Networking): Verification Key Lifecycle — Draft (v0.2.3),
+RFC-0854p-a (Networking): Verification Key Lifecycle — Accepted (v0.3.0),
 §8, §9, §10, §13; RFC-0859 (Networking) §5.6, §10.
 
 ## Dependencies
@@ -35,7 +35,7 @@ Missions that must be completed before this one:
 - `pce-pipeline-has-no-verifier-behind-its-refusal` — supplies the
   `VerifierEntry.backend` field per RFC-0859 §5.6.
 
-RFC dependencies: RFC-0854p-a (Draft), RFC-0859 (Draft), RFC-0854, RFC-0852.
+RFC dependencies: RFC-0854p-a (Accepted), RFC-0859 (Draft), RFC-0854, RFC-0852.
 
 ## Scope
 
@@ -80,7 +80,7 @@ revoked_at_epoch`.
       `last_accepted`; a successful one advances `last_accepted`.
 - [x] Revocation and rotation-boundary tests pass, including the equality and
       earlier-valid-until edges.
-- [ ] The §13 edits are applied to RFC-0854 and RFC-0852 only on acceptance (deferred: RFC-0854p-a is Draft).
+- [x] The §13 edits are applied to RFC-0854 and RFC-0852 on acceptance (applied 2026-12-25 with the promotion).
 - [x] `cargo fmt -p octo-network` and `cargo clippy --all-targets
 --all-features -- -D warnings` are clean.
 
@@ -100,5 +100,5 @@ revoked_at_epoch`.
 
 ## Notes
 
-The §13 text edits are conditional on RFC-0854p-a acceptance; the code work is
-not. Do not touch the Accepted RFC-0854 text while RFC-0854p-a remains Draft.
+The §13 text edits were conditional on RFC-0854p-a acceptance; the acceptance
+edit was applied with the promotion commit (2026-12-25).

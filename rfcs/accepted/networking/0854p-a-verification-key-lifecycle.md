@@ -1,9 +1,9 @@
 ---
 title: "RFC-0854p-a: Verification Key Lifecycle — Merkle Commitment, Rotation and Revocation"
-status: Draft
-version: 0.2.3
+status: Accepted
+version: 0.3.0
 created: 2026-12-24
-updated: 2026-12-24
+updated: 2026-12-25
 authors:
   - CipherOcto Core Team
 related:
@@ -20,22 +20,22 @@ related:
 
 ## Status
 
-Draft (v0.2.3) — first amendment in the RFC-0854 patch family (`0854p-a`),
-matching the patch-family naming already cited by RFC-0859 §5.6.1 and followed
-by `0850p-*`, `0851p-*`, `0855p-*` and `0862p-*`. It consumes no new number
-from the 0800–0899 networking range; if CipherOcto maintainers prefer a
-standalone number, they allocate one at review and the file is renamed without
-changing the specification.
+Accepted (2026-12-25) — Ratified v0.3.0 (2026-12-25)
 
-This is a Draft. RFC-0854 remains Accepted until this amendment is accepted;
-the superseded sentences listed in §13 are deleted by the acceptance edit, not
-by this draft. **Nothing in this RFC is shipped.** No verification-key
-Merkle commitment, manifest signature, rotation, revocation, or manifest gossip
-object exists in `crates/octo-network` today: `dot::pce::registry::VerifierRegistry`
-is an in-process `BTreeMap<u16, VerifierEntry>` with `verification_key: Vec<u8>`,
-`registered_at` and `expires_at`, and `VerifierEntry` gains the RFC-0859 §5.6
-`backend` field only when that RFC's implementation lands. Every rule below is
-a specification an implementer MUST build and `verify_pce` does not enforce.
+Promoted from Draft after four adversarial review rounds and a follow-up
+verification lens returned PASS with no CRITICAL, HIGH or MEDIUM substantive
+finding. The acceptance edit applies the §13 supersession to RFC-0854 §7/§8, aligns
+RFC-0854 §Test Vectors with RFC-0859 §2.2's `MAX_PROOF_BLOB_SIZE = 16_777_216`,
+and records `VkManifest = 0x0009` in RFC-0852 §3; no other normative rule
+changed. The patch-family identifier (`0854p-a`) is retained rather than
+renumbered into a standalone 0800–0899 number.
+
+The codec, VK signing and resolution, registry integration and DGP carrier are
+implemented in `crates/octo-network/src/dot/pce/vk.rs`,
+`crates/octo-network/src/dot/pce/registry.rs` and
+`crates/octo-network/src/dgp/object.rs` by missions 0854p-a1, 0854p-a2 and
+0854p-a3. `verify_pce` itself does not enforce the VK lifecycle; resolution
+builds the `VerifierRegistry` entries it reads.
 
 ## Authors
 
@@ -160,9 +160,9 @@ manifest with a strictly higher `epoch` chained through `previous_vk_root`
 - **GDP capability bit advertisement** — RFC-0851 §5 owns the GDP capability
   bitmask; this RFC withdraws RFC-0854 §7's conflicting bit assignment (§13) and
   does not add a per-system capability bit.
-- **DGP payload-kind allocation** — RFC-0852 §3 owns the
-  `GossipObjectType` reserved range; §8 names the value this amendment requests
-  and the acceptance edit that records it.
+- **DGP payload-kind allocation** — RFC-0852 §3 records
+  `GossipObjectType::VkManifest = 0x0009` at acceptance and narrows the reserved
+  range to `0x000A-0xFFFF`; §8 names the value (§13).
 
 ## Specification
 
@@ -233,10 +233,11 @@ pub const MAX_VK_RECORDS: usize = 64;
   trailing bytes, a zero `vk_version`, a zero-length `verification_key`, or a
   length above `MAX_VERIFICATION_KEY_SIZE` fails without allocating past the
   declared length.
-- **Shipped status.** No `VkRecord` type exists in the tree. The shipped
-  `VerifierEntry` in `dot/pce/registry.rs` carries `proof_system`,
-  `verification_key`, `registered_at`, `expires_at`; the implementation mission
-  adds the record codec alongside it (see Key Files).
+- **Shipped status.** `VkRecord` and its validation are implemented in
+  `crates/octo-network/src/dot/pce/vk.rs`; the `VerifierEntry` in
+  `dot/pce/registry.rs` carries `proof_system`, `verification_key`,
+  `registered_at`, `expires_at` and the RFC-0859 §5.6 `backend`, and
+  `resolve_vk_manifest` builds entries from Active records.
 
 ### 3. Verification-Key Manifest (`VkManifest`)
 
@@ -420,8 +421,10 @@ mission context. Verification failure is `InvalidSignature`.
   `da0dccb1d1d420fb35dd6cf1304f9558cfe7db2702b7a66771fc60ee5be0d634` (the
   placeholder value is illustrative; the signature bytes are key-dependent).
 
-- **Shipped status.** No VK signing key derivation or manifest signature exists
-  in the tree; the key is never derived in shipped code.
+- **Shipped status.** `vk_signing_seed`, `vk_signing_public_key`, the signing
+  preimage and signature verification are implemented in
+  `crates/octo-network/src/dot/pce/vk.rs`; the seed is derived only by the
+  manifest signer from the provisioned mission root key.
 
 ### 6. Rotation
 
@@ -502,7 +505,7 @@ signature_by_successor)` and 24-hour grace period govern OCrypt identity and
   manifest signed by a superseded VK signing key is `InvalidSignature` under
   the current mission context. This RFC defines no separate VK-signing-key
   successor message.
-- **Shipped status.** No verification-key revocation path exists in the tree today.
+- **Shipped status.** Revocation is the signed `status = 0x01` record state; `VkRecord::state_at` classifies it and `resolve_vk_manifest` omits it and sets `expires_at` to the earlier present bound (§8 step 9) in `crates/octo-network/src/dot/pce/vk.rs`.
 
 ### 8. Distribution and Resolution
 
@@ -510,17 +513,16 @@ signature_by_successor)` and 24-hour grace period govern OCrypt identity and
 (RFC-0852 §3):
 
 ```rust
-/// DGP object type allocated by RFC-0854p-a §8 (from RFC-0852's 0x0009-0xFFFF
-/// reserved range; RFC-0852's GossipObjectType enum is updated on acceptance).
+/// DGP object type allocated by RFC-0854p-a §8 (RFC-0852 §3 records
+/// `VkManifest = 0x0009`, narrowing the reserved range to 0x000A-0xFFFF).
 const GOSSIP_OBJECT_TYPE_VK_MANIFEST: u16 = 0x0009;
 ```
 
 - The object's payload bytes are the canonical manifest bytes (§3) of at most
   16_781_587 bytes; the object is gossiped in the `MISSION` domain with the
   manifest's `mission_id`.
-- On acceptance this value is recorded in RFC-0852's `GossipObjectType` enum;
-  the shipped `dgp::object::GossipObjectType::from_u16` returns `None` for
-  `0x0009` and is changed by the implementation mission.
+- RFC-0852 §3 records `VkManifest = 0x0009`; `dgp::object::GossipObjectType::VkManifest`
+  carries it and `from_u16(0x0009)` returns it.
 - A relay MAY forward manifest bytes without verifying them; a node that
   consumes a manifest MUST run the resolution procedure below.
 
@@ -628,8 +630,10 @@ listed order is the precedence.
 - **Registry keying is unchanged.** `VerifierRegistry` keeps one entry per
   `proof_system_id` (RFC-0859 §10); the no-overlap invariant of §6 is what makes
   that representation complete.
-- **Shipped status.** No `VkManifest` codec, no `resolve_vk_manifest`, and no
-  `GOSSIP_OBJECT_TYPE_VK_MANIFEST` value exist in the tree today.
+- **Shipped status.** `VkManifest`, `resolve_vk_manifest` and
+  `GOSSIP_OBJECT_TYPE_VK_MANIFEST` are implemented in
+  `crates/octo-network/src/dot/pce/vk.rs` and
+  `crates/octo-network/src/dgp/object.rs`.
 
 ### 9. Lifecycle Requirements
 
@@ -761,19 +765,24 @@ active record.
 
 ### 13. Superseded RFC-0854 and RFC-0852 Sentences (and RFC-0853 §12 Scope)
 
-On acceptance, the following sentences are deleted or replaced; this draft does
-not edit those Accepted/Draft documents:
+The acceptance edit applied the following deletions and replacements to
+RFC-0854 §7/§8 and its §Test Vectors, and to RFC-0852 §3:
 
-| Document        | Current sentence (summary)                                                                                                                                      | Replacement on acceptance                                                                                                                                                                                     |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| RFC-0854 §7     | "Bit positions: STWO=0x0100, RiscZero=0x0200, SP1=0x0400, Winterfell=0x0800, Halo2=0x1000, Groth16=0x2000, PLONK=0x4000, Cairo=0x8000."                         | Delete. RFC-0851 §5 owns GDP capability bits (`AIExecution=0x0100` … `MissionCoordinator=0x0800`); no per-proof-system bit is allocated. VK advertisement is the signed manifest of this RFC.                 |
-| RFC-0854 §8     | "VK Distribution … commits VKs in Merkle trees under `capabilities_root`"                                                                                       | Replace with a pointer to this RFC's `vk_root` Merkle commitment (§4) and manifest carrier (§8).                                                                                                              |
-| RFC-0854 §8     | "planned rotation uses a dual-verification period (old + new VK accepted) with a configurable transition window"                                                | Replace with §6's non-overlapping epoch-bounded rotation; no dual-verification window.                                                                                                                        |
-| RFC-0854 §8     | "Revocation is planned over DGP gossip (RFC-0852) when available; no revocation path is shipped."                                                               | Replace with §7's signed revocation record; gossip is the manifest carrier (§8).                                                                                                                              |
-| RFC-0854 §8     | `HKDF-BLAKE3(mission_root_key, "dps:vk:sign:v1", mission_id, 32)` (read per RFC-0853 §1.1's `(salt, ikm, info, length)` order)                                  | Replace with the named-argument derivation of §5 (`salt = "cipherocto/dps/vk/sign/v1"`, `ikm = mission_root_key`, `info = mission_id`, `length = 32`).                                                        |
-| RFC-0852 §3     | "`0x0009-0xFFFF`: Reserved for future use" (GossipObjectType)                                                                                                   | Record `VkManifest = 0x0009` (§8).                                                                                                                                                                            |
-| RFC-0853 §12    | "Publish a signed revocation message containing `(compromised_key_id, revocation_epoch, successor_key_id, signature_by_successor)`" and "24 hours" grace period | Not superseded: this row records scope. RFC-0853 §12 governs OCrypt identity/session/mission-root keys; a `VkRecord` is revoked by the signed manifest status of §7. Only the non-retroactive rule is reused. |
-| RFC-0859 §5.6.1 | "It is distributed by the VK management amendment (RFC-0854p-a)"                                                                                                | Already defers to this RFC; no change required.                                                                                                                                                               |
+| Document               | Superseded sentence (summary)                                                                                                                                   | Replacement applied                                                                                                                                                                                           |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| RFC-0854 §7            | "Bit positions: STWO=0x0100, RiscZero=0x0200, SP1=0x0400, Winterfell=0x0800, Halo2=0x1000, Groth16=0x2000, PLONK=0x4000, Cairo=0x8000."                         | Deleted. RFC-0851 §5 owns GDP capability bits (`AIExecution=0x0100` … `MissionCoordinator=0x0800`); no per-proof-system bit is allocated. VK advertisement is the signed manifest of this RFC.                |
+| RFC-0854 §8            | "VK Distribution … commits VKs in Merkle trees under `capabilities_root`"                                                                                       | Replaced with a pointer to this RFC's `vk_root` Merkle commitment (§4) and manifest carrier (§8).                                                                                                             |
+| RFC-0854 §8            | "planned rotation uses a dual-verification period (old + new VK accepted) with a configurable transition window"                                                | Replaced with §6's non-overlapping epoch-bounded rotation; no dual-verification window.                                                                                                                       |
+| RFC-0854 §8            | "Revocation is planned over DGP gossip (RFC-0852) when available; no revocation path is shipped."                                                               | Replaced with §7's signed revocation record; gossip is the manifest carrier (§8).                                                                                                                             |
+| RFC-0854 §8            | `HKDF-BLAKE3(mission_root_key, "dps:vk:sign:v1", mission_id, 32)` (read per RFC-0853 §1.1's `(salt, ikm, info, length)` order)                                  | Replaced with the named-argument derivation of §5 (`salt = "cipherocto/dps/vk/sign/v1"`, `ikm = mission_root_key`, `info = mission_id`, `length = 32`).                                                       |
+| RFC-0852 §3            | "`0x0009-0xFFFF`: Reserved for future use" (GossipObjectType)                                                                                                   | `VkManifest = 0x0009` is recorded (§8).                                                                                                                                                                       |
+| RFC-0854 §Test Vectors | `proof_blob = [0x00; 1_048_577]` expects `ProofBlobTooLarge { actual: 1_048_577, limit: 1_048_576 }`                                                            | Updated to RFC-0859 §2.2's `MAX_PROOF_BLOB_SIZE = 16_777_216`: `proof_blob = [0x00; 16_777_217]`, `actual: 16_777_217`, `limit: 16_777_216`.                                                                  |
+| RFC-0853 §12           | "Publish a signed revocation message containing `(compromised_key_id, revocation_epoch, successor_key_id, signature_by_successor)`" and "24 hours" grace period | Not superseded: this row records scope. RFC-0853 §12 governs OCrypt identity/session/mission-root keys; a `VkRecord` is revoked by the signed manifest status of §7. Only the non-retroactive rule is reused. |
+| RFC-0859 §5.6.1        | "It is distributed by the VK management amendment (RFC-0854p-a)"                                                                                                | Already defers to this RFC; no change required.                                                                                                                                                               |
+
+The same acceptance edit aligns RFC-0854 §Security (the VK-compromise and
+backend-compromise rows) and §Forward Compatibility (backend migration) with the
+replaced §8, so no withdrawn dual-verification window remains in RFC-0854.
 
 ## Performance Targets
 
@@ -794,7 +803,7 @@ not edit those Accepted/Draft documents:
 | A manifest's `previous_vk_root` and strictly increasing `epoch` form a single chain  | §6, §8                     | Medium: a mission-root-key holder can publish two divergent manifests from one predecessor, causing equivocation          | First-manifest rule and root/epoch comparison (`PreviousRootMismatch`, `NonMonotonicEpoch`); not prevented because the signing key is the authority                                                                                                          |
 | Logically `current_epoch` approximates the moment a key should stop verifying proofs | §6, §7                     | Medium: during an epoch that straddles an offline rotation, a proof made under the incoming key before the epoch may fail | Admission uses the epoch, not wall-clock time, so all nodes agree; the prover MUST produce proofs under the active record at `current_epoch`                                                                                                                 |
 | RFC-0127 `Blob` framing is used for `verification_key`                               | §2                         | Medium: a decoder using a different length framing reads the wrong VK                                                     | RFC-0127 is Accepted; the field encoding is pinned in the §2 table                                                                                                                                                                                           |
-| RFC-0852 adopts the requested `VkManifest = 0x0009` object type                      | §8                         | Low: the carrier value is unassigned and a different allocation could collide                                             | Acceptance edit in §13; the manifest bytes and resolution do not depend on the carrier id                                                                                                                                                                    |
+| RFC-0852 records `VkManifest = 0x0009` (§3)                                          | §8                         | Low: the carrier value is unassigned and a different allocation could collide                                             | Recorded at acceptance (§13); the manifest bytes and resolution do not depend on the carrier id                                                                                                                                                              |
 
 ## Security Considerations
 
@@ -940,23 +949,23 @@ because two leaves split at `k = 1`. The inclusion proof for record 2 has
 
 ### Phase 1: Record and Manifest Codec
 
-- [ ] Add `VkRecord` and `VkManifest` DCS encode/decode with the §2–§3 bounds
+- [x] Add `VkRecord` and `VkManifest` DCS encode/decode with the §2–§3 bounds
       and `VkError`
-- [ ] Add the `vk_root` Merkle computation and inclusion-proof verification (§4)
-- [ ] Add the §Test Vectors regression test asserting the byte layout and root
+- [x] Add the `vk_root` Merkle computation and inclusion-proof verification (§4)
+- [x] Add the §Test Vectors regression test asserting the byte layout and root
 
 ### Phase 2: Signing and Resolution
 
-- [ ] Add `vk_signing_seed` derivation via RFC-0853 §1.1's HKDF-BLAKE3 and the
+- [x] Add `vk_signing_seed` derivation via RFC-0853 §1.1's HKDF-BLAKE3 and the
       manifest signing preimage (§5)
-- [ ] Add `resolve_vk_manifest` in the §8 order and the non-overlap invariant (§6)
-- [ ] Add the `GossipObjectType::VkManifest = 0x0009` value and payload binding (§8)
+- [x] Add `resolve_vk_manifest` in the §8 order and the non-overlap invariant (§6)
+- [x] Add the `GossipObjectType::VkManifest = 0x0009` value and payload binding (§8)
 
 ### Phase 3: Integration and Revocation
 
-- [ ] Wire resolved entries into `VerifierRegistry` (`backend` per RFC-0859 §5.6)
-- [ ] Add revocation refusal tests and the rotation-boundary test at epoch `E`
-- [ ] Update RFC-0854 §7/§8 and RFC-0852 §3 per §13 on acceptance
+- [x] Wire resolved entries into `VerifierRegistry` (`backend` per RFC-0859 §5.6)
+- [x] Add revocation refusal tests and the rotation-boundary test at epoch `E`
+- [x] Update RFC-0854 §7/§8 and RFC-0852 §3 per §13 on acceptance
 
 ## Key Files to Modify
 
@@ -968,8 +977,8 @@ because two leaves split at `k = 1`. The inclusion proof for record 2 has
 | `crates/octo-network/src/dot/pce/registry.rs`                    | Accept resolved records; keep one `VerifierEntry` per `proof_system_id`              |
 | `crates/octo-network/src/dgp/object.rs`                          | Add `GossipObjectType::VkManifest = 0x0009`                                          |
 | `crates/octo-network/src/dps/verifier.rs`                        | Pointer from the suite-keyed DPS registry to this lifecycle (no duplicate key state) |
-| `rfcs/accepted/networking/0854-deterministic-proof-substrate.md` | Apply §13 deletions and §8 pointer on acceptance                                     |
-| `rfcs/draft/networking/0852-deterministic-gossip-protocol.md`    | Record `VkManifest = 0x0009` on acceptance                                           |
+| `rfcs/accepted/networking/0854-deterministic-proof-substrate.md` | §13 deletions and §8 pointer (applied at acceptance)                                 |
+| `rfcs/draft/networking/0852-deterministic-gossip-protocol.md`    | `VkManifest = 0x0009` recorded at acceptance                                         |
 
 ## Future Work
 
@@ -1004,6 +1013,7 @@ re-judged.
 | 0.2.1   | 2026-12-24 | **Round 2 adversarial review fixes.** `expires_at` for a revoked record is `min(valid_until_epoch, revoked_at_epoch)`, so an earlier expiry is honored and `evict_expired` removes the entry at its first inactive epoch; the refusal vectors add `valid_until < revoked_at` Active/Expired cases. `resolve_vk_manifest` now returns `ResolvedVk { registry, accepted }`; a successful resolution MUST advance `last_accepted = { vk_root, epoch }` even with zero Active records, and a failure MUST NOT mutate either. listed-order precedence within a step is stated. The §13 KDF tag typo, the revoked-before-active NotYetActive sentence, the per-`previous_vk_root` overhead (`179`/`211`), the "cannot cycle back" overclaim, the VK-qualified revocation shipped-status sentence, the RFC-0853 §12 key enumeration and the stale footer opening are corrected. No shipped wire shape or code path changed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | 0.2.2   | 2026-12-24 | **Round 3 adversarial review fixes.** The surviving `expires_at = revoked_at_epoch` copies in Security Considerations and the Adversary Decision Table now state the earlier present bound of `valid_until_epoch` and `revoked_at_epoch`, matching §8 step 9/§9; `expires_at` for `None` is written explicitly as `Some(revoked_at_epoch)` (no `Option::min` ambiguity) in step 9, the table and prose; the §9 pre-revocation Active sentence now includes the `valid_from_epoch` lower bound; `ResolvedVk.accepted` is defined as the value stored in `last_accepted`; `state_at` no longer calls `unwrap()` on `revoked_at_epoch`; Version History 0.2.1 wording says listed-order precedence. No shipped wire shape or code path changed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | 0.2.3   | 2026-12-24 | **Round 4 adversarial review low/meta fixes.** §8 step 9 uses the typed `valid_until_epoch.or(revoked_at_epoch)` (valid because §7 binds any present `valid_until_epoch` to be at most `revoked_at_epoch`); the §9 prose covers `revoked_at_epoch == valid_from_epoch`; `VkRecord::state_at` documents its §2 validation precondition and remains panic-free; step 9 now spells the explicit-None behavior as `valid_until_epoch.or(revoked_at_epoch)`, the lifecycle table states `Some(revoked_at_epoch)` for `valid_until_epoch = None`, and prose/vectors use the earlier-present-bound form. No shipped wire shape or code path changed.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| 0.3.0   | 2026-12-25 | **Promoted from Draft to Accepted — Ratified v0.3.0.** Four adversarial review rounds and a follow-up verification lens returned PASS with no CRITICAL, HIGH or MEDIUM substantive finding. The acceptance edit deleted the superseded RFC-0854 §7 capability bitmask sentence, replaced the RFC-0854 §8 VK distribution, rotation, revocation and KDF sentences with pointers to this RFC, aligned RFC-0854's error-path vector with RFC-0859 §2.2's `MAX_PROOF_BLOB_SIZE = 16_777_216`, and recorded `VkManifest = 0x0009` in RFC-0852 §3; shipped-status notes now name the implementation. **No VkRecord, VkManifest, vk_root, signing, rotation, revocation, resolution or registry rule changed** — this revision records the status change and the acceptance edit.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 ## Related RFCs
 
@@ -1024,7 +1034,7 @@ re-judged.
 
 ---
 
-**Version:** 0.2.3
+**Version:** 0.3.0
 **Submission Date:** 2026-12-24
-**Last Updated:** 2026-12-24
-**Changes:** Verification-key lifecycle amendment — `VkRecord`/`VkManifest` DCS codecs, `vk_root` Merkle commitment and inclusion proof, HKDF-BLAKE3 VK signing key and manifest signature, non-overlapping epoch rotation, signed non-retroactive revocation, DGP `VkManifest = 0x0009` carrier, ordered resolution into `VerifierRegistry` (`VkError`), and the RFC-0854/RFC-0852 sentences superseded on acceptance. v0.2.0 closes the first adversarial review: fixed format version with epoch-ordered predecessor chain, corrected inclusion-proof algorithm and n=3 vector, revocation/expiry as omitted record states with precedence and mandatory epoch-boundary re-resolution, per-manifest `vk_version`, tag/KDF/authority/RFC-0853-scope corrections, lifecycle diagram, extensibility, anchors, refusal vectors and Key Files. v0.2.1 closes the second review: `expires_at` as the earlier of `valid_until_epoch` and `revoked_at_epoch`, the `ResolvedVk` output and mandatory `last_accepted` advance, and listed-order `VkError` precedence. v0.2.2 propagates the earlier-bound `expires_at` rule to Security/Adversary, makes the `None` handling explicit, bounds the pre-revocation Active sentence by `valid_from_epoch`, defines `ResolvedVk.accepted`, and removes the `unwrap()` from `state_at`. v0.2.3 uses typed `Option::or` for `expires_at`, covers the `revoked_at_epoch == valid_from_epoch` edge and documents the `state_at` precondition. Specified but not shipped.
+**Last Updated:** 2026-12-25
+**Changes:** Verification-key lifecycle amendment — `VkRecord`/`VkManifest` DCS codecs, `vk_root` Merkle commitment and inclusion proof, HKDF-BLAKE3 VK signing key and manifest signature, non-overlapping epoch rotation, signed non-retroactive revocation, DGP `VkManifest = 0x0009` carrier, ordered resolution into `VerifierRegistry` (`VkError`), and the RFC-0854/RFC-0852 sentences superseded on acceptance. v0.2.0 closes the first adversarial review: fixed format version with epoch-ordered predecessor chain, corrected inclusion-proof algorithm and n=3 vector, revocation/expiry as omitted record states with precedence and mandatory epoch-boundary re-resolution, per-manifest `vk_version`, tag/KDF/authority/RFC-0853-scope corrections, lifecycle diagram, extensibility, anchors, refusal vectors and Key Files. v0.2.1 closes the second review: `expires_at` as the earlier of `valid_until_epoch` and `revoked_at_epoch`, the `ResolvedVk` output and mandatory `last_accepted` advance, and listed-order `VkError` precedence. v0.2.2 propagates the earlier-bound `expires_at` rule to Security/Adversary, makes the `None` handling explicit, bounds the pre-revocation Active sentence by `valid_from_epoch`, defines `ResolvedVk.accepted`, and removes the `unwrap()` from `state_at`. v0.2.3 uses typed `Option::or` for `expires_at`, covers the `revoked_at_epoch == valid_from_epoch` edge and documents the `state_at` precondition. v0.3.0 is the acceptance edit: applied §13 to RFC-0854 §7/§8 and RFC-0852 §3, and updated the shipped-status notes to name the implementation. Implemented by missions 0854p-a1, 0854p-a2 and 0854p-a3.

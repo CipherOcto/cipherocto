@@ -18,11 +18,11 @@ metadata:
 
 ## Status
 
-Claimed and implemented (2026-12-24). RFC-0854p-a remains Draft; the implementation follows its v0.2.3 text.
+Claimed and implemented (2026-12-24). RFC-0854p-a is Accepted (v0.3.0); the implementation follows its v0.2.3 text, and no rule changed in the acceptance edit.
 
 ## RFC
 
-RFC-0854p-a (Networking): Verification Key Lifecycle — Draft (v0.2.3),
+RFC-0854p-a (Networking): Verification Key Lifecycle — Accepted (v0.3.0),
 §2, §3, §4, §12, §Test Vectors.
 
 ## Dependencies
@@ -31,7 +31,7 @@ Missions that must be completed before this one:
 
 - None. This mission is Phase 1 of RFC-0854p-a; `0854p-a2` depends on it.
 
-RFC dependencies: RFC-0854p-a (Draft), RFC-0854, RFC-0853, RFC-0126, RFC-0127.
+RFC dependencies: RFC-0854p-a (Accepted), RFC-0854, RFC-0853, RFC-0126, RFC-0127.
 
 ## Scope
 

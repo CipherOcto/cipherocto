@@ -69,6 +69,14 @@ reviewer = "@mmacedoeu"
 reviewed_on = "2026-11-27"
 
 [[exemption]]
+file = "crates/octo-identity-resolver-node/src/handlers/registration.rs"
+field = "PublishMethodRequest::canonical_did"
+rule = "RFC-0976 Rule G5"
+reason = "The publication request carries the root public key beside the DID, and `RegisterHandler::write_document` derives the canonical hash from `doc.public_key`, refuses a request whose named DID is not that derived identity (`AuthorizationFailed`), verifies the root-key proof over the document, and submits the derived hash to the coordinator and registry. Nothing asserted is stored; the named DID is a non-authoritative echo and the response echoes the validated wire form."
+reviewer = "@mmacedoeu"
+reviewed_on = "2026-12-26"
+
+[[exemption]]
 file = "crates/octo-identity-resolver-node/src/handlers/resolve.rs"
 field = "ResolveRequest::<tuple field>"
 rule = "RFC-0976 Rule G9"

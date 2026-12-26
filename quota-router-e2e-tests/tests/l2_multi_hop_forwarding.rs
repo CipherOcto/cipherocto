@@ -14,7 +14,6 @@
 
 use std::time::Duration;
 
-use quota_router_core::node::provider::RouterNodeId;
 use quota_router_core::node::RouterNodeError;
 use quota_router_e2e_tests::{make_request, TestCluster};
 
@@ -90,11 +89,11 @@ async fn l2_t3_policy_cheapest() {
         // Cheap option: back-reference node 1 so the forward wire actually
         // succeeds.
         node.gossip_cache.lock().unwrap().merge(
-            RouterNodeId([2u8; 32]),
+            cluster.nodes[1].node.config.node_id,
             vec![ProviderCapacity {
                 provider_id: ProviderId([2u8; 32]),
                 provider_name: "cheaper".into(),
-                router_node_id: RouterNodeId([2u8; 32]),
+                router_node_id: cluster.nodes[1].node.config.node_id,
                 models: vec!["gpt-4o".into()],
                 requests_remaining: 100,
                 pricing: vec![ModelPricing {
@@ -160,11 +159,11 @@ async fn l2_t4_policy_fastest() {
     {
         let node = &*cluster.nodes[0].node;
         node.gossip_cache.lock().unwrap().merge(
-            RouterNodeId([2u8; 32]),
+            cluster.nodes[1].node.config.node_id,
             vec![ProviderCapacity {
                 provider_id: ProviderId([2u8; 32]),
                 provider_name: "fast".into(),
-                router_node_id: RouterNodeId([2u8; 32]),
+                router_node_id: cluster.nodes[1].node.config.node_id,
                 models: vec!["gpt-4o".into()],
                 requests_remaining: 100,
                 pricing: vec![ModelPricing {
@@ -238,7 +237,7 @@ async fn l2_t8_forward_timeout() {
     // Node 1 stays addressable but never drains its inbox, so the forward
     // is delivered and no reply ever comes back. The originator's gossip
     // cache is untouched, so its `select_destinations` still picks node 1.
-    cluster.silence_peer(RouterNodeId([2u8; 32]));
+    cluster.silence_peer(cluster.nodes[1].node.config.node_id);
 
     let ctx = make_request("gpt-4o");
     let result = tokio::time::timeout(
@@ -283,7 +282,7 @@ async fn l2_severed_peer_fails_closed_instead_of_timing_out() {
 
     // The gossip cache still names node 1, so it is still selected — but the
     // sender has nowhere to deliver.
-    cluster.sever_peer(RouterNodeId([2u8; 32]));
+    cluster.sever_peer(cluster.nodes[1].node.config.node_id);
 
     let ctx = make_request("gpt-4o");
     let result = tokio::time::timeout(

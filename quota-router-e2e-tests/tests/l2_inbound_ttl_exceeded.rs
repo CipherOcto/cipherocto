@@ -6,64 +6,67 @@
 //!     `handler.on_receive(...)` → `handle_forward_request(...)`.
 //!   - When the inbound `ForwardRequestPayload::ttl == 0`, the handler
 //!     calls `send_forward_reject(request_id, TtlExpired)` which
-//!     produces a `ForwardRejectPayload` envelope (disc `0xC5`) and
-//!     emits it via the transport's `send_best`.
+//!     produces a `ForwardRejectPayload` signed v2 envelope
+//!     (`QUOTA_FORWARD_REJECT`) and emits it via the transport's
+//!     `send_best`.
 //!
-//! We observe the wire-level reject envelope by registering a
-//! `TestObserver` on the RECEIVER node's transport. The receiver's
-//! transport runs `dispatch()` when its driver drains its inbox;
-//! the observer captures every payload dispatched.
-//!
-//! Topology: 2 nodes. Forward with ttl=0 is injected into node 0's
-//! inbox. Node 0's handler sees ttl=0, emits reject via send_best
-//! → broadcast → lands in node 1's inbox. The observer on node 1's
-//! transport captures the reject when node 1's driver drains it.
+//! The reject is observed at the sender boundary: the test node is built
+//! with a capturing `NetworkSender`, so the outbound reject envelope is
+//! inspected directly.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use octo_protocol::payload_kind::QUOTA_FORWARD_REJECT;
-use octo_transport::receiver::{NetworkReceiver, ReceiveContext};
-use octo_transport::sender::TransportError;
+use octo_transport::node_transport::NodeTransport;
+use octo_transport::receiver::ReceiveContext;
+use octo_transport::sender::{NetworkSender, SendContext, TransportError};
 use quota_router_core::node::announce::SignedPayload;
 use quota_router_core::node::envelope_v2::decode_node_envelope;
 use quota_router_core::node::forward::{
     ForwardRejectPayload, ForwardRejectReason, ForwardRequestPayload,
 };
-use quota_router_core::node::provider::{NetworkId, RouterNodeId};
-use quota_router_core::node::request::RequestContext;
-use quota_router_core::node::{envelope, DISC_FORWARD_REQUEST};
-use quota_router_e2e_tests::TestCluster;
+use quota_router_core::node::provider::{NetworkId, ProviderAuth, ProviderConfig, RouterNodeId};
+use quota_router_core::node::request::{ForwardingConfig, RequestContext, RoutingPolicy};
+use quota_router_core::node::QuotaRouterNode;
+use quota_router_e2e_tests::{node_id_for_key, test_identity_key, wrap_envelope, TestCluster};
 
-pub struct TestObserver {
-    pub captured: Mutex<Vec<Vec<u8>>>,
-    pub call_count: AtomicUsize,
+/// Captures every payload the node emits.
+struct CaptureSender {
+    sent: Mutex<Vec<Vec<u8>>>,
 }
 
-impl TestObserver {
-    pub fn new() -> Arc<Self> {
-        Arc::new(Self {
-            captured: Mutex::new(Vec::new()),
-            call_count: AtomicUsize::new(0),
-        })
+impl CaptureSender {
+    fn new() -> Self {
+        Self {
+            sent: Mutex::new(Vec::new()),
+        }
     }
 }
 
 #[async_trait]
-impl NetworkReceiver for TestObserver {
-    async fn on_receive(
-        &self,
-        payload: &[u8],
-        _ctx: &ReceiveContext,
-    ) -> Result<(), TransportError> {
-        self.captured.lock().unwrap().push(payload.to_vec());
-        self.call_count.fetch_add(1, Ordering::SeqCst);
+impl NetworkSender for CaptureSender {
+    async fn send(&self, payload: &[u8], _ctx: &SendContext) -> Result<(), TransportError> {
+        self.sent.lock().unwrap().push(payload.to_vec());
         Ok(())
     }
+
+    async fn send_to_peer(
+        &self,
+        _peer: [u8; 32],
+        payload: &[u8],
+        _ctx: &SendContext,
+    ) -> Result<(), TransportError> {
+        self.sent.lock().unwrap().push(payload.to_vec());
+        Ok(())
+    }
+
     fn name(&self) -> &str {
-        "test-observer"
+        "capturing-test-sender"
+    }
+
+    fn is_healthy(&self) -> bool {
+        true
     }
 }
 
@@ -103,70 +106,74 @@ fn forward_request_with_ttl(
     fwd
 }
 
-/// Direct `node.receive()` (via the harness inbox) with a
-/// `ForwardRequest` payload whose `ttl == 0` causes the production
-/// handler to emit a `ForwardReject` envelope with reason `TtlExpired`.
-/// The wire-level reject envelope is captured by a `TestObserver`
-/// registered on the RECEIVER's transport.
+/// Direct `node.receive()` with a `ForwardRequest` payload whose
+/// `ttl == 0` causes the production handler to emit a signed v2
+/// `ForwardReject` envelope with reason `TtlExpired`.
 #[tokio::test]
 async fn l2_inbound_ttl_exceeded_emits_ttl_reject() {
-    let cluster = TestCluster::new(2, vec![vec!["gpt-4o".into()], vec!["gpt-4o".into()]]);
+    let network_id = NetworkId([1u8; 32]);
+    let network_secret = [0xABu8; 32];
+    let network_key = quota_router_core::node::derive_network_key(&network_secret, &network_id)
+        .expect("network key");
 
-    // Register an observer on node 1 (the receiver of the reject).
-    // The production handler at node 0 emits the reject via send_best
-    // which broadcasts through the InProcessSender → node 1's inbox.
-    // When node 1's driver drains the inbox and dispatches via
-    // transport.dispatch, the observer captures the reject envelope.
-    let observer = TestObserver::new();
-    cluster.nodes[1]
-        .node
-        .transport
-        .register_receiver(observer.clone());
+    let sender = Arc::new(CaptureSender::new());
+    let transport = Arc::new(NodeTransport::new(vec![
+        sender.clone() as Arc<dyn NetworkSender>
+    ]));
+    let node = QuotaRouterNode::builder()
+        .node_id(RouterNodeId([1u8; 32]))
+        .network_id(network_id)
+        .network_secret(network_secret)
+        .provider(ProviderConfig {
+            name: "test".into(),
+            endpoint: "http://localhost".into(),
+            auth: ProviderAuth::Local,
+            models: vec!["gpt-4o".into()],
+        })
+        .policy(RoutingPolicy::Balanced)
+        .forwarding(ForwardingConfig::default())
+        .transport(transport)
+        .build()
+        .expect("build node");
 
     let request_id = [0x55u8; 32];
-    let phantom_origin = RouterNodeId([0xEEu8; 32]);
+    let origin_key = test_identity_key(0xEE);
+    let phantom_origin = node_id_for_key(&origin_key);
     let fwd = forward_request_with_ttl(
-        &cluster.network_key,
-        NetworkId([1u8; 32]),
+        &network_key,
+        network_id,
         request_id,
         "gpt-4o",
         0, // ttl=0 — handler must reject
         phantom_origin,
     );
-    let framed = envelope(DISC_FORWARD_REQUEST, &fwd).expect("envelope");
+    let framed = wrap_envelope(
+        &origin_key,
+        &network_id,
+        octo_protocol::payload_kind::QUOTA_FORWARD_REQUEST,
+        bincode::serialize(&fwd).expect("forward body"),
+        60,
+    );
 
-    // Inject the forward into node 0's inbox. The harness's
-    // background driver drains it and calls `node.receive()` →
-    // handler.handle_forward_request → ttl=0 → send_forward_reject.
-    cluster.inject(RouterNodeId([1u8; 32]), phantom_origin, framed);
-    tokio::time::sleep(Duration::from_millis(20)).await;
-    cluster.drive_all().await;
-    tokio::time::sleep(Duration::from_millis(20)).await;
-    cluster.drive_all().await;
+    let ctx = ReceiveContext {
+        source_transport: "direct".into(),
+        mission_id: [0u8; 32],
+        sender_id: Some(phantom_origin.0),
+    };
+    let result = node.receive(&framed, &ctx).await;
+    assert!(result.is_ok(), "ttl=0 frame should be accepted: {result:?}");
 
-    // The observer on node 1 captured the reject envelope when
-    // node 1's driver dispatched it.
-    let captured = observer.captured.lock().unwrap().clone();
-    // The reject travels as a borsh-encoded `NodeEnvelope` (RFC-0870
-    // §NodeEnvelope Adoption closed the legacy discriminator-byte form),
-    // so the payload kind — not a leading discriminator byte — identifies
-    // it.
-    let reject_env = captured
-        .iter()
-        .find(|e| {
-            !e.is_empty()
-                && decode_node_envelope(e)
-                    .map(|env| env.payload_kind == QUOTA_FORWARD_REJECT)
-                    .unwrap_or(false)
-        })
-        .unwrap_or_else(|| {
-            panic!(
-                "forward-reject envelope should be in captured (observer count={}, len={})",
-                observer.call_count.load(Ordering::SeqCst),
-                captured.len()
-            )
-        });
-    let env = decode_node_envelope(reject_env).expect("decode reject envelope");
+    let captured = sender.sent.lock().unwrap().clone();
+    assert_eq!(
+        captured.len(),
+        1,
+        "handler must emit exactly one reject envelope"
+    );
+    let env = decode_node_envelope(&captured[0]).expect("decode reject envelope");
+    assert_eq!(
+        env.payload_kind,
+        octo_protocol::payload_kind::QUOTA_FORWARD_REJECT
+    );
     let reject: ForwardRejectPayload =
         bincode::deserialize(&env.payload).expect("deserialize reject body");
     assert_eq!(reject.request_id, request_id);
@@ -199,13 +206,14 @@ async fn l2_inbound_ttl_exceeded_via_route() {
 
     // Seed node 0's gossip cache with node 1's gpt-4o capability.
     {
+        let peer_id = cluster.nodes[1].node.config.node_id;
         let node = &*cluster.nodes[0].node;
         node.gossip_cache.lock().unwrap().merge(
-            RouterNodeId([2u8; 32]),
+            peer_id,
             vec![quota_router_core::node::provider::ProviderCapacity {
                 provider_id: quota_router_core::node::provider::ProviderId([2u8; 32]),
                 provider_name: "peer1".into(),
-                router_node_id: RouterNodeId([2u8; 32]),
+                router_node_id: peer_id,
                 models: vec!["gpt-4o".into()],
                 requests_remaining: 100,
                 pricing: vec![quota_router_core::node::provider::ModelPricing {
@@ -220,8 +228,8 @@ async fn l2_inbound_ttl_exceeded_via_route() {
         );
     }
 
-    // Set TTL=0 on node 0 — the forward envelope it sends will have
-    // ttl=0, which the receiving handler rejects with TtlExpired.
+    // Set TTL=0 on node 0 — the forward it sends carries ttl=0 and the
+    // receiving handler rejects it with TtlExpired.
     cluster.node_mut(0).await.config.forwarding.max_ttl = 0;
     cluster.node_mut(0).await.config.forwarding.forward_timeout = Duration::from_millis(200);
 

@@ -60,7 +60,7 @@ async fn l2_t23_gossip_hmac_rejected() {
     // Include non-empty capacities so a bypass would change the cache
     let wrong_key = [99u8; 32];
     let mut bad_gossip = CapacityGossipPayload {
-        sender_id: RouterNodeId([1u8; 32]),
+        sender_id: cluster.nodes[0].node_id,
         timestamp: monotonic_now(),
         capacities: vec![quota_router_core::node::provider::ProviderCapacity {
             provider_id: quota_router_core::node::provider::ProviderId([1u8; 32]),
@@ -91,7 +91,7 @@ async fn l2_t23_gossip_hmac_rejected() {
     .expect("gossip envelope");
 
     // Inject into node 1's inbox and drive
-    cluster.inject(RouterNodeId([2u8; 32]), RouterNodeId([1u8; 32]), framed);
+    cluster.inject(cluster.nodes[1].node_id, cluster.nodes[0].node_id, framed);
     tokio::time::sleep(Duration::from_millis(20)).await;
     cluster.drive_all().await;
 
@@ -150,7 +150,7 @@ async fn l2_t25_announce_hmac_rejected() {
     )
     .unwrap();
 
-    cluster.inject(RouterNodeId([2u8; 32]), RouterNodeId([1u8; 32]), framed);
+    cluster.inject(cluster.nodes[1].node_id, cluster.nodes[0].node_id, framed);
     tokio::time::sleep(Duration::from_millis(20)).await;
     cluster.drive_all().await;
 
@@ -197,7 +197,7 @@ async fn l2_t26_withdraw_hmac_verified() {
     )
     .expect("withdraw envelope");
 
-    cluster.inject(RouterNodeId([2u8; 32]), RouterNodeId([1u8; 32]), framed);
+    cluster.inject(cluster.nodes[1].node_id, cluster.nodes[0].node_id, framed);
     tokio::time::sleep(Duration::from_millis(20)).await;
     cluster.drive_all().await;
 
@@ -243,7 +243,7 @@ async fn l2_t27_withdraw_hmac_rejected() {
     )
     .expect("withdraw envelope");
 
-    cluster.inject(RouterNodeId([2u8; 32]), RouterNodeId([1u8; 32]), framed);
+    cluster.inject(cluster.nodes[1].node_id, cluster.nodes[0].node_id, framed);
     tokio::time::sleep(Duration::from_millis(20)).await;
     cluster.drive_all().await;
 

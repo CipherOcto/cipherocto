@@ -9,8 +9,10 @@ use quota_router_core::node::gossip::{monotonic_now, CapacityGossipPayload};
 use quota_router_core::node::provider::{
     ModelPricing, NetworkId, ProviderCapacity, ProviderHealth, ProviderId, RouterNodeId,
 };
-use quota_router_core::node::{envelope, DISC_CAPACITY_GOSSIP, DISC_FORWARD_REQUEST};
-use quota_router_integration_tests::{make_request, TestCluster};
+
+use quota_router_integration_tests::{
+    make_request, node_id_for_key, test_identity_key, wrap_envelope, TestCluster,
+};
 
 fn make_fwd_request(request_id: [u8; 32], model: &str, ttl: u8) -> ForwardRequestPayload {
     ForwardRequestPayload {
@@ -37,7 +39,14 @@ async fn l2_reject_ttl_expired() {
     // request is refused at authentication and never reaches the TTL check,
     // which is not what this test is about.
     req.hmac = req.compute_hmac(&cluster.network_key);
-    let framed = envelope(DISC_FORWARD_REQUEST, &req).unwrap();
+    let sender_key = test_identity_key(0xAA);
+    let framed = wrap_envelope(
+        &sender_key,
+        &NetworkId([1u8; 32]),
+        octo_protocol::payload_kind::QUOTA_FORWARD_REQUEST,
+        bincode::serialize(&req).unwrap(),
+        60,
+    );
     let ctx = ReceiveContext {
         source_transport: "test".into(),
         mission_id: [0u8; 32],
@@ -59,7 +68,14 @@ async fn l2_reject_no_provider() {
     // Same reason as above: authenticate so the request reaches the provider
     // lookup this test is about.
     req.hmac = req.compute_hmac(&cluster.network_key);
-    let framed = envelope(DISC_FORWARD_REQUEST, &req).unwrap();
+    let sender_key = test_identity_key(0xAA);
+    let framed = wrap_envelope(
+        &sender_key,
+        &NetworkId([1u8; 32]),
+        octo_protocol::payload_kind::QUOTA_FORWARD_REQUEST,
+        bincode::serialize(&req).unwrap(),
+        60,
+    );
     let ctx = ReceiveContext {
         source_transport: "test".into(),
         mission_id: [0u8; 32],
@@ -74,7 +90,8 @@ async fn l2_reject_no_provider() {
 async fn l2_gossip_valid_hmac_merges() {
     let cluster = TestCluster::new(2, vec![vec!["gpt-4o".into()], vec!["gpt-4o".into()]]);
 
-    let sender = RouterNodeId([0x55u8; 32]);
+    let sender_key = test_identity_key(0x55);
+    let sender = node_id_for_key(&sender_key);
     let mut gossip = CapacityGossipPayload {
         sender_id: sender,
         timestamp: monotonic_now(),
@@ -97,7 +114,13 @@ async fn l2_gossip_valid_hmac_merges() {
         hmac: [0u8; 32],
     };
     gossip.hmac = gossip.compute_hmac(&cluster.network_key);
-    let framed = envelope(DISC_CAPACITY_GOSSIP, &gossip).unwrap();
+    let framed = wrap_envelope(
+        &sender_key,
+        &NetworkId([1u8; 32]),
+        octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+        bincode::serialize(&gossip).unwrap(),
+        60,
+    );
 
     let ctx = ReceiveContext {
         source_transport: "test".into(),
@@ -123,19 +146,27 @@ async fn l2_gossip_valid_hmac_merges() {
 async fn l2_gossip_invalid_hmac_rejected() {
     let cluster = TestCluster::new(1, vec![vec!["gpt-4o".into()]]);
 
+    let sender_key = test_identity_key(0x66);
+    let sender_id = node_id_for_key(&sender_key);
     let gossip = CapacityGossipPayload {
-        sender_id: RouterNodeId([0x66u8; 32]),
+        sender_id,
         timestamp: monotonic_now(),
         capacities: vec![],
         known_peers: vec![],
         hmac: [0u8; 32], // wrong HMAC
     };
-    let framed = envelope(DISC_CAPACITY_GOSSIP, &gossip).unwrap();
+    let framed = wrap_envelope(
+        &sender_key,
+        &NetworkId([1u8; 32]),
+        octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+        bincode::serialize(&gossip).unwrap(),
+        60,
+    );
 
     let ctx = ReceiveContext {
         source_transport: "test".into(),
         mission_id: [0u8; 32],
-        sender_id: Some([0x66u8; 32]),
+        sender_id: Some(sender_id.0),
     };
     let r = cluster.nodes[0].node.receive(&framed, &ctx).await;
     assert!(r.is_err(), "invalid HMAC should be rejected");
@@ -148,20 +179,28 @@ async fn l2_gossip_known_peers_populates_cache() {
 
     let peer_a = RouterNodeId([0xAAu8; 32]);
     let peer_b = RouterNodeId([0xBBu8; 32]);
+    let sender_key = test_identity_key(0x77);
+    let sender_id = node_id_for_key(&sender_key);
     let mut gossip = CapacityGossipPayload {
-        sender_id: RouterNodeId([0x77u8; 32]),
+        sender_id,
         timestamp: monotonic_now(),
         capacities: vec![],
         known_peers: vec![peer_a, peer_b],
         hmac: [0u8; 32],
     };
     gossip.hmac = gossip.compute_hmac(&cluster.network_key);
-    let framed = envelope(DISC_CAPACITY_GOSSIP, &gossip).unwrap();
+    let framed = wrap_envelope(
+        &sender_key,
+        &NetworkId([1u8; 32]),
+        octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+        bincode::serialize(&gossip).unwrap(),
+        60,
+    );
 
     let ctx = ReceiveContext {
         source_transport: "test".into(),
         mission_id: [0u8; 32],
-        sender_id: Some([0x77u8; 32]),
+        sender_id: Some(sender_id.0),
     };
     let _ = cluster.nodes[0].node.receive(&framed, &ctx).await;
 
@@ -178,7 +217,8 @@ async fn l2_gossip_known_peers_populates_cache() {
 async fn l2_announce_valid_adds_peer() {
     let cluster = TestCluster::new(1, vec![vec!["gpt-4o".into()]]);
 
-    let peer_id = RouterNodeId([0xCCu8; 32]);
+    let announce_key = test_identity_key(0x5A);
+    let peer_id = node_id_for_key(&announce_key);
     let announce = quota_router_core::node::announce::RouterAnnounceBuilder::new(
         peer_id,
         NetworkId([1u8; 32]),
@@ -187,7 +227,7 @@ async fn l2_announce_valid_adds_peer() {
     .timestamp_ms(octo_time::wall::SystemClock.unix_millis())
     .build(&cluster.network_key);
     let framed = quota_router_core::node::announce::build_announce_envelope(
-        &[0x5Au8; 32],
+        &announce_key,
         &NetworkId([1u8; 32]),
         &quota_router_core::node::announce::ROUTER_ANNOUNCE_PAYLOAD_KIND,
         &announce,
@@ -212,8 +252,10 @@ async fn l2_announce_valid_adds_peer() {
 async fn l2_announce_invalid_hmac_rejected() {
     let cluster = TestCluster::new(1, vec![vec!["gpt-4o".into()]]);
 
+    let announce_key = test_identity_key(0x5A);
+    let peer_id = node_id_for_key(&announce_key);
     let announce = quota_router_core::node::announce::RouterAnnounceBuilder::new(
-        RouterNodeId([0xDDu8; 32]),
+        peer_id,
         NetworkId([1u8; 32]),
     )
     .supported_models(vec!["gpt-4o".into()])
@@ -221,7 +263,7 @@ async fn l2_announce_invalid_hmac_rejected() {
     // Signed under the wrong key on purpose.
     .build(&[0xEEu8; 32]);
     let framed = quota_router_core::node::announce::build_announce_envelope(
-        &[0x5Au8; 32],
+        &announce_key,
         &NetworkId([1u8; 32]),
         &quota_router_core::node::announce::ROUTER_ANNOUNCE_PAYLOAD_KIND,
         &announce,
@@ -232,7 +274,7 @@ async fn l2_announce_invalid_hmac_rejected() {
     let ctx = ReceiveContext {
         source_transport: "test".into(),
         mission_id: [0u8; 32],
-        sender_id: Some([0xDDu8; 32]),
+        sender_id: Some(peer_id.0),
     };
     let r = cluster.nodes[0].node.receive(&framed, &ctx).await;
     assert!(r.is_err());
@@ -242,12 +284,12 @@ async fn l2_announce_invalid_hmac_rejected() {
 #[tokio::test]
 async fn l2_withdraw_removes_peer() {
     use quota_router_core::node::announce::{RouterWithdrawPayload, WithdrawReason};
-    use quota_router_core::node::DISC_ROUTER_WITHDRAW;
 
     let cluster = TestCluster::new(1, vec![vec!["gpt-4o".into()]]);
 
     // First add the peer via announce
-    let peer_id = RouterNodeId([0xEEu8; 32]);
+    let announce_key = test_identity_key(0x5A);
+    let peer_id = node_id_for_key(&announce_key);
     let announce = quota_router_core::node::announce::RouterAnnounceBuilder::new(
         peer_id,
         NetworkId([1u8; 32]),
@@ -261,7 +303,7 @@ async fn l2_withdraw_removes_peer() {
         sender_id: Some(peer_id.0),
     };
     let framed_announce = quota_router_core::node::announce::build_announce_envelope(
-        &[0x5Au8; 32],
+        &announce_key,
         &NetworkId([1u8; 32]),
         &quota_router_core::node::announce::ROUTER_ANNOUNCE_PAYLOAD_KIND,
         &announce,
@@ -279,7 +321,13 @@ async fn l2_withdraw_removes_peer() {
         hmac: [0u8; 32],
     };
     withdraw.hmac = withdraw.compute_hmac(&cluster.network_key);
-    let framed = envelope(DISC_ROUTER_WITHDRAW, &withdraw).unwrap();
+    let framed = wrap_envelope(
+        &announce_key,
+        &NetworkId([1u8; 32]),
+        octo_protocol::payload_kind::QUOTA_ROUTER_WITHDRAW,
+        bincode::serialize(&withdraw).unwrap(),
+        60,
+    );
     let _ = cluster.nodes[0].node.receive(&framed, &ctx).await;
 
     // Withdraw removes from peer_cache.direct

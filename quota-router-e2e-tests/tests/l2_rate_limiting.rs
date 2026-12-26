@@ -41,7 +41,7 @@ async fn l2_t28_rate_limit_local_dispatch() {
 /// Consumer sends forwarded requests that exceed the per-consumer limit.
 #[tokio::test]
 async fn l2_t29_rate_limit_forwarded_requests() {
-    let cluster = TestCluster::new(
+    let mut cluster = TestCluster::new(
         2,
         vec![
             vec!["gpt-3.5-turbo".into()],
@@ -49,6 +49,12 @@ async fn l2_t29_rate_limit_forwarded_requests() {
         ],
     );
     cluster.start_all().await;
+
+    // Use a deterministic outbound bucket: the default (100/s, burst 500)
+    // refills faster than 800 sequential round-trips complete. The limiter
+    // is node-scoped outbound (RFC-0981 D9a).
+    *cluster.node_mut(0).await.rate_limiter.lock().unwrap() =
+        quota_router_core::node::ratelimit::RateLimiter::new(0, 10);
 
     let ctx = make_request("gpt-4o");
     let mut allowed = 0;

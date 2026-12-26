@@ -48,6 +48,49 @@ use quota_router_core::node::QuotaRouterNode;
 pub type PeerMap =
     Arc<Mutex<BTreeMap<RouterNodeId, tokio::sync::mpsc::Sender<(RouterNodeId, Vec<u8>)>>>>;
 
+/// Deterministic Ed25519 identity key for a test sender/peer.
+pub fn test_identity_key(seed: u8) -> [u8; 32] {
+    [seed; 32]
+}
+
+/// Node id derived from an identity key (RFC-0981 D4b).
+pub fn node_id_for_key(identity_key: &[u8; 32]) -> RouterNodeId {
+    let did = quota_router_core::node::envelope_v2::node_signature_did(identity_key);
+    RouterNodeId(
+        octo_protocol::node::node_id_from_signature_did(&did)
+            .expect("signature DID derived from a key is valid")
+            .0,
+    )
+}
+
+/// Wall-clock milliseconds since the Unix epoch.
+pub fn now_unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system clock after epoch")
+        .as_millis() as u64
+}
+
+/// Wrap a bincode-serialized payload body in a signed v2 `NodeEnvelope`
+/// (RFC-0871 / RFC-0981 D10).
+pub fn wrap_envelope(
+    identity_key: &[u8; 32],
+    network_id: &NetworkId,
+    payload_kind: octo_protocol::payload_kind::PayloadKindId,
+    body: Vec<u8>,
+    ttl_secs: u64,
+) -> Vec<u8> {
+    quota_router_core::node::envelope_v2::wrap_outbound_envelope(
+        identity_key,
+        network_id,
+        payload_kind,
+        body,
+        ttl_secs,
+        now_unix_ms(),
+    )
+    .expect("wrap envelope")
+}
+
 // ── InProcessSender ────────────────────────────────────────────────
 //
 // `NetworkSender` implementation backed by the shared peer map. Every
@@ -248,6 +291,7 @@ pub struct TestNode {
 impl TestNode {
     pub fn new(
         node_id: RouterNodeId,
+        identity_key: [u8; 32],
         models: Vec<String>,
         peer_map: PeerMap,
         network_secret: [u8; 32],
@@ -276,6 +320,7 @@ impl TestNode {
         // stays valid.
         let mut builder = QuotaRouterNode::builder()
             .node_id(node_id)
+            .identity_key(identity_key)
             .network_id(NetworkId([1u8; 32]))
             .network_secret(network_secret)
             .policy(RoutingPolicy::Balanced)
@@ -556,13 +601,15 @@ impl TestCluster {
 
         let mut nodes = Vec::with_capacity(n);
         for i in 0..n {
-            let node_id = RouterNodeId([(i + 1) as u8; 32]);
+            let identity_key = [(i + 1) as u8; 32];
+            let node_id = node_id_for_key(&identity_key);
             let models = model_sets
                 .get(i)
                 .cloned()
                 .unwrap_or_else(|| vec!["gpt-4o".into()]);
             nodes.push(Arc::new(TestNode::new(
                 node_id,
+                identity_key,
                 models,
                 peer_map.clone(),
                 network_secret,
@@ -659,6 +706,11 @@ impl TestCluster {
             }
             tokio::task::yield_now().await;
         }
+    }
+
+    /// Derived node id of the cluster node at `index` (RFC-0981 D4b).
+    pub fn node_id(&self, index: usize) -> RouterNodeId {
+        self.nodes[index].node.config.node_id
     }
 
     pub async fn drive_all(&self) {

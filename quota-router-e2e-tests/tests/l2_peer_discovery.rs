@@ -14,8 +14,7 @@
 use std::time::Duration;
 
 use quota_router_core::node::announce::{RouterWithdrawPayload, SignedPayload, WithdrawReason};
-use quota_router_core::node::provider::RouterNodeId;
-use quota_router_e2e_tests::{make_request, TestCluster};
+use quota_router_e2e_tests::{make_request, wrap_envelope, TestCluster};
 
 /// T19 — known_peers_in_gossip
 /// When node A and node B share a model, gossip from A includes B in
@@ -83,7 +82,7 @@ async fn l2_t20_announce_then_discover() {
 /// T21 — withdraw_removes_peer
 /// When node A processes a `RouterWithdraw` for node B, A removes B
 /// from its peer cache. We construct a valid withdraw envelope (correct
-/// HMAC, correct discriminator 0xCB) and inject it into node A's inbox.
+/// HMAC, signed v2 `NodeEnvelope`) and inject it into node A's inbox.
 /// The production handler deserializes, verifies HMAC, and calls
 /// `peer_cache.remove()` — exactly as in production.
 #[tokio::test]
@@ -102,27 +101,29 @@ async fn l2_t21_withdraw_removes_peer() {
     );
     let initial_count = cluster.nodes[1].peer_count().await;
 
-    // Build a RouterWithdraw for node 0 (RouterNodeId([1u8; 32]))
-    // with a valid HMAC and frame it as a 0xCB envelope.
+    // Build a RouterWithdraw for node 0 with a valid HMAC and wrap it
+    // in node 0's signed v2 envelope.
+    let sender = &cluster.nodes[0].node;
     let mut withdraw = RouterWithdrawPayload {
-        node_id: RouterNodeId([1u8; 32]),
+        node_id: sender.config.node_id,
         reason: WithdrawReason::Graceful,
         timestamp_ms: quota_router_core::node::gossip::monotonic_now(),
         hmac: [0u8; 32],
     };
     withdraw.hmac = withdraw.compute_hmac(&cluster.network_key);
-    let body = bincode::serialize(&withdraw).unwrap();
-    let framed = {
-        let mut out = vec![0xCBu8];
-        out.extend_from_slice(&body);
-        out
-    };
+    let framed = wrap_envelope(
+        &sender.identity_key,
+        &sender.config.network_id,
+        octo_protocol::payload_kind::QUOTA_ROUTER_WITHDRAW,
+        bincode::serialize(&withdraw).unwrap(),
+        60,
+    );
 
     // Inject the framed withdraw into node 1's inbox via the
     // cluster's `inject()` helper. The background driver will
     // dispatch it through `QuotaRouterHandler::on_receive` →
     // `handle_router_withdraw` → `peer_cache.remove()`.
-    cluster.inject(RouterNodeId([2u8; 32]), RouterNodeId([1u8; 32]), framed);
+    cluster.inject(cluster.nodes[1].node_id, cluster.nodes[0].node_id, framed);
 
     // Drive node 1 to process the injected withdraw.
     tokio::time::sleep(Duration::from_millis(20)).await;

@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use octo_time::wall::WallClock;
 
-use quota_router_integration_tests::TestCluster;
+use quota_router_integration_tests::{wrap_envelope, TestCluster};
 
 /// T30 — node_startup_announce
 /// After start_all, nodes should have discovered each other via announce.
@@ -44,23 +44,23 @@ async fn l2_t31_node_shutdown_withdraw() {
 
     // Build and inject a withdraw for node 0
     use quota_router_core::node::announce::{RouterWithdrawPayload, SignedPayload, WithdrawReason};
-    use quota_router_core::node::provider::RouterNodeId;
-
+    let sender = &cluster.nodes[0].node;
     let mut withdraw = RouterWithdrawPayload {
-        node_id: RouterNodeId([1u8; 32]),
+        node_id: sender.config.node_id,
         reason: WithdrawReason::Graceful,
         timestamp_ms: octo_time::wall::SystemClock.unix_millis(),
         hmac: [0u8; 32],
     };
     withdraw.hmac = withdraw.compute_hmac(&cluster.network_key);
-    let body = bincode::serialize(&withdraw).unwrap();
-    let framed = {
-        let mut out = vec![0xCBu8];
-        out.extend_from_slice(&body);
-        out
-    };
+    let framed = wrap_envelope(
+        &sender.identity_key,
+        &sender.config.network_id,
+        octo_protocol::payload_kind::QUOTA_ROUTER_WITHDRAW,
+        bincode::serialize(&withdraw).unwrap(),
+        60,
+    );
 
-    cluster.inject(RouterNodeId([2u8; 32]), RouterNodeId([1u8; 32]), framed);
+    cluster.inject(cluster.nodes[1].node_id, cluster.nodes[0].node_id, framed);
     tokio::time::sleep(Duration::from_millis(20)).await;
     cluster.drive_all().await;
 
@@ -88,22 +88,22 @@ async fn l2_t32_node_restart_rejoin() {
 
     // Withdraw node 0
     use quota_router_core::node::announce::{RouterWithdrawPayload, SignedPayload, WithdrawReason};
-    use quota_router_core::node::provider::RouterNodeId;
-
+    let sender = &cluster.nodes[0].node;
     let mut withdraw = RouterWithdrawPayload {
-        node_id: RouterNodeId([1u8; 32]),
+        node_id: sender.config.node_id,
         reason: WithdrawReason::Graceful,
         timestamp_ms: octo_time::wall::SystemClock.unix_millis(),
         hmac: [0u8; 32],
     };
     withdraw.hmac = withdraw.compute_hmac(&cluster.network_key);
-    let body = bincode::serialize(&withdraw).unwrap();
-    let framed = {
-        let mut out = vec![0xCBu8];
-        out.extend_from_slice(&body);
-        out
-    };
-    cluster.inject(RouterNodeId([2u8; 32]), RouterNodeId([1u8; 32]), framed);
+    let framed = wrap_envelope(
+        &sender.identity_key,
+        &sender.config.network_id,
+        octo_protocol::payload_kind::QUOTA_ROUTER_WITHDRAW,
+        bincode::serialize(&withdraw).unwrap(),
+        60,
+    );
+    cluster.inject(cluster.nodes[1].node_id, cluster.nodes[0].node_id, framed);
     tokio::time::sleep(Duration::from_millis(20)).await;
     cluster.drive_all().await;
 

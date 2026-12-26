@@ -17,10 +17,9 @@ use octo_transport::receiver::ReceiveContext;
 use quota_router_core::node::announce::SignedPayload;
 use quota_router_core::node::gossip::{monotonic_now, CapacityGossipPayload};
 use quota_router_core::node::provider::{
-    ModelPricing, ProviderCapacity, ProviderHealth, ProviderId, RouterNodeId,
+    ModelPricing, NetworkId, ProviderCapacity, ProviderHealth, ProviderId, RouterNodeId,
 };
-use quota_router_core::node::{envelope, DISC_CAPACITY_GOSSIP};
-use quota_router_e2e_tests::TestCluster;
+use quota_router_e2e_tests::{node_id_for_key, test_identity_key, wrap_envelope, TestCluster};
 
 fn make_capacity(provider_name: &str, model: &str, remaining: u64) -> ProviderCapacity {
     ProviderCapacity {
@@ -50,7 +49,8 @@ async fn l2_inbound_hmac_failure_wrong_key() {
     // Build gossip signed with the wrong key. Include a clearly
     // observable capacity so any cache mutation would be visible.
     let wrong_key = [0x77u8; 32];
-    let sender_id = RouterNodeId([0x33u8; 32]);
+    let sender_key = test_identity_key(0x33);
+    let sender_id = node_id_for_key(&sender_key);
     let mut bad_gossip = CapacityGossipPayload {
         sender_id,
         timestamp: monotonic_now(),
@@ -59,7 +59,13 @@ async fn l2_inbound_hmac_failure_wrong_key() {
         hmac: [0u8; 32],
     };
     bad_gossip.hmac = bad_gossip.compute_hmac(&wrong_key);
-    let framed = envelope(DISC_CAPACITY_GOSSIP, &bad_gossip).expect("envelope");
+    let framed = wrap_envelope(
+        &sender_key,
+        &NetworkId([1u8; 32]),
+        octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+        bincode::serialize(&bad_gossip).expect("gossip body"),
+        60,
+    );
 
     // Capture baseline gossip cache.
     let snap_before = cluster.nodes[0].gossip_cache_snapshot().await;
@@ -101,7 +107,8 @@ async fn l2_inbound_hmac_failure_body_tamper() {
     // Build a correctly-signed gossip, then flip the last byte of the
     // framed envelope (still inside the bincode body). This breaks
     // the HMAC match without affecting the discriminator.
-    let sender_id = RouterNodeId([0x44u8; 32]);
+    let sender_key = test_identity_key(0x44);
+    let sender_id = node_id_for_key(&sender_key);
     let mut gossip = CapacityGossipPayload {
         sender_id,
         timestamp: monotonic_now(),
@@ -110,7 +117,13 @@ async fn l2_inbound_hmac_failure_body_tamper() {
         hmac: [0u8; 32],
     };
     gossip.hmac = gossip.compute_hmac(&cluster.network_key);
-    let mut framed = envelope(DISC_CAPACITY_GOSSIP, &gossip).expect("envelope");
+    let mut framed = wrap_envelope(
+        &sender_key,
+        &NetworkId([1u8; 32]),
+        octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+        bincode::serialize(&gossip).expect("gossip body"),
+        60,
+    );
     assert!(framed.len() > 1);
     let last = framed.len() - 1;
     framed[last] ^= 0xFF; // tamper the last body byte
@@ -144,7 +157,8 @@ async fn l2_inbound_hmac_failure_body_tamper() {
 async fn l2_inbound_hmac_failure_zero_hmac() {
     let cluster = TestCluster::new(1, vec![vec!["gpt-4o".into()]]);
 
-    let sender_id = RouterNodeId([0x55u8; 32]);
+    let sender_key = test_identity_key(0x55);
+    let sender_id = node_id_for_key(&sender_key);
     let bad_gossip = CapacityGossipPayload {
         sender_id,
         timestamp: monotonic_now(),
@@ -152,7 +166,13 @@ async fn l2_inbound_hmac_failure_zero_hmac() {
         known_peers: vec![],
         hmac: [0u8; 32], // zero HMAC — never valid
     };
-    let framed = envelope(DISC_CAPACITY_GOSSIP, &bad_gossip).expect("envelope");
+    let framed = wrap_envelope(
+        &sender_key,
+        &NetworkId([1u8; 32]),
+        octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+        bincode::serialize(&bad_gossip).expect("gossip body"),
+        60,
+    );
 
     let snap_before = cluster.nodes[0].gossip_cache_snapshot().await;
 

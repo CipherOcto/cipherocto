@@ -5,10 +5,11 @@ use octo_transport::receiver::ReceiveContext;
 use quota_router_core::node::announce::SignedPayload;
 use quota_router_core::node::gossip::{monotonic_now, CapacityGossipPayload};
 use quota_router_core::node::provider::{
-    ModelPricing, ProviderCapacity, ProviderHealth, ProviderId, RouterNodeId,
+    ModelPricing, NetworkId, ProviderCapacity, ProviderHealth, ProviderId,
 };
-use quota_router_core::node::{envelope, DISC_CAPACITY_GOSSIP};
-use quota_router_integration_tests::TestCluster;
+use quota_router_integration_tests::{
+    node_id_for_key, test_identity_key, wrap_envelope, TestCluster,
+};
 
 /// Verify that a gossip message from a known peer (with valid sender_id)
 /// is accepted and merged into the gossip cache.
@@ -43,7 +44,13 @@ async fn l2_sender_id_known_peer_gossip_accepted() {
     };
     gossip.hmac = gossip.compute_hmac(&cluster.network_key);
 
-    let framed = envelope(DISC_CAPACITY_GOSSIP, &gossip).unwrap();
+    let framed = wrap_envelope(
+        &cluster.nodes[0].node.identity_key,
+        &NetworkId([1u8; 32]),
+        octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+        bincode::serialize(&gossip).unwrap(),
+        60,
+    );
     let ctx = ReceiveContext {
         source_transport: "in-process".into(),
         mission_id: [0u8; 32],
@@ -73,8 +80,10 @@ async fn l2_sender_id_known_peer_gossip_accepted() {
 async fn l2_sender_id_missing_gossip_rejected() {
     let cluster = TestCluster::new(1, vec![vec!["gpt-4o".into()]]);
 
+    let sender_key = test_identity_key(0x99);
+    let sender_id = node_id_for_key(&sender_key);
     let mut gossip = CapacityGossipPayload {
-        sender_id: RouterNodeId([0x99u8; 32]),
+        sender_id,
         timestamp: monotonic_now(),
         capacities: vec![],
         known_peers: vec![],
@@ -82,16 +91,21 @@ async fn l2_sender_id_missing_gossip_rejected() {
     };
     gossip.hmac = gossip.compute_hmac(&cluster.network_key);
 
-    let framed = envelope(DISC_CAPACITY_GOSSIP, &gossip).unwrap();
+    let framed = wrap_envelope(
+        &sender_key,
+        &NetworkId([1u8; 32]),
+        octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+        bincode::serialize(&gossip).unwrap(),
+        60,
+    );
     let ctx = ReceiveContext {
         source_transport: "in-process".into(),
         mission_id: [0u8; 32],
         sender_id: None, // no sender_id
     };
 
-    // With no sender_id, the handler treats the sender as Trusted
-    // (fallback), so HMAC verification still applies. If the HMAC
-    // is valid, it should be accepted.
+    // The handler binds the payload sender to the verified signer
+    // (RFC-0981 D4); the transport-level sender_id is not consulted.
     let r = cluster.nodes[0].node.receive(&framed, &ctx).await;
     assert!(r.is_ok(), "valid HMAC should pass even without sender_id");
 }
@@ -103,7 +117,8 @@ async fn l2_sender_id_missing_gossip_rejected() {
 async fn l2_sender_id_mismatch_valid_hmac_accepted() {
     let cluster = TestCluster::new(1, vec![vec!["gpt-4o".into()]]);
 
-    let actual_sender = RouterNodeId([0x55u8; 32]);
+    let sender_key = test_identity_key(0x55);
+    let actual_sender = node_id_for_key(&sender_key);
     let mut gossip = CapacityGossipPayload {
         sender_id: actual_sender,
         timestamp: monotonic_now(),
@@ -113,15 +128,21 @@ async fn l2_sender_id_mismatch_valid_hmac_accepted() {
     };
     gossip.hmac = gossip.compute_hmac(&cluster.network_key);
 
-    let framed = envelope(DISC_CAPACITY_GOSSIP, &gossip).unwrap();
+    let framed = wrap_envelope(
+        &sender_key,
+        &NetworkId([1u8; 32]),
+        octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+        bincode::serialize(&gossip).unwrap(),
+        60,
+    );
     let ctx = ReceiveContext {
         source_transport: "in-process".into(),
         mission_id: [0u8; 32],
-        sender_id: Some([0xFFu8; 32]), // wrong sender_id
+        sender_id: Some([0xFFu8; 32]), // different transport sender_id
     };
 
-    // HMAC is over the gossip content, not the transport sender_id.
-    // The handler verifies HMAC, not transport-level sender identity.
+    // The payload sender is bound to the verified signer (RFC-0981 D4);
+    // the transport-level sender_id is metadata and does not gate acceptance.
     let r = cluster.nodes[0].node.receive(&framed, &ctx).await;
     assert!(r.is_ok(), "valid HMAC should pass regardless of sender_id");
 }
@@ -132,8 +153,9 @@ async fn l2_sender_id_mismatch_valid_hmac_accepted() {
 async fn l2_sender_id_gossip_cache_uses_payload_sender() {
     let cluster = TestCluster::new(1, vec![vec!["gpt-4o".into()]]);
 
-    let payload_sender = RouterNodeId([0x77u8; 32]);
-    let transport_sender = RouterNodeId([0x88u8; 32]);
+    let payload_key = test_identity_key(0x77);
+    let payload_sender = node_id_for_key(&payload_key);
+    let transport_sender = node_id_for_key(&test_identity_key(0x88));
 
     let mut gossip = CapacityGossipPayload {
         sender_id: payload_sender,
@@ -158,7 +180,13 @@ async fn l2_sender_id_gossip_cache_uses_payload_sender() {
     };
     gossip.hmac = gossip.compute_hmac(&cluster.network_key);
 
-    let framed = envelope(DISC_CAPACITY_GOSSIP, &gossip).unwrap();
+    let framed = wrap_envelope(
+        &payload_key,
+        &NetworkId([1u8; 32]),
+        octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+        bincode::serialize(&gossip).unwrap(),
+        60,
+    );
     let ctx = ReceiveContext {
         source_transport: "in-process".into(),
         mission_id: [0u8; 32],

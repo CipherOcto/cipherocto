@@ -17,10 +17,11 @@ use octo_transport::sender::TransportError;
 use quota_router_core::node::announce::SignedPayload;
 use quota_router_core::node::gossip::{monotonic_now, CapacityGossipPayload};
 use quota_router_core::node::provider::{
-    ModelPricing, ProviderCapacity, ProviderHealth, ProviderId, RouterNodeId,
+    ModelPricing, NetworkId, ProviderCapacity, ProviderHealth, ProviderId, RouterNodeId,
 };
-use quota_router_core::node::{envelope, DISC_CAPACITY_GOSSIP};
-use quota_router_integration_tests::TestCluster;
+use quota_router_integration_tests::{
+    node_id_for_key, test_identity_key, wrap_envelope, TestCluster,
+};
 
 pub struct TestObserver {
     pub captured: Mutex<Vec<Vec<u8>>>,
@@ -96,7 +97,8 @@ async fn l2_inbound_multi_receiver_observer_fires() {
     // Send a valid gossip envelope via the production public inbound
     // API. This routes through transport.dispatch → both the built-in
     // handler AND the observer should receive the payload.
-    let sender_id = RouterNodeId([0x99u8; 32]);
+    let sender_key = test_identity_key(0x99);
+    let sender_id = node_id_for_key(&sender_key);
     let mut gossip = CapacityGossipPayload {
         sender_id,
         timestamp: monotonic_now(),
@@ -105,7 +107,13 @@ async fn l2_inbound_multi_receiver_observer_fires() {
         hmac: [0u8; 32],
     };
     gossip.hmac = gossip.compute_hmac(&cluster.network_key);
-    let framed = envelope(DISC_CAPACITY_GOSSIP, &gossip).expect("envelope");
+    let framed = wrap_envelope(
+        &sender_key,
+        &NetworkId([1u8; 32]),
+        octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+        bincode::serialize(&gossip).expect("gossip body"),
+        60,
+    );
 
     let ctx = ReceiveContext {
         source_transport: "direct".into(),
@@ -154,7 +162,8 @@ async fn l2_inbound_multi_receiver_two_observers() {
         .transport
         .register_receiver(obs_b.clone());
 
-    let sender_id = RouterNodeId([0x88u8; 32]);
+    let sender_key = test_identity_key(0x88);
+    let sender_id = node_id_for_key(&sender_key);
     let mut gossip = CapacityGossipPayload {
         sender_id,
         timestamp: monotonic_now(),
@@ -163,7 +172,13 @@ async fn l2_inbound_multi_receiver_two_observers() {
         hmac: [0u8; 32],
     };
     gossip.hmac = gossip.compute_hmac(&cluster.network_key);
-    let framed = envelope(DISC_CAPACITY_GOSSIP, &gossip).expect("envelope");
+    let framed = wrap_envelope(
+        &sender_key,
+        &NetworkId([1u8; 32]),
+        octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+        bincode::serialize(&gossip).expect("gossip body"),
+        60,
+    );
     let ctx = ReceiveContext {
         source_transport: "direct".into(),
         mission_id: [0u8; 32],

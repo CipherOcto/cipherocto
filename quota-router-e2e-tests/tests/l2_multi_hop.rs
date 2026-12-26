@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use quota_router_core::node::provider::{
-    ModelPricing, ProviderCapacity, ProviderHealth, ProviderId, RouterNodeId,
+    ModelPricing, ProviderCapacity, ProviderHealth, ProviderId,
 };
 use quota_router_e2e_tests::{make_request, TestCluster};
 
@@ -25,11 +25,11 @@ async fn l2_t11_three_node_fan_out() {
     {
         let node = &*cluster.nodes[0].node;
         node.gossip_cache.lock().unwrap().merge(
-            RouterNodeId([3u8; 32]),
+            cluster.nodes[2].node.config.node_id,
             vec![ProviderCapacity {
                 provider_id: ProviderId([3u8; 32]),
                 provider_name: "far".into(),
-                router_node_id: RouterNodeId([3u8; 32]),
+                router_node_id: cluster.nodes[2].node.config.node_id,
                 models: vec!["gpt-4o".into()],
                 requests_remaining: 100,
                 pricing: vec![ModelPricing {
@@ -84,11 +84,11 @@ async fn l2_t12_ttl_chain_exhaustion() {
     {
         let node = &*cluster.nodes[0].node;
         node.gossip_cache.lock().unwrap().merge(
-            RouterNodeId([2u8; 32]),
+            cluster.nodes[1].node.config.node_id,
             vec![ProviderCapacity {
                 provider_id: ProviderId([2u8; 32]),
                 provider_name: "peer1".into(),
-                router_node_id: RouterNodeId([2u8; 32]),
+                router_node_id: cluster.nodes[1].node.config.node_id,
                 models: vec!["gpt-4o".into()],
                 requests_remaining: 100,
                 pricing: vec![ModelPricing {
@@ -135,11 +135,11 @@ async fn l2_t14_star_topology() {
     {
         let node = &*cluster.nodes[0].node;
         node.gossip_cache.lock().unwrap().merge(
-            RouterNodeId([2u8; 32]),
+            cluster.nodes[1].node.config.node_id,
             vec![ProviderCapacity {
                 provider_id: ProviderId([2u8; 32]),
                 provider_name: "peer1".into(),
-                router_node_id: RouterNodeId([2u8; 32]),
+                router_node_id: cluster.nodes[1].node.config.node_id,
                 models: vec!["gpt-4o".into()],
                 requests_remaining: 100,
                 pricing: vec![ModelPricing {
@@ -153,11 +153,11 @@ async fn l2_t14_star_topology() {
             }],
         );
         node.gossip_cache.lock().unwrap().merge(
-            RouterNodeId([3u8; 32]),
+            cluster.nodes[2].node.config.node_id,
             vec![ProviderCapacity {
                 provider_id: ProviderId([3u8; 32]),
                 provider_name: "peer2".into(),
-                router_node_id: RouterNodeId([3u8; 32]),
+                router_node_id: cluster.nodes[2].node.config.node_id,
                 models: vec!["gpt-4o".into()],
                 requests_remaining: 100,
                 pricing: vec![ModelPricing {

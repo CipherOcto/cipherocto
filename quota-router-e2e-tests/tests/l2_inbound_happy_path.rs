@@ -2,7 +2,7 @@
 //!
 //! Verifies that the production public inbound API
 //! (`QuotaRouterNode::receive`) correctly dispatches a valid
-//! `CapacityGossip` envelope (discriminator `0xC6`) through the
+//! `CapacityGossip` envelope through the
 //! builder-installed handler, merging the gossiped capacities into the
 //! receiver's gossip cache.
 //!
@@ -16,10 +16,9 @@ use octo_transport::receiver::ReceiveContext;
 use quota_router_core::node::announce::SignedPayload;
 use quota_router_core::node::gossip::{monotonic_now, CapacityGossipPayload};
 use quota_router_core::node::provider::{
-    ModelPricing, ProviderCapacity, ProviderHealth, ProviderId, RouterNodeId,
+    ModelPricing, NetworkId, ProviderCapacity, ProviderHealth, ProviderId, RouterNodeId,
 };
-use quota_router_core::node::{envelope, DISC_CAPACITY_GOSSIP};
-use quota_router_e2e_tests::TestCluster;
+use quota_router_e2e_tests::{node_id_for_key, test_identity_key, wrap_envelope, TestCluster};
 
 fn make_capacity(provider_name: &str, model: &str, remaining: u64) -> ProviderCapacity {
     ProviderCapacity {
@@ -59,7 +58,8 @@ async fn l2_inbound_happy_path_valid_gossip() {
     // Build a valid `CapacityGossipPayload` from a phantom sender. The
     // HMAC must match the network's key (derived from the network_id
     // used by the cluster) so the handler accepts it.
-    let sender_id = RouterNodeId([0x99u8; 32]);
+    let sender_key = test_identity_key(0x99);
+    let sender_id = node_id_for_key(&sender_key);
     let mut gossip = CapacityGossipPayload {
         sender_id,
         timestamp: monotonic_now(),
@@ -69,10 +69,15 @@ async fn l2_inbound_happy_path_valid_gossip() {
     };
     gossip.hmac = gossip.compute_hmac(&cluster.network_key);
 
-    // Serialize via the production `envelope()` helper — same path
-    // used by every outbound site (broadcast_gossip, broadcast_announce,
-    // route, send_forward_*).
-    let framed = envelope(DISC_CAPACITY_GOSSIP, &gossip).expect("envelope");
+    // Serialize via the production `wrap_envelope()` helper — the
+    // signed v2 `NodeEnvelope` form used by every outbound site.
+    let framed = wrap_envelope(
+        &sender_key,
+        &NetworkId([1u8; 32]),
+        octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+        bincode::serialize(&gossip).expect("gossip body"),
+        60,
+    );
 
     // Call the production public inbound API directly on node 1.
     let ctx = ReceiveContext {
@@ -125,7 +130,8 @@ async fn l2_inbound_happy_path_gossip_pulls_known_peers() {
     let peers_before = cluster.nodes[0].node.peer_count();
     assert_eq!(peers_before, 0, "no configured peers at start");
 
-    let sender_id = RouterNodeId([0x77u8; 32]);
+    let sender_key = test_identity_key(0x77);
+    let sender_id = node_id_for_key(&sender_key);
     let known_peer_a = RouterNodeId([0xAAu8; 32]);
     let known_peer_b = RouterNodeId([0xBBu8; 32]);
     let mut gossip = CapacityGossipPayload {
@@ -136,7 +142,13 @@ async fn l2_inbound_happy_path_gossip_pulls_known_peers() {
         hmac: [0u8; 32],
     };
     gossip.hmac = gossip.compute_hmac(&cluster.network_key);
-    let framed = envelope(DISC_CAPACITY_GOSSIP, &gossip).expect("envelope");
+    let framed = wrap_envelope(
+        &sender_key,
+        &NetworkId([1u8; 32]),
+        octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+        bincode::serialize(&gossip).expect("gossip body"),
+        60,
+    );
 
     let ctx = ReceiveContext {
         source_transport: "direct".into(),

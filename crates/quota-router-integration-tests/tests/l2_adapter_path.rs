@@ -6,6 +6,7 @@ use octo_network::dot::domain::{BroadcastDomainId, PlatformType};
 use octo_transport::adapter_bridge::PlatformAdapterBridge;
 use octo_transport::node_transport::NodeTransport;
 use octo_transport::receiver::ReceiveContext;
+use quota_router_integration_tests::{node_id_for_key, test_identity_key, wrap_envelope};
 use std::sync::{Arc, Mutex};
 
 /// Signs the carrier envelope the bridge under test puts on the wire.
@@ -39,7 +40,7 @@ use quota_router_core::node::provider::{
 };
 use quota_router_core::node::request::{ForwardingConfig, RequestContext, RoutingPolicy};
 use quota_router_core::node::testing::in_memory_adapter::{InMemoryChannelAdapter, PeerInboxMap};
-use quota_router_core::node::{envelope, QuotaRouterNode, DISC_CAPACITY_GOSSIP};
+use quota_router_core::node::QuotaRouterNode;
 
 /// MockLocalProvider that returns a deterministic response.
 struct TestProvider;
@@ -103,7 +104,8 @@ async fn l2_adapter_path_gossip_reaches_handler() {
     let _node_a = build_node_with_adapter(RouterNodeId([1u8; 32]), peer_inboxes.clone());
     let node_b = build_node_with_adapter(RouterNodeId([2u8; 32]), peer_inboxes.clone());
 
-    let sender = RouterNodeId([0x55u8; 32]);
+    let sender_key = test_identity_key(0x55);
+    let sender = node_id_for_key(&sender_key);
     let mut gossip = CapacityGossipPayload {
         sender_id: sender,
         timestamp: monotonic_now(),
@@ -131,7 +133,13 @@ async fn l2_adapter_path_gossip_reaches_handler() {
     gossip.hmac = gossip.compute_hmac(&network_key);
 
     // Send gossip from node_a to node_b via the adapter path
-    let framed = envelope(DISC_CAPACITY_GOSSIP, &gossip).unwrap();
+    let framed = wrap_envelope(
+        &sender_key,
+        &NetworkId([1u8; 32]),
+        octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+        bincode::serialize(&gossip).unwrap(),
+        60,
+    );
     let ctx = ReceiveContext {
         source_transport: "in-process".into(),
         mission_id: [0u8; 32],

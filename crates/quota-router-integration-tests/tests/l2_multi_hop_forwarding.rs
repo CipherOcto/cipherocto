@@ -91,11 +91,11 @@ async fn l2_t3_policy_cheapest() {
         // Cheap option: back-reference node 1 so the forward wire actually
         // succeeds.
         node.gossip_cache.lock().unwrap().merge(
-            RouterNodeId([2u8; 32]),
+            cluster.nodes[1].node.config.node_id,
             vec![ProviderCapacity {
                 provider_id: ProviderId([2u8; 32]),
                 provider_name: "cheaper".into(),
-                router_node_id: RouterNodeId([2u8; 32]),
+                router_node_id: cluster.nodes[1].node.config.node_id,
                 models: vec!["gpt-4o".into()],
                 requests_remaining: 100,
                 pricing: vec![ModelPricing {
@@ -162,11 +162,11 @@ async fn l2_t4_policy_fastest() {
     {
         let node = &*cluster.nodes[0].node;
         node.gossip_cache.lock().unwrap().merge(
-            RouterNodeId([2u8; 32]),
+            cluster.nodes[1].node.config.node_id,
             vec![ProviderCapacity {
                 provider_id: ProviderId([2u8; 32]),
                 provider_name: "fast".into(),
-                router_node_id: RouterNodeId([2u8; 32]),
+                router_node_id: cluster.nodes[1].node.config.node_id,
                 models: vec!["gpt-4o".into()],
                 requests_remaining: 100,
                 pricing: vec![ModelPricing {

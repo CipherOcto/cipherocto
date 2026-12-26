@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use crate::dot::pce::proof_type::ProofSystemId;
 use crate::dot::pce::registry::{VerifierEntry, VerifierRegistry};
 use crate::dot::pce::vk_context::{ProvisionedVkAuthority, MAX_VK_SIGNERS};
-use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use ed25519_dalek::{Signer, SigningKey};
 
 /// Maximum verification-key length in bytes (RFC-0854p-a §2).
 pub const MAX_VERIFICATION_KEY_SIZE: usize = 262_144;
@@ -531,13 +531,14 @@ impl VkManifest {
     /// Verify `signature` against the preimage under
     /// `vk_signing_public_key` (§5). Failure is `InvalidSignature`.
     pub fn verify_signature(&self, vk_signing_public_key: &[u8; 32]) -> Result<(), VkError> {
-        let verifying_key = VerifyingKey::from_bytes(vk_signing_public_key)
-            .map_err(|_| VkError::InvalidSignature)?;
         let preimage = self.signing_preimage()?;
-        let signature = Signature::from_bytes(&self.signature);
-        verifying_key
-            .verify_strict(&preimage, &signature)
-            .map_err(|_| VkError::InvalidSignature)
+        octo_algo_ed25519::verify_dispatch(
+            &octo_algo_ed25519::ed25519_algorithm_id(),
+            vk_signing_public_key,
+            &preimage,
+            &self.signature,
+        )
+        .map_err(|_| VkError::InvalidSignature)
     }
 }
 
@@ -1167,12 +1168,13 @@ fn validate_manifest_through_step_6(
                 let Some(signature_bytes) = signature else {
                     continue;
                 };
-                let verifying_key = VerifyingKey::from_bytes(&authority.signing_keys[slot])
-                    .map_err(|_| VkError::InvalidSignature)?;
-                let signature = Signature::from_bytes(signature_bytes);
-                verifying_key
-                    .verify_strict(&preimage, &signature)
-                    .map_err(|_| VkError::InvalidSignature)?;
+                octo_algo_ed25519::verify_dispatch(
+                    &octo_algo_ed25519::ed25519_algorithm_id(),
+                    &authority.signing_keys[slot],
+                    &preimage,
+                    signature_bytes,
+                )
+                .map_err(|_| VkError::InvalidSignature)?;
                 valid += 1;
             }
             if valid < authority.threshold as usize {

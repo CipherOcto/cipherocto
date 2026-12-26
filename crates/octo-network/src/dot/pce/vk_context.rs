@@ -6,7 +6,7 @@
 //! acceptance step consumes `mission_root_key` (the derived-key comparison is
 //! advisory only).
 
-use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use ed25519_dalek::{Signer, SigningKey};
 
 use crate::dot::pce::vk::{vk_signing_public_key, vk_signing_seed};
 
@@ -280,13 +280,14 @@ impl VkSigningContext {
 
     /// Verify the creator signature over the §2 preimage.
     pub fn verify_signature(&self) -> Result<(), VkContextError> {
-        let verifying_key = VerifyingKey::from_bytes(&self.creator_public_key)
-            .map_err(|_| VkContextError::InvalidContextSignature)?;
         let preimage = self.signing_preimage()?;
-        let signature = Signature::from_bytes(&self.signature);
-        verifying_key
-            .verify_strict(&preimage, &signature)
-            .map_err(|_| VkContextError::InvalidContextSignature)
+        octo_algo_ed25519::verify_dispatch(
+            &octo_algo_ed25519::ed25519_algorithm_id(),
+            &self.creator_public_key,
+            &preimage,
+            &self.signature,
+        )
+        .map_err(|_| VkContextError::InvalidContextSignature)
     }
 }
 

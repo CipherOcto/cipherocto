@@ -1,6 +1,6 @@
 //! Gateway Advertisement (RFC-0851 §4, extended by RFC-0854p-b §4)
 
-use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+use ed25519_dalek::{Signer, SigningKey};
 
 use crate::gdp::error::GdpError;
 use crate::gdp::overlay_endpoint::OverlayEndpoint;
@@ -144,12 +144,13 @@ impl GatewayAdvertisement {
     /// re-encode a non-canonical list.
     pub fn verify_signature(&self, public_key: &[u8; 32]) -> Result<(), GdpError> {
         self.validate_v2()?;
-        let verifying_key =
-            VerifyingKey::from_bytes(public_key).map_err(|_| GdpError::InvalidSignature)?;
-        let signature = Signature::from_bytes(&self.signature);
-        verifying_key
-            .verify_strict(&self.to_signing_bytes(), &signature)
-            .map_err(|_| GdpError::InvalidSignature)
+        octo_algo_ed25519::verify_dispatch(
+            &octo_algo_ed25519::ed25519_algorithm_id(),
+            public_key,
+            &self.to_signing_bytes(),
+            &self.signature,
+        )
+        .map_err(|_| GdpError::InvalidSignature)
     }
 }
 

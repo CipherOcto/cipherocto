@@ -357,10 +357,16 @@ pub fn acquire_manifest_chain<T: VkFetchTransport>(
         }
         VkError::PreviousRootMismatch { .. } => {
             if let Some(h) = held {
-                if target_meta.epoch <= h.epoch || target_meta.previous_vk_root.is_none() {
+                if target_meta.epoch <= h.epoch
+                    || target_meta.previous_vk_root.is_none()
+                    || target_meta.epoch <= h.epoch.saturating_add(1)
+                {
                     outcome.result = Err(ChainFetchError::Vk(target_step7_error));
                     return outcome;
                 }
+            } else if target_meta.epoch == 0 {
+                outcome.result = Err(ChainFetchError::Vk(target_step7_error));
+                return outcome;
             }
             match target_meta.previous_vk_root {
                 Some(root) => root,
@@ -875,6 +881,42 @@ mod tests {
         assert!(matches!(
             outcome.result,
             Err(ChainFetchError::Vk(VkError::NonMonotonicEpoch { .. }))
+        ));
+        assert!(transport.sent.is_empty());
+
+        // No integer predecessor epoch exists: held epoch 0 and target epoch 1
+        // with a different previous root refuses without a fetch.
+        let alt = manifest_bytes(0, None, 2);
+        let target_at_next_epoch = manifest_bytes(1, Some(root_of(&alt)), 3);
+        let mut transport = MockTransport::new(vec![[0xAA; 32]]);
+        let outcome = acquire_manifest_chain(
+            &mut transport,
+            context(&authority),
+            Some(accepted(0, root_of(&m0))),
+            &target_at_next_epoch,
+            Duration::from_millis(1),
+            &mut limiter(),
+        );
+        assert!(matches!(
+            outcome.result,
+            Err(ChainFetchError::Vk(VkError::PreviousRootMismatch { .. }))
+        ));
+        assert!(transport.sent.is_empty());
+
+        // No integer predecessor epoch exists below epoch 0 when held is None.
+        let target_at_epoch_zero = manifest_bytes(0, Some([0x99; 32]), 4);
+        let mut transport = MockTransport::new(vec![[0xAA; 32]]);
+        let outcome = acquire_manifest_chain(
+            &mut transport,
+            context(&authority),
+            None,
+            &target_at_epoch_zero,
+            Duration::from_millis(1),
+            &mut limiter(),
+        );
+        assert!(matches!(
+            outcome.result,
+            Err(ChainFetchError::Vk(VkError::PreviousRootMismatch { .. }))
         ));
         assert!(transport.sent.is_empty());
     }

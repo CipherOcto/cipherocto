@@ -37,8 +37,8 @@ fn migration_chain_reaches_v012_on_fresh_db() {
         .get(0)
         .unwrap_or(0);
     assert_eq!(
-        version, 24,
-        "catalog must reach v024 (current max migration version; v018 = RFC-0903-D1 litellm_users + litellm_keys + scim_users + scim_groups + scim_group_members; v019 = litellm_user_vault_link bridge table; v020 = policy_registry columns v2 per RFC-0967-A1 §2.4 landing — R5 fix D2/D3/N6; v021 = the DID migration map; v022 = the DID migration state; v023 = the unverified identity markers, RFC-0976 Phase 3; v024 = the RFC-0984 retention fields and marks)"
+        version, 26,
+        "catalog must reach v026 (current max migration version; v018 = RFC-0903-D1 litellm_users + litellm_keys + scim_users + scim_groups + scim_group_members; v019 = litellm_user_vault_link bridge table; v020 = policy_registry columns v2 per RFC-0967-A1 §2.4 landing — R5 fix D2/D3/N6; v021 = the DID migration map; v022 = the DID migration state; v023 = the unverified identity markers, RFC-0976 Phase 3; v024 = the RFC-0984 retention fields and marks; v025 = the DID retention ledger; v026 = the DID retention anchors)"
     );
 }
 
@@ -728,23 +728,24 @@ fn apply_pending_idempotent() {
     // Schema-version row count must equal the number of distinct
     // migration files in the catalog (the apply_pending guard
     // refuses to re-record an already-applied version). The catalog
-    // has 21 migration files (v001-v004,v006-v012 = 11 + v015-v024 = 10 = 21)
-    // but max version is 23 because v013 + v014 were reserved /
-    // skipped. So COUNT = 21, MAX = 24 is the substrate-truth
+    // has 23 migration files (v001-v004,v006-v012 = 11 + v015-v026 = 12 = 23)
+    // but max version is 26 because v013 + v014 were reserved /
+    // skipped. So COUNT = 23, MAX = 26 is the substrate-truth
     // (post-R5 D2/D3/N6 v020 ADDITIVE migration landing, plus v021,
     // the DID migration map, plus v022, the DID migration state, plus
     // v023, the unverified identity markers of RFC-0976 Phase 3; plus v024,
-    // the RFC-0984 retention fields and marks).
+    // the RFC-0984 retention fields and marks; plus v025, the DID retention
+    // ledger, and v026, the DID retention anchors).
     // The load-bearing property is that COUNT stays constant across
     // N idempotent apply_pending calls (already asserted above).
     assert_eq!(
-        first_count, 21,
-        "schema_version row count must equal the number of distinct migration files (21); \
+        first_count, 23,
+        "schema_version row count must equal the number of distinct migration files (23); \
          got {first_count}"
     );
     assert_eq!(
-        first_max, 24,
-        "schema_version max must equal catalog_max (24); got {first_max}"
+        first_max, 26,
+        "schema_version max must equal catalog_max (26); got {first_max}"
     );
 }
 

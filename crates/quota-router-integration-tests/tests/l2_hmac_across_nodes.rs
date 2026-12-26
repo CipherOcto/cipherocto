@@ -5,13 +5,22 @@
 //! a correctly-signed message is accepted; each negative test constructs
 //! a message with a wrong HMAC and verifies it is rejected.
 
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use quota_router_core::node::envelope_v2::wrap_outbound_envelope;
 
 use octo_time::wall::WallClock;
 use quota_router_core::node::announce::{RouterWithdrawPayload, SignedPayload, WithdrawReason};
 use quota_router_core::node::gossip::{monotonic_now, CapacityGossipPayload};
 use quota_router_core::node::provider::{NetworkId, RouterNodeId};
 use quota_router_integration_tests::TestCluster;
+
+fn now_unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("system clock after epoch")
+        .as_millis() as u64
+}
 
 /// T22 — gossip_hmac_verified
 /// Valid gossip (correct HMAC) is accepted and merged into peer cache.
@@ -73,11 +82,16 @@ async fn l2_t23_gossip_hmac_rejected() {
     };
     bad_gossip.hmac = bad_gossip.compute_hmac(&wrong_key);
     let body = bincode::serialize(&bad_gossip).unwrap();
-    let framed = {
-        let mut out = vec![0xC6u8];
-        out.extend_from_slice(&body);
-        out
-    };
+    let sender = &cluster.nodes[0].node;
+    let framed = wrap_outbound_envelope(
+        &sender.identity_key,
+        &sender.config.network_id,
+        octo_protocol::payload_kind::QUOTA_CAPACITY_GOSSIP,
+        body,
+        60,
+        now_unix_ms(),
+    )
+    .expect("gossip envelope");
 
     // Inject into node 1's inbox and drive
     cluster.inject(RouterNodeId([2u8; 32]), RouterNodeId([1u8; 32]), framed);
@@ -169,20 +183,25 @@ async fn l2_t26_withdraw_hmac_verified() {
     );
     let count_before = cluster.nodes[1].peer_count().await;
 
-    // Build withdraw with correct HMAC for node 0
+    // Build withdraw with correct HMAC for node 0's derived node id.
+    let sender = &cluster.nodes[0].node;
     let mut withdraw = RouterWithdrawPayload {
-        node_id: RouterNodeId([1u8; 32]),
+        node_id: sender.config.node_id,
         reason: WithdrawReason::Graceful,
-        timestamp_ms: octo_time::wall::SystemClock.unix_millis(),
+        timestamp_ms: now_unix_ms(),
         hmac: [0u8; 32],
     };
     withdraw.hmac = withdraw.compute_hmac(&cluster.network_key);
     let body = bincode::serialize(&withdraw).unwrap();
-    let framed = {
-        let mut out = vec![0xCBu8];
-        out.extend_from_slice(&body);
-        out
-    };
+    let framed = wrap_outbound_envelope(
+        &sender.identity_key,
+        &sender.config.network_id,
+        octo_protocol::payload_kind::QUOTA_ROUTER_WITHDRAW,
+        body,
+        60,
+        now_unix_ms(),
+    )
+    .expect("withdraw envelope");
 
     cluster.inject(RouterNodeId([2u8; 32]), RouterNodeId([1u8; 32]), framed);
     tokio::time::sleep(Duration::from_millis(20)).await;
@@ -210,21 +229,26 @@ async fn l2_t27_withdraw_hmac_rejected() {
     assert!(cluster.nodes[1].peer_count().await >= 1);
     let count_before = cluster.nodes[1].peer_count().await;
 
-    // Build withdraw with WRONG HMAC
+    // Build withdraw with WRONG HMAC for node 0's derived node id.
     let wrong_key = [99u8; 32];
+    let sender = &cluster.nodes[0].node;
     let mut bad_withdraw = RouterWithdrawPayload {
-        node_id: RouterNodeId([1u8; 32]),
+        node_id: sender.config.node_id,
         reason: WithdrawReason::Graceful,
-        timestamp_ms: octo_time::wall::SystemClock.unix_millis(),
+        timestamp_ms: now_unix_ms(),
         hmac: [0u8; 32],
     };
     bad_withdraw.hmac = bad_withdraw.compute_hmac(&wrong_key);
     let body = bincode::serialize(&bad_withdraw).unwrap();
-    let framed = {
-        let mut out = vec![0xCBu8];
-        out.extend_from_slice(&body);
-        out
-    };
+    let framed = wrap_outbound_envelope(
+        &sender.identity_key,
+        &sender.config.network_id,
+        octo_protocol::payload_kind::QUOTA_ROUTER_WITHDRAW,
+        body,
+        60,
+        now_unix_ms(),
+    )
+    .expect("withdraw envelope");
 
     cluster.inject(RouterNodeId([2u8; 32]), RouterNodeId([1u8; 32]), framed);
     tokio::time::sleep(Duration::from_millis(20)).await;

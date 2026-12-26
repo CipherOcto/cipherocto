@@ -2,12 +2,48 @@
 
 ## Status
 
-**OPEN 2026-08-18 (@mmacedoeu).** Filed to unblock 0900-d1 AC-1
+**LANDED 2026-12-26 (@mmacedoeu).** Filed to unblock 0900-d1 AC-1
 (Stoolap fork Dqa driver exposure recon). Closes the third fork
 quirk documented in 0900-d (LANDED commit `58c4c2ce`): the fork
 lacks `r.get::<Dqa>(idx)` + `tx.set::<Dqa>(idx, value)` codec
 surface, forcing i64 bridge at scale=0 with `dqa_to_i64` /
 `i64_to_dqa` helpers as the long-term workaround.
+
+**Scope as landed (AC-5 through AC-8):**
+
+- AC-5 ✅ — `v027__dqa_columns.sql` promotes
+  `slash_ledger.stake_micro_octo_w`,
+  `slash_ledger.initial_stake_micro_octo_w`, `spend_ledger.balance`
+  and `settlement_events.cost_micro_octo_w` to `DQA(12)` and
+  converts legacy INTEGER rows with a `typeof(col) = 'INTEGER'`
+  guarded CAST (idempotent across retries). Registered as the
+  24th builtin migration.
+- AC-6 ✅ — Fork `tests/dqa_driver_test.rs` covers the codec
+  round-trip and boundary vectors, plus the new
+  `modify_column_to_dqa_survives_wal_replay` regression test.
+- AC-7 ✅ — `cargo test -p quota-router-storage` green;
+  `cargo test -p quota-router-core --lib --features full` 1803
+  passed (1 ignored); `cargo test -p octo-vault --lib` 72 passed.
+- AC-8 ✅ — `cargo fmt --all -- --check` clean; both clippy gates
+  (`quota-router-storage --all-targets` and `quota-router-core
+--all-targets --features full`) clean with `-D warnings`.
+- `slash_store.rs`, `stoolap_spend_ledger.rs` and
+  `settlement_event_repo.rs` now bind and read
+  `octo_determin::Dqa` directly; the i64 bridge helpers are
+  removed.
+- Fork fix `c9254ac9` advances past the column name in the
+  `ALTER TABLE ... MODIFY COLUMN` WAL replay parser so a reopened
+  file-backed database keeps the `DQA(12)` column type. The fork
+  pin was bumped to `c9254ac9af8e6902773ba99b49f836ef639edccd` in
+  `Cargo.toml`, `crates/octo-storage-core/Cargo.toml`,
+  `crates/octo-role/Cargo.toml`,
+  `sync-e2e-tests/stoolap-node/Cargo.toml` and
+  `.github/workflows/sync-e2e.yml`.
+- Note: `settlement_events` legacy 16-byte BLOB cost rows are not
+  converted by SQL CAST (the fork's CAST does not convert BLOB to
+  DQA); the DAO keeps a fallback decoder for those rows while all
+  new writes bind `Dqa` directly. Pre-production, so no further
+  backfill is required.
 
 ## RFC
 
@@ -81,8 +117,8 @@ helpers (LANDED 0900-d) works but:
     driver directly
   - `stoolap_spend_ledger.rs` bridge helpers → substrate driver
   - `settlement_event_repo.rs` cost column → Dqa direct
-  - (Migration: `v017__dqa_columns.sql` (NEW) to promote
-    slasre_ledger/stake/spend_ledger/balance/settlement_event/cost
+  - (Migration: `v027__dqa_columns.sql` (NEW) to promote
+    slash_ledger/stake/spend_ledger/balance/settlement_event/cost
     columns from BIGINT to DQA(12). Registered in migrations.rs.)
 - AC-6: Integration tests in stoolap fork verify codec round-trip:
   - `Dqa::new(900_000, 0)` → column → `Dqa` byte-exact
@@ -123,7 +159,7 @@ helpers (LANDED 0900-d) works but:
 - Stoolap fork `src/statement.rs` (modify — add `set::<Dqa>` codec)
 - Stoolap fork `Cargo.toml` (modify — add `octo-determin` git dep)
 - `rfcs/draft/stoolap-fork/dqa-driver.md` (NEW — fork RFC)
-- `crates/quota-router-storage/migrations/v017__dqa_columns.sql`
+- `crates/quota-router-storage/migrations/v027__dqa_columns.sql`
   (NEW — column promotion, AC-5 migration)
 - `crates/quota-router-storage/src/slash_store.rs` (modify — drop
   i64 bridge helpers)
@@ -132,7 +168,7 @@ helpers (LANDED 0900-d) works but:
 - `crates/quota-router-storage/src/settlement_event_repo.rs`
   (modify — drop i64 bridge helpers)
 - `crates/quota-router-storage/src/migrations.rs` (modify —
-  register v017 + close the i64 bridge era)
+  register v027 + close the i64 bridge era)
 
 ## Existing patterns reused
 
@@ -169,9 +205,10 @@ helpers (LANDED 0900-d) works but:
 
 ## Version history
 
-| Date       | Author     | Change                                                                                                          |
-| ---------- | ---------- | --------------------------------------------------------------------------------------------------------------- |
-| 2026-08-18 | @mmacedoeu | Initial filing. Unblocks 0900-d1 AC-1 + AC-2. Closes 0900-d's third documented fork quirk (Dqa driver surface). |
+| Date       | Author     | Change                                                                                                                                                                              |
+| ---------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-08-18 | @mmacedoeu | Initial filing. Unblocks 0900-d1 AC-1 + AC-2. Closes 0900-d's third documented fork quirk (Dqa driver surface).                                                                     |
+| 2026-12-26 | @mmacedoeu | AC-5–AC-8 landed. v027 migration (v017 slot already taken), native Dqa reads/writes in the three storage modules, fork WAL replay fix `c9254ac9` + pin bump, AC-7/AC-8 gates green. |
 
 ## Out of scope
 

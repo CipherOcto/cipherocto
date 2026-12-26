@@ -22,8 +22,9 @@
 //!    No `FOR UPDATE` (stoolap storage layer returns
 //!    `NotSupported` for `FOR UPDATE` locking; the substrate relies
 //!    on drain_lock + tx wrapper + cross-process flock, not row locks).
-//! 4. Decode balance via `dqa_to_i64` (returns `Result<i64,
-//!    SpendLedgerError>` post-mission 0862-c4).
+//! 4. Decode balance via the Stoolap fork's native `Dqa` driver
+//!    (`row.get::<Dqa>(0)`). The `balance` column is DQA(12) since
+//!    migration v027 (mission 0900-d2 AC-5).
 //! 5. Check `balance >= cost` (else abort with `InsufficientBalance`;
 //!    tx drops on early-return, no commit).
 //! 6. `Transaction::execute("UPDATE spend_ledger SET balance = ?,
@@ -171,7 +172,7 @@ struct RowRewrite {
     /// The macaroon id the balance belongs to.
     macaroon_id: Vec<u8>,
     /// The balance.
-    balance: i64,
+    balance: Dqa,
     /// When the row was last written.
     updated_at: i64,
 }
@@ -268,13 +269,13 @@ pub enum SpendLedgerError {
         /// Path of the lock file that is a symlink.
         path: String,
     },
-    /// `Dqa` scale outside the schema's accepted range. The spend
-    /// ledger schema stores balances as `INTEGER` (i64) at `scale=0`
-    /// (per RFC-0862 §StoolapSpendLedger substrate). A `Dqa` carrying
-    /// a non-zero scale would lose precision on round-trip through
-    /// the storage layer, so it is rejected here as a typed error
-    /// rather than panicking. Per mission 0862-c4 (S6c Round 1
-    /// security review finding #8 — `assert!` is not an error path).
+    /// `Dqa` scale outside the ledger's accepted range. Spend-ledger
+    /// balances are recorded at `scale=0` (integer micro-OCTO-W, per
+    /// RFC-0862 §StoolapSpendLedger substrate). A non-zero scale would
+    /// be normalized away by the ledger arithmetic, so it is rejected
+    /// here as a typed error rather than panicking. Per mission
+    /// 0862-c4 (S6c Round 1 security review finding #8 — `assert!` is
+    /// not an error path).
     #[error("invalid Dqa scale: expected={expected}, actual={actual}")]
     InvalidScale {
         /// Scale the schema expects (currently 0; future widening
@@ -523,7 +524,7 @@ impl StoolapSpendLedger {
     /// # Preconditions
     /// - `budget.scale == 0` (Dqa at scale=0; same invariant as
     ///   `try_deduct`). Symmetric mirror of `try_deduct` precondition
-    ///   guarding `dqa_to_i64` (per mission 0862-c8).
+    ///   (per mission 0862-c8).
     /// - `budget.value >= 0`. Negative budget is rejected with
     ///   `SpendLedgerError::NegativeCost` (same defense-in-depth as
     ///   `try_deduct` against signed underflow in caller fee / wire
@@ -550,10 +551,10 @@ impl StoolapSpendLedger {
         // be a spelling: the write path refuses a holder it cannot derive
         // rather than a holder spelled differently.
         let holder_did = Self::require_derived_holder(holder)?;
-        // Scale precondition: schema stores INTEGER at scale=0 only.
-        // A non-zero scale would lose precision on round-trip; surface
-        // as a typed error per mission 0862-c4 (S6c Round 1 security
-        // review finding #8) before touching the DB.
+        // Scale precondition: balances are recorded at scale=0 only.
+        // A non-zero scale would be normalized away; surface as a typed
+        // error per mission 0862-c4 (S6c Round 1 security review
+        // finding #8) before touching the DB.
         if budget.scale != 0 {
             return Err(SpendLedgerError::InvalidScale {
                 expected: 0,
@@ -583,14 +584,13 @@ impl StoolapSpendLedger {
         // error at column 1). Use SELECT-then-INSERT/UPDATE pattern
         // instead.
         let existing = self.balance_stored(&holder_did, macaroon_id)?;
-        let budget_i64 = dqa_to_i64(budget)?;
         match existing {
             Some(_) => {
                 let result = self.db.execute(
                     "UPDATE spend_ledger SET balance = ?, updated_at_unix_ms = ? \
                      WHERE holder_did = ? AND macaroon_id = ?",
                     (
-                        budget_i64,
+                        budget,
                         now_ms,
                         holder_did.as_bytes().to_vec(),
                         macaroon_id.to_vec(),
@@ -609,7 +609,7 @@ impl StoolapSpendLedger {
                     (
                         holder_did.as_bytes().to_vec(),
                         macaroon_id.to_vec(),
-                        budget_i64,
+                        budget,
                         now_ms,
                     ),
                 );
@@ -643,7 +643,7 @@ impl StoolapSpendLedger {
         // the **derived** DID, and a holder the ledger cannot derive is
         // not a holder it may charge (RFC-0975 Rule P1).
         let holder_did = Self::require_derived_holder(holder)?;
-        // Scale precondition: schema stores INTEGER at scale=0 only.
+        // Scale precondition: balances are recorded at scale=0 only.
         // A non-zero scale would be normalized by `dqa_cmp`/`subtract`
         // and silently drain a fraction of the perceived cost — the
         // caller likely intends integer units. Surface as a typed
@@ -692,9 +692,9 @@ impl StoolapSpendLedger {
             Some(Err(e)) => return Err(SpendLedgerError::Storage(format!("iter: {e}"))),
             None => return Err(SpendLedgerError::UnknownHolder),
         };
-        let balance_raw: i64 = row.get(0).unwrap_or(0);
-        let balance_u = octo_determin::Dqa::new(balance_raw, 0)
-            .map_err(|e| SpendLedgerError::Storage(format!("balance decode: {e:?}")))?;
+        let balance_u: Dqa = row
+            .get::<Dqa>(0)
+            .map_err(|e| SpendLedgerError::Storage(format!("balance decode: {e}")))?;
         if octo_determin::dqa_cmp(balance_u, cost) < 0 {
             // No UPDATE issued — just abandon the transaction.
             // `tx` drops without `commit`; stoolap rolls back.
@@ -712,7 +712,7 @@ impl StoolapSpendLedger {
             "UPDATE spend_ledger SET balance = ?, updated_at_unix_ms = ? \
              WHERE holder_did = ? AND macaroon_id = ?",
             (
-                dqa_to_i64(new_balance)?,
+                new_balance,
                 now_ms,
                 holder_did.as_bytes().to_vec(),
                 macaroon_id.to_vec(),
@@ -764,9 +764,9 @@ impl StoolapSpendLedger {
         let mut iter = rows.map_err(|e| SpendLedgerError::Storage(format!("balance: {e}")))?;
         match iter.next() {
             Some(Ok(row)) => {
-                let raw: i64 = row.get(0).unwrap_or(0);
-                let dqa = octo_determin::Dqa::new(raw, 0)
-                    .map_err(|e| SpendLedgerError::Storage(format!("balance decode: {e:?}")))?;
+                let dqa: Dqa = row
+                    .get::<Dqa>(0)
+                    .map_err(|e| SpendLedgerError::Storage(format!("balance decode: {e}")))?;
                 Ok(Some(dqa))
             }
             Some(Err(e)) => Err(SpendLedgerError::Storage(format!("iter: {e}"))),
@@ -951,7 +951,9 @@ impl StoolapSpendLedger {
             let row = row.map_err(|e| SpendLedgerError::Storage(format!("migrate: row: {e}")))?;
             let holder: Vec<u8> = row.get(0).unwrap_or_default();
             let macaroon_id: Vec<u8> = row.get(1).unwrap_or_default();
-            let balance: i64 = row.get(2).unwrap_or_default();
+            let balance: Dqa = row
+                .get::<Dqa>(2)
+                .map_err(|e| SpendLedgerError::Storage(format!("migrate: balance: {e}")))?;
             let updated_at: i64 = row.get(3).unwrap_or_default();
             let holder_text = String::from_utf8_lossy(&holder).to_string();
 
@@ -1440,14 +1442,16 @@ impl StoolapSpendLedger {
             let holder_bytes: Vec<u8> = row.get(0).unwrap_or_default();
             let holder = String::from_utf8_lossy(&holder_bytes).to_string();
             let macaroon_id: Vec<u8> = row.get(1).unwrap_or_default();
-            let balance: i64 = row.get(2).unwrap_or_default();
+            let balance: Dqa = row
+                .get::<Dqa>(2)
+                .map_err(|e| SpendLedgerError::Storage(format!("verified_balance_total: {e}")))?;
             if marked
                 .iter()
                 .any(|(h, m)| *h == holder && *m == macaroon_id)
             {
                 continue;
             }
-            total = total.saturating_add(balance);
+            total = total.saturating_add(balance.value);
         }
         Ok(total)
     }
@@ -1594,37 +1598,6 @@ impl StoolapSpendLedger {
 /// diagnostic.
 fn hex_of(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// Convert a `Dqa` (Dqa, integer-valued) into a stoolap-compatible i64.
-///
-/// Stoolap's `INTEGER` column type maps to `i64`. `Dqa -> i64` is an
-/// **identity conversion** today (`Dqa::value` is `i64`, so the cast is
-/// a no-op at the type level). The function is preserved as the
-/// future-proofing anchor should `Dqa::value` widen to `i128`.
-///
-/// **Precondition (mission 0862-c4):** `Dqa::scale` MUST be `0` —
-/// the spend-ledger schema stores balances as `INTEGER`, which is
-/// scale-implicit; a non-zero scale would lose precision on
-/// round-trip. We enforce this as a typed
-/// `SpendLedgerError::InvalidScale` (carries `expected = 0`,
-/// `actual = v.scale`) rather than `panic!`. The check runs in both
-/// debug and release so TV-0862-12 can pin the typed-error path
-/// under `cargo test` (dev profile).
-///
-/// **Note (S6c Round 2 code review LOW #5):** this fn does NOT
-/// implement saturation. Future widening to `i128` will require an
-/// explicit `try_into()` + `SpendLedgerError::Storage` return on
-/// overflow (mirroring the `0862-c7` adjacent u64→i64 wrap
-/// mitigation in `quota-router-core`).
-fn dqa_to_i64(v: Dqa) -> Result<i64, SpendLedgerError> {
-    if v.scale != 0 {
-        return Err(SpendLedgerError::InvalidScale {
-            expected: 0,
-            actual: v.scale,
-        });
-    }
-    Ok(v.value)
 }
 
 #[cfg(test)]

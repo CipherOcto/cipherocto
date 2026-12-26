@@ -150,6 +150,11 @@ pub const BUILTIN_MIGRATIONS: &[octo_storage_core::_legacy_StaticMigration] = &[
         "create_did_retention_anchors",
         include_str!("../migrations/v026__create_did_retention_anchors.sql"),
     ),
+    octo_storage_core::_legacy_StaticMigration::new(
+        27,
+        "dqa_columns",
+        include_str!("../migrations/v027__dqa_columns.sql"),
+    ),
 ];
 
 /// Substrate-form reference slice. `&[&'static dyn Migration]` is what
@@ -180,6 +185,7 @@ pub(super) static BUILTIN_MIGRATION_CATALOG:
     &BUILTIN_MIGRATIONS[20],
     &BUILTIN_MIGRATIONS[21],
     &BUILTIN_MIGRATIONS[22],
+    &BUILTIN_MIGRATIONS[23],
 ];
 
 /// Migration errors.
@@ -549,7 +555,7 @@ mod tests {
             "cache_key_hash": null,
         }))
         .unwrap();
-        let cost_be = 30_000_u128.to_be_bytes().to_vec();
+        let cost = octo_determin::Dqa::new(30_000, 0).expect("non-overflow");
         db.execute(
             "INSERT INTO settlement_events \
              (row_id, settlement_hash, cap_root_hash, ask_id, asker_did, \
@@ -564,7 +570,7 @@ mod tests {
                 "did:octo:asker1",
                 vec![0xab_u8; 32],
                 axes_canonical,
-                cost_be,
+                cost,
                 1_700_000_000_i64,
                 vec![0u8; 64], // Ed25519 signature zero-pad
                 vec![0x55_u8; 16],
@@ -588,7 +594,7 @@ mod tests {
                 vec![0xab_u8; 32],
                 serde_json::to_vec(&serde_json::json!({"axes": {}, "cache_key_hash": null}))
                     .unwrap(),
-                30_000_u128.to_be_bytes().to_vec(),
+                cost,
                 1_700_000_001_i64,
                 vec![0u8; 64],
                 vec![0x55_u8; 16],
@@ -610,9 +616,95 @@ mod tests {
         let mut iter = rows.into_iter();
         let r = iter.next().expect("row").unwrap();
         let hash: Vec<u8> = r.get(0).unwrap();
-        let cost: Vec<u8> = r.get(1).unwrap();
+        let stored_cost: octo_determin::Dqa = r.get(1).unwrap();
         assert_eq!(hash, vec![0x42_u8; 32]);
-        let cost_val = u128::from_be_bytes(cost.as_slice().try_into().unwrap());
-        assert_eq!(cost_val, 30_000);
+        assert_eq!(stored_cost, cost);
+    }
+
+    /// v027 promotes the bridge-backed amount columns to native DQA(12) and
+    /// converts legacy INTEGER rows. Re-running v027 must not re-cast values
+    /// that are already Quant (the fork's CAST turns a Quant into Null(Quant)).
+    #[test]
+    fn v027_promotes_amount_columns_and_is_retry_safe() {
+        let db = octo_storage_core::Database::open_in_memory().unwrap();
+        octo_storage_core::_legacy_apply_pending(
+            &db,
+            &BUILTIN_MIGRATION_CATALOG[..23],
+            octo_storage_core::_legacy_ApplyConfig::default()
+                .with_tracker_table("cipherocto_schema_version"),
+        )
+        .unwrap();
+
+        let chain = vec![0_u8; 32];
+        db.execute(
+            "INSERT INTO slash_ledger \
+             (row_id, provider_id, stake_micro_octo_w, initial_stake_micro_octo_w, \
+              offense_count, cumulative_loss_pct_micro, last_updated_unix, chain_id) \
+             VALUES (1, 'provider-a', 900000, 1000000, 1, 100000, 123, ?)",
+            (chain,),
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO spend_ledger \
+             (holder_did, macaroon_id, balance, updated_at_unix_ms) \
+             VALUES (?, ?, 500, 1)",
+            (b"holder-a".to_vec(), vec![0x55_u8; 16]),
+        )
+        .unwrap();
+
+        apply_pending(&db).unwrap();
+
+        let slash = db
+            .query(
+                "SELECT stake_micro_octo_w, initial_stake_micro_octo_w FROM slash_ledger",
+                (),
+            )
+            .unwrap();
+        let slash = slash.into_iter().next().unwrap().unwrap();
+        assert_eq!(
+            slash.get::<octo_determin::Dqa>(0).unwrap(),
+            octo_determin::Dqa::new(900_000, 0).unwrap()
+        );
+        assert_eq!(
+            slash.get::<octo_determin::Dqa>(1).unwrap(),
+            octo_determin::Dqa::new(1_000_000, 0).unwrap()
+        );
+
+        let spend = db.query("SELECT balance FROM spend_ledger", ()).unwrap();
+        let spend = spend.into_iter().next().unwrap().unwrap();
+        assert_eq!(
+            spend.get::<octo_determin::Dqa>(0).unwrap(),
+            octo_determin::Dqa::new(500, 0).unwrap()
+        );
+
+        // Simulate a retry of v027 after a crash before the version row landed.
+        db.execute(
+            "DELETE FROM cipherocto_schema_version WHERE version = 27",
+            (),
+        )
+        .unwrap();
+        apply_pending(&db).unwrap();
+
+        let slash = db
+            .query(
+                "SELECT stake_micro_octo_w, initial_stake_micro_octo_w FROM slash_ledger",
+                (),
+            )
+            .unwrap();
+        let slash = slash.into_iter().next().unwrap().unwrap();
+        assert_eq!(
+            slash.get::<octo_determin::Dqa>(0).unwrap(),
+            octo_determin::Dqa::new(900_000, 0).unwrap()
+        );
+        assert_eq!(
+            slash.get::<octo_determin::Dqa>(1).unwrap(),
+            octo_determin::Dqa::new(1_000_000, 0).unwrap()
+        );
+        let spend = db.query("SELECT balance FROM spend_ledger", ()).unwrap();
+        let spend = spend.into_iter().next().unwrap().unwrap();
+        assert_eq!(
+            spend.get::<octo_determin::Dqa>(0).unwrap(),
+            octo_determin::Dqa::new(500, 0).unwrap()
+        );
     }
 }

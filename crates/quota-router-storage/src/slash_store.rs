@@ -8,11 +8,9 @@
 //! Mission `0900-d` (RFC-0900 amendment v2.0): substrate is
 //! chain-aware per §20.3 Model B. PK = `(chain_id, provider_id)` per
 //! the v015 migration. `SlashLedgerRow` carries a `chain_id: [u8; 32]`
-//! field matching the typed `ChainId` per RFC-0010. The amount
-//! columns remain BIGINT (i64) at scale=0 via the documented
-//! `dqa_to_i64` / `i64_to_dqa` bridge (stoolap fork does not expose a
-//! native Dqa driver; the bridge text form matches the canonical
-//! `DqaEncoding` 16-byte BE at scale=0 by i64 zero-extension).
+//! field matching the typed `ChainId` per RFC-0010. Amount columns are
+//! native DQA(12) (migration v027) and use the Stoolap fork's `Dqa`
+//! driver (`r.get::<Dqa>` / `ToParam for Dqa`) directly.
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -187,16 +185,12 @@ impl SlashStore for StoolapSlashStore {
                 provider_id: r
                     .get::<String>(1)
                     .map_err(|e| SlashStoreError::Db(format!("provider_id: {e}")))?,
-                stake_micro_octo_w: i64_to_dqa(
-                    r.get::<i64>(2)
-                        .map_err(|e| SlashStoreError::Db(format!("stake: {e}")))?,
-                )
-                .map_err(|e| SlashStoreError::Db(format!("stake decode: {e:?}")))?,
-                initial_stake_micro_octo_w: i64_to_dqa(
-                    r.get::<i64>(3)
-                        .map_err(|e| SlashStoreError::Db(format!("initial_stake: {e}")))?,
-                )
-                .map_err(|e| SlashStoreError::Db(format!("initial_stake decode: {e:?}")))?,
+                stake_micro_octo_w: r
+                    .get::<octo_determin::Dqa>(2)
+                    .map_err(|e| SlashStoreError::Db(format!("stake: {e}")))?,
+                initial_stake_micro_octo_w: r
+                    .get::<octo_determin::Dqa>(3)
+                    .map_err(|e| SlashStoreError::Db(format!("initial_stake: {e}")))?,
                 offense_count: r
                     .get::<i64>(4)
                     .map_err(|e| SlashStoreError::Db(format!("offense_count: {e}")))?
@@ -244,8 +238,8 @@ impl SlashStore for StoolapSlashStore {
                  offense_count = $3, cumulative_loss_pct_micro = $4, last_updated_unix = $5 \
                  WHERE row_id = $6",
                 (
-                    dqa_to_i64(row.stake_micro_octo_w),
-                    dqa_to_i64(row.initial_stake_micro_octo_w),
+                    row.stake_micro_octo_w,
+                    row.initial_stake_micro_octo_w,
                     row.offense_count as i64,
                     row.cumulative_loss_pct_micro as i64,
                     row.last_updated_unix as i64,
@@ -289,8 +283,8 @@ impl SlashStore for StoolapSlashStore {
                 (
                     next_id,
                     row.provider_id.clone(),
-                    dqa_to_i64(row.stake_micro_octo_w),
-                    dqa_to_i64(row.initial_stake_micro_octo_w),
+                    row.stake_micro_octo_w,
+                    row.initial_stake_micro_octo_w,
                     row.offense_count as i64,
                     row.cumulative_loss_pct_micro as i64,
                     row.last_updated_unix as i64,
@@ -310,26 +304,6 @@ impl SlashStore for StoolapSlashStore {
             }
         }
     }
-}
-
-/// Saturating `Dqa -> i64` projection for stoolap INTEGER columns.
-/// See `dqa_to_i64` in `stoolap_spend_ledger` for the same rationale.
-///
-/// `Dqa::value` is `i64`, so a direct pass-through is safe under
-/// current types; the function name + Saturating comment pair stays
-/// as the future-proofing doc anchor should `Dqa::value` widen to
-/// `i128`.
-fn dqa_to_i64(v: octo_determin::Dqa) -> i64 {
-    assert_eq!(
-        v.scale, 0,
-        "stake stored at scale=0; schema invariant violated"
-    );
-    v.value
-}
-
-/// Lossy `i64 -> Dqa` projection (stoolap INTEGER column read).
-fn i64_to_dqa(v: i64) -> Result<octo_determin::Dqa, octo_determin::DqaError> {
-    octo_determin::Dqa::new(v, 0)
 }
 
 #[cfg(test)]

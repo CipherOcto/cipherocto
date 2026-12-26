@@ -186,7 +186,7 @@ glass_pumpkin = { path = "vendor/glass_pumpkin" }
 # tip, and the tip now requires a newer `octo-sync` than this tree carries, so
 # the workspace stopped compiling in CI with a `DatabaseSyncAdapter` trait
 # mismatch. A `rev` cannot drift.
-stoolap = { git = "https://github.com/CipherOcto/stoolap", rev = "a8f1fd741d973b25f99cc67e8b9e616c1c2c9c4a" }
+stoolap = { git = "https://github.com/CipherOcto/stoolap", rev = "c9254ac9af8e6902773ba99b49f836ef639edccd" }
 
 # The cipherocto fork of stoolap (`cipherocto/stoolap@feat/blockchain-sql`)
 # declares `octo-sync` as a git dep against `cipherocto/cipherocto@next`.

@@ -11937,7 +11937,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 [[package]]
 name = "stoolap"
 version = "0.3.2"
-source = "git+https://github.com/CipherOcto/stoolap?rev=a8f1fd741d973b25f99cc67e8b9e616c1c2c9c4a#a8f1fd741d973b25f99cc67e8b9e616c1c2c9c4a"
+source = "git+https://github.com/CipherOcto/stoolap?rev=c9254ac9af8e6902773ba99b49f836ef639edccd#c9254ac9af8e6902773ba99b49f836ef639edccd"
 dependencies = [
  "ahash",
  "anyhow",

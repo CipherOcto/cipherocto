@@ -2,7 +2,7 @@
 
 ## Status
 
-**Version:** 1.1 (2026-08-19; Status header synced with §Version History v1.1 per M35 corpus-wide sync check)
+**Version:** 1.2 (2026-12-26; Phase 2 code migration landed)
 **Status:** Draft
 
 ## Authors
@@ -24,7 +24,7 @@ canonical 16-byte BE `DqaEncoding` defined by
 `octo_determin::DqaEncoding::from_dqa` (value(i64) | scale(u8) |
 reserved[7]), wrapped in the fork's `DataType::Quant` extension tag
 for a 17-byte on-disk payload. Closes CipherOcto mission 0900-d2
-AC-1, AC-2, AC-3, AC-6.
+AC-1, AC-2, AC-3, AC-5, AC-6, AC-7 and AC-8.
 
 ## Dependencies
 
@@ -237,8 +237,10 @@ covered by RFC-0205 monthly re-cert).
 
 ## Compatibility
 
-- **Backward:** existing cipherocto code using `dqa_to_i64`/`i64_to_dqa`
-  bridge continues to work; fork does not remove `i64` codec.
+- **Backward:** the tree is pre-production, so the bridge helpers
+  were deleted in the same change; fork does not remove `i64`
+  codec, and legacy `settlement_events` 16-byte BLOB cost rows
+  remain readable through the DAO fallback decoder.
 - **Forward:** codec surface is additive; upstream merge will
   preserve all `FromValue`/`ToParam` impls.
 
@@ -287,27 +289,29 @@ All 16 green at fork commit `7ce12eb` (driver surface landed at
 - [x] Task 4: 13/13 tests green; fmt clean; pre-existing clippy zero-hits-in-new-files
 - [x] Task 5 (Round 1): decoder hardening (length `!= 17`, reserved-bytes check) + 8 new tests
 
-### Phase 2: CipherOcto Migration (DEFERRED — multi-session)
+### Phase 2: CipherOcto Migration (LANDED 2026-12-26)
 
-- [ ] Task 6: `v017__dqa_columns.sql` migration (additive `DQA(0)` columns side-by-side)
-- [ ] Task 7: Drop `dqa_to_i64`/`i64_to_dqa` bridge helpers in `slash_store.rs` + `stoolap_spend_ledger.rs`
-- [ ] Task 8: Switch `r.get::<i64>` to `r.get::<Dqa>` for DQA columns
-- [ ] Task 9: Register v017 in `migrations.rs`
-- [ ] Task 10: `cargo test -p quota-router-storage` + `cargo test -p octo-vault` AC-7 gates
+- [x] Task 6: `v027__dqa_columns.sql` migration — `ALTER TABLE ... MODIFY COLUMN` promotes `slash_ledger.stake_micro_octo_w`, `slash_ledger.initial_stake_micro_octo_w`, `spend_ledger.balance` and `settlement_events.cost_micro_octo_w` to `DQA(12)`; legacy INTEGER rows are converted by a `typeof(col) = 'INTEGER'` guarded CAST (idempotent on retry). The `v017` slot was already taken by an existing migration.
+- [x] Task 7: Drop `dqa_to_i64`/`i64_to_dqa` bridge helpers in `slash_store.rs`, `stoolap_spend_ledger.rs` and `settlement_event_repo.rs`
+- [x] Task 8: Switch `r.get::<i64>` to `r.get::<Dqa>` for DQA columns; writes bind `Dqa` directly
+- [x] Task 9: Register v027 in `migrations.rs`
+- [x] Task 10: `cargo test -p quota-router-storage` + `cargo test -p octo-vault` AC-7 gates green; `quota-router-core` 1803 passed (1 ignored); fmt + both clippy gates clean
+- [x] Task 11: Fork WAL replay fix `c9254ac9` (`parse_alter_table` ModifyColumn advances past the column name) + regression test `modify_column_to_dqa_survives_wal_replay`; fork pin bumped to `c9254ac9af8e6902773ba99b49f836ef639edccd`
 
 ## Key Files Modified
 
-| File                              | Change                                         |
-| --------------------------------- | ---------------------------------------------- |
-| `src/api/database.rs` (fork)      | `impl FromValue for octo_determin::Dqa`        |
-| `src/api/params.rs` (fork)        | `impl ToParam for octo_determin::Dqa`          |
-| `src/core/value.rs` (fork)        | `Value::as_dqa` length+reserved guard          |
-| `tests/dqa_driver_test.rs` (fork) | NEW — 16 round-trip + boundary + falsify tests |
+| File                                                                                                       | Change                                                                 |
+| ---------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `src/api/database.rs` (fork)                                                                               | `impl FromValue for octo_determin::Dqa`                                |
+| `src/api/params.rs` (fork)                                                                                 | `impl ToParam for octo_determin::Dqa`                                  |
+| `src/core/value.rs` (fork)                                                                                 | `Value::as_dqa` length+reserved guard                                  |
+| `tests/dqa_driver_test.rs` (fork)                                                                          | NEW — 16 round-trip + boundary + falsify tests + WAL replay regression |
+| `crates/quota-router-storage/migrations/v027__dqa_columns.sql` (cipherocto)                                | NEW — DQA(12) column promotion + guarded CAST                          |
+| `crates/quota-router-storage/src/{slash_store,stoolap_spend_ledger,settlement_event_repo}.rs` (cipherocto) | Native `Dqa` reads/writes; bridge helpers removed                      |
+| `crates/quota-router-storage/src/migrations.rs` (cipherocto)                                               | Register v027                                                          |
 
 ## Future Work
 
-- Cipherocto `v017__dqa_columns.sql` migration (Phase 2 Task 6)
-- Cipherocto bridge helper removal (Phase 2 Tasks 7-8)
 - RFC-0105 amendment: expose `Dqa::canonicalize` as `pub fn` to
   enable byte-equality cross-checks between borsh path and fork
   quant path
@@ -315,7 +319,8 @@ All 16 green at fork commit `7ce12eb` (driver surface landed at
 
 ## Version History
 
-| Version | Date       | Author     | Changes                                                                                                                                                                                         |
-| ------- | ---------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1.0     | 2026-08-19 | @mmacedoeu | Initial draft. Documents fork `dfc5b71` driver surface; 13 TV; Phase 2 deferred to cipherocto.                                                                                                  |
-| 1.1     | 2026-08-19 | @mmacedoeu | Round 1+2 review fixes: line refs → §section refs (CLAUDE.md); 3 more edge-case tests at fork `7ce12eb` (now 16 TV); Version History attribution corrected. Doc accuracy only — no spec change. |
+| Version | Date       | Author     | Changes                                                                                                                                                                                                                      |
+| ------- | ---------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.0     | 2026-08-19 | @mmacedoeu | Initial draft. Documents fork `dfc5b71` driver surface; 13 TV; Phase 2 deferred to cipherocto.                                                                                                                               |
+| 1.1     | 2026-08-19 | @mmacedoeu | Round 1+2 review fixes: line refs → §section refs (CLAUDE.md); 3 more edge-case tests at fork `7ce12eb` (now 16 TV); Version History attribution corrected. Doc accuracy only — no spec change.                              |
+| 1.2     | 2026-12-26 | @mmacedoeu | Phase 2 landed: v027 DQA(12) column-promotion migration (v017 slot already taken), bridge helpers removed, native `get::<Dqa>`/`ToParam` reads and writes, fork WAL replay fix `c9254ac9` + pin bump, AC-7/AC-8 gates green. |

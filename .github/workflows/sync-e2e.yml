@@ -55,7 +55,7 @@ jobs:
           # **The two must move together.** When the root manifest's stoolap
           # `rev` is bumped, this ref must be bumped in the same change; a
           # mismatch re-creates the defect this comment records.
-          ref: a8f1fd741d973b25f99cc67e8b9e616c1c2c9c4a
+          ref: c9254ac9af8e6902773ba99b49f836ef639edccd
           path: stoolap
       - uses: dtolnay/rust-toolchain@stable
       # The **replication surface**, scoped the way the fork's own branch

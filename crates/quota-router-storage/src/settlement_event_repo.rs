@@ -38,7 +38,8 @@ pub struct SettlementEventRepository {
 ///
 /// `asker_did` is denormalized into the row so per-asker queries (mesh router
 /// dashboard, audit) don't require a JOIN against `asks`. The `cost` field
-/// is 16-byte big-endian u128 since `u128` exceeds i64.
+/// is a native `Dqa` column (DQA(12), migration v027) bound through the
+/// Stoolap fork's `ToParam for Dqa` driver.
 ///
 /// v2.0 fields (RFC-0959 §Wire Format + mission 0959-c1): the
 /// `cost_vault_id` + `chain_id` columns were added by migration v016
@@ -116,7 +117,6 @@ impl SettlementEventRepository {
         let next_id = self.next_row_id()?;
         let axes_canonical = serde_json::to_vec(&cargo.event.axes_consumed)
             .map_err(|e| RepoError::Serde(format!("canonical_ser axes_consumed: {e}")))?;
-        let cost_be = crate::dqa_serde::dqa_to_bytes(&cargo.event.cost).to_vec();
         // INSERT v1.0 columns (11 params). The Stoolap fork's `Params`
         // trait supports tuples up to a fixed arity; the v2.0 columns
         // (`cost_vault_id`, `chain_id`) are added via a follow-up
@@ -137,7 +137,7 @@ impl SettlementEventRepository {
                 cargo.asker_did.to_owned(),
                 cargo.event.invocation_hash.to_vec(),
                 axes_canonical,
-                cost_be,
+                cargo.event.cost,
                 cargo.event.settled_at_unix as i64,
                 cargo.router_signature.to_vec(),
                 cargo.nonce.to_vec(),
@@ -329,7 +329,7 @@ pub struct PersistedSettlementEvent {
     pub invocation_hash: [u8; 32],
     /// Per-axis consumption (canonical BTreeMap ordering preserved).
     pub axes_consumed: AxesConsumed,
-    /// Cost in micro-OCTO-W (parsed from 16-byte BE `DqaEncoding` blob).
+    /// Cost in micro-OCTO-W (native DQA(12) column since migration v027).
     pub cost_micro_octo_w: octo_determin::Dqa,
     /// Settlement timestamp (Unix seconds).
     pub settled_at_unix: u64,
@@ -385,7 +385,7 @@ fn deserialize_event_at(
     let asker_did: String = row.get(offset + 2).unwrap_or_default();
     let invocation_hash: Vec<u8> = row.get(offset + 3).unwrap_or_default();
     let axes_consumed_json: Vec<u8> = row.get(offset + 4).unwrap_or_default();
-    let cost_be: Vec<u8> = row.get(offset + 5).unwrap_or_default();
+    let cost_micro_octo_w = read_cost_micro_octo_w(row, offset + 5)?;
     let settled_at_unix: i64 = row.get(offset + 6).unwrap_or(0_i64);
     let router_signature: Vec<u8> = row.get(offset + 7).unwrap_or_default();
     let nonce: Vec<u8> = row.get(offset + 8).unwrap_or_default();
@@ -396,12 +396,6 @@ fn deserialize_event_at(
 
     let axes_consumed: AxesConsumed = serde_json::from_slice(&axes_consumed_json)
         .map_err(|e| RepoError::Serde(format!("axes_consumed_json: {e}")))?;
-    let cost_arr: [u8; 16] = cost_be
-        .as_slice()
-        .try_into()
-        .map_err(|_| RepoError::Serde("cost_micro_octo_w length != 16".to_owned()))?;
-    let cost_micro_octo_w = crate::dqa_serde::dqa_from_bytes(&cost_arr)
-        .map_err(|e| RepoError::Serde(format!("cost_micro_octo_w decode: {e:?}")))?;
 
     let cap_root_hash_arr: [u8; 32] = cap_root_hash
         .as_slice()
@@ -451,6 +445,31 @@ fn deserialize_event_at(
         cost_vault_id,
         chain_id,
     })
+}
+
+/// Read `cost_micro_octo_w` as a native `Dqa` (DQA(12) column, migration
+/// v027). Pre-v027 rows stored the 16-byte BE `DqaEncoding` as a BLOB and
+/// the fork's CAST does not convert BLOB to DQA, so a legacy BLOB row is
+/// decoded through the canonical wire form here. New writes bind `Dqa`
+/// directly and take the first branch.
+fn read_cost_micro_octo_w(
+    row: &octo_storage_core::stoolap::ResultRow,
+    idx: usize,
+) -> Result<octo_determin::Dqa, RepoError> {
+    match row.get::<octo_determin::Dqa>(idx) {
+        Ok(cost) => Ok(cost),
+        Err(dqa_err) => {
+            let bytes: Vec<u8> = row
+                .get(idx)
+                .map_err(|_| RepoError::Serde(format!("cost_micro_octo_w decode: {dqa_err}")))?;
+            let cost_arr: [u8; 16] = bytes
+                .as_slice()
+                .try_into()
+                .map_err(|_| RepoError::Serde("cost_micro_octo_w length != 16".to_owned()))?;
+            crate::dqa_serde::dqa_from_bytes(&cost_arr)
+                .map_err(|e| RepoError::Serde(format!("cost_micro_octo_w decode: {e:?}")))
+        }
+    }
 }
 
 #[cfg(test)]
@@ -554,7 +573,7 @@ mod tests {
     }
 
     #[test]
-    fn cost_roundtrips_through_16_byte_be_u128() {
+    fn cost_roundtrips_through_dqa_column() {
         let repo = SettlementEventRepository::open_in_memory().unwrap();
         let mut event = sample_event([0x42; 32], [0x55; 16]);
         event.cost = octo_determin::Dqa::new(i64::MAX, 0).expect("non-overflow");

@@ -17,7 +17,7 @@
 //! - TV-04: atomic try_deduct happy path
 //! - TV-04b: try_deduct UnknownHolder error (regression split out
 //!   from TV-04 per S6c Round 1 review)
-//! - TV-05: Dqa encoding round-trip + i64 schema column round-trip
+//! - TV-05: Dqa encoding round-trip + DQA(12) schema column round-trip
 //! - TV-07: V2 wire-form on substrate side (Dqa round-trip + UPDATE)
 //! - TV-08: multi-instance drain coordination (per-instance lock scope)
 //! - TV-09: negative-cost rejection (substrate hardening per S4
@@ -32,7 +32,7 @@
 //!   final balance 0; + TV-11b `LockUnavailable` fail-closed
 //!   when an external `flock` holds the file)
 //! - TV-12: scale-mismatch rejection on `seed` (mission 0862-c4:
-//!   panic→typed-error for `dqa_to_i64`)
+//!   panic→typed-error at the scale precondition)
 //! - TV-13: scale-mismatch rejection on `try_deduct` (mission 0862-c4)
 //! - TV-14: the ledger **refuses** a holder DID that is not the
 //!   canonical identity form (amended, RFC-0862 v2.0.13 — the holder
@@ -218,23 +218,22 @@ fn tv_0862_04b_try_deduct_unknown_holder_errors() {
 }
 
 // =============================================================================
-// TV-0862-05 — Dqa encoding round-trip + i64 schema column round-trip
+// TV-0862-05 — Dqa encoding round-trip + DQA(12) schema column round-trip
 // =============================================================================
 
 /// TV-0862-05: `Dqa` is `Dqa` at `scale = 0` (integer
 /// micro-OCTO-W counts). `DqaEncoding` is the canonical 16-byte BE
 /// consensus wire form per RFC-0105 §DqaEncoding struct.
-/// Round-trip must be exact AND the substrate's `i64` column
-/// (stoolap `INTEGER` ↔ `i64`) must carry `Dqa::value` losslessly
-/// via the `seed → balance` cycle.
+/// Round-trip must be exact AND the `balance` DQA(12) column
+/// (migration v027, native `Dqa` driver) must carry `Dqa::value`
+/// losslessly via the `seed → balance` cycle.
 ///
 /// Pin a non-trivial value to guard against endianness / scale sign /
 /// schema-mapping regressions (S6c Round 1 code review finding #6:
 /// the prior test only asserted `value.value == N`, which is
-/// tautological — the substrate's `dqa_to_i64` helper was never
-/// exercised).
+/// tautological — the storage round-trip was never exercised).
 #[test]
-fn tv_0862_05_dqa_encoding_round_trip_and_i64_schema_column() {
+fn tv_0862_05_dqa_encoding_round_trip_and_dqa_schema_column() {
     let value = dqa(1_234_567_890);
     assert_eq!(value.scale, 0, "TV-0862-05: Dqa MUST be stored at scale=0");
 
@@ -252,11 +251,11 @@ fn tv_0862_05_dqa_encoding_round_trip_and_i64_schema_column() {
         "TV-0862-05: DqaEncoding round-trip must be exact: got {round_trip:?}"
     );
 
-    // (b) i64 schema column round-trip via the substrate.
-    // The seed path writes `dqa_to_i64(value)` (carrying Dqa::value
-    // as i64) into the `balance` INTEGER column; the balance read
-    // path decodes it back into Dqa at scale=0. This exercises the
-    // actual storage contract — the prior test did NOT exercise it.
+    // (b) DQA(12) schema column round-trip via the native Dqa driver.
+    // The seed path binds `Dqa` directly into the `balance` DQA(12)
+    // column; the balance read path retrieves it as `Dqa` at scale=0.
+    // This exercises the actual storage contract — the prior test did
+    // NOT exercise it.
     let ledger = StoolapSpendLedger::open_in_memory().expect("open_in_memory");
     let holder_identity = tv_0862_holder_identity(5);
     let macaroon_id = TV_0862_MACAROON_ID_05;
@@ -269,7 +268,7 @@ fn tv_0862_05_dqa_encoding_round_trip_and_i64_schema_column() {
         .expect("row must exist");
     assert_eq!(
         stored.value, 1_234_567_890,
-        "TV-0862-05: i64 schema column round-trip MUST equal input Dqa::value"
+        "TV-0862-05: DQA(12) schema column round-trip MUST equal input Dqa::value"
     );
     assert_eq!(
         stored.scale, 0,
@@ -281,9 +280,10 @@ fn tv_0862_05_dqa_encoding_round_trip_and_i64_schema_column() {
 // TV-0862-07 — V2 wire-form on substrate side
 // =============================================================================
 
-/// TV-0862-07: The `spend_ledger.balance` column stores the `i64`
-/// form of `Dqa` at `scale = 0`. The substrate's UPDATE path
-/// (deduct → new_balance) must round-trip through the column.
+/// TV-0862-07: The `spend_ledger.balance` column is native DQA(12)
+/// (migration v027) and carries `Dqa` at `scale = 0`. The substrate's
+/// UPDATE path (deduct → new_balance) must round-trip through the
+/// column.
 ///
 /// This pins the V2 wire-form on the SUBSTRATE side. The on-wire
 /// `NodeEnvelope.version_tag = 0xA1` cross-ref per RFC-0870 (S6a)
@@ -738,7 +738,7 @@ fn tv_0862_15_concurrent_seed_serializes() {
 
 // =============================================================================
 // TV-0862-12 + TV-0862-13 — scale-mismatch rejection (mission 0862-c4:
-// `dqa_to_i64` returns `SpendLedgerError::InvalidScale` instead of panicking)
+// scale precondition returns `SpendLedgerError::InvalidScale` instead of panicking)
 // =============================================================================
 
 /// TV-0862-12: `seed()` with a `Dqa` carrying a non-zero `scale`
@@ -746,19 +746,19 @@ fn tv_0862_15_concurrent_seed_serializes() {
 /// NOT panic. Per mission 0862-c4 (S6c Round 1 security review
 /// finding #8 — `assert!` is not an error path; a scale=1 input from
 /// an upstream caller would otherwise crash the wallet-node on the
-/// `dqa_to_i64` precondition).
+/// scale precondition).
 ///
 /// Pre-seeding is unnecessary: the scale check fires BEFORE the
-/// drain_lock / DB hit (the call path is `budget.value >= 0` →
-/// `dqa_to_i64(budget)?`). State must be unchanged on rejection.
+/// drain_lock / DB hit (the call path is this scale check →
+/// `budget.value >= 0` → storage). State must be unchanged on rejection.
 #[test]
 fn tv_0862_12_seed_scale_mismatch_rejected() {
     let ledger = StoolapSpendLedger::open_in_memory().expect("open_in_memory");
     let holder_identity = tv_0862_holder_identity(12);
     let macaroon_id = TV_0862_MACAROON_ID_12;
 
-    // Dqa at scale=1 (sub-octet fractional data) — not storable as
-    // INTEGER (scale=0) per RFC-0862 §StoolapSpendLedger substrate.
+    // Dqa at scale=1 — outside the ledger's scale=0 contract per
+    // RFC-0862 §StoolapSpendLedger substrate.
     let scale_1_dqa = Dqa::new(100, 1).expect("Dqa::new(100, 1)");
 
     let result = ledger.seed(&holder_identity, &macaroon_id, scale_1_dqa);
@@ -786,7 +786,7 @@ fn tv_0862_12_seed_scale_mismatch_rejected() {
 
 /// TV-0862-13: `try_deduct()` with a `Dqa` carrying a non-zero
 /// `scale` MUST yield `SpendLedgerError::InvalidScale`, NOT panic.
-/// Mirrors TV-0862-12 on the deduct path (the new `dqa_to_i64` is
+/// Mirrors TV-0862-12 on the deduct path (the scale precondition is
 /// the sole gatekeeper for both). Pre-seeding a row ensures we
 /// exercise the scale check on a known holder, isolating the error
 /// from `UnknownHolder`.

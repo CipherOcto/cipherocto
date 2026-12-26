@@ -291,11 +291,10 @@ proptest! {
         requests in 1usize..2000,
     ) {
         let limiter = RateLimiter::new(max_sustained, max_burst);
-        let consumer = [1u8; 32];
         let start = std::time::Instant::now();
         let mut allowed = 0;
         for _ in 0..requests {
-            if limiter.check_consumer(&consumer) {
+            if limiter.check_inbound() {
                 allowed += 1;
             }
         }

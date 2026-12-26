@@ -119,11 +119,13 @@ fn capacity_manipulation_does_not_panic_scorer() {
 
 // ── Test 3: Amplification cap via TTL + rate limiting ───────────────
 
-/// Verify that the rate limiter caps requests per-peer, so even if an
-/// adversary attempts amplification, the per-peer bucket drains.
+/// Verify that the node-scoped inbound rate-limit bucket (RFC-0981 D9a)
+/// caps requests, so even if an adversary attempts amplification, the
+/// bucket drains.
 ///
 /// We can't run a live multi-hop chain here, but we verify that the
-/// `RateLimiter` enforces the cap with a representative config:
+/// `RateLimiter` enforces the cap on its node-scoped inbound bucket with a
+/// representative config:
 /// `10 req/s sustained, 10 burst` — after 10 calls the 11th MUST be
 /// denied. (0870d adversarial test: amplification capped by TTL +
 /// rate limiting.)
@@ -134,7 +136,7 @@ fn amplification_capped_by_rate_limiter() {
     let rl = RateLimiter::new(10, 10);
     let mut allowed = 0;
     for _ in 0..100 {
-        if rl.check_peer(&RouterNodeId([1u8; 32])) {
+        if rl.check_inbound() {
             allowed += 1;
         }
     }

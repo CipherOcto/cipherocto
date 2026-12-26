@@ -3359,9 +3359,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "octo-governance"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "lru 0.16.4",
+ "octo-governance-core",
+ "octo-ident",
+ "octo-time",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "octo-governance-core"
 version = "0.1.0"
 dependencies = [
+ "blake3",
+ "octo-determin",
+ "octo-ident",
  "schemars 0.8.22",
  "serde",
  "thiserror 2.0.21",
@@ -3378,6 +3394,8 @@ dependencies = [
  "cipherocto-hkdf-blake3",
  "hex",
  "octo-determin",
+ "octo-scope",
+ "octo-time",
  "parking_lot",
  "serde",
  "thiserror 1.0.69",
@@ -3405,6 +3423,7 @@ name = "octo-network"
 version = "0.2.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
  "bitflags",
  "blake3",
  "chacha20poly1305",
@@ -3415,6 +3434,8 @@ dependencies = [
  "libloading",
  "octo-algo-ed25519",
  "octo-coordinator-types",
+ "octo-determin",
+ "octo-governance",
  "octo-governance-core",
  "octo-ident",
  "octo-ident-storage",

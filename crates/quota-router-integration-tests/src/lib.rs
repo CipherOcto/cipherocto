@@ -35,6 +35,7 @@ use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use octo_time::wall::{SystemClock, WallClock};
 use octo_transport::node_transport::NodeTransport;
 use octo_transport::receiver::ReceiveContext;
 use octo_transport::sender::{NetworkSender, SendContext, TransportError};
@@ -63,12 +64,9 @@ pub fn node_id_for_key(identity_key: &[u8; 32]) -> RouterNodeId {
     )
 }
 
-/// Wall-clock milliseconds since the Unix epoch.
+/// Wall-clock milliseconds since the Unix epoch, via the canonical clock.
 pub fn now_unix_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .expect("system clock after epoch")
-        .as_millis() as u64
+    SystemClock.unix_millis()
 }
 
 /// Wrap a bincode-serialized payload body in a signed v2 `NodeEnvelope`

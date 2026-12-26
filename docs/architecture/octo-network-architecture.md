@@ -136,10 +136,10 @@ requires — was added when that alignment was checked.)
 ```mermaid
 graph TD
     DOT[DOT<br/>RFC-0850<br/>v2.2.0]
-    GDP[GDP<br/>RFC-0851<br/>v1.1.4]
-    DGP[DGP<br/>RFC-0852<br/>v1.0.2]
+    GDP[GDP<br/>RFC-0851<br/>v1.2.0]
+    DGP[DGP<br/>RFC-0852<br/>v1.0.3]
     OCrypt[OCrypt<br/>RFC-0853<br/>v1.7.0]
-    DPS[DPS<br/>RFC-0854<br/>v1.1.13]
+    DPS[DPS<br/>RFC-0854<br/>v1.1.14]
     MON[MON<br/>RFC-0855<br/>v1.3.0]
     DRS[DRS<br/>RFC-0856<br/>v2.2.0]
     DOM[DOM<br/>RFC-0857<br/>v1.2.1]
@@ -188,11 +188,11 @@ graph TD
 | Module      | RFC  | Version  | Files | Purpose                                                                                                                                                                                    |
 | ----------- | ---- | -------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | **DOT**     | 0850 | v2.2.0   | 41    | Core transport: envelopes, fragmentation, adapters, gateway                                                                                                                                |
-| **DGP**     | 0852 | v1.0.2   | 12    | Deterministic gossip: flood, incremental, directed, anti-entropy                                                                                                                           |
+| **DGP**     | 0852 | v1.0.3   | 12    | Deterministic gossip: flood, incremental, directed, anti-entropy                                                                                                                           |
 | **OCrypt**  | 0853 | v1.7.0   | 10    | Encryption: session handshake, onion layers, mission keys                                                                                                                                  |
-| **GDP**     | 0851 | v1.1.4   | 11    | Gateway discovery: advertisements, heartbeat, anti-sybil                                                                                                                                   |
+| **GDP**     | 0851 | v1.2.0   | 11    | Gateway discovery: advertisements, heartbeat, anti-sybil                                                                                                                                   |
 | **PoRelay** | 0860 | v1.6.1   | 13    | Proof-of-relay: bandwidth, uptime, availability, scoring                                                                                                                                   |
-| **DPS**     | 0854 | v1.1.13  | 7     | Proof substrate: suite IDs, proof-carrying envelopes, verifier registry, recursive aggregation                                                                                             |
+| **DPS**     | 0854 | v1.1.14  | 7     | Proof substrate: suite IDs, proof-carrying envelopes, verifier registry, recursive aggregation                                                                                             |
 | **PCE**     | 0859 | v2.1.3   | 9     | Proof-carrying envelopes: proof attachment, verification pipeline, aggregation                                                                                                             |
 | **MON**     | 0855 | v1.3.0   | 34    | Mission networks: lifecycle, membership, topology, governance                                                                                                                              |
 | **DRS**     | 0856 | v2.2.0   | 11    | Route selection: committed trust verification, deterministic ordering, revocation, multi-path, domain routing                                                                              |
@@ -219,8 +219,8 @@ graph TD
 > `§Related Use Cases` links were repaired after round 74 had repaired the same links in
 > RFC-0850, RFC-0853, RFC-0855 and RFC-0856 and left these four standing).
 >
-> **The pins read**: RFC-0850 **v2.2.0**, RFC-0851 **v1.1.4**, RFC-0852 **v1.0.2**,
-> RFC-0853 **v1.7.0**, RFC-0854 **v1.1.13**, RFC-0855 **v1.3.0**, RFC-0856 **v2.2.0**,
+> **The pins read**: RFC-0850 **v2.2.0**, RFC-0851 **v1.2.0**, RFC-0852 **v1.0.3**,
+> RFC-0853 **v1.7.0**, RFC-0854 **v1.1.14**, RFC-0855 **v1.3.0**, RFC-0856 **v2.2.0**,
 > RFC-0857 **v1.2.1**, RFC-0858 **v1.115.0**, RFC-0859 **v2.1.3** and RFC-0860 **v1.6.1**. **The three places that record them — the
 > Mermaid module table, the Module Summary table and the per-section headings — now
 > agree**, and `scripts/lint-version-record-consistency.py` is the check that keeps them
@@ -345,7 +345,7 @@ pub struct RegistryEntry {
 
 ## 4. GDP — Gateway Discovery Protocol
 
-**RFC:** 0851 | **Version:** v1.1.4 | **Files:** 11
+**RFC:** 0851 | **Version:** v1.2.0 | **Files:** 11
 
 ### 4.1 Components
 
@@ -373,7 +373,7 @@ pub struct RegistryEntry {
 
 ## 5. DGP — Deterministic Gossip Protocol
 
-**RFC:** 0852 | **Version:** v1.0.2 | **Files:** 12
+**RFC:** 0852 | **Version:** v1.0.3 | **Files:** 12
 
 ### 5.1 Propagation Modes
 
@@ -435,7 +435,7 @@ pub struct MissionKeyHierarchy {
 
 ## 7. DPS — Deterministic Proof Substrate
 
-**RFC:** 0854 | **Version:** v1.1.13 | **Files:** 7
+**RFC:** 0854 | **Version:** v1.1.14 | **Files:** 7
 
 ### 7.1 Proof System Identifiers
 

@@ -1,9 +1,9 @@
 ---
 title: "RFC-0854: Deterministic Proof Substrate (DPS)"
 status: Accepted
-version: 1.1.13
+version: 1.1.14
 created: 2026-05-25
-updated: 2026-12-25
+updated: 2026-12-26
 authors:
   - CipherOcto Core Team
 related:
@@ -19,7 +19,7 @@ related:
 
 ## Status
 
-Accepted (v1.1.13)
+Accepted (v1.1.14)
 
 Ratified v1.1.8 (2026-12-22) after the adversarial review rounds of 2026-12-20
 closed the substantive findings; the residual items were LOW/Meta citation and
@@ -30,6 +30,8 @@ wording corrections recorded in the 2026-12-20 fix records. The v1.1.9 amendment
 the mission policy, logical timestamp, sender algorithm and verifier registry.
 The v1.1.13 amendment (2026-12-25) applies the RFC-0854p-a §13 supersession to
 §7/§8 and aligns §Test Vectors, §Security and §Forward Compatibility with it.
+The v1.1.14 amendment (2026-12-26) applies RFC-0854p-b §11's acceptance edit to
+§8, qualifying the VK signing-key derivation to a single-key authority.
 
 ## Authors
 
@@ -398,7 +400,7 @@ struct MissionProofRequirement {
 
 **VK Rotation and Revocation:** VKs rotate by publishing a successor `VkManifest` whose active-record epochs do not overlap (RFC-0854p-a §6); there is no dual-verification window. Revocation is the signed `status = 0x01` record in the manifest (RFC-0854p-a §7), carried in the same manifest gossip object (RFC-0854p-a §8).
 
-**VK Relationship to OCrypt:** The VK signing key is derived from the mission root key by RFC-0854p-a §5: `HKDF-BLAKE3(salt = "cipherocto/dps/vk/sign/v1", ikm = mission_root_key, info = mission_id, length = 32)`, implemented in `crates/octo-network/src/dot/pce/vk.rs`.
+**VK Relationship to OCrypt:** For a single-key authority, the VK signing key is derived from the mission root key by RFC-0854p-a §5: `HKDF-BLAKE3(salt = "cipherocto/dps/vk/sign/v1", ikm = mission_root_key, info = mission_id, length = 32)`; a multi-key authority's keys are independently generated and creator-authorized per RFC-0854p-b §2 and §5. The derivation is implemented in `crates/octo-network/src/dot/pce/vk.rs`.
 
 ### 9. Recursive Aggregation
 
@@ -827,6 +829,7 @@ A single global proof system forces all missions to accept the same tradeoffs. M
 | 1.1.11  | 2026-12-24 | **Amendment — verification-key and aggregation claims match what exists.** §8 marks the VK Merkle commitment, dual-verification rotation, revocation and OCrypt VK-signing-key derivation as planned rather than shipped (the shipped `VerifierRegistry` is a `BTreeMap`); §5 notes the shared eviction epoch that produces `verifier_registry_state`; and the aggregation cost claims in §9, the metrics table, Phase 3 and the Level-3 example qualify structural verification as O(`proof_count`) with O(1) only for the backend check, matching RFC-0859 §7.3. **No proof-suite identifier, witness shape, aggregation shape or DPS verifier registry changed** — the amendment follows RFC-0859 §5.2, §7.3 and §10.                                                                                                                                                                                                                                                                                                                                        |
 | 1.1.12  | 2026-12-24 | **Amendment — the security table and forward-compatibility list match §8's planned status.** The VK-compromise mitigation now reads as planned (no rotation logic is shipped) and backend migration is marked planned (no migration logic is shipped), matching §8. **No proof-suite identifier, witness shape, aggregation shape or DPS verifier registry changed** — the amendment follows RFC-0859 §2.1, §5.2 and §10.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 1.1.13  | 2026-12-25 | **Amendment — RFC-0854p-a acceptance edit (§13).** §7 deletes the per-proof-system GDP capability bit positions (RFC-0851 §5 owns the capability bitmask; VK advertisement is the signed manifest). §8 replaces the planned VK distribution under `capabilities_root` with the signed `VkManifest` and `vk_root` of RFC-0854p-a, the dual-verification rotation with RFC-0854p-a §6's non-overlapping epoch-bounded rotation, the planned gossip revocation with RFC-0854p-a §7's signed revocation record, and the positional KDF sketch with RFC-0854p-a §5's named-argument `HKDF-BLAKE3` derivation; §Test Vectors aligns the `ProofBlobTooLarge` vector with RFC-0859 §2.2's `MAX_PROOF_BLOB_SIZE = 16_777_216`; §Security (VK compromise, backend compromise) and §Forward Compatibility (backend migration) are aligned with the new §8 so no withdrawn dual-verification window remains. **No proof-suite identifier, verifier-registry keying, aggregation shape or witness shape changed** — the amendment follows RFC-0854p-a §13 and RFC-0859 §2.2. |
+| 1.1.14  | 2026-12-26 | **Amendment — RFC-0854p-b acceptance edit (§11 of RFC-0854p-b).** §8 qualifies the VK signing-key derivation to a single-key authority; a multi-key authority's keys are independently generated and creator-authorized per RFC-0854p-b §2 and §5. **No proof-suite identifier, witness shape, aggregation shape or DPS verifier registry changed** — the amendment follows RFC-0854p-b §11.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 ## Related RFCs
 

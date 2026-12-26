@@ -1,9 +1,9 @@
 ---
 title: "RFC-0852: Deterministic Gossip Protocol (DGP)"
 status: Draft
-version: 1.0.2
+version: 1.0.3
 created: 2026-05-25
-updated: 2026-12-25
+updated: 2026-12-26
 authors:
   - CipherOcto Core Team
 related:
@@ -153,7 +153,8 @@ enum GossipObjectType {
     DiscoveryAdvertisement = 0x0007,
     SnapshotFragment = 0x0008,
     VkManifest = 0x0009,  // RFC-0854p-a §8
-    // 0x000A-0xFFFF: Reserved for future use
+    VkManifestFetch = 0x000A,  // RFC-0854p-b §3
+    // 0x000B-0xFFFF: Reserved for future use
 }
 
 /// Bit layout for GossipObject.propagation_flags: u64
@@ -184,16 +185,18 @@ struct GossipObject {
 
 **Gossipable Payloads:**
 
-| Type                   | Description                | Payload Content                        |
-| ---------------------- | -------------------------- | -------------------------------------- |
-| Envelope               | DOT messages               | DCS-serialized `DeterministicEnvelope` |
-| RouteUpdate            | Gateway topology           | Route change announcement              |
-| ConsensusFragment      | Partial blocks/checkpoints | Consensus data                         |
-| MissionState           | Mission coordination       | Mission lifecycle updates              |
-| VectorCommitment       | AI/vector state            | Merkle root of vector data             |
-| ZkProof                | Proof propagation          | ZK proof bytes                         |
-| DiscoveryAdvertisement | GDP advertisement          | DCS-serialized `GatewayAdvertisement`  |
-| SnapshotFragment       | State synchronization      | Chunk of state snapshot                |
+| Type                   | Description                                        | Payload Content                                                                                                                                                                                                                                          |
+| ---------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Envelope               | DOT messages                                       | DCS-serialized `DeterministicEnvelope`                                                                                                                                                                                                                   |
+| RouteUpdate            | Gateway topology                                   | Route change announcement                                                                                                                                                                                                                                |
+| ConsensusFragment      | Partial blocks/checkpoints                         | Consensus data                                                                                                                                                                                                                                           |
+| MissionState           | Mission coordination                               | Mission lifecycle updates                                                                                                                                                                                                                                |
+| VectorCommitment       | AI/vector state                                    | Merkle root of vector data                                                                                                                                                                                                                               |
+| ZkProof                | Proof propagation                                  | ZK proof bytes                                                                                                                                                                                                                                           |
+| DiscoveryAdvertisement | GDP advertisement                                  | DCS-serialized `GatewayAdvertisement`                                                                                                                                                                                                                    |
+| SnapshotFragment       | State synchronization                              | Chunk of state snapshot                                                                                                                                                                                                                                  |
+| VkManifest             | Signed verification-key manifest (RFC-0854p-a §8)  | Canonical `VkManifest` bytes up to 16_782_567 bytes in the MISSION domain; a relay MAY forward unverified                                                                                                                                                |
+| VkManifestFetch        | Bounded VK manifest fetch request (RFC-0854p-b §3) | Canonical `VkManifestFetch` request bytes (55 or 87 bytes) in the MISSION domain, sent to one directly connected peer with `FLAG_DIRECTED` and `ttl_hops = 1`; not gossiped or relayed; reply is an ordinary `VkManifest` (0x0009) on the same peer link |
 
 ### 4. Deterministic Propagation Rules
 
@@ -225,6 +228,8 @@ NOT: receive time, transport order, platform sequence, thread order.
 | Incremental  | Only unseen objects     | Normal operation                         |
 | Anti-entropy | Merkle summary exchange | Periodic reconciliation                  |
 | Directed     | Targeted propagation    | Mission overlays, validator coordination |
+
+**Directed manifest fetch (`VkManifestFetch = 0x000A`).** A `VkManifestFetch` is sent to one directly connected peer with `FLAG_DIRECTED` and `ttl_hops = 1`, is not gossiped or relayed, and its reply returns on the same peer link as an ordinary `VkManifest = 0x0009` object with `FLAG_DIRECTED` and `ttl_hops = 1`. `VkManifestFetch` and its reply are exempt from §10 multi-transport amplification and use one peer link only (RFC-0854p-b §3).
 
 ### 7. Anti-Entropy Synchronization
 
@@ -262,7 +267,7 @@ Clock drift isolation: Physical timestamps are advisory only. Consensus ordering
 
 ### 10. Multi-Transport Amplification
 
-A single object MAY propagate via Telegram + Discord + Matrix + QUIC + Nostr + Bluetooth simultaneously. Loss of one carrier MUST NOT invalidate object propagation.
+A single object MAY propagate via Telegram + Discord + Matrix + QUIC + Nostr + Bluetooth simultaneously, except that `VkManifestFetch` and its reply are exempt from this multi-transport amplification and use one peer link only (§6). Loss of one carrier MUST NOT invalidate object propagation.
 
 ### 11. Gossip Compression
 
@@ -442,7 +447,7 @@ DGP extends RFC-0843's gossipsub with deterministic semantics:
 
 ### Forward Compatibility
 
-- Gossip object types are extensible (values 0x000A-0xFFFF for future types)
+- Gossip object types are extensible (values 0x000B-0xFFFF for future types)
 - Gossip domains are extensible (scope values 0x0007-0xFFFF)
 - Priority classes are extensible (values 0x0006-0xFFFF)
 
@@ -594,11 +599,12 @@ pub enum DgpError {
 
 ## Version History
 
-| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1.0.0   | 2026-05-27 | Initial draft with Round 1 adversarial review fixes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| 1.0.1   | 2026-11-25 | **Amendment — the two `§Related Use Cases` links now resolve.** They said `../../docs/use-cases/…`, which from `rfcs/draft/networking/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist. Both target files exist, at `docs/use-cases/`. The same repair was made in RFC-0850, RFC-0853, RFC-0855 and RFC-0856 by the ORR review's round 74, and this document was left standing because it was not amended then. **No protocol rule, message, field or wire format changed** — this is a documentation correction |
-| 1.0.2   | 2026-12-25 | **Amendment — `VkManifest = 0x0009` recorded in §3.** RFC-0854p-a §13 acceptance edit records `GossipObjectType::VkManifest = 0x0009` for the signed verification-key manifest carrier (RFC-0854p-a §8), narrowing the reserved range to `0x000A-0xFFFF` in §3 and the Forward Compatibility list. **No other gossip object type, field or wire format changed.**                                                                                                                                                                       |
+| Version | Date       | Changes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1.0.0   | 2026-05-27 | Initial draft with Round 1 adversarial review fixes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| 1.0.1   | 2026-11-25 | **Amendment — the two `§Related Use Cases` links now resolve.** They said `../../docs/use-cases/…`, which from `rfcs/draft/networking/` resolves to `rfcs/docs/use-cases/…` — a directory that does not exist. Both target files exist, at `docs/use-cases/`. The same repair was made in RFC-0850, RFC-0853, RFC-0855 and RFC-0856 by the ORR review's round 74, and this document was left standing because it was not amended then. **No protocol rule, message, field or wire format changed** — this is a documentation correction                                                                                                                            |
+| 1.0.2   | 2026-12-25 | **Amendment — `VkManifest = 0x0009` recorded in §3.** RFC-0854p-a §13 acceptance edit records `GossipObjectType::VkManifest = 0x0009` for the signed verification-key manifest carrier (RFC-0854p-a §8), narrowing the reserved range to `0x000A-0xFFFF` in §3 and the Forward Compatibility list. **No other gossip object type, field or wire format changed.**                                                                                                                                                                                                                                                                                                  |
+| 1.0.3   | 2026-12-26 | **Amendment — RFC-0854p-b acceptance edit (§11 of RFC-0854p-b).** Records `GossipObjectType::VkManifestFetch = 0x000A` for the bounded VK manifest fetch request (RFC-0854p-b §3), narrowing the reserved range to `0x000B-0xFFFF` in §3 and the Forward Compatibility list; adds `VkManifest = 0x0009` and `VkManifestFetch = 0x000A` rows to the Gossipable Payloads table; states in §6 and §10 that `VkManifestFetch` and its reply use one directly connected peer link (`FLAG_DIRECTED`, `ttl_hops = 1`), are not gossiped or relayed, and are exempt from §10 multi-transport amplification. **No other gossip object type, field or wire format changed.** |
 
 ## Related RFCs
 

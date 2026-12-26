@@ -28,8 +28,8 @@ a domain's hash:
 
 > whose `endpoint_hash` was derived from that domain's `BroadcastDomainId`
 
-`rfcs/accepted/networking/0851-gateway-discovery-protocol.md:465`, with the
-retention rule at `:470`:
+`rfcs/accepted/networking/0851-gateway-discovery-protocol.md:482`, with the
+retention rule at `:487`:
 
 ```rust
 entry.endpoints.retain(|ep| ep.endpoint_hash != domain_hash(domain));

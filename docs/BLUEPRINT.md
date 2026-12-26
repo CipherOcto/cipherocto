@@ -1266,6 +1266,33 @@ verdict, because severity does not know what a finding is about.
 - **A repeated rule is a bug, and the fix is to delete the copy.** The recurring Substantive finding is a second statement of a rule whose home is elsewhere in the document: the copy is corrected and the original is left stale, or they drift apart on the next edit. The requirement and its gate (`scripts/lint-rule-copies.py`) are the Consistency Checklist row **Single-source rules**; an unchanged restatement of a moved rule is a sweep-population member per `docs/05-process/fix-protocol.md` §Procedure.
 - **A condition names its input, its evaluation point and its vacuous case.** Every `predicate` symbol in a fix record carries `evaluated_at`, `reads` and `when_absent`; a window compared against a field no earlier state records, or a height compared across two domains, is a condition that cannot name all three.
 - **Separate the blocking findings from the housekeeping.** The review lens shape and the disposition of LOW findings are stated once in `docs/05-process/fix-protocol.md` §Independent lens protocol; the lesson is that folding housekeeping across every lens turned single rounds into chains of small edits.
+- **Eleven rounds of RFC-0854p-b: the repairs themselves were the recurring defect.** Every round closed the prior findings and added the next one in the repair. The first five shapes were visible by round six:
+  - **A mirror copy, including the fix record, lagged.** A correction reached §2–§7 but not the Implicit Assumptions row, Security bullet, Decision Table cell, role table, G2 metric, §11 row, Compatibility, Performance, Key Files, or the record's own `acceptance`/`class_sweep`/`surface_added`/`sweep` text. The copy sweep is a grep of the changed proposition's distinctive phrases across those mirrors and the record, not a re-read of the section edited.
+  - **A bound had an exception or second section that voided it.** Broadcast fetch, `FLAG_DIRECTED` filtering only by mission, unauthenticated `origin_gateway`, attacker-induced eviction, an unanswered `None` request with no release, advertisement-triggered acquisitions with no rate bound, a gateway-controlled `sequence` exception, chain acquisitions outside the start-bound wording, a candidate budget not bound to request-sent links, and §7's "only permitted departure" contradicted by §3's reply-limit drop. The bounded party's own inputs (sequence, source, arrival order, its own manifests) are the first escape hatches to try.
+  - **A determinism claim used "only" and named too few inputs.** Held state (`last_accepted`), caller mission context, duplicate-root candidate selection, arrival order, rate windows, `W` and `W_none` each contradicted an absolute sentence at least once; Security carried the same sentence one round after §3 was fixed.
+  - **A provisioning MUST was written as an acceptance predicate.** The admission-channel SHOULD and the `last_accepted` persistence MUST were stated where the acceptance rule is bytes-only, with no provenance input or error variant; a `wanted_vk_root = None` acquisition also cannot bootstrap a chain deeper than 16 predecessors. Either the input is added to the deterministic inputs or the rule is local policy with the residual recorded.
+  - **A decision-table cost or formula was copied from a neighbouring quantity.** Q2 used `n - threshold` (the liveness withholding tolerance) instead of `threshold`; a manifest was called creator-signed when the VK authority signs it; the retention-serving formula ignored eviction and re-acceptance, and a short chain does not hold 17 manifests. Derive the cell from the authority and formula the RFC states, at boundary values.
+- **Rounds seven to eleven: the repair's own sentences were never audited.** The later rounds added no new defect family; they found the same families inside the sentences written to close the previous round. The shapes that escaped:
+  - **A necessity word the document itself falsifies.** `only when`, `iff`, `the only`, `only permitted`, `refused only when`: the single most frequent Substantive finding of rounds seven to eleven. A sufficient condition is written as necessary, or an "only" is contradicted by an exception the same document grants three sections away (`ChainFetchLimit` "only when", the availability `iff` without the in-budget-reply and selection assumptions, the "only permitted departure" contradicted by restart loss and re-acceptance, the retention `iff` ignoring the permitted older retention).
+  - **A MUST over a state with no restoring operation.** Persistence was required unconditionally while eviction and refused retention were permitted to drop all manifest bytes; "until they are re-fetched" named a fetch path §3 does not have (acquisition never goes below `last_accepted`); replacement rule 3 required a `last_accepted` successor while `last_accepted` could be `None`; the availability formula was stated at `g = 1` where the predecessor range is reversed.
+  - **An exception added later re-opened earlier necessity claims.** Adding optional older retention, a reply-limit drop, a refused-retention case or re-acceptance to §3/§7 invalidated an `iff`/`only`/guaranteed sentence elsewhere in the same round's repair; the stale necessity claim survived the fix that introduced the exception.
+  - **A wire-format rule stated for the writer only.** The five-field endpoint order was an encoder rule with no reader obligation to reject a non-ascending list and no statement whether verification covers received bytes; and the acceptance-edit row replacing RFC-0851 §4's two-field order missed §10's second copy of the same sentence in the same accepted RFC.
+  - **A shipped-fact claim copied from the RFC's paraphrase.** The Security registry bullet named `VkRecord` fields as registry metadata and fixed the entry count at 8 although the shipped `VerifierEntry` has different fields and `ProofSystemId` is extensible — the shipped struct was never read.
+  - **A vector that pins only the primary case.** The GADV v2 vector's endpoints differed in `transport_type`, pinning the primary order but not the tie-break or the non-ascending refusal; the RFC-0854p-a accepted-outcome rows left the STWO key unfixed.
+- **A silent lens is cancelled and recorded, not waited on and not treated as a pass.** The round file names a stalled lens and the next round relaunches that scope with a fresh lens; six lens runs across five of the eleven rounds returned no output and were cancelled.
+
+### Pre-round self-audit battery
+
+The eleven rounds of RFC-0854p-b are why a lens round is no longer the first reader of a repair. Before launching a lens on a fixed draft, the author runs this battery over the **changed and newly written sentences** and records the result in the round review file (or the fix record's `acceptance_test`). A lens round launched without it is the round that finds the repair's own defect.
+
+1. **Quantifier and necessity.** List every changed sentence containing `only`, `iff`, `the only`, `only permitted`, `refused only`, `always`, `never`, `every`, `at most`, `at least`. For each, write the boundary or exception state the sentence itself grants or the spec permits, and check the sentence there. A sufficient condition is not a necessity.
+2. **Reachable state and restoring operation.** For every MUST/MUST NOT over node state, name the permitted state(s) it ranges over (empty chain, `last_accepted = None`, `g = 1`, evicted, refused retention, restarted, re-accepted) and, if it requires something to be available or persisted, the operation that restores it. If no operation exists, delete the claim and state the loss, or add the operation.
+3. **Exception re-open.** A new exception, qualifier or `MAY` re-opens every existing `iff`, `only`, formula, cap and Decision Table cell that mentions the same bound; re-read them all, in every copy.
+4. **Reader direction and vectors.** Every wire-format rule states what a decoder refuses and whether verification covers received bytes; every new refusal, ordering or tie rule adds its refusal, tie or boundary vector, not only the success vector.
+5. **Copy sweep including accepted RFCs.** Grep the whole draft, the fix record's `acceptance`/`cases`/`class_sweep`/`surface_added`/`sweep` text, and each accepted RFC the §11 table targets for every copy of the sentence being replaced — a second copy in another section of the accepted RFC is a finding. Prefer deleting a copied rule to syncing it where the single-source rule allows.
+6. **Shipped-fact read.** Every named field, member, constant, test or path is read from the shipped source and quoted; an RFC paraphrase is not the type.
+
+Record an item that found nothing by the states it was tested in, not by omission. The lens then attacks the fixed draft and the battery's own claims; a battery that only asserts is not evidence.
 
 ### Claim Gates
 
@@ -1292,7 +1319,8 @@ flowchart TD
     C -->|Yes| F[Fix every Substantive finding in the RFC]
     C -->|No| P[PASS — the loop stops]
     F --> D[Flag each Drift finding as a mission or note]
-    D --> R1
+    D --> SA[Run the pre-round self-audit battery over changed sentences]
+    SA --> R1
 ```
 
 ### Review Artifact Management
@@ -1309,6 +1337,8 @@ flowchart TD
 - Fix agents read the review file first, then use Edit for targeted changes
 - Verification agents confirm fixes and scan for new issues
 - The review lens shape and the disposition of LOW findings are stated once under §What the rounds actually taught
+- Give each lens a bounded brief: target, process docs, prior review files, the recurring-pattern questions (mirror copies including the fix record, bound escape hatches, determinism inputs and Class C selection, provisioning versus acceptance, Decision Table authority and threshold, post-event formulas)
+- A lens that returns no output is cancelled, named in the round file and covered by a fresh lens in the next round; do not wait indefinitely and do not treat silence as PASS
 
 ### The 5-Question Adversary Test (Validation of Adversary Analysis)
 

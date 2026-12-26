@@ -36,6 +36,7 @@ unverifiable — an unreadable or unparseable record is never a silent skip.
    window compared against a field no earlier state records is the defect this
    catches.
 3. **Make the edit.**
+   3a. **Re-audit the sentences the edit adds.** A repair is new text and gets the same attack as the old text: run `docs/BLUEPRINT.md` §Pre-round self-audit battery over the changed and newly written sentences before proposing the fix, and record in `acceptance_test` the states each battery item was tested in (boundary/exception, reachable state and restoring operation, decoder refusal and vector, accepted-RFC second copy, shipped type read). A repair whose own sentences have not been through the battery is not ready for a lens.
 4. **Derive the population and the sweep independently of where you wrote.**
    State `closure.universe`, `closure.derivation`, `closure.derivation_output`,
    `closure.members` and `closure.layers`. Every member is named by a swept
@@ -47,7 +48,15 @@ unverifiable — an unreadable or unparseable record is never a silent skip.
    A rule stated in two sections is a defect in itself — correcting only the
    copy leaves the original stating the superseded rule, and
    `scripts/lint-rule-copies.py` fails a new repetition across sections of an
-   RFC (see `docs/BLUEPRINT.md` §Claim Gates).
+   RFC (see `docs/BLUEPRINT.md` §Claim Gates). The mirror set includes the
+   Implicit Assumptions Audit, Security Considerations, Decision Table, role
+   table, §11 acceptance rows, Compatibility, Performance, Key Files and the
+   fix record's own fields (`acceptance`, `class_sweep` notes, `surface_added`,
+   `sweep` assertions, `out_of_scope`); grep the changed proposition's
+   distinctive phrases across all of them, not only the section edited. For an
+   acceptance-edit row, grep each target accepted RFC for every copy of the
+   sentence the row replaces and name every location in the row; a second copy
+   in another section of the accepted RFC is a finding.
 5. **State what the changed documents claim in `claims`.** Each claim names the
    document, the authority source, the document's own quoted sentence and how
    it was measured. Keep one behavior per claim; if a claim names two guards,
@@ -62,7 +71,12 @@ unverifiable — an unreadable or unparseable record is never a silent skip.
 8. **Attack the surfaces the edit adds or widens in `surface_added`.** Each
    names its purpose, its kind, and the bypass attempted against the post-edit
    text. A `kind: must` surface also names its party, the object the party
-   holds and verifies that object is in `objects_touched`.
+   holds and verifies that object is in `objects_touched`. For every bound,
+   enumerate the exceptions the same sentence grants and the party-controlled
+   inputs (sequence, source, arrival order, its own manifests); an exception
+   the bounded party controls voids the bound, and a formula is tested in the
+   post-event state (short chain, after eviction and re-acceptance, index below
+   the window).
 9. **Answer `divergence`.** Could two implementations holding identical inputs
    reach different outcomes? `yes` or `unknown` fails.
 10. **Run the gates and one independent lens before committing.** Run
@@ -126,6 +140,18 @@ after. The author's own question finds nothing the author already believes.
   asked** (stops it re-running the same question). Name at least one question no
   earlier lens asked; that is what moves the defect count.
 - Ask for measured values to be re-derived and searches to be re-run.
+- Include the recurring-pattern questions: mirror copies (including the fix
+  record), bound escape hatches, determinism inputs and Class C selection,
+  provisioning versus acceptance, Decision Table cost from the stated authority
+  and threshold, formulae in the post-event/boundary state, necessity words
+  (`only when`, `iff`, `the only`), states with no restoring operation, decoder
+  obligations and refusal/tie vectors, second copies of a replaced sentence in
+  the accepted RFC, and shipped fields read from the shipped type.
+- Launch a lens on a fixed draft only after the author's pre-round self-audit
+  battery (`docs/BLUEPRINT.md` §Pre-round self-audit battery) is recorded; the
+  lens reads the battery's claims as untrusted evidence and re-tests them.
+- A lens that returns no output is cancelled and named in the round file; its
+  scope is covered by a fresh lens in the next round. Silence is not a pass.
 - State each new mechanism's purpose and ask whether the mechanism establishes
   that proposition or a weaker one.
 - The verdict is FAIL iff there is at least one Substantive finding (CRITICAL,
@@ -503,6 +529,8 @@ validator can enforce.
 **`kind: editorial`** needs only `sweep` and `divergence`. A wording or derived-text correction must not pay for mechanism checks; the test is whether the change alters what someone must build or must refuse.
 
 **What this does not do.** It cannot verify that a resolution is correct, only that one was written, and it does not catch a design that is wrong rather than under-specified. Its guarantee is that the enumeration exists and is auditable in a minute — which is the step that was skipped when two CRITICAL findings on the same field were found in consecutive rounds. The strengthened fields raise the cost of an un-derived enumeration; they do not make the validator a judge of the fix. That is what the pre-commit lens is for.
+
+**The rules added after the RFC-0854p-b rounds, and why.** RFC-0854p-b took eleven adversarial rounds. The rounds 1–6 pass added the four behavioral rules on bounds, determinism inputs, provisioning MUSTs and Decision Table costs; rounds 7–11 still found the same families, now inside the sentences written to close the previous round: a necessity word the document falsifies, a MUST over a state with no restoring operation (persistence after eviction, "until re-fetched" with no fetch path below `last_accepted`, a successor requirement when `last_accepted = None`, `g = 1`), an exception added later re-opening earlier necessity claims, an encoder-only endpoint-ordering rule with no decoder refusal, an acceptance-edit row missing a second copy of the replaced sentence in RFC-0851 §10, a shipped-fact claim copied from the RFC paraphrase (`VerifierEntry` fields, extensible `ProofSystemId`), and a vector pinning only the primary case. What now enforces each one: the pre-round self-audit battery in `docs/BLUEPRINT.md` §Pre-round self-audit battery (run over the changed and newly written sentences before a lens round, recorded in the round file or `acceptance_test`), the acceptance-edit copy sweep in §Procedure step 4, and the generalized rules in `CLAUDE.md` §Behavioral rules that generalize.
 
 ## Related
 

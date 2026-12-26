@@ -1040,13 +1040,20 @@ impl QuotaRouterNode {
                 self.pending.insert(request_id, tx, self.config.node_id);
                 let fwd_body = bincode::serialize(&fwd)
                     .map_err(|e| RouterNodeError::Serialization(e.to_string()))?;
+                // The envelope's wire lifetime is measured in seconds while
+                // `max_ttl` is a hop budget. Give a zero-hop forward a
+                // one-second wire lifetime so it reaches the receiver, whose
+                // `handle_forward_request` refuses `ttl == 0` with a
+                // `TtlExpired` reject (RFC-0870 §Algorithms, Test Vector 2)
+                // instead of expiring at admission and leaving the origin to
+                // time out.
                 let fwd_bytes = wrap_outbound_envelope_to(
                     &self.identity_key,
                     &self.config.network_id,
                     octo_protocol::recipient::RecipientRef::Named(destination_did.clone()),
                     octo_protocol::payload_kind::QUOTA_FORWARD_REQUEST,
                     fwd_body,
-                    u64::from(self.config.forwarding.max_ttl),
+                    u64::from(self.config.forwarding.max_ttl).max(1),
                     octo_time::wall::SystemClock.unix_millis(),
                 )
                 .map_err(|e| RouterNodeError::Serialization(e.to_string()))?;

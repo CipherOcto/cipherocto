@@ -26,7 +26,7 @@ use std::sync::Mutex;
 
 use octo_network::dot::gateway::{GatewayClass, GatewayIdentity};
 use octo_network::dot::PlatformType;
-use octo_network::gdp::advertisement::GatewayAdvertisement;
+use octo_network::gdp::advertisement::{GatewayAdvertisement, GATEWAY_ADVERTISEMENT_VERSION_V2};
 use octo_network::gdp::cache::{GatewayCache, GatewayCacheEntry};
 use octo_network::gdp::identity::GdpGatewayIdentity;
 use octo_network::gdp::overlay_endpoint::OverlayEndpoint;
@@ -122,8 +122,17 @@ impl TransportDiscovery {
             .collect();
         let capabilities_root = GatewayAdvertisement::compute_merkle_root(&cap_items);
 
+        endpoints.sort_by_key(|ep| {
+            (
+                ep.transport_type,
+                ep.endpoint_hash,
+                ep.priority,
+                ep.bandwidth_class,
+                ep.flags,
+            )
+        });
         GatewayAdvertisement {
-            version: 1,
+            version: GATEWAY_ADVERTISEMENT_VERSION_V2,
             gateway_id: self.identity.gateway_id(),
             network_id,
             sequence: seq,
@@ -133,6 +142,7 @@ impl TransportDiscovery {
             transport_root,
             route_root: [0u8; 32],
             trust_root: [0u8; 32],
+            vk_roots_root: [0u8; 32],
             overlay_endpoints: endpoints,
             signature: [0u8; 64],
         }
@@ -224,7 +234,7 @@ impl TransportDiscovery {
             *s
         };
         GatewayAdvertisement {
-            version: 1,
+            version: GATEWAY_ADVERTISEMENT_VERSION_V2,
             gateway_id: self.identity.gateway_id(),
             network_id: 1,
             sequence: seq,
@@ -234,6 +244,7 @@ impl TransportDiscovery {
             transport_root: [0u8; 32],
             route_root: [0u8; 32],
             trust_root: [0u8; 32],
+            vk_roots_root: [0u8; 32],
             overlay_endpoints: Vec::new(),
             signature: [0u8; 64],
         }
@@ -351,7 +362,7 @@ mod tests {
         ]);
 
         let adv = discovery.build_advertisement(&transport, 1, 1000);
-        assert_eq!(adv.version, 1);
+        assert_eq!(adv.version, GATEWAY_ADVERTISEMENT_VERSION_V2);
         assert_eq!(adv.gateway_id, discovery.identity().gateway_id());
         assert_eq!(adv.network_id, 1);
         assert_eq!(adv.sequence, 1);

@@ -37,7 +37,7 @@ fn test_gdp_identity_full_builder() {
 #[test]
 fn test_advertisement_signing_bytes_deterministic() {
     let adv = GatewayAdvertisement {
-        version: 1,
+        version: 2,
         gateway_id: [0x42u8; 32],
         network_id: 1,
         sequence: 1,
@@ -47,6 +47,7 @@ fn test_advertisement_signing_bytes_deterministic() {
         transport_root: [0x03; 32],
         route_root: [0x04; 32],
         trust_root: [0x05; 32],
+        vk_roots_root: [0x06; 32],
         overlay_endpoints: vec![],
         signature: [0u8; 64],
     };

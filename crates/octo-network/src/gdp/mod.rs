@@ -14,7 +14,9 @@ pub mod identity;
 pub mod overlay_endpoint;
 pub mod types;
 
-pub use advertisement::GatewayAdvertisement;
+pub use advertisement::{
+    compute_vk_roots_root, GatewayAdvertisement, GATEWAY_ADVERTISEMENT_VERSION_V2,
+};
 pub use cache::GatewayCache;
 pub use error::GdpError;
 pub use heartbeat::GatewayHeartbeat;

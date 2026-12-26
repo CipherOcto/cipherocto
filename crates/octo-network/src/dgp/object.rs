@@ -19,14 +19,23 @@ pub enum GossipObjectType {
     SnapshotFragment = 0x0008,
     /// Verification-key manifest (RFC-0854p-a §8; RFC-0852 §3).
     /// The object payload is the canonical `VkManifest` bytes of at most
-    /// `16_781_587` bytes, gossiped in the `MISSION` domain. A relay MAY
-    /// forward unverified bytes; a consuming node MUST run
-    /// `resolve_vk_manifest` before trusting the keys.
+    /// `16_782_567` bytes over formats `0x0001` and `0x0002` (RFC-0854p-b §5),
+    /// gossiped in the `MISSION` domain. A relay MAY forward unverified bytes;
+    /// a consuming node MUST run `resolve_vk_manifest` before trusting the
+    /// keys.
     VkManifest = 0x0009,
+    /// Verification-key manifest chain-fetch request (RFC-0854p-b §3).
+    /// Carried in the `MISSION` domain to one directly connected peer with
+    /// `FLAG_DIRECTED` and `ttl_hops = 1`; never gossiped or relayed. The
+    /// response is an ordinary `VkManifest = 0x0009` on the same peer link.
+    VkManifestFetch = 0x000A,
 }
 
 /// DGP object type allocated to the VK manifest carrier (RFC-0854p-a §8).
 pub const GOSSIP_OBJECT_TYPE_VK_MANIFEST: u16 = 0x0009;
+
+/// DGP object type allocated to `VkManifestFetch` (RFC-0854p-b §3).
+pub const GOSSIP_OBJECT_TYPE_VK_MANIFEST_FETCH: u16 = 0x000A;
 
 impl GossipObjectType {
     /// Parse from u16.
@@ -41,6 +50,7 @@ impl GossipObjectType {
             0x0007 => Some(Self::DiscoveryAdvertisement),
             0x0008 => Some(Self::SnapshotFragment),
             0x0009 => Some(Self::VkManifest),
+            0x000A => Some(Self::VkManifestFetch),
             _ => None,
         }
     }

@@ -14,6 +14,10 @@ pub mod proof_type;
 pub mod registry;
 pub mod verify;
 pub mod vk;
+pub mod vk_acquisition;
+pub mod vk_context;
+pub mod vk_fetch;
+pub mod vk_retention;
 
 pub use aggregate::{
     aggregate_proofs, verify_aggregated, AggregatedProof, PCE_TOP_LEVEL_AGGREGATE_PARENT,
@@ -31,9 +35,31 @@ pub use proof_type::{
 pub use registry::{VerifierEntry, VerifierRegistry};
 pub use verify::{compute_merkle_root, verify_pce};
 pub use vk::{
-    compute_vk_root, resolve_vk_manifest, vk_signing_public_key, vk_signing_seed,
-    AcceptedVkManifest, ResolvedVk, VkError, VkInclusionProof, VkManifest, VkRecord, VkRecordState,
-    MAX_VERIFICATION_KEY_SIZE, MAX_VK_MANIFEST_LEN, MAX_VK_RECORDS,
+    compute_vk_root, is_valid_stwo_verification_key, resolve_vk_manifest,
+    validate_vk_manifest_individually, vk_signing_public_key, vk_signing_seed, AcceptedVkManifest,
+    IndividuallyValidManifest, ResolvedVk, VkError, VkInclusionProof, VkManifest, VkRecord,
+    VkRecordState, VkThresholdManifest, MAX_STWO_PROGRAM_WORDS, MAX_VERIFICATION_KEY_SIZE,
+    MAX_VK_FORMAT_V1_MANIFEST_LEN, MAX_VK_MANIFEST_LEN, MAX_VK_RECORDS,
+    MAX_VK_THRESHOLD_MANIFEST_LEN, VK_MANIFEST_V2_SIGNING_DOMAIN, VK_THRESHOLD_MANIFEST_VERSION,
+};
+pub use vk_acquisition::{
+    acquire_manifest_chain, AcceptedChainEntry, AcquisitionStartLimiter, ChainFetchContext,
+    ChainFetchError, ChainFetchOutcome, ChainFetchStatus, ReceivedManifest, VkFetchTransport,
+};
+pub use vk_context::{
+    compute_mission_hash, derive_creator_peer_id, validate_vk_signing_context,
+    ProvisionedVkAuthority, ValidatedVkSigningContext, VkContextError, VkSigningContext,
+    MAX_VK_SIGNERS, MAX_VK_SIGNING_CONTEXT_LEN, VK_SIGNING_CONTEXT_DOMAIN,
+    VK_SIGNING_CONTEXT_VERSION,
+};
+pub use vk_fetch::{
+    build_manifest_reply_gossip_object, validate_fetch_gossip_object, VkFetchConfigError,
+    VkFetchResponder, VkManifestFetch, MAX_CHAIN_FETCH, VK_MANIFEST_FETCH_VERSION,
+};
+pub use vk_retention::{
+    MissionKey, RetainedChain, RetainedManifest, RetentionOutcome, VkRetentionError,
+    VkRetentionStore, MAX_RETAINED_WINDOW_BYTES, VK_MANIFEST_RETENTION_DEPTH,
+    VK_REVOCATION_PROPAGATION_SLA_EPOCHS,
 };
 
 /// PCE protocol version (bumped for the v2 canonical wire record).

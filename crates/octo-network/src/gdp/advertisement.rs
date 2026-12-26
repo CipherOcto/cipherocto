@@ -142,7 +142,7 @@ impl GatewayAdvertisement {
     /// The advertisement must be version 2 with its endpoints already in
     /// strictly ascending canonical order; the verifier does not sort or
     /// re-encode a non-canonical list.
-    pub fn verify_signature(&self, public_key: &[u8; 32]) -> Result<(), GdpError> {
+    pub fn verify_signature(&self, public_key: &[u8]) -> Result<(), GdpError> {
         self.validate_v2()?;
         octo_algo_ed25519::verify_dispatch(
             &octo_algo_ed25519::ed25519_algorithm_id(),

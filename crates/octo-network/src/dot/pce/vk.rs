@@ -530,7 +530,7 @@ impl VkManifest {
 
     /// Verify `signature` against the preimage under
     /// `vk_signing_public_key` (§5). Failure is `InvalidSignature`.
-    pub fn verify_signature(&self, vk_signing_public_key: &[u8; 32]) -> Result<(), VkError> {
+    pub fn verify_signature(&self, vk_signing_public_key: &[u8]) -> Result<(), VkError> {
         let preimage = self.signing_preimage()?;
         octo_algo_ed25519::verify_dispatch(
             &octo_algo_ed25519::ed25519_algorithm_id(),

@@ -54,7 +54,7 @@
 # Defaults:
 #   If TELEGRAM_API_ID / TELEGRAM_API_HASH are unset, this script
 #   uses TDesktop's currently-registered api_id/api_hash pair
-#   (sourced from /home/mmacedoeu/_w/tools/tdesktop at commit
+#   (sourced from a local tdesktop checkout at commit
 #   e505b391e1, Telegram/SourceFiles/config.h:88-89). Override
 #   by exporting either var before running this script — e.g.:
 #     export TELEGRAM_API_ID=12345

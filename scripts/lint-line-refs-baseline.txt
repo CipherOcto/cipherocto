@@ -29,7 +29,6 @@ crates/octo-adapter-udp/src/lib.rs:113-135	missions/open/0850-udp-cannot-receive
 crates/octo-adapter-udp/src/lib.rs:114-115	missions/open/0850-adapter-carrier-ceilings-disagree-with-rfc-0850.md:201
 crates/octo-adapter-udp/src/lib.rs:125-135	missions/open/0850-the-max-payload-column-does-not-say-what-it-measures.md:80
 crates/octo-adapter-udp/src/lib.rs:185	missions/open/0850-udp-cannot-receive-what-it-transmits.md:86
-crates/octo-cap-macaroon/src/caveat/payment.rs:40	docs/research/2026-08-26-payment-caveat-asset-generality.md:185
 crates/octo-cli/src/commands/capability.rs:87	docs/06-operations/operator-guide.md:1294
 crates/octo-cli/src/commands/capability.rs:87	docs/06-operations/operator-guide.md:747
 crates/octo-cli/src/commands/capability.rs:87	docs/06-operations/operator-guide.md:768
@@ -72,8 +71,8 @@ docs/research/2026-08-01-dual-mode-workflow-gap-research.md:310	docs/use-cases/d
 docs/reviews/2026-07-28-multi-round-review.md:87	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1643
 docs/reviews/2026-07-28-multi-round-review.md:87	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1645
 docs/reviews/orr-layered-onion-review-r3-gap-and-acceptance.md:320	missions/open/thirty-three-mission-and-rfc-frontmatter-blocks-are-unparseable-yaml-and-nothing-in-the-repository-checks.md:45
-rfcs/accepted/networking/0850-deterministic-overlay-transport.md:1930-1934	missions/open/0850-supports-native-fragmentation-is-specified-and-unbuilt.md:43
-rfcs/accepted/networking/0850-deterministic-overlay-transport.md:1971-1973	missions/open/0850-supports-native-fragmentation-is-specified-and-unbuilt.md:52
+rfcs/accepted/networking/0850-deterministic-overlay-transport.md:1930-1934	missions/archived/completed/0850-supports-native-fragmentation-is-specified-and-unbuilt.md:43
+rfcs/accepted/networking/0850-deterministic-overlay-transport.md:1971-1973	missions/archived/completed/0850-supports-native-fragmentation-is-specified-and-unbuilt.md:52
 rfcs/accepted/storage/0206-octo-storage-split.md:368	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1621
 rfcs/draft/economics/0960-v31-vault-path-taxonomy.md:71	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1621
 rfcs/draft/economics/0967-a1-a1-workflowkind-trait-sig-amendment.md:85	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1625

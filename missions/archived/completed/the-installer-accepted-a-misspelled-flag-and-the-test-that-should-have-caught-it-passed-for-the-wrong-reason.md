@@ -14,9 +14,9 @@ metadata:
 
 ## Status
 
-Fixed and mutation-verified. `scripts/install_test.sh` goes from **16 passed /
-1 failed** on its first-ever run to **17 passed**, and the suite now catches
-both defects when either is individually reverted.
+**Closed 2026-12-27 — fixed and mutation-verified.** `scripts/install_test.sh`
+goes from **16 passed / 1 failed** on its first-ever run to **17 passed**; the
+closeout run passed all 17, and the suite catches both defects when either is reverted.
 
 ## Correction — what has landed since this was filed (2026-12-09)
 
@@ -41,9 +41,8 @@ runs it: grep of `.github/workflows/` for `install_test` returns nothing.
 **What remains open.** The suite is still unwired in CI. That is owner policy,
 not a defect.
 
-**Not verified.** I did not run `scripts/install_test.sh`, so "17 passed" and
-"the suite now catches both defects when either is individually reverted" are
-**not verified**.
+**Verified at closeout (2026-12-27).** `bash scripts/install_test.sh` passed 17
+of 17 on this tree. The suite remains unwired in CI; that is owner policy.
 
 ## The finding
 

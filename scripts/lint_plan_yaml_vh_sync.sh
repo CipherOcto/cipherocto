@@ -6,7 +6,7 @@
 #           Mirror M35 RFC Status/VH sync pattern adapted for plans (no ## Status header).
 # Coverage: Plan files corpus-wide.
 #
-# PLAN_ROOT previously defaulted to /home/mmacedoeu/.claude/plans — an absolute
+# PLAN_ROOT previously defaulted to a developer home-directory path — an absolute
 # path in one developer's home directory, committed to a shared repository. That
 # made the guard's default corpus unresolvable on every other machine and on a
 # CI runner, where the path does not exist.

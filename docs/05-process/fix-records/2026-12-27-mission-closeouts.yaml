@@ -1,0 +1,113 @@
+id: 2026-12-27-mission-closeouts
+kind: editorial
+object: Close the nine completed open missions, fix their live residuals, archive them under missions/archived/completed, and refresh the stale document baselines and operator-guide wallet CLI citations left by earlier local commits.
+acceptance: The nine named missions are archived under missions/archived/completed with Closed status and accurate verification records; the hardcoded Android SDK default and personal-path comments are removed from tracked shell scripts; the operator guide no longer installs validate_cites.sh as a pre-commit hook and its octo-wallet CLI citations match the current binary; the mission path, line-ref and RFC anchor baselines have zero stale entries and their linters pass; the fix-protocol checks pass.
+documents:
+  - missions/archived/completed/0850-supports-native-fragmentation-is-specified-and-unbuilt.md
+  - missions/archived/completed/0870-a-quota-router-e2e-tests-is-a-duplicate-of-a-suite-that-cannot-be-built.md
+  - missions/archived/completed/0977c-the-staleness-gate.md
+  - missions/archived/completed/the-commit-wrapper-scanned-two-of-the-three-ways-git-takes-a-message.md
+  - missions/archived/completed/the-installer-accepted-a-misspelled-flag-and-the-test-that-should-have-caught-it-passed-for-the-wrong-reason.md
+  - missions/archived/completed/the-installer-reported-two-hooks-installed-while-one-of-them-could-not-run.md
+  - missions/archived/completed/the-pre-receive-hooks-documented-install-command-produces-a-hook-that-refuses-every-push.md
+  - missions/archived/completed/the-shared-whatsapp-library-silently-redirected-every-script-to-one-developers-home-directory.md
+  - missions/archived/completed/validate-cites-is-user-initiated-only.md
+  - missions/archived/completed/three-octo-sync-docs-state-a-model-the-code-contradicts.md
+  - docs/06-operations/operator-guide.md
+  - scripts/cablescan/build.sh
+  - scripts/telegram-onboard-qr.sh
+  - scripts/lint_plan_yaml_vh_sync.sh
+  - scripts/lint-mission-paths-baseline.txt
+  - scripts/lint-line-refs-baseline.txt
+  - scripts/lint-rfc-anchors-baseline.txt
+sweep_method: Re-read each of the nine candidate missions against the tree, ran the safe-commit, installer, hook-installer, pre-receive push and WhatsApp stub checks, grepped tracked shell scripts for personal home paths, grepped the tree for old mission paths, moved the nine missions with git mv, ran Prettier on changed markdown, and ran lint-mission-paths, lint-line-refs, lint-rfc-anchors and lint_frontmatter.
+objects_touched:
+  - nine mission closeout records
+  - cablescan build script SDK default
+  - whatsapp provenance comments
+  - operator-guide pre-commit guard and wallet CLI citations
+  - document lint baselines
+sweep:
+  - site: missions/archived/completed/0850-supports-native-fragmentation-is-specified-and-unbuilt.md
+    asserts: The mission is Closed, checked against RFC-0850 v2.2.0, the CapabilityReport field, and the adapter gate, and the field count reads eleven rather than ten.
+    method: Verified supports_native_fragmentation and the gate in the tree, corrected the eleven-field text, updated Status and Claimant/Pull Request, and moved the file from missions/open to missions/archived/completed.
+    object: nine mission closeout records
+    status: changed
+  - site: missions/archived/completed/0870-a-quota-router-e2e-tests-is-a-duplicate-of-a-suite-that-cannot-be-built.md
+    asserts: The mission is Closed with the keep-both decision recorded, criterion 2 checked with the must-not-be-edited deviation explained, and the archive location named.
+    method: Verified the root exclude entries and the quota-router-e2e-tests manifest description, updated Status and criterion 2, ran Prettier, and moved the file to missions/archived/completed.
+    object: nine mission closeout records
+    status: changed
+  - site: missions/archived/completed/0977c-the-staleness-gate.md
+    asserts: The mission is Closed with every acceptance criterion met, the two outside remaining items named, and old path references updated from the sibling archived mission.
+    method: Verified the acceptance criteria, edited Status, Claimant, Pull Request and an appended closure record while preserving line numbers for the anchor baseline, updated the three-octo-sync reference, and moved the file to missions/archived/completed.
+    object: nine mission closeout records
+    status: changed
+  - site: missions/archived/completed/the-commit-wrapper-scanned-two-of-the-three-ways-git-takes-a-message.md
+    asserts: The mission is Closed after the safe-commit suite passed 10 of 10; editor and stdin scanning remain documented designed exclusions.
+    method: Ran bash scripts/test-safe-commit.sh, recorded the closeout result, and moved the file to missions/archived/completed.
+    object: nine mission closeout records
+    status: changed
+  - site: missions/archived/completed/the-installer-accepted-a-misspelled-flag-and-the-test-that-should-have-caught-it-passed-for-the-wrong-reason.md
+    asserts: The mission is Closed after the installer suite passed 17 of 17; CI wiring remains owner policy.
+    method: Ran bash scripts/install_test.sh, recorded the closeout result, and moved the file to missions/archived/completed.
+    object: nine mission closeout records
+    status: changed
+  - site: missions/archived/completed/the-installer-reported-two-hooks-installed-while-one-of-them-could-not-run.md
+    asserts: The mission is Closed after install-hooks.sh installed both symlinked hooks and reported both verified in a scratch repository.
+    method: Ran scripts/install-hooks.sh in a disposable git repository, recorded the closeout result, and moved the file to missions/archived/completed.
+    object: nine mission closeout records
+    status: changed
+  - site: missions/archived/completed/the-pre-receive-hooks-documented-install-command-produces-a-hook-that-refuses-every-push.md
+    asserts: "The mission is Closed after the documented install was re-run against a fresh bare repository: a semicolon push was refused and a clean push accepted."
+    method: Reproduced both pushes in a disposable bare repository with the documented wrappers and hook layout, recorded the closeout result, and moved the file to missions/archived/completed.
+    object: nine mission closeout records
+    status: changed
+  - site: missions/archived/completed/the-shared-whatsapp-library-silently-redirected-every-script-to-one-developers-home-directory.md
+    asserts: The mission is Closed after the last hardcoded personal path was removed and a stub daemon confirmed the operator data directory passes through unchanged.
+    method: Replaced the cablescan SDK default with HOME derivation, generalized two provenance comments, ran the stub check, recorded the closeout result, and moved the file to missions/archived/completed.
+    object: nine mission closeout records
+    status: changed
+  - site: missions/archived/completed/validate-cites-is-user-initiated-only.md
+    asserts: The mission is Closed after the remaining operator-guide pre-commit instruction was removed and the guide no longer installs validate_cites.sh as a hook.
+    method: Rewrote the operator-guide pre-commit snippet to fmt and clippy only, recorded the closeout result, and moved the file to missions/archived/completed.
+    object: nine mission closeout records
+    status: changed
+  - site: scripts/cablescan/build.sh
+    asserts: The Android SDK default derives from HOME when ANDROID_HOME is unset, with no personal user path.
+    method: Replaced the literal developer path with HOME derivation and ran bash -n.
+    object: cablescan build script SDK default
+    status: changed
+  - site: scripts/telegram-onboard-qr.sh
+    asserts: The provenance comment names a local tdesktop checkout without a personal home path.
+    method: Generalised the comment path and ran bash -n.
+    object: whatsapp provenance comments
+    status: changed
+  - site: scripts/lint_plan_yaml_vh_sync.sh
+    asserts: The historical PLAN_ROOT comment no longer embeds a personal home path.
+    method: Generalised the comment path and ran bash -n.
+    object: whatsapp provenance comments
+    status: changed
+  - site: docs/06-operations/operator-guide.md
+    asserts: The pre-commit snippet installs fmt and clippy only and states validate_cites.sh is user-initiated only; the octo-wallet CLI citations name six subcommands at lines 35-101 and CliNodeType at line 109.
+    method: Edited the snippet and citations in place preserving line counts, ran Prettier, and re-ran lint-line-refs and lint-rfc-anchors.
+    object: operator-guide pre-commit guard and wallet CLI citations
+    status: changed
+  - site: scripts/lint-mission-paths-baseline.txt
+    asserts: The baseline matches current mission findings with zero stale entries after the nine moves and earlier path deletions.
+    method: Ran python3 scripts/lint-mission-paths.py --write-baseline and re-ran the linter to zero new findings and zero stale entries.
+    object: document lint baselines
+    status: changed
+  - site: scripts/lint-line-refs-baseline.txt
+    asserts: The baseline matches current line-reference findings with zero stale entries after the archive moves and operator-guide fixes.
+    method: Ran python3 scripts/lint-line-refs.py --write-baseline and re-ran the linter to zero new findings and zero stale entries.
+    object: document lint baselines
+    status: changed
+  - site: scripts/lint-rfc-anchors-baseline.txt
+    asserts: The baseline matches current RFC anchor findings with zero stale entries after the archive moves.
+    method: Ran python3 scripts/lint-rfc-anchors.py --write-baseline and re-ran the linter to zero new findings and zero stale entries.
+    object: document lint baselines
+    status: changed
+divergence:
+  answer: "no"
+  evidence: The change archives completed missions, records their verification and residuals, removes two stale configuration/instruction paths, and refreshes derived lint baselines; no mechanism, encoding, comparison or refusal condition changes, so two readers reach the same conclusion from the landed evidence.

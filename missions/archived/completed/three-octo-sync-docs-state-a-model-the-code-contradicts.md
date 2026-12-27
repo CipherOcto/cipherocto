@@ -1,6 +1,6 @@
 ---
 name: three-octo-sync-docs-state-a-model-the-code-contradicts
-description: "Three documents in the octo-sync staleness-gate work state a model the code in the same tree contradicts. octo-sync/src/lib.rs says the DatabaseSyncAdapter trait has 11 methods when it has 22. octo-sync/src/freshness.rs's module doc says the advertisement is not in the writer's number space and that contiguity is not observable, while the same file compares WriterLsn::from_held_position against the advertisement and calls held_writer_is_contiguous. missions/open/0977c-the-staleness-gate.md still lists expiry as owed while its own criterion records it landed. All three corrected 2026-12-06."
+description: "Three documents in the octo-sync staleness-gate work state a model the code in the same tree contradicts. octo-sync/src/lib.rs says the DatabaseSyncAdapter trait has 11 methods when it has 22. octo-sync/src/freshness.rs's module doc says the advertisement is not in the writer's number space and that contiguity is not observable, while the same file compares WriterLsn::from_held_position against the advertisement and calls held_writer_is_contiguous. missions/archived/completed/0977c-the-staleness-gate.md still lists expiry as owed while its own criterion records it landed. All three corrected 2026-12-06."
 metadata:
   node_type: mission
   type: implementation
@@ -69,11 +69,11 @@ exists.** The module doc says:
 
 The same file computes verdicts against `WriterLsn::from_held_position`
 (`freshness.rs:261`, `:276`, `:317`), and the contiguity limb landed —
-`missions/open/0977c-the-staleness-gate.md` records it as "Tree limb landed
+`missions/archived/completed/0977c-the-staleness-gate.md` records it as "Tree limb landed
 (2026-12-04)", RFC-0862 v1.19.0 adding `held_writer_is_contiguous`. The doc
 still says the opposite.
 
-**3. `missions/open/0977c-the-staleness-gate.md:213-215` lists as owed what its
+**3. `missions/archived/completed/0977c-the-staleness-gate.md:213-215` lists as owed what its
 own criterion records as landed.** The text reads "**Still owed:** an
 advertisement does not **expire**, so a watermark recorded once is trusted for
 as long as the node runs", while the acceptance criterion at `:406-420` is

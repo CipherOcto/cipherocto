@@ -2,6 +2,7 @@
 # One entry per finding: <file>:<line>	<path that does not exist>.
 missions/archived/0009-l1-lifecycle-state-machine.md:237	crates/octo-wallet/src/test_util.rs
 missions/archived/0850-dot-core-envelope.md:50	crates/octo-network/src/network.rs
+missions/archived/0850-dot-core-envelope.md:56	crates/octo-core/src/identity.rs
 missions/archived/0850aa-dot-quic-adapter.md:39	crates/octo-adapter-quic/src/session.rs
 missions/archived/0850aa-dot-quic-adapter.md:39	crates/octo-adapter-quic/src/stream.rs
 missions/archived/0850aa-dot-quic-adapter.md:40	crates/octo-adapter-quic/src/control.rs
@@ -10,6 +11,7 @@ missions/archived/0850h-d-stoolap-session-storage.md:141	crates/octo-matrix-onbo
 missions/archived/0850p-f-group-decommission.md:80	crates/octo-network/src/dot/audit_log.rs
 missions/archived/0851p-a-bootstrap-slashing.md:59	crates/octo-bootstrap/src/seed_list.rs
 missions/archived/0851p-a-bootstrap-slashing.md:78	crates/octo-bootstrap/src/seed_list.rs
+missions/archived/0853-ocrypt-overlay-cryptography.md:86	crates/octo-core/src/identity.rs
 missions/archived/0853a-ocrypt-attestation-key-rotation.md:34	crates/octo-network/src/ocrypt/key_rotation.rs
 missions/archived/0854a-dps-recursive-aggregation.md:34	crates/octo-network/src/dps/aggregation.rs
 missions/archived/0855p-e-handover-request-envelope.md:80	crates/octo-network/src/dot/coordinator.rs
@@ -237,7 +239,6 @@ missions/claimed/0010-f8-rich-did-storage.md:9	crates/quota-router-storage/src/s
 missions/claimed/0013-governance-tally-tests.md:30	crates/octo-governance-core/tests/tally.rs
 missions/claimed/0013-governance-tally-tests.md:31	crates/octo-governance-core/tests/cross_replica.rs
 missions/claimed/0013-governance-tally-tests.md:32	crates/octo-governance-core/tests/reputation_bound.rs
-missions/claimed/0102-a-wallet-foundation.md:99	docs/07-developers/wallet-implementation-guide.md
 missions/claimed/0105-v-asset-id-addendum.md:118	crates/octo-determin/src/asset_id.rs
 missions/claimed/0105-v-asset-id-addendum.md:148	crates/octo-determin/src/lib.rs
 missions/claimed/0105-v-asset-id-addendum.md:152	crates/octo-determin/Cargo.toml
@@ -317,7 +318,6 @@ missions/claimed/0900-d-chain-aware-slash-ledger.md:234	crates/quota-router-stor
 missions/claimed/0900-d-chain-aware-slash-ledger.md:246	crates/quota-router-storage/tests/tv_0900_d_chain_slash.rs
 missions/claimed/0900-d-chain-aware-slash-ledger.md:261	crates/octo-vault/src/vault_id_unchecked
 missions/claimed/0900-d-chain-aware-slash-ledger.md:72	crates/quota-router-storage/migrations/v015__slash_ledger_chain.sql
-missions/claimed/0900-d2-stoolap-fork-dqa-driver-upstreaming.md:126	crates/quota-router-storage/migrations/v017__dqa_columns.sql
 missions/claimed/0903-D1-substrate-landing.md:127	crates/quota-router-storage/migrations/v006__create_litellm_users.sql
 missions/claimed/0903-D1-substrate-landing.md:128	crates/quota-router-storage/migrations/v007__create_litellm_keys.sql
 missions/claimed/0903-D1-substrate-landing.md:129	crates/quota-router-storage/migrations/v008__create_scim_users.sql
@@ -369,20 +369,20 @@ missions/claimed/0957-f-v2-bundle-consumer-migration.md:54	crates/octo-cap-macar
 missions/claimed/0957-f-v2-bundle.md:32	crates/octo-cap-macaroon/src/bundle.rs
 missions/claimed/0957-f-v2-bundle.md:92	crates/octo-cap-macaroon/src/bundle.rs
 missions/claimed/0959-a-ask-pricing-stoolap.md:11	rfcs/draft/economics/0959-ask-settlement-chain.md
-missions/claimed/0959-a-ask-pricing-stoolap.md:159	crates/octo-core/src/ask.rs
-missions/claimed/0959-a-ask-pricing-stoolap.md:160	crates/octo-core/src/ask.rs
 missions/claimed/0959-a-ask-pricing-stoolap.md:161	crates/octo-core/src/ask.rs
 missions/claimed/0959-a-ask-pricing-stoolap.md:162	crates/octo-core/src/ask.rs
 missions/claimed/0959-a-ask-pricing-stoolap.md:163	crates/octo-core/src/ask.rs
 missions/claimed/0959-a-ask-pricing-stoolap.md:164	crates/octo-core/src/ask.rs
 missions/claimed/0959-a-ask-pricing-stoolap.md:165	crates/octo-core/src/ask.rs
+missions/claimed/0959-a-ask-pricing-stoolap.md:166	crates/octo-core/src/ask.rs
 missions/claimed/0959-a-ask-pricing-stoolap.md:167	crates/octo-core/src/ask.rs
-missions/claimed/0959-a-ask-pricing-stoolap.md:169	crates/octo-core/src/settlement.rs
-missions/claimed/0959-a-ask-pricing-stoolap.md:175	crates/octo-core/src/cache.rs
-missions/claimed/0959-a-ask-pricing-stoolap.md:178	crates/quota-router-core/src/marketplace.rs
-missions/claimed/0959-a-ask-pricing-stoolap.md:198	rfcs/draft/economics/0900-ai-quota-marketplace.md
-missions/claimed/0959-a-ask-pricing-stoolap.md:244	crates/octo-core/src/settlement.rs
-missions/claimed/0959-a-ask-pricing-stoolap.md:248	crates/octo-core/src/canonical.rs
+missions/claimed/0959-a-ask-pricing-stoolap.md:169	crates/octo-core/src/ask.rs
+missions/claimed/0959-a-ask-pricing-stoolap.md:171	crates/octo-core/src/settlement.rs
+missions/claimed/0959-a-ask-pricing-stoolap.md:177	crates/octo-core/src/cache.rs
+missions/claimed/0959-a-ask-pricing-stoolap.md:180	crates/quota-router-core/src/marketplace.rs
+missions/claimed/0959-a-ask-pricing-stoolap.md:200	rfcs/draft/economics/0900-ai-quota-marketplace.md
+missions/claimed/0959-a-ask-pricing-stoolap.md:246	crates/octo-core/src/settlement.rs
+missions/claimed/0959-a-ask-pricing-stoolap.md:250	crates/octo-core/src/canonical.rs
 missions/claimed/0959-a-ask-pricing-stoolap.md:30	crates/octo-core/src/ask.rs
 missions/claimed/0959-a-ask-pricing-stoolap.md:34	crates/octo-core/src/ask.rs
 missions/claimed/0959-a-ask-pricing-stoolap.md:48	crates/octo-core/src/settlement.rs

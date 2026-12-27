@@ -24,9 +24,9 @@ metadata:
 
 ## Status
 
-Open (2026-12-04) — Rule S10's cipherocto-side limb and Rule F7's staleness gate are
-the remaining work in RFC-0977's Phase 4, and they are the two halves of one thing: a
-peer that knows it is behind, and a peer that says so instead of answering.
+**Closed 2026-12-27** — Rule S10's cipherocto-side limb and Rule F7's staleness gate
+are landed and every acceptance criterion below is met. The original opening statement
+is kept as the record: the two halves are the work this mission carried.
 
 **Where it stands (2026-12-05).** Every acceptance criterion below has landed and
 none is blocked on the substrate. C1, C2, C3 and C4 are closed; the advertisement
@@ -520,11 +520,11 @@ The rest of the binding is in the tree:
 
 ## Claimant
 
-Unclaimed.
+Unclaimed; closed directly on 2026-12-27.
 
 ## Pull Request
 
-None yet.
+None — closed directly after all acceptance criteria landed.
 
 ## Notes
 
@@ -647,3 +647,11 @@ implementation exists in this tree — the only implementations are test-scoped 
 rows 6, 7 and 8 and the runtime behaviour of `held_writer_state` are fork-side
 and were not verified here. The gate's discrimination depends on an adapter this
 repository cannot exercise.
+
+## Closed 2026-12-27
+
+Every acceptance criterion above is met and none is blocked on the substrate. The
+remaining work stays outside this mission: the composition root in
+`crates/octo-network/src/sync/composition.rs` still has no non-test caller, which
+is a Layer C / RFC-level wiring decision, and receive-path summary verification
+with a sender-bound MAC is open as `a-received-summary-is-a-hint-from-any-mission-member`.

@@ -14,9 +14,9 @@ metadata:
 
 ## Status
 
-Both defects are **fixed and mutation-verified**. The installer's verification
-was confirmed to fail against the broken hook and pass against the fixed one, in
-a scratch repository, in both install layouts.
+**Closed 2026-12-27 — both defects are fixed and mutation-verified.** The
+installer's verification was confirmed to fail against the broken hook and pass
+against the fixed one; the closeout scratch-repo run installed and verified both hooks.
 
 ## Correction — what has landed since this was filed (2026-12-09)
 
@@ -36,9 +36,9 @@ Verified by reading `scripts/install-hooks.sh` and both hooks at `8bd26ef43`.
 
 **What remains open.** Nothing in the finding.
 
-**Not verified.** I did not re-run the installer in a scratch repository, so
-"confirmed to fail against the broken hook and pass against the fixed one, in
-both install layouts" is **not verified**.
+**Verified at closeout (2026-12-27).** A scratch repository's
+`bash scripts/install-hooks.sh` installed both symlinked hooks and reported both
+`(verified)`, exiting 0. The broken-hook direction is recorded in §The installer now proves each hook runs.
 
 ## The finding
 

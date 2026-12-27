@@ -14,7 +14,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-SDK="${ANDROID_HOME:-/home/mmacedoeu/Android/Sdk}"
+SDK="${ANDROID_HOME:-$HOME/Android/Sdk}"
 BT=$SDK/build-tools/34.0.0
 PLATFORM_JAR=$SDK/platforms/android-34/android.jar
 

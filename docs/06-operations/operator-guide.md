@@ -451,9 +451,9 @@ octo whoami
 #    Identity creation happens via the `octo-wallet` substrate API
 #    (`mint_identity(InMemorySigner)`) — out of CLI scope. For dev/testing,
 #    invoke `octo-wallet init` (the one and only `[[bin]]` in the octo-wallet
-#    crate is named `octo-wallet`, with 4 subcommands `init`, `derive-cap`,
-#    `vault`, `ask` per crates/octo-wallet/src/bin/octo-wallet.rs:33-67; the
-#    `ask` subcommand ships RFC-0959 marketplace CLI via AskOp).
+#    crate is named `octo-wallet`, with 6 subcommands `init`, `import`, `export`,
+#    `derive-cap`, `vault`, `ask` per crates/octo-wallet/src/bin/octo-wallet.rs:35-101;
+#    the `ask` subcommand ships RFC-0959 marketplace CLI via AskOp).
 #
 #    `octo-wallet init` is a seed-material generator. It writes a 32-byte seed
 #    to the `--seed-out` path and prints the derived public key. The CLI
@@ -2112,7 +2112,7 @@ The canonical 6-phase order in §17.1 is `Prerequisites → Setup → Register �
 
 Cause: `octo whoami` resolved no identity in the wallet.
 
-Fix: `octo-wallet init --node-type <NodeType> --seed-out $OCTO_HOME/identity/<label>.seed` (writes a 32-byte identity seed file with mode 0600), then `octo identity register --label <label> --seed-file $OCTO_HOME/identity/<label>.seed` (the CLI register step that persists the identity to the on-disk WalletStore at `$OCTO_HOME/wallet/store.json` per RFC-0011-x §Home resolution), then `octo identity select --did <did>` (the substrate-level switch — RoleAction::Select in `crates/octo-cli/src/commands/role.rs:180` takes positional `<role_id>` slug). Run all three in that order before any gated command. **Caveat, verified against the binary: `octo-wallet init` writes the seed file but does not register with the CLI — `octo identity register` is the substrate-faithful registration step; `octo identity select` is what unblocks `octo whoami`.** All three commands are present in the binary (RFC-0011-x Phase 5 substrate mission 0011-x-wallet-store-cli). The `WalletStore::open()` call persists identities to the substrate's on-disk store; `octo whoami` exits 2 with "no active identity" only when no identity has been registered AND selected. The substrate-faithful wallet binary exposes 4 subcommands: `Init | DeriveCap | Vault | Ask` per `crates/octo-wallet/src/bin/octo-wallet.rs:34-66` (no `dev-mint-identity` binary; `crates/octo-wallet/Cargo.toml` has one `[[bin]]` entry for `octo-wallet`). The `Ask` subcommand ships RFC-0959 marketplace CLI per `AskOp::Publish { ... }` (sub-modes publish). The `<NodeType>` value is a `clap::ValueEnum` (`CliNodeType` at `crates/octo-wallet/src/bin/octo-wallet.rs:69`); clap renders the variants `Wholesale | SelfHost | Hybrid` as `wholesale | self-host | hybrid` (kebab-case; the binary's doc-comment header confirms the spelling).
+Fix: `octo-wallet init --node-type <NodeType> --seed-out $OCTO_HOME/identity/<label>.seed` (writes a 32-byte identity seed file with mode 0600), then `octo identity register --label <label> --seed-file $OCTO_HOME/identity/<label>.seed` (the CLI register step that persists the identity to the on-disk WalletStore at `$OCTO_HOME/wallet/store.json` per RFC-0011-x §Home resolution), then `octo identity select --did <did>` (the substrate-level switch — RoleAction::Select in `crates/octo-cli/src/commands/role.rs:180` takes positional `<role_id>` slug). Run all three in that order before any gated command. **Caveat, verified against the binary: `octo-wallet init` writes the seed file but does not register with the CLI — `octo identity register` is the substrate-faithful registration step; `octo identity select` is what unblocks `octo whoami`.** All three commands are present in the binary (RFC-0011-x Phase 5 substrate mission 0011-x-wallet-store-cli). The `WalletStore::open()` call persists identities to the substrate's on-disk store; `octo whoami` exits 2 with "no active identity" only when no identity has been registered AND selected. The substrate-faithful wallet binary exposes 6 subcommands: `Init | Import | Export | DeriveCap | Vault | Ask` per `crates/octo-wallet/src/bin/octo-wallet.rs:35-101` (no `dev-mint-identity` binary; `crates/octo-wallet/Cargo.toml` has one `[[bin]]` entry for `octo-wallet`). The `Ask` subcommand ships RFC-0959 marketplace CLI per `AskOp::Publish { ... }` (sub-modes publish). The `<NodeType>` value is a `clap::ValueEnum` (`CliNodeType` at `crates/octo-wallet/src/bin/octo-wallet.rs:109`); clap renders the variants `Wholesale | SelfHost | Hybrid` as `wholesale | self-host | hybrid` (kebab-case; the binary's doc-comment header confirms the spelling).
 
 **Exit 2 has TWO causes** — if the chain above ran but `octo whoami` still exits 2, see `OctoCliError::WeakPassphrase` below (the passphrase floor raises exit 2 from a different code path). A reader refused for a twelve-character passphrase who is sent to re-provision an already-registered identity is being sent to fix the wrong problem.
 
@@ -2979,9 +2979,9 @@ tar -xzf "$OCTO_BACKUP_DIR/<timestamp>.home.tar.gz" -C "$OCTO_HOME"
 # 11. Re-import the mnemonic (re-derives the identity keys + wallet).
 #     [SUBSTRATE-NEW] `octo identity import-mnemonic` is NOT wired — IdentityAction
 #     has 9 variants (identity.rs:35): Show | Rotate | Revoke | Register |
-#     Select | List | RotateComplete | RotateAbort | Unlock. The substrate wallet binary exposes 4
-#     subcommands: Init | DeriveCap | Vault | Ask per
-#     crates/octo-wallet/src/bin/octo-wallet.rs:34-66 (no `dev-restore-identity`
+#     Select | List | RotateComplete | RotateAbort | Unlock. The substrate wallet binary exposes 6
+#     subcommands: Init | Import | Export | DeriveCap | Vault | Ask per
+#     crates/octo-wallet/src/bin/octo-wallet.rs:35-101 (no `dev-restore-identity`
 #     binary; `crates/octo-wallet/Cargo.toml` has one `[[bin]]` entry for
 #     `octo-wallet`). Mnemonic restore is via the substrate API directly:
 #     `octo_wallet::IdentityKey::from_seed(bytes)` + `std::fs::write(seed_out, ...)`
@@ -3623,15 +3623,15 @@ octo --mode ci --allow-write governance attest \
 ### Register — pre-commit guard
 
 ```bash
-# 4. Add the cite validator + format check to pre-commit.
+# 4. Add format + lint to pre-commit. Never install validate_cites.sh here:
+#    it is user-initiated only — no hook, script or workflow invokes it.
 cat > .git/hooks/pre-commit <<'EOF'
 #!/bin/bash
 set -euo pipefail
-# Pre-commit Guard 2: cite validator (RFC numbers + section refs).
-timeout 30 ./scripts/validate_cites.sh
-# Pre-commit Guard 3: cargo fmt + clippy.
+# Pre-commit: cargo fmt + clippy.
 cargo fmt --all -- --check
 cargo clippy --all-targets -- -D warnings
+# validate_cites.sh is user-initiated only; it is not a hook.
 EOF
 chmod 0755 .git/hooks/pre-commit
 ```
@@ -4014,7 +4014,7 @@ octo audit list --limit 100 --json \
 #    9 variants (identity.rs:35) — `register`, not `create`. Identity
 #    creation is via `octo identity register` (see §18 step 5b) or the
 #    substrate-level
-#    wallet binary (Init subcommand — see `crates/octo-wallet/src/bin/octo-wallet.rs:34`,
+#    wallet binary (Init subcommand — see `crates/octo-wallet/src/bin/octo-wallet.rs:37`,
 #    which is the ONLY [[bin]] entry in `crates/octo-wallet/Cargo.toml`).
 #    Workaround for dev mode:
 #    Both `init` calls below write the seed files only. The `octo identity

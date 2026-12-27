@@ -14,9 +14,9 @@ metadata:
 
 ## Status
 
-Both reachable defects are **fixed and verified against a real push**. The
-install instructions were followed verbatim, and the failure they produced was
-reproduced before the fix and gone after it.
+**Closed 2026-12-27 — both reachable defects are fixed and verified against a
+real push.** The closeout run followed the documented install against a fresh
+bare repository: a dangerous push was refused and a clean push was accepted.
 
 ## Correction — what has landed since this was filed (2026-12-09)
 
@@ -38,8 +38,9 @@ Verified by reading `scripts/hooks/pre-receive-no-backtick` at `8bd26ef43`.
 
 **What remains open.** Nothing in the finding.
 
-**Not verified.** I did not install the hook against a real bare repository and
-push, so "verified against a real push" is read from the file, not observed.
+**Verified at closeout (2026-12-27).** Against a fresh bare repository with the
+documented `wrappers/` and hook layout, a push carrying a semicolon message was
+refused by the token scan and a clean push was accepted and reported its scanned population.
 
 ## The finding
 

@@ -1,6 +1,6 @@
 ---
 name: 0870-a-quota-router-e2e-tests-is-a-duplicate-of-a-suite-that-cannot-be-built
-description: "quota-router-e2e-tests holds 50 L2 end-to-end tests that duplicate crates/quota-router-integration-tests almost exactly — all 53 distinct function names overlap, and the 16 shared test files differ by a single line each, the crate name inside a use statement. It was not a workspace member, was not in the exclude list, and had no [workspace] table, so cargo refused to load it at all. It is now excluded and loadable, and a check fails on the condition that hid it; the coverage duplication itself is unresolved and remains a maintainer decision."
+description: "quota-router-e2e-tests holds 50 L2 end-to-end tests that duplicate crates/quota-router-integration-tests almost exactly — all 53 distinct function names overlap, and the 16 shared test files differ by a single line each, the crate name inside a use statement. It was not a workspace member, was not in the exclude list, and had no [workspace] table, so cargo refused to load it at all. It is now excluded and loadable, and a check fails on the condition that hid it; the maintainers kept both suites and recorded the copy as superseded for coverage by crates/quota-router-integration-tests."
 metadata:
   node_type: mission
   type: implementation
@@ -14,15 +14,18 @@ metadata:
 
 ## Status
 
-Open. Nothing has been deleted. Removal still needs written approval.
+Closed 2026-12-27. Nothing was deleted: the maintainers' decision is to **keep
+both** suites, and the standalone copy states in its manifest that it is
+superseded for coverage by `crates/quota-router-integration-tests` and that new
+coverage belongs there. It is kept as the only suite that consumes
+`quota-router-core` from outside the main workspace.
 
 The package is no longer unbuildable: it was added to the root manifest's
 `exclude` list, so cargo can load it, and it now builds and passes. The
-duplication this mission is really about — two copies of the same 50 tests,
-with the copy nobody runs looking current to a reader — is **not** resolved
-and remains the maintainers' call. What is resolved is that the package is
-loadable, that its crate description says what it is, and that the
-condition which made it invisible now fails a check.
+"must not be edited" half of criterion 2 was set aside because the announce
+contract changed incompatibly underneath the package; edits were confined to
+keeping it building against the current API, and that deviation is recorded in
+§What changed. The condition that made the package invisible now fails a check.
 
 ## What changed
 
@@ -163,12 +166,13 @@ workspace-resolution error that says nothing about tests.
       — **met**: it was added to the root manifest's `exclude` list, which
       resolves it for cargo just as a `[workspace]` table would, and the
       reason is stated in the root manifest.
-- [~] If it is kept, the crate description says it is superseded by
-  `crates/quota-router-integration-tests` and must not be edited
-  — **partly met**: the description says so; the "must not be edited"
-  half was set aside, because the announce contract changed under the
-  package and leaving it unedited would have left it referring to APIs
-  that no longer exist. See §What changed.
+- [x] If it is kept, the crate description says it is superseded by
+      `crates/quota-router-integration-tests` and must not be edited
+      — **met, with the "must not be edited" half set aside and recorded**: the
+      description says so; edits were confined to keeping the package building
+      after the announce contract changed under it, because leaving it unedited
+      would have left it referring to APIs that no longer exist. See §What changed.
+      New coverage belongs in `crates/quota-router-integration-tests`.
 - [x] A check exists that fails when a package directory sits outside the
       workspace, is absent from `exclude`, and declares no `[workspace]`
       table — the condition that made this one invisible for three months

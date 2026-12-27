@@ -14,9 +14,11 @@ metadata:
 
 ## Status
 
-Fixed and mutation-verified. A new hermetic suite,
-`scripts/test-safe-commit.sh`, covers the wrapper's argument handling and
-fails on the pre-fix wrapper in exactly the two cases that were broken.
+**Closed 2026-12-27 — fixed and mutation-verified.** A new hermetic suite,
+`scripts/test-safe-commit.sh`, covers the wrapper's argument handling; the
+closeout run passed 10 of 10. The editor-sourced message and `-F -` stdin path
+remain unscanned by design and are recorded under §Correction, not as open
+acceptance criteria.
 
 ## Correction — what has landed since this was filed (2026-12-09)
 
@@ -42,8 +44,8 @@ Verified by reading `scripts/wrappers/safe-commit` and
 So the title's "two of the three ways" is now "two of the three ways, with the
 third and the stdin variant both unscanned by design".
 
-**Not verified.** I did not run `scripts/test-safe-commit.sh`, so "fails on the
-pre-fix wrapper in exactly the two cases that were broken" is **not verified**.
+**Verified at closeout (2026-12-27).** `bash scripts/test-safe-commit.sh` passed
+10 of 10 on this tree; the pre-fix direction is recorded in §Verified in both directions.
 
 ## The finding
 

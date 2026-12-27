@@ -15,7 +15,7 @@
 
 ## Status
 
-Open
+**Closed 2026-12-27 — all ten acceptance criteria are met.** The field landed in RFC-0850 v2.2.0; the twenty-five adapter declarations and the gate are in the tree. Archived to `missions/archived/completed/`.
 
 ## RFC
 
@@ -168,9 +168,9 @@ withdrawn column.
       the broad flag means "this adapter can deliver a payload larger than
       `max_payload_bytes`, by any mechanism" (`0850:1925-1928`), and the
       narrow flag means the transport does it.
-- [x] R-Frag-1's field enumeration is **corrected to ten fields**, including
-      `max_payload_unit`, so an implementer enumerating construction sites
-      from the RFC sees the same struct the tree has.
+- [x] R-Frag-1's field enumeration is **corrected to eleven fields**, including
+      `max_payload_unit` and `supports_native_fragmentation`, so an implementer
+      enumerating construction sites from the RFC sees the same struct the tree has.
 - [x] R-Frag-3's and R-Frag-4's citations to §8.5's withdrawn Fragment
       Strategy column are **repaired** — either by restating the three
       mechanisms without quoting a column that no longer exists, or by
@@ -204,9 +204,9 @@ WebRTC has no data channel wired at all. The gate
 fail in **both** directions — an unearned `true` on Bluetooth, and a deleted
 declaration on QUIC.
 
-**One criterion's number is now wrong as written.** The R-Frag-1 enumeration is
-corrected to **eleven** fields, not ten: the field this mission adds is itself
-the eleventh, alongside `max_payload_unit`. RFC-0850 v2.2.0 states eleven.
+**The field count was corrected during closeout.** R-Frag-1's enumeration in
+RFC-0850 v2.2.0 names **eleven** fields: `max_payload_unit` and the field this
+mission adds sit alongside the original nine.
 
 **Verified after the fact:** `octo-adapter-telegram` is excluded from the root
 workspace, so `-p` cannot resolve it, but a standalone
@@ -238,11 +238,11 @@ is clean. Its change is one field in a spread literal that uses
 
 ## Claimant
 
-(unclaimed)
+(unclaimed; closed directly 2026-12-27 after all criteria landed)
 
 ## Pull Request
 
-(none)
+(none — closed directly after all criteria landed)
 
 ## Notes
 

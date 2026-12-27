@@ -96,10 +96,10 @@ adversary a5	missions/archived/completed/0957-b-provider-boundary-exercise-path.
 adversary a5	missions/archived/completed/0957-b-provider-boundary-exercise-path.md:84
 adversary a5	missions/archived/completed/0957-b-provider-boundary-exercise-path.md:92
 adversary a5	missions/archived/superseded/widening-the-anchor-linter-to-docs-and-missions-needs-a-qualifier-rule-before-it-is-useful.md:97
-adversary a5	missions/claimed/0959-a-ask-pricing-stoolap.md:222
-adversary a5	missions/claimed/0959-a-ask-pricing-stoolap.md:246
-adversary a5	missions/claimed/0959-a-ask-pricing-stoolap.md:277
-adversary a5	missions/claimed/0959-a-ask-pricing-stoolap.md:316
+adversary a5	missions/claimed/0959-a-ask-pricing-stoolap.md:224
+adversary a5	missions/claimed/0959-a-ask-pricing-stoolap.md:248
+adversary a5	missions/claimed/0959-a-ask-pricing-stoolap.md:279
+adversary a5	missions/claimed/0959-a-ask-pricing-stoolap.md:318
 adversary a5	missions/claimed/0959-a-ask-pricing-stoolap.md:55
 adversary a5	missions/deferred/rfc-citations-in-rust-source-name-sections-that-do-not-exist.md:157
 adversary a5	missions/deferred/the-cache-stuffing-defense-is-absent-from-every-live-pricing-path.md:213
@@ -110,7 +110,7 @@ adversary a5	rfcs/accepted/economics/0957-capability-token-format.md:645
 adversary a5	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1101
 adversary a5	rfcs/accepted/proof-systems/0958-zk-capability-subclass.md:1407
 adversary a5 (high	docs/research/pricing-axes-research.md:110
-adversary a5 (high	missions/claimed/0959-a-ask-pricing-stoolap.md:246
+adversary a5 (high	missions/claimed/0959-a-ask-pricing-stoolap.md:248
 adversary a5 high	missions/claimed/0959-a-ask-pricing-stoolap.md:100
 adversary a6	missions/archived/completed/0871b-cross-domain-resolution-impl.md:65
 adversary a6	missions/claimed/0871a-wallet-node.md:43
@@ -145,7 +145,7 @@ algorithms for the upstream	rfcs/accepted/proof-systems/0958-zk-capability-subcl
 algorithms holderregistry	rfcs/accepted/economics/0969-dual-pipeline-authorization.md:806
 algorithms is a pure	rfcs/accepted/networking/0976-derived-identity-and-the-gate.md:730
 algorithms is amended to name the caveat-based	missions/open/0969-c-gateway-verifier-diverges-from-rfc-and-has-no-production-implementation.md:354
-algorithms is the specification	missions/open/0977c-the-staleness-gate.md:499
+algorithms is the specification	missions/archived/completed/0977c-the-staleness-gate.md:499
 algorithms is unscoped and re-opens the round-5 critical in a derived	rfcs/accepted/networking/0981-a-discovery-kind-may-be-admitted-under-a-broadcast-recipient.md:1257
 algorithms on rebind	rfcs/accepted/process/0011-h-oct-cli-network-subcommands.md:649
 algorithms on the	rfcs/accepted/economics/0973-pluggable-proof-attestation-for-capabilities.md:854
@@ -556,7 +556,6 @@ identity stability	rfcs/accepted/networking/0971-destination-node-role-consolida
 identity struct"	docs/research/2026-08-21-vault-monetary-representation-redesign.md:1626
 implementation and the per-site	missions/claimed/0011-x-wallet-store-cli.md:320
 implementation assumptions	missions/deferred/four-of-rfc-0959s-ten-implementation-assumptions-fail.md:326
-implementation companion guide	missions/claimed/0102-a-wallet-foundation.md:99
 implementation phase 1	missions/claimed/0855p-b-state-machine-types.md:156
 implementation phase 1	missions/claimed/0855p-b-state-machine-types.md:183
 implementation phase 1	missions/claimed/0855p-b-state-machine-types.md:3
@@ -1027,8 +1026,6 @@ sse format	missions/archived/0917-d-phase3c-sse-streaming.md:20
 sse termination	missions/archived/0917-d-phase3c-sse-streaming.md:156
 sse termination	missions/archived/0917-d-phase3c-sse-streaming.md:90
 stark curve is for stark	rfcs/accepted/process/0009-identity-management.md:82
-status a dated	missions/claimed/0102-a-wallet-foundation.md:115
-status and its	missions/claimed/0102-a-wallet-foundation.md:183
 status and missions	missions/archived/completed/0009-c3-network-verification-dispatch.md:400
 status draft	missions/claimed/0205-stoolap-fork-stability-rfc-body.md:63
 status of this	rfcs/accepted/process/0011-caveat-form-amendment.md:101

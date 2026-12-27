@@ -14,8 +14,9 @@ metadata:
 
 ## Status
 
-Implemented and verified in both directions. `scripts/validate_cites.sh` now
-has **no automatic invocation path in this repository**.
+**Closed 2026-12-27 — implemented and verified in both directions.**
+`scripts/validate_cites.sh` now has **no automatic invocation path in this repository**;
+the operator-guide instruction that told a reader to install it as a pre-commit hook was removed at closeout.
 
 ## Correction — what has landed since this was filed (2026-12-09)
 
@@ -33,21 +34,17 @@ The mission's claim holds for every automatic path.
   documents that it never runs the validator.
 - The rule is recorded where it governs future sessions: `CLAUDE.md:129-131`.
 
-**One thing the Status's "no automatic invocation path" does not cover.** A
-documented instruction to install one still exists:
-`docs/06-operations/operator-guide.md:3625-3636` tells an operator to write a
-`.git/hooks/pre-commit` that runs `timeout 30 ./scripts/validate_cites.sh`.
-That is not an invocation path in the repository — nothing installs it, and this
-checkout's `.git/hooks/` contains only `commit-msg` and `pre-receive` — but it is
-the command a reader following the guide would run.
+**What was fixed at closeout (2026-12-27).** The operator guide's
+`.git/hooks/pre-commit` snippet told a reader to run
+`timeout 30 ./scripts/validate_cites.sh`. That instruction was removed: the
+guide now installs only `cargo fmt` and `cargo clippy` and states in the snippet
+that `validate_cites.sh` is user-initiated only and is not a hook.
 
-**What remains open.** The operator-guide instruction. It is also flagged by
-`seven-numbered-guards-exist-and-none-of-them-runs-in-ci`, which records that
-`timeout 30` cannot work against a script that takes about four minutes.
+**What remains open.** Nothing in the rule.
 
-**Not verified.** I did not run the harness, so the "passed=26 failed=0" and
-move-the-script-aside results are read from the file. I also did not measure how
-long `validate_cites.sh` takes.
+**Not verified at closeout.** The harness was not run (it invokes the
+user-initiated validator), so the "passed=26 failed=0" and move-the-script-aside
+results remain read from the record; `validate_cites.sh` was not executed.
 
 ## The rule
 

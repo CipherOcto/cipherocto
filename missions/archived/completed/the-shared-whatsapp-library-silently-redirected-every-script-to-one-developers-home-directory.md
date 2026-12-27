@@ -14,8 +14,10 @@ metadata:
 
 ## Status
 
-Fixed and verified with a stub daemon that reports the directory it was
-actually handed. No hardcoded personal path remains in any tracked shell script.
+**Closed 2026-12-27 — fixed and verified with a stub daemon that reports the
+directory it was actually handed.** The last live hardcoded personal path
+(`scripts/cablescan/build.sh`'s SDK default) and the provenance comments naming
+one were removed at closeout; no personal home path remains in any tracked shell script.
 
 ## Correction — what has landed since this was filed (2026-12-09)
 
@@ -41,11 +43,15 @@ path remains in any tracked shell script."
   default was) and `scripts/telegram-onboard-qr.sh:57` (recording where a tool
   was sourced from).
 
-**What remains open.** The `scripts/cablescan/build.sh` default. It is a
-one-line default with an env override, so it is a smaller defect than the one
-this mission fixed, but it is the same shape.
+**What remained open was fixed at closeout (2026-12-27).** The
+`scripts/cablescan/build.sh` default is now `${ANDROID_HOME:-$HOME/Android/Sdk}`,
+matching the `$HOME`-derived pattern this mission established; the comment-only
+mentions in `scripts/telegram-onboard-qr.sh` and `scripts/lint_plan_yaml_vh_sync.sh`
+were generalized so no personal home path remains in any tracked shell script.
 
-**Not verified.** I did not re-run the stub-daemon check.
+**Verified at closeout (2026-12-27).** A stub binary received the operator's
+`OCTO_WHATSAPP_DATA_DIR=/tmp/op-chosen` unchanged, and all eight consuming scripts
+still source the library.
 
 ## The finding
 

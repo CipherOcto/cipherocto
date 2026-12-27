@@ -16,11 +16,14 @@
 //! octo-core is now lean: identity + role + routing only.
 
 pub mod capability;
-pub mod identity;
 pub mod role;
 pub mod routing;
 
-pub use identity::Identity;
+// `IdentityKey` from octo-wallet is the canonical identity type per
+// RFC-0009 §Identity Key Format; `octo-core/src/identity.rs` (the
+// retired placeholder `Identity` struct) was deleted per mission
+// 0102-a §Crate structure.
+pub use octo_wallet::IdentityKey;
 pub use role::Role;
 
 /// CipherOcto core configuration

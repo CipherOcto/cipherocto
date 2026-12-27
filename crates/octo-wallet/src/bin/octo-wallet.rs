@@ -17,6 +17,7 @@ use std::process::ExitCode;
 use clap::{Parser, Subcommand};
 use std::io::{Read as _, Write as _};
 
+use octo_wallet::keystore::StarkliCompat;
 use octo_wallet::{vault::Vault, AudienceId, CapabilityKey, ChannelId, IdentityKey, NodeType};
 use quota_router_storage::ask::{
     AskError, AskSigned, AskSignedError, AskUnsignedPayload, ModelRateTable, ModelRef,
@@ -38,6 +39,32 @@ enum Cmd {
         node_type: CliNodeType,
         #[arg(long, default_value = "identity.seed")]
         seed_out: PathBuf,
+    },
+
+    /// Import an identity key from an external keystore format.
+    Import {
+        #[arg(long, value_enum, default_value_t = KeystoreFormat::Starkli)]
+        from: KeystoreFormat,
+        #[arg(long)]
+        path: PathBuf,
+        #[arg(long, default_value = "identity.seed")]
+        seed_out: PathBuf,
+        /// Read the passphrase from stdin instead of prompting on the TTY.
+        #[arg(long, default_value_t = false)]
+        passphrase_stdin: bool,
+    },
+
+    /// Export an identity key to an external keystore format.
+    Export {
+        #[arg(long, value_enum, default_value_t = KeystoreFormat::Starkli)]
+        to: KeystoreFormat,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long, default_value = "identity.seed")]
+        seed: PathBuf,
+        /// Read the passphrase from stdin instead of prompting on the TTY.
+        #[arg(long, default_value_t = false)]
+        passphrase_stdin: bool,
     },
 
     /// Derive a capability key for (audience, channel).
@@ -71,6 +98,11 @@ enum Cmd {
         #[command(subcommand)]
         op: AskOp,
     },
+}
+
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+enum KeystoreFormat {
+    Starkli,
 }
 
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
@@ -203,35 +235,146 @@ fn main() -> ExitCode {
     }
 }
 
+/// Read a passphrase without ever taking it from argv. `from_stdin` is
+/// the non-interactive path used by tests and scripts; otherwise the
+/// prompt goes through `rpassword` (no echo).
+fn read_passphrase(prompt: &str, from_stdin: bool) -> Result<String, Box<dyn std::error::Error>> {
+    if from_stdin {
+        let mut line = String::new();
+        std::io::BufRead::read_line(&mut std::io::stdin().lock(), &mut line)?;
+        Ok(line.trim_end_matches(['\r', '\n']).to_owned())
+    } else {
+        Ok(rpassword::prompt_password(prompt)?)
+    }
+}
+
+fn cmd_init(
+    node_type: CliNodeType,
+    seed_out: &std::path::Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let id = IdentityKey::generate()?;
+    // The raw master seed, written through the substrate's permission
+    // primitive so it is 0o600 from birth. `std::fs::write` would create
+    // it at `0o666 & !umask` (0o664 here) and leave it readable to every
+    // local user until the chmod below - and readable for good if the
+    // process dies in between. This is the only writer in the crate that
+    // emits the RAW seed rather than ciphertext, and it was the one
+    // writer the primitive never reached.
+    {
+        use std::io::Write as _;
+        let mut f = octo_wallet::fs_perms::create_private(seed_out)?;
+        f.write_all(&id.seed_bytes_for_hkdf()?)?;
+        f.sync_all()?;
+    }
+    let nt: NodeType = node_type.into();
+    eprintln!(
+        "initialized identity (node-type={nt}) seed={} public_key={}",
+        seed_out.display(),
+        hex::encode(id.public_key_bytes()),
+    );
+    Ok(())
+}
+
+fn cmd_vault(op: VaultOp) -> Result<(), Box<dyn std::error::Error>> {
+    let vault = Vault::open_default()?;
+    match op {
+        VaultOp::Put { slot, stdin } => {
+            let passphrase = rpassword::prompt_password("vault passphrase: ")?;
+            let plaintext = if stdin {
+                let mut buf = Vec::new();
+                std::io::stdin().read_to_end(&mut buf)?;
+                buf
+            } else {
+                rpassword::prompt_password("provider key (input hidden): ")?.into_bytes()
+            };
+            vault.put(&slot, &plaintext, &passphrase)?;
+            eprintln!("stored slot `{slot}`");
+            Ok(())
+        }
+        VaultOp::Get { slot } => {
+            let passphrase = rpassword::prompt_password("vault passphrase: ")?;
+            let mut buf = Vec::new();
+            let handle = vault.get(&slot, &passphrase, &mut buf)?;
+            std::io::stdout().write_all(handle.as_bytes())?;
+            std::io::stdout().flush()?;
+            Ok(())
+        }
+        VaultOp::List => {
+            for s in vault.list()? {
+                println!("{s}");
+            }
+            Ok(())
+        }
+    }
+}
+
+fn cmd_import(
+    from: KeystoreFormat,
+    path: &std::path::Path,
+    seed_out: &std::path::Path,
+    passphrase_stdin: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    match from {
+        KeystoreFormat::Starkli => {}
+    }
+    let passphrase = read_passphrase("keystore passphrase: ", passphrase_stdin)?;
+    let key = StarkliCompat.import(path, &passphrase)?;
+    {
+        use std::io::Write as _;
+        let mut f = octo_wallet::fs_perms::create_private(seed_out)?;
+        f.write_all(&key.seed_bytes_for_hkdf()?)?;
+        f.sync_all()?;
+    }
+    eprintln!(
+        "imported identity seed={} public_key={}",
+        seed_out.display(),
+        hex::encode(key.public_key_bytes()),
+    );
+    Ok(())
+}
+
+fn cmd_export(
+    to: KeystoreFormat,
+    out: &std::path::Path,
+    seed: &std::path::Path,
+    passphrase_stdin: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    match to {
+        KeystoreFormat::Starkli => {}
+    }
+    let passphrase = read_passphrase("keystore passphrase: ", passphrase_stdin)?;
+    let seed_bytes = std::fs::read(seed)?;
+    if seed_bytes.len() != 32 {
+        return Err(format!("seed must be 32 bytes, got {}", seed_bytes.len()).into());
+    }
+    let mut arr = [0u8; 32];
+    arr.copy_from_slice(&seed_bytes);
+    let key = IdentityKey::from_seed(arr);
+    StarkliCompat.export(&key, out, &passphrase)?;
+    eprintln!("exported keystore {}", out.display());
+    Ok(())
+}
+
 fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
     match cli.cmd {
         Cmd::Init {
             node_type,
             seed_out,
-        } => {
-            let id = IdentityKey::generate()?;
-            // The raw master seed, written through the substrate's
-            // permission primitive so it is 0o600 from birth.
-            // `std::fs::write` would create it at `0o666 & !umask`
-            // (0o664 here) and leave it readable to every local user
-            // until the chmod below - and readable for good if the
-            // process dies in between. This is the only writer in the
-            // crate that emits the RAW seed rather than ciphertext,
-            // and it was the one writer the primitive never reached.
-            {
-                use std::io::Write as _;
-                let mut f = octo_wallet::fs_perms::create_private(&seed_out)?;
-                f.write_all(&id.seed_bytes_for_hkdf()?)?;
-                f.sync_all()?;
-            }
-            let nt: NodeType = node_type.into();
-            eprintln!(
-                "initialized identity (node-type={nt}) seed={} public_key={}",
-                seed_out.display(),
-                hex::encode(id.public_key_bytes()),
-            );
-            Ok(())
-        }
+        } => cmd_init(node_type, &seed_out),
+
+        Cmd::Import {
+            from,
+            path,
+            seed_out,
+            passphrase_stdin,
+        } => cmd_import(from, &path, &seed_out, passphrase_stdin),
+
+        Cmd::Export {
+            to,
+            out,
+            seed,
+            passphrase_stdin,
+        } => cmd_export(to, &out, &seed, passphrase_stdin),
 
         Cmd::DeriveCap {
             audience,
@@ -257,38 +400,7 @@ fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error>> {
             Ok(())
         }
 
-        Cmd::Vault { op } => {
-            let vault = Vault::open_default()?;
-            match op {
-                VaultOp::Put { slot, stdin } => {
-                    let passphrase = rpassword::prompt_password("vault passphrase: ")?;
-                    let plaintext = if stdin {
-                        let mut buf = Vec::new();
-                        std::io::stdin().read_to_end(&mut buf)?;
-                        buf
-                    } else {
-                        rpassword::prompt_password("provider key (input hidden): ")?.into_bytes()
-                    };
-                    vault.put(&slot, &plaintext, &passphrase)?;
-                    eprintln!("stored slot `{slot}`");
-                    Ok(())
-                }
-                VaultOp::Get { slot } => {
-                    let passphrase = rpassword::prompt_password("vault passphrase: ")?;
-                    let mut buf = Vec::new();
-                    let handle = vault.get(&slot, &passphrase, &mut buf)?;
-                    std::io::stdout().write_all(handle.as_bytes())?;
-                    std::io::stdout().flush()?;
-                    Ok(())
-                }
-                VaultOp::List => {
-                    for s in vault.list()? {
-                        println!("{s}");
-                    }
-                    Ok(())
-                }
-            }
-        }
+        Cmd::Vault { op } => cmd_vault(op),
 
         Cmd::Ask { op } => match op {
             AskOp::Publish {

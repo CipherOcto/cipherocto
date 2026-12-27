@@ -19,7 +19,7 @@ use rand::RngCore;
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroize;
 
-use crate::error::WalletError;
+use crate::error::{WalletError, MIN_PASSPHRASE_CHARS};
 
 /// Argon2id parameters per RFC-0102 §Key Storage post-amendment.
 /// m=64MiB, t=3 iterations, p=4 lanes.
@@ -30,6 +30,22 @@ const ARGON2_OUTPUT_LEN: usize = 32; // AES-256 key
 
 /// AES-GCM nonce length (12 bytes per RFC 5116 §3.2).
 const NONCE_LEN: usize = 12;
+
+/// Minimal common-passphrase deny list for `Vault::put` (mission
+/// `0102-a` §CLI binary: weak-passphrase rejection). This is a small
+/// static list — the length floor does the real work and this catches
+/// the handful of strings that are long enough to pass the floor while
+/// still being trivially guessable. Compared case-insensitively after
+/// trimming surrounding whitespace.
+const COMMON_PASSPHRASES: &[&str] = &[
+    "password1234",
+    "123456789012",
+    "qwertyuiop12",
+    "letmein12345",
+    "iloveyou1234",
+    "admin1234567",
+    "welcome12345",
+];
 
 /// Salt length for Argon2 password hash (SaltString base64-decoded = 16 bytes).
 const SALT_LEN: usize = 16;
@@ -189,12 +205,16 @@ impl Vault {
         passphrase: &str,
     ) -> Result<(), WalletError> {
         validate_slot_id(slot_id)?;
+        validate_passphrase(passphrase)?;
         // Ensure the slots directory exists at 0700. Idempotent: a no-op
         // when called against a vault opened via `Vault::open` (the dir
         // was already created), and the lazy-create path for vaults
         // opened via `Vault::open_lazy` (which is what `WalletStore::open`
         // uses per mission 0011-x-s-a-wallet-store-identity §AC-4).
         self.ensure_slots_dir()?;
+        // Serialize concurrent writers to this slot across processes
+        // (RFC-0009 §Vault: flock(LOCK_EX)). Held until function exit.
+        let _lock = self.acquire_slot_lock(slot_id, true)?;
         let mut rng = rand::rng();
 
         // Generate salt (SaltString::generate requires OsRng via argon2 0.5;
@@ -285,6 +305,9 @@ impl Vault {
         out: &'a mut Vec<u8>,
     ) -> Result<DecryptedHandle<'a>, WalletError> {
         validate_slot_id(slot_id)?;
+        // Shared lock blocks a concurrent writer from replacing the slot
+        // while it is being read (RFC-0009 §Vault: flock(LOCK_SH)).
+        let _lock = self.acquire_slot_lock(slot_id, false)?;
         let path = self.slot_path(slot_id);
         if !path.exists() {
             return Err(WalletError::VaultSlotNotFound(slot_id.to_owned()));
@@ -360,6 +383,47 @@ impl Vault {
     fn slot_path(&self, slot_id: &str) -> PathBuf {
         self.slots_dir.join(format!("{slot_id}.vault"))
     }
+
+    /// Advisory lock file for `slot_id`. The `.vault.lock` suffix is
+    /// not matched by `list()`, which strips only `.vault`.
+    fn lock_path(&self, slot_id: &str) -> PathBuf {
+        self.slots_dir.join(format!("{slot_id}.vault.lock"))
+    }
+
+    /// Acquire an advisory `flock` on the slot's lock file: exclusive
+    /// for writers, shared for readers. The lock is released when the
+    /// returned `File` drops.
+    fn acquire_slot_lock(&self, slot_id: &str, exclusive: bool) -> Result<fs::File, WalletError> {
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(self.lock_path(slot_id))?;
+        if exclusive {
+            fs2::FileExt::lock_exclusive(&file)?;
+        } else {
+            fs2::FileExt::lock_shared(&file)?;
+        }
+        Ok(file)
+    }
+}
+
+/// Reject a passphrase that is below the `MIN_PASSPHRASE_CHARS` floor
+/// or is one of the small static common-passphrase strings.
+///
+/// Mapped to `WalletError::WeakPassphrase` (the same variant
+/// `WalletStore::register` uses, so CLI error mapping needs no new
+/// arm). The check runs before any key derivation.
+pub(crate) fn validate_passphrase(passphrase: &str) -> Result<(), WalletError> {
+    if passphrase.len() < MIN_PASSPHRASE_CHARS {
+        return Err(WalletError::WeakPassphrase);
+    }
+    let normalized = passphrase.trim().to_ascii_lowercase();
+    if COMMON_PASSPHRASES.contains(&normalized.as_str()) {
+        return Err(WalletError::WeakPassphrase);
+    }
+    Ok(())
 }
 
 /// Validate a slot id against the `[a-zA-Z0-9._-]{1,128}` rule. Promoted
@@ -430,6 +494,9 @@ mod tests {
     use super::*;
     use tempfile::TempDir;
 
+    /// Test passphrase above the 12-character floor; not in the common list.
+    const TEST_PASSPHRASE: &str = "correct horse battery staple";
+
     fn fresh_vault() -> (TempDir, Vault) {
         let dir = tempfile::tempdir().expect("tempdir");
         let v = Vault::open(dir.path().to_path_buf()).expect("open");
@@ -440,11 +507,11 @@ mod tests {
     fn put_get_roundtrip() {
         let (_dir, v) = fresh_vault();
         let plaintext = b"super-secret-provider-key";
-        v.put("openai-prod", plaintext, "correct horse battery staple")
+        v.put("openai-prod", plaintext, TEST_PASSPHRASE)
             .expect("put");
         let mut buf = Vec::new();
         let handle = v
-            .get("openai-prod", "correct horse battery staple", &mut buf)
+            .get("openai-prod", TEST_PASSPHRASE, &mut buf)
             .expect("get");
         assert_eq!(handle.as_bytes(), plaintext);
         // zeroize caller buffer
@@ -454,9 +521,11 @@ mod tests {
     #[test]
     fn wrong_passphrase_rejected() {
         let (_dir, v) = fresh_vault();
-        v.put("openai-prod", b"secret", "right").unwrap();
+        v.put("openai-prod", b"secret", TEST_PASSPHRASE).unwrap();
         let mut buf = Vec::new();
-        let err = v.get("openai-prod", "wrong", &mut buf).unwrap_err();
+        let err = v
+            .get("openai-prod", "wrong but long enough", &mut buf)
+            .unwrap_err();
         assert!(matches!(err, WalletError::VaultDecryptionFailed));
     }
 
@@ -492,9 +561,9 @@ mod tests {
     #[test]
     fn list_returns_sorted_slots() {
         let (_dir, v) = fresh_vault();
-        v.put("zeta", b"z", "p").unwrap();
-        v.put("alpha", b"a", "p").unwrap();
-        v.put("mid", b"m", "p").unwrap();
+        v.put("zeta", b"z", TEST_PASSPHRASE).unwrap();
+        v.put("alpha", b"a", TEST_PASSPHRASE).unwrap();
+        v.put("mid", b"m", TEST_PASSPHRASE).unwrap();
         let slots = v.list().unwrap();
         assert_eq!(slots, vec!["alpha", "mid", "zeta"]);
     }
@@ -502,12 +571,50 @@ mod tests {
     #[test]
     fn overwrite_existing_slot() {
         let (_dir, v) = fresh_vault();
-        v.put("slot", b"v1", "p").unwrap();
-        v.put("slot", b"v2", "p").unwrap();
+        v.put("slot", b"v1", TEST_PASSPHRASE).unwrap();
+        v.put("slot", b"v2", TEST_PASSPHRASE).unwrap();
         let mut buf = Vec::new();
-        let h = v.get("slot", "p", &mut buf).unwrap();
+        let h = v.get("slot", TEST_PASSPHRASE, &mut buf).unwrap();
         assert_eq!(h.as_bytes(), b"v2");
         buf.zeroize();
+    }
+
+    // ── Mission 0102-a: passphrase floor + common-passphrase rejection ──
+
+    #[test]
+    fn weak_passphrase_rejected_before_encryption() {
+        let (_dir, v) = fresh_vault();
+        for weak in [
+            "",
+            "p",
+            "short",
+            "elevenchars",
+            "password1234",
+            "PASSWORD1234",
+        ] {
+            assert!(
+                matches!(
+                    v.put("slot", b"secret", weak),
+                    Err(WalletError::WeakPassphrase)
+                ),
+                "expected WeakPassphrase for `{weak}`"
+            );
+        }
+        // Anti-vacuity: a 12+ char non-dictionary passphrase still works.
+        v.put("slot", b"secret", "twelve-chars!")
+            .expect("floor pass");
+    }
+
+    #[test]
+    fn lock_file_is_created_and_excluded_from_list() {
+        let (_dir, v) = fresh_vault();
+        v.put("slot", b"secret", TEST_PASSPHRASE).unwrap();
+        assert!(v.lock_path("slot").exists(), "lock file created");
+        assert_eq!(
+            v.list().unwrap(),
+            vec!["slot".to_owned()],
+            "the lock file must not be reported as a slot"
+        );
     }
 
     // ── L-9: malformed base64 must be rejected, not silently reshaped ──

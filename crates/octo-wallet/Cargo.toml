@@ -23,6 +23,12 @@ octo-time = { path = "../octo-time" }
 # OUTSIDE the wallet (WhatsApp session dumps H-6, session export H-7) share
 # one definition instead of copying the rule. `fs_perms` re-exports it.
 cipherocto-fs-perms = { path = "../cipherocto-fs-perms" }
+# Advisory file locking for the provider-key vault (RFC-0009 §Vault;
+# mission 0102-a §Provider-key vault `flock(LOCK_EX)` / `flock(LOCK_SH)`).
+# `fs2` provides the flock(2) / LockFileEx wrappers; MIT/Apache-2.0 dual,
+# small, no transitive deps. Same crate quota-router-storage uses for the
+# spend-ledger cross-process lock.
+fs2 = "0.4"
 # Workspace deps — only what's needed for wallet MVP
 serde.workspace = true
 serde_json.workspace = true

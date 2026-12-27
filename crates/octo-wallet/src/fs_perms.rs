@@ -139,7 +139,7 @@ mod tests {
              through fs_perms::create_private."
         );
         assert!(
-            bin_src.contains("create_private(&seed_out"),
+            bin_src.contains("create_private(seed_out"),
             "bin/octo-wallet.rs must write the raw master seed through \
              fs_perms::create_private so it is 0o600 from birth."
         );

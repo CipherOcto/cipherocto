@@ -1177,6 +1177,30 @@ mod tests {
     use octo_ident::AlgorithmId;
 
     #[test]
+    fn ten_thousand_audience_channel_pairs_produce_distinct_capability_keys() {
+        // Mission 0102-a §Identity substrate: 10K random (audience, channel)
+        // pairs must yield 10K distinct CapabilityKeys (unlinkability).
+        // `sample_did` takes a u8, so 100 audiences x 100 channels gives
+        // exactly 10_000 distinct pairs.
+        let key = IdentityKey::from_seed([7u8; 32]);
+        let mut seen = std::collections::HashSet::with_capacity(10_000);
+        for aud_idx in 0u8..100 {
+            let audience: AudienceId = octo_ident::test_helpers::sample_did(aud_idx)
+                .parse()
+                .expect("sample did parses");
+            for ch_idx in 0..100 {
+                let channel: ChannelId = format!("channel-{ch_idx}").parse().expect("channel");
+                let cap = derive_capability_key(&key, &audience, &channel).expect("hkdf derive");
+                assert!(
+                    seen.insert(*cap.as_bytes()),
+                    "collision at audience {aud_idx}, channel {ch_idx}"
+                );
+            }
+        }
+        assert_eq!(seen.len(), 10_000);
+    }
+
+    #[test]
     fn generate_sign_verify_roundtrip() {
         let mut k = IdentityKey::generate().expect("generate");
         k.activate(1_700_000_000).expect("activate");

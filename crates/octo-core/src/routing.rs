@@ -1,1 +1,1 @@
-pub use crate::{Config, Identity, Role};
+pub use crate::{Config, IdentityKey, Role};

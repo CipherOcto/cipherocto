@@ -474,6 +474,12 @@ Starknet's native ZK compatibility with Stoolap is the primary driver.
 
 ## Implementation
 
+### Implementation Companion Guide
+
+The operator-facing walkthrough of the shipped crate — module layout, vault,
+Starkli keystore, capability derivation, identity store, CLI subcommands, and
+tests — is `docs/07-developers/wallet-implementation-guide.md`.
+
 ### Mission 1: Core Wallet Cryptography
 
 - Acceptance criteria:
@@ -560,6 +566,7 @@ None - new functionality.
 
 ## Version History
 
-| Version | Date       | Change                                                                                 |
-| ------- | ---------- | -------------------------------------------------------------------------------------- |
-| 1.0     | 2026-08-22 | Retroactive VH table addition (per long-horizon plan v1.3 Phase 1 + Option C per M37). |
+| Version | Date       | Change                                                                                                                    |
+| ------- | ---------- | ------------------------------------------------------------------------------------------------------------------------- |
+| 1.0     | 2026-08-22 | Retroactive VH table addition (per long-horizon plan v1.3 Phase 1 + Option C per M37).                                    |
+| 1.1     | 2026-12-26 | Added §Implementation Companion Guide cross-link to `docs/07-developers/wallet-implementation-guide.md` (mission 0102-a). |
